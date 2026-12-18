@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="5120" height="2880" viewBox="0 0 1600 900">
+  <title>Cascade</title>
+  <metadata>Original procedural artwork for TessOS. CC0 1.0 Universal https://creativecommons.org/publicdomain/zero/1.0/</metadata>
+  <linearGradient id="blue" x2="1" y2="1">
+    <stop offset="0.0" stop-color="#92c4ff"/>
+    <stop offset="0.5" stop-color="#346dc7"/>
+    <stop offset="1.0" stop-color="#142354"/>
+  </linearGradient>
+  <rect x="0" y="0" width="1600" height="900" fill="url(#blue)"/>
+  <linearGradient id="0" x2="0.3" y2="1">
+    <stop offset="0.0" stop-color="#acd7ff"/>
+    <stop offset="0.5" stop-color="#4779dc"/>
+    <stop offset="1.0" stop-color="#193675"/>
+  </linearGradient>
+  <rect x="45" y="165" width="810" height="1600" fill="url(#0)" rx="405" transform="rotate(39 450 500)"/>
+  <linearGradient id="1" x2="0.3" y2="1">
+    <stop offset="0.0" stop-color="#6da5ff"/>
+    <stop offset="0.5" stop-color="#1e5ab9"/>
+    <stop offset="1.0" stop-color="#112656"/>
+  </linearGradient>
+  <rect x="353" y="130" width="810" height="1600" fill="url(#1)" rx="405" transform="rotate(39 758 500)"/>
+  <linearGradient id="2" x2="0.3" y2="1">
+    <stop offset="0.0" stop-color="#467ee0"/>
+    <stop offset="0.5" stop-color="#1d469c"/>
+    <stop offset="1.0" stop-color="#0a163e"/>
+  </linearGradient>
+  <rect x="661" y="95" width="810" height="1600" fill="url(#2)" rx="405" transform="rotate(39 1066 500)"/>
+  <linearGradient id="3" x2="0.3" y2="1">
+    <stop offset="0.0" stop-color="#2650ac"/>
+    <stop offset="0.5" stop-color="#0f2659"/>
+    <stop offset="1.0" stop-color="#0b122c"/>
+  </linearGradient>
+  <rect x="969" y="60" width="810" height="1600" fill="url(#3)" rx="405" transform="rotate(39 1374 500)"/>
+</svg>

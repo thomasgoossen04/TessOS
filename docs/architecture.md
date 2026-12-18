@@ -23,7 +23,7 @@ enough. Audience: the owner first, shareable later.
 | Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
 | Boot | UEFI only. GRUB, because it reads the kernel from the encrypted btrfs root, so each snapshot boots with its own kernel; grub-btrfs lists the snapshots. |
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
-| Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives everything: Hyprland, the TessOS apps, GTK, Qt, the terminal and the rest of the desktop. |
+| Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
 | Source on the system | The apps' source, g1's source and their skills ship with the system, so the AI can change an app and rebuild it there. |
 | AI providers | Several, chosen during install: Claude Code (`claude -p`) and Antigravity (`agy -p`) with the owner's subscriptions, a local model through Strata (downloaded and set up during install), or any OpenAI-compatible endpoint with an API key. |

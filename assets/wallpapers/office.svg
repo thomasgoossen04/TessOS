@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="5120" height="2880" viewBox="0 0 1600 900">
+  <title>Folds</title>
+  <metadata>Original procedural artwork for TessOS. CC0 1.0 Universal https://creativecommons.org/publicdomain/zero/1.0/</metadata>
+  <linearGradient id="sky" x2="0.8" y2="1">
+    <stop offset="0.0" stop-color="#adcaff"/>
+    <stop offset="0.5" stop-color="#526fdb"/>
+    <stop offset="1.0" stop-color="#162e76"/>
+  </linearGradient>
+  <rect x="0" y="0" width="1600" height="900" fill="url(#sky)"/>
+  <linearGradient id="fold" x2="0.25" y2="1">
+    <stop offset="0.0" stop-color="#bce9ff"/>
+    <stop offset="0.25" stop-color="#6c9aff"/>
+    <stop offset="0.5" stop-color="#2551cb"/>
+    <stop offset="0.75" stop-color="#101b63"/>
+    <stop offset="1.0" stop-color="#071137"/>
+  </linearGradient>
+  <path d="M-20 700 C 600 130 820 940 1620 -260V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 700 C 600 130 820 940 1620 -260" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+  <path d="M-20 775 C 600 265 820 920 1620 -113V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 775 C 600 265 820 920 1620 -113" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+  <path d="M-20 850 C 600 400 820 900 1620 34V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 850 C 600 400 820 900 1620 34" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+  <path d="M-20 925 C 600 535 820 880 1620 181V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 925 C 600 535 820 880 1620 181" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+  <path d="M-20 1000 C 600 670 820 860 1620 328V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 1000 C 600 670 820 860 1620 328" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+  <path d="M-20 1075 C 600 805 820 840 1620 475V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 1075 C 600 805 820 840 1620 475" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+  <path d="M-20 1150 C 600 940 820 820 1620 622V1300H-20Z" fill="url(#fold)"/>
+  <path d="M-20 1150 C 600 940 820 820 1620 622" fill="none" stroke="#eefaff" stroke-width="1.4" opacity="0.8"/>
+</svg>

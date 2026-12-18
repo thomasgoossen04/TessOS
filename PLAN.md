@@ -40,6 +40,7 @@ download belong to it too.
 - Apply one of the 18 g1-uic themes (mode and seed color) to Hyprland, GTK, Qt, the terminal and
   the TessOS apps.
 - The installer records the owner's choice in `/etc/tessos/theme.conf`.
+- Package the [wallpapers](docs/wallpapers.md) and switch the desktop background with the preset.
 - **Needs:** g1 wishlist `g1-uic` theme export.
 - **Done when:** switching theme in the VM changes all of them; the human checks it visually.
 

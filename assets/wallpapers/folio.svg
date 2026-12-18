@@ -1,0 +1,215 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="5120" height="2880" viewBox="0 0 1600 900">
+  <title>Vermilion</title>
+  <metadata>Original procedural artwork for TessOS. CC0 1.0 Universal https://creativecommons.org/publicdomain/zero/1.0/</metadata>
+  <linearGradient id="paper" x2="0" y2="1">
+    <stop offset="0.0" stop-color="#f6efd9"/>
+    <stop offset="1.0" stop-color="#e2c8a9"/>
+  </linearGradient>
+  <rect x="0" y="0" width="1600" height="900" fill="url(#paper)"/>
+  <circle cx="1070" cy="365" r="215" fill="#ae4444"/>
+  <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210V1000H-5Z" fill="#d39779"/>
+  <g transform="translate(0 5)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 10)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 15)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 20)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 25)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 30)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 35)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 40)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 45)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 50)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 55)">
+    <path d="M-5 370 C400 20.0 760 505.9392950642162 1605 210" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285V1000H-5Z" fill="#be7060"/>
+  <g transform="translate(0 5)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 10)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 15)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 20)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 25)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 30)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 35)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 40)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 45)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 50)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 55)">
+    <path d="M-5 445 C400 255.8941929461511 760 888.2367652919088 1605 285" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360V1000H-5Z" fill="#8d3746"/>
+  <g transform="translate(0 5)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 10)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 15)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 20)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 25)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 30)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 35)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 40)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 45)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 50)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 55)">
+    <path d="M-5 520 C400 665.6513927914998 760 863.0243976012913 1605 360" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435V1000H-5Z" fill="#682333"/>
+  <g transform="translate(0 5)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 10)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 15)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 20)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 25)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 30)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 35)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 40)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 45)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 50)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 55)">
+    <path d="M-5 595 C400 941.497373810156 760 522.4369806941058 1605 435" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510V1000H-5Z" fill="#3f1c2a"/>
+  <g transform="translate(0 5)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 10)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 15)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 20)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 25)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 30)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 35)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 40)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 45)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 50)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 55)">
+    <path d="M-5 670 C400 898.7752673022642 760 248.56366909525076 1605 510" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585V1000H-5Z" fill="#251823"/>
+  <g transform="translate(0 5)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 10)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 15)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 20)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 25)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 30)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 35)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 40)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 45)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 50)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+  <g transform="translate(0 55)">
+    <path d="M-5 745 C400 645.7182350878708 760 362.1569765770054 1605 585" fill="none" stroke="#f9dba3" stroke-width="0.75" opacity="0.4"/>
+  </g>
+</svg>

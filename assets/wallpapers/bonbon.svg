@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="5120" height="2880" viewBox="0 0 1600 900">
+  <title>Confection</title>
+  <metadata>Original procedural artwork for TessOS. CC0 1.0 Universal https://creativecommons.org/publicdomain/zero/1.0/</metadata>
+  <linearGradient id="plum" x2="0.3" y2="1">
+    <stop offset="0.0" stop-color="#8b4bbb"/>
+    <stop offset="0.5" stop-color="#44207d"/>
+    <stop offset="1.0" stop-color="#1b0c39"/>
+  </linearGradient>
+  <rect x="0" y="0" width="1600" height="900" fill="url(#plum)"/>
+  <radialGradient id="0" cx="33%" cy="21%" r="85%">
+    <stop offset="0.0" stop-color="#fff4ed"/>
+    <stop offset="0.25" stop-color="#ffb5e3"/>
+    <stop offset="0.5" stop-color="#c871ea"/>
+    <stop offset="0.75" stop-color="#6737bf"/>
+    <stop offset="1.0" stop-color="#38146d"/>
+  </radialGradient>
+  <radialGradient id="1" cx="33%" cy="21%" r="85%">
+    <stop offset="0.0" stop-color="#e5fbff"/>
+    <stop offset="0.25" stop-color="#bda9ff"/>
+    <stop offset="0.5" stop-color="#9056f4"/>
+    <stop offset="0.75" stop-color="#4b26af"/>
+    <stop offset="1.0" stop-color="#26115a"/>
+  </radialGradient>
+  <radialGradient id="2" cx="33%" cy="21%" r="85%">
+    <stop offset="0.0" stop-color="#fff4e0"/>
+    <stop offset="0.25" stop-color="#ffd6da"/>
+    <stop offset="0.5" stop-color="#f895cb"/>
+    <stop offset="0.75" stop-color="#cb5abb"/>
+    <stop offset="1.0" stop-color="#682a8c"/>
+  </radialGradient>
+  <circle cx="160" cy="875" r="490" fill="url(#1)"/>
+  <circle cx="668" cy="808" r="325" fill="url(#0)"/>
+  <circle cx="1210" cy="487" r="408" fill="url(#1)"/>
+  <circle cx="1480" cy="902" r="362" fill="url(#0)"/>
+  <circle cx="865" cy="379" r="135" fill="url(#2)"/>
+  <circle cx="536" cy="220" r="53" fill="url(#0)"/>
+  <circle cx="245" cy="370" r="94" fill="url(#2)"/>
+  <circle cx="1033" cy="805" r="177" fill="url(#1)"/>
+  <circle cx="1592" cy="116" r="94" fill="url(#2)"/>
+</svg>
