@@ -35,7 +35,7 @@ enough. Audience: the owner first, shareable later.
 
 1. **Installer** (`tess-installer`, prebuilt on the ISO) runs without AI. The live ISO starts a
    minimal graphical session and opens a full-screen TessOS welcome screen. Each page covers one
-   decision in plain language, with suggested defaults and Back and Continue controls that work
+   decision in plain language, with suggested defaults and Back and Next controls that work
    with a keyboard or mouse. Going back preserves earlier choices.
 
    The wizard covers appearance, keyboard, locale, network, disk encryption (LUKS), the user account, GPU drivers

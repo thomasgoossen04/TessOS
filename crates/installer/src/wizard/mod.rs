@@ -76,18 +76,18 @@ pub(crate) enum Page {
     Failed,
 }
 
-/// The pages the owner walks through, with their names.
-const STEPS: [(Page, &str); 10] = [
-    (Page::Welcome, "Welcome"),
-    (Page::Appearance, "Appearance"),
-    (Page::Keyboard, "Keyboard"),
-    (Page::Region, "Language & region"),
-    (Page::Network, "Network"),
-    (Page::Disk, "Disk & encryption"),
-    (Page::Account, "Account"),
-    (Page::Drivers, "Graphics"),
-    (Page::Ai, "AI assistant"),
-    (Page::Review, "Review"),
+/// The pages the owner walks through.
+const STEPS: [Page; 10] = [
+    Page::Welcome,
+    Page::Appearance,
+    Page::Keyboard,
+    Page::Region,
+    Page::Network,
+    Page::Disk,
+    Page::Account,
+    Page::Drivers,
+    Page::Ai,
+    Page::Review,
 ];
 
 #[derive(Debug)]
@@ -248,14 +248,14 @@ impl Wizard {
     }
 
     fn step(&self) -> Option<usize> {
-        STEPS.iter().position(|(page, _)| *page == self.page)
+        STEPS.iter().position(|page| *page == self.page)
     }
 
     fn next(&mut self) {
         if self.problem().is_some() {
             return;
         }
-        if let Some((page, _)) = self.step().and_then(|at| STEPS.get(at + 1)) {
+        if let Some(page) = self.step().and_then(|at| STEPS.get(at + 1)) {
             self.enter(*page);
         }
     }
@@ -263,7 +263,7 @@ impl Wizard {
     fn back(&mut self) {
         if self.page == Page::Failed {
             self.enter(Page::Review);
-        } else if let Some((page, _)) = self
+        } else if let Some(page) = self
             .step()
             .and_then(|at| at.checked_sub(1))
             .and_then(|at| STEPS.get(at))

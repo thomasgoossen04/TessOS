@@ -1,25 +1,34 @@
-//! What each page of the wizard looks like.
+//! What each page of the wizard looks like: one panel in the middle of the screen, as in the setup
+//! of Windows, with the question on the left, the choices on the right and Back and Next below.
 
 use g1::ui::{
     Align, Color, Cx, Element, ElementId, Justify, TextField, Visual, column, div, label, row,
     scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Material, Mode, Seed, ThemePreset, Tone, alert_dialog, app_shell, btn_danger,
+    LucideIcon, Material, Mode, Seed, ThemePreset, Tone, alert_dialog, badge, btn_danger,
     btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox, current_theme,
-    field, heading, icon_styled, kv_text, muted, progress_bar, search_input, sidebar_item,
-    text_field,
+    field, heading, icon_styled, kv_text, muted, progress_bar, search_input, text_field,
+    theme_backdrop,
 };
 
-use super::{AI_CHOICES, AI_ENDPOINT, BACK, BRAND, LOCALES, LOG, Page, STEPS, Wizard};
+use super::{AI_CHOICES, AI_ENDPOINT, BACK, BRAND, LOCALES, LOG, Page, Wizard};
 use crate::config::{Appearance, Gpu, KEYBOARDS};
 use crate::machine::Security;
 
-/// Width of a page's content.
-const WIDTH: f32 = 560.0;
+/// The largest size of the panel; a smaller window shrinks it.
+const PANEL: (f32, f32) = (1040.0, 660.0);
+/// Width of the column that names a page.
+const INTRO: f32 = 250.0;
+/// The width of one of two columns of choices, and of one of six theme tiles.
+const HALF: f32 = 310.0;
+const TILE: f32 = 96.0;
+/// The parts of the setup shown above a page.
+const PHASES: [&str; 4] = ["Personalize", "Connect", "Set up", "Install"];
 
 impl Wizard {
     pub(super) fn draw(&mut self, cx: &mut Cx) -> Element {
+        let theme = current_theme();
         let body = match self.page {
             Page::Welcome => self.welcome(),
             Page::Appearance => self.appearance_page(),
@@ -32,79 +41,178 @@ impl Wizard {
             Page::Ai => self.ai_page(),
             Page::Review => self.review(),
             Page::Installing => self.installing(),
-            Page::Done => self.done(cx),
+            Page::Done => self.done(),
             Page::Failed => self.failed(),
         };
-        let mut content = column().gap(16.0).width(WIDTH).child(body);
+        let mut content = column().id("content").gap(12.0).padding(4.0).child(body);
         if !self.keyboard_error.is_empty() {
             content = content.child(callout("Keyboard", &self.keyboard_error, Tone::Danger));
         }
-        let content = row()
-            .justify(Justify::Center)
-            .padding(32.0)
-            .shortcut("Alt+Left", BACK)
-            .child(content);
-        let bar = self.bar();
-        let overlay = self.confirmation();
-        app_shell(Some(self.sidebar()), None, content, bar, overlay)
-    }
-
-    fn sidebar(&mut self) -> Element {
-        let at = self.step().unwrap_or(STEPS.len());
-        let done = matches!(self.page, Page::Installing | Page::Done | Page::Failed);
-        let theme = current_theme();
-        let mut list = column()
-            .width(220.0)
-            .full_height()
-            .padding(14.0)
-            .gap(4.0)
-            .background(theme.surface_fill())
-            .backdrop_blur(theme.surface_blur())
-            .child(
-                row()
-                    .padding_xy(10.0, 12.0)
-                    .child(label("Tess").text_size(22.0).medium())
-                    .child(
-                        label("OS")
-                            .text_size(22.0)
-                            .medium()
-                            .text_color(Color::hex(BRAND)),
-                    ),
-            );
-        for (i, (page, name)) in STEPS.iter().enumerate() {
-            let item = sidebar_item(name, name, i == at, "");
-            // Only pages already passed can be jumped back to.
-            let open = !done && i < at;
-            if open && item.clicked() {
-                self.enter(*page);
-            }
-            list = list.child(
-                item.disabled(!open)
-                    .opacity(if i <= at { 1.0 } else { 0.5 }),
-            );
-        }
-        list = list.child(spacer());
-        if self.machine.is_simulated() {
-            list = list.child(callout(
-                "Simulation",
-                "Made-up hardware. Nothing on this computer changes.",
-                Tone::Warning,
-            ));
-        }
-        list
-    }
-
-    /// Back and Continue, on the pages that have them.
-    fn bar(&mut self) -> Option<Element> {
-        self.step()?;
-        let theme = current_theme();
-        let mut bar = row()
-            .padding(16.0)
-            .gap(10.0)
+        // Built after the page, so that it shows what the page has just changed.
+        let footer = self.footer(cx);
+        let main = row()
+            .grow(1.0)
+            .gap(28.0)
+            .child(self.intro())
+            .child(scroll_y("page").grow(1.0).child(content));
+        let panel = card()
+            .full_width()
+            .max_width(PANEL.0)
+            .grow(1.0)
+            .max_height(PANEL.1)
+            .gap(16.0)
+            .child(self.header().shrink(0.0))
+            .child(main)
+            .child(footer.shrink(0.0));
+        let screen = column()
+            .full_size()
+            .padding(24.0)
             .align(Align::Center)
-            .background(theme.surface_fill())
-            .backdrop_blur(theme.surface_blur());
-        if self.page != Page::Welcome {
+            .justify(Justify::Center)
+            .child(panel);
+
+        let mut root = column()
+            .id("root")
+            .full_size()
+            .background(theme.palette.canvas)
+            .shortcut("Alt+Left", BACK);
+        if let Some(backdrop) = theme_backdrop(&theme) {
+            root = root.child(backdrop);
+        }
+        root = root.child(screen);
+        if let Some(dialog) = self.confirmation() {
+            root = root.child(dialog);
+        }
+        root
+    }
+
+    /// The name of the system and how far along the setup is.
+    fn header(&self) -> Element {
+        let theme = current_theme();
+        let p = &theme.palette;
+        let phase = match self.page {
+            Page::Welcome | Page::Appearance | Page::Keyboard | Page::Region => 0,
+            Page::Network => 1,
+            Page::Disk | Page::Account | Page::Drivers | Page::Ai => 2,
+            Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
+        };
+        let brand = row().child(label("Tess").text_size(18.0).medium()).child(
+            label("OS")
+                .text_size(18.0)
+                .medium()
+                .text_color(Color::hex(BRAND)),
+        );
+        let mut phases = row().gap(22.0);
+        for (i, name) in PHASES.iter().enumerate() {
+            let line = if i <= phase { p.accent } else { p.line };
+            let text = if i == phase { p.text } else { p.muted };
+            phases = phases.child(
+                column()
+                    .gap(5.0)
+                    .child(label(*name).text_size(12.0).text_color(text).nowrap())
+                    .child(div().height(2.0).background(line)),
+            );
+        }
+        let mut header = row()
+            .align(Align::Center)
+            .gap(32.0)
+            .child(brand)
+            .child(phases)
+            .child(spacer());
+        if self.machine.is_simulated() {
+            header = header.child(badge("Simulation: nothing changes", Tone::Warning));
+        }
+        header
+    }
+
+    /// The page's picture, name and question.
+    fn intro(&self) -> Element {
+        let (symbol, title, about) = match self.page {
+            Page::Welcome => (
+                LucideIcon::Sparkles,
+                "Welcome to TessOS",
+                "A few questions, then TessOS installs itself. Nothing is written to the disk \
+                 until you have reviewed your choices.",
+            ),
+            Page::Appearance => (
+                LucideIcon::Palette,
+                "Make it yours",
+                "Pick the look of your desktop. You can change it at any time.",
+            ),
+            Page::Keyboard => (
+                LucideIcon::Keyboard,
+                "Keyboard",
+                "Which layout is printed on your keys?",
+            ),
+            Page::Region => (
+                LucideIcon::Globe,
+                "Language & region",
+                "How dates, numbers and messages look, and your clock.",
+            ),
+            Page::Network => (
+                LucideIcon::Wifi,
+                "Network",
+                "TessOS downloads its packages while it installs. A network cable works by itself.",
+            ),
+            Page::Disk => (
+                LucideIcon::HardDrive,
+                "Where to install",
+                "TessOS takes a whole disk and encrypts it.",
+            ),
+            Page::Account => (
+                LucideIcon::User,
+                "Your account",
+                "The one user of this computer, who may use sudo.",
+            ),
+            Page::Drivers => (
+                LucideIcon::Monitor,
+                "Graphics",
+                "The drivers for your graphics hardware. What was found is already ticked.",
+            ),
+            Page::Ai => (
+                LucideIcon::Bot,
+                "AI assistant",
+                "TessOS is set up and changed with an AI. Which one should it use? You sign in \
+                 after installing.",
+            ),
+            Page::Review => (
+                LucideIcon::ClipboardCheck,
+                "Ready to install",
+                "Check your choices. Go back to change any of them.",
+            ),
+            Page::Installing => (
+                LucideIcon::Download,
+                "Installing TessOS",
+                "This takes a while. Keep the computer on and connected.",
+            ),
+            Page::Done => (
+                LucideIcon::CircleCheck,
+                "TessOS is installed",
+                "Remove the install medium and restart.",
+            ),
+            Page::Failed => (
+                LucideIcon::TriangleAlert,
+                "The installation failed",
+                "The log shows what happened. You can change your choices and try again.",
+            ),
+        };
+        let accent = current_theme().palette.accent;
+        column()
+            .width(INTRO)
+            .shrink(0.0)
+            .gap(14.0)
+            .child(icon_styled(symbol, 56.0, accent, 1.6))
+            .child(card_header(title, ""))
+            .child(muted(about).text_size(13.5).line_height(1.5))
+    }
+
+    /// Back on the left; on the right why the page can't be left yet, and what leaves it.
+    fn footer(&mut self, cx: &mut Cx) -> Element {
+        let mut bar = row().id("footer").gap(12.0).align(Align::Center);
+        if !matches!(
+            self.page,
+            Page::Welcome | Page::Installing | Page::Done | Page::Failed
+        ) {
             let back = btn_outline("Back");
             if back.clicked() {
                 self.back();
@@ -115,21 +223,42 @@ impl Wizard {
         if let Some(problem) = self.problem() {
             bar = bar.child(muted(problem));
         }
-        if self.page == Page::Review {
-            let erase = btn_danger("Erase disk and install");
-            if erase.clicked() {
-                self.confirming = true;
+        match self.page {
+            Page::Installing => bar.child(btn_primary("Installing…").disabled(true).opacity(0.45)),
+            Page::Done => {
+                let restart = btn_primary("Restart now");
+                if restart.clicked() {
+                    match self.machine.restart() {
+                        Ok(()) if self.machine.is_simulated() => cx.close(),
+                        Ok(()) => {}
+                        Err(e) => self.install.error = e,
+                    }
+                }
+                bar.child(restart)
             }
-            bar = bar.child(erase);
-        } else {
-            let next = btn_primary("Continue").disabled(self.problem().is_some());
-            if next.clicked() {
-                self.next();
+            Page::Failed => {
+                let back = btn_primary("Back to review");
+                if back.clicked() {
+                    self.back();
+                }
+                bar.child(back)
             }
-            let fade = if self.problem().is_some() { 0.45 } else { 1.0 };
-            bar = bar.child(next.opacity(fade));
+            Page::Review => {
+                let erase = btn_danger("Erase disk and install");
+                if erase.clicked() {
+                    self.confirming = true;
+                }
+                bar.child(erase)
+            }
+            _ => {
+                let next = btn_primary("Next").disabled(self.problem().is_some());
+                if next.clicked() {
+                    self.next();
+                }
+                let fade = if self.problem().is_some() { 0.45 } else { 1.0 };
+                bar.child(next.opacity(fade))
+            }
         }
-        Some(bar)
     }
 
     fn confirmation(&mut self) -> Option<Element> {
@@ -158,11 +287,27 @@ impl Wizard {
     }
 
     fn welcome(&mut self) -> Element {
-        page(
-            "Welcome to TessOS",
-            "A few questions, then TessOS installs itself. Nothing is written to the disk until \
-             you have reviewed your choices.",
-        )
+        let asked = [
+            (LucideIcon::Palette, "How your desktop looks"),
+            (LucideIcon::Keyboard, "Your keyboard, language and time"),
+            (LucideIcon::Wifi, "Your network"),
+            (LucideIcon::HardDrive, "The disk to install on"),
+            (LucideIcon::User, "Your account"),
+            (LucideIcon::Bot, "Your AI assistant"),
+        ];
+        let accent = current_theme().palette.accent;
+        let mut body = page().child(heading("You will be asked about", 3));
+        for (symbol, what) in asked {
+            body = body.child(
+                row()
+                    .gap(14.0)
+                    .align(Align::Center)
+                    .padding_xy(4.0, 6.0)
+                    .child(icon_styled(symbol, 22.0, accent, 1.8))
+                    .child(label(what).text_size(15.0)),
+            );
+        }
+        body
     }
 
     fn appearance_page(&mut self) -> Element {
@@ -176,7 +321,7 @@ impl Wizard {
             modes = modes.child(item);
         }
         let mut themes = column().gap(8.0);
-        for presets in ThemePreset::ALL.chunks(3) {
+        for presets in ThemePreset::ALL.chunks(6) {
             let mut line = row().gap(8.0);
             for &preset in presets {
                 let item = theme_tile(Appearance { preset, ..chosen }, preset == chosen.preset);
@@ -188,8 +333,8 @@ impl Wizard {
             themes = themes.child(line);
         }
         let mut seeds = column().gap(8.0);
-        for line in Seed::ALL.chunks(9) {
-            let mut swatches = row().gap(8.0);
+        for line in Seed::ALL.chunks(17) {
+            let mut swatches = row().gap(6.0);
             for &seed in line {
                 let item = swatch(Appearance { seed, ..chosen }, seed == chosen.seed);
                 if item.clicked() {
@@ -199,27 +344,30 @@ impl Wizard {
             }
             seeds = seeds.child(swatches);
         }
-        page(
-            "Appearance",
-            "The look of your desktop. You can change it at any time.",
-        )
-        .child(modes)
-        .child(heading("Theme", 3))
-        .child(themes)
-        .child(heading(&format!("Accent color: {}", chosen.seed.name()), 3))
-        .child(seeds)
+        page()
+            .child(modes)
+            .child(heading("Theme", 3))
+            .child(themes)
+            .child(heading(&format!("Accent color: {}", chosen.seed.name()), 3))
+            .child(seeds)
     }
 
     fn keyboard_page(&mut self) -> Element {
-        let mut list = column().gap(6.0);
-        for (i, keyboard) in KEYBOARDS.iter().enumerate() {
-            let item = choice(keyboard.keymap, keyboard.name, "", i == self.keyboard, true);
-            if item.clicked() {
-                self.keyboard = i;
+        let mut list = column().gap(4.0);
+        for (at, pair) in KEYBOARDS.chunks(2).enumerate() {
+            let mut line = row().gap(6.0);
+            for (i, keyboard) in (at * 2..).zip(pair) {
+                let item = choice(keyboard.keymap, keyboard.name, "", i == self.keyboard, true)
+                    .width(HALF);
+                if item.clicked() {
+                    self.keyboard = i;
+                }
+                line = line.child(item);
             }
-            list = list.child(item);
+            list = list.child(line);
         }
-        page("Keyboard", "Which layout is printed on your keys?")
+        page()
+            .gap(10.0)
             .child(text_field(&mut self.try_typing))
             .child(list)
     }
@@ -246,22 +394,23 @@ impl Wizard {
             }
             zones = zones.child(item);
         }
-        page(
-            "Language & region",
-            "How dates, numbers and messages look, and your clock.",
-        )
-        .child(heading("Language and formats", 3))
-        .child(scroll_y("locales").height(220.0).child(locales))
-        .child(heading(&format!("Time zone: {}", self.timezone), 3))
-        .child(search)
-        .child(scroll_y("zones").height(220.0).child(zones))
+        let language = column()
+            .gap(8.0)
+            .width(HALF)
+            .child(heading("Language and formats", 3))
+            .child(scroll_y("locales").height(360.0).child(locales));
+        let time = column()
+            .gap(8.0)
+            .width(HALF)
+            .child(heading("Time zone", 3))
+            .child(search)
+            .child(muted(&format!("Chosen: {}", self.timezone)))
+            .child(scroll_y("zones").height(290.0).child(zones));
+        page().child(row().gap(16.0).child(language).child(time))
     }
 
     fn network_page(&mut self) -> Element {
-        let mut body = page(
-            "Network",
-            "TessOS downloads its packages while it installs. A network cable works by itself.",
-        );
+        let mut body = page();
         if self.online {
             body = body.child(callout(
                 "Connected",
@@ -340,10 +489,7 @@ impl Wizard {
     }
 
     fn disk_page(&mut self) -> Element {
-        let mut body = page(
-            "Disk & encryption",
-            "TessOS takes a whole disk and encrypts it.",
-        );
+        let mut body = page();
         if !self.disk_error.is_empty() {
             body = body.child(callout("Disks", &self.disk_error, Tone::Danger));
         }
@@ -402,19 +548,16 @@ impl Wizard {
         let first = secret(&mut self.password, self.show_secrets);
         let again = secret(&mut self.password_again, self.show_secrets);
         let submit = again.submitted();
-        let body = page(
-            "Your account",
-            "The one user of this computer, who may use sudo.",
-        )
-        .child(field("User name", "Lower case, without spaces", user))
-        .child(field(
-            "Computer name",
-            "How it appears on your network",
-            hostname,
-        ))
-        .child(field("Password", &count(&self.password), first))
-        .child(field("Again", &count(&self.password_again), again))
-        .child(checkbox("Show passwords", &mut self.show_secrets));
+        let body = page()
+            .child(field("User name", "Lower case, without spaces", user))
+            .child(field(
+                "Computer name",
+                "How it appears on your network",
+                hostname,
+            ))
+            .child(field("Password", &count(&self.password), first))
+            .child(field("Again", &count(&self.password_again), again))
+            .child(checkbox("Show passwords", &mut self.show_secrets));
         if submit {
             self.next();
         }
@@ -423,10 +566,7 @@ impl Wizard {
 
     fn drivers(&mut self) -> Element {
         let detected = self.machine.gpus();
-        let mut body = page(
-            "Graphics",
-            "The drivers for your graphics hardware. What was found is already ticked.",
-        );
+        let mut body = page();
         for (gpu, on) in Gpu::ALL.into_iter().zip(&mut self.gpus) {
             let found = if detected.contains(&gpu) {
                 " (found)"
@@ -439,11 +579,7 @@ impl Wizard {
     }
 
     fn ai_page(&mut self) -> Element {
-        let mut body = page(
-            "AI assistant",
-            "TessOS is set up and changed with an AI. Which one should it use? You sign in after \
-             installing.",
-        );
+        let mut body = page();
         for (i, (name, detail)) in AI_CHOICES.iter().enumerate() {
             let item = choice(name, name, detail, i == self.ai, true);
             if item.clicked() {
@@ -490,9 +626,8 @@ impl Wizard {
             },
             look.seed.name().to_lowercase()
         );
-        let summary = card()
-            .padding(18.0)
-            .gap(10.0)
+        let summary = column()
+            .gap(8.0)
             .child(kv_text("Appearance", &look))
             .child(kv_text("Keyboard", self.keyboard().name))
             .child(kv_text("Language", &config.locale))
@@ -503,12 +638,7 @@ impl Wizard {
             .child(kv_text("Computer name", &config.hostname))
             .child(kv_text("Graphics", &drivers))
             .child(kv_text("AI assistant", &ai));
-        page(
-            "Review",
-            "Check your choices. Go back to change any of them.",
-        )
-        .child(summary)
-        .child(callout(
+        page().child(summary).child(callout(
             "The disk will be erased",
             &format!("All files on {disk} are lost."),
             Tone::Danger,
@@ -516,16 +646,13 @@ impl Wizard {
     }
 
     fn installing(&mut self) -> Element {
-        page(
-            "Installing TessOS",
-            "This takes a while. Keep the computer on and connected.",
-        )
-        .child(label(format!("{}… {}%", self.install.stage, self.install.percent)).medium())
-        .child(progress_bar(
-            f32::from(self.install.percent) / 100.0,
-            Tone::Accent,
-        ))
-        .child(self.log(12))
+        page()
+            .child(label(format!("{}… {}%", self.install.stage, self.install.percent)).medium())
+            .child(progress_bar(
+                f32::from(self.install.percent) / 100.0,
+                Tone::Accent,
+            ))
+            .child(self.log(14))
     }
 
     /// The newest `lines` of the installation log.
@@ -540,27 +667,14 @@ impl Wizard {
         )
     }
 
-    fn done(&mut self, cx: &mut Cx) -> Element {
-        let restart = btn_primary("Restart now");
-        if restart.clicked() {
-            match self.machine.restart() {
-                Ok(()) if self.machine.is_simulated() => cx.close(),
-                Ok(()) => {}
-                Err(e) => self.install.error = e,
-            }
-        }
-        let mut body = page(
-            "TessOS is installed",
-            "Remove the install medium and restart. The computer asks for your disk passphrase, \
-             then for your user name and password, and starts your desktop.",
-        )
-        .child(icon_styled(
-            LucideIcon::CircleCheck,
-            48.0,
-            Color::hex(BRAND),
-            2.0,
-        ))
-        .child(row().child(restart));
+    fn done(&mut self) -> Element {
+        let mut body = page().child(
+            label(
+                "The computer asks for your disk passphrase, then for your user name and \
+                 password, and starts your desktop.",
+            )
+            .line_height(1.5),
+        );
         if !self.install.error.is_empty() {
             body = body.child(callout("Restart", &self.install.error, Tone::Danger));
         }
@@ -568,26 +682,15 @@ impl Wizard {
     }
 
     fn failed(&mut self) -> Element {
-        let back = btn_primary("Back to review");
-        if back.clicked() {
-            self.back();
-        }
-        page(
-            "The installation failed",
-            "The log shows what happened. You can change your choices and try again.",
-        )
-        .child(callout("Error", &self.install.error, Tone::Danger))
-        .child(self.log(LOG))
-        .child(row().child(back))
+        page()
+            .child(callout("Error", &self.install.error, Tone::Danger))
+            .child(self.log(LOG))
     }
 }
 
-/// A page's title and what it asks, with room for its controls below.
-fn page(title: &str, about: &str) -> Element {
-    card()
-        .gap(16.0)
-        .child(card_header(title, ""))
-        .child(muted(about).text_size(14.0).line_height(1.5))
+/// The right side of a page, with room for its controls.
+fn page() -> Element {
+    column().gap(14.0)
 }
 
 /// One entry of a list to choose from.
@@ -601,7 +704,7 @@ fn choice(key: &str, title: &str, detail: &str, selected: bool, enabled: bool) -
     }
     let mut item = row()
         .id(ElementId::new(key))
-        .padding_xy(14.0, 10.0)
+        .padding_xy(14.0, 8.0)
         .gap(10.0)
         .align(Align::Center)
         .rounded(theme.style.radius)
@@ -627,13 +730,12 @@ fn theme_tile(look: Appearance, selected: bool) -> Element {
     let theme = look.theme();
     let colors = theme.colors();
     let accent = current_theme().palette.accent;
-    let dot = |color| div().size(16.0, 16.0).rounded(8.0).background(color);
+    let dot = |color| div().size(14.0, 14.0).rounded(7.0).background(color);
     let name = look.preset.name();
     let item = column()
         .id(ElementId::new(name))
-        .grow(1.0)
-        .width(0.0)
-        .padding(10.0)
+        .width(TILE)
+        .padding(8.0)
         .gap(8.0)
         .rounded(theme.style.radius.min(16.0))
         .background(colors.canvas)
@@ -659,8 +761,8 @@ fn swatch(look: Appearance, selected: bool) -> Element {
     let text = current_theme().palette.text;
     let item = div()
         .id(ElementId::new(look.seed.name()))
-        .size(32.0, 32.0)
-        .rounded(16.0)
+        .size(26.0, 26.0)
+        .rounded(13.0)
         .background(look.theme().colors().accent)
         .focusable()
         .focus_visual(Visual::default().with_border(text));

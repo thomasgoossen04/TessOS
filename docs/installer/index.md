@@ -4,10 +4,11 @@
 
 ## The wizard
 
-The live system boots into a graphical session with the wizard over the whole screen. Its pages are
+The live system boots into a graphical session with the wizard over the whole screen. Like the setup
+of Windows it shows one panel in the middle: the question on the left, the choices on the right, Back
+and Next below and the part of the setup above. Its pages are
 welcome, appearance, keyboard, language and time zone, network, disk and encryption, account, graphics drivers,
-AI assistant and a review. Back keeps every choice, and the pages in the side bar that are already
-passed can be clicked. Erasing the disk is confirmed in a dialog that names its model, size and path.
+AI assistant and a review. Back keeps every choice. Erasing the disk is confirmed in a dialog that names its model, size and path.
 Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
 review with the choices kept.
 

@@ -120,11 +120,37 @@ fn every_theme_draws_every_page_and_reaches_the_config() {
     let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
     for preset in ThemePreset::ALL {
         w.appearance.preset = preset;
-        for (page, _) in STEPS {
+        for page in STEPS {
             w.page = page;
             assert!(!frame(&mut ui, &mut w).commands.is_empty(), "{page:?}");
         }
         assert_eq!(w.config().appearance.preset, preset);
+    }
+}
+
+#[test]
+fn the_panel_fits_the_window_and_long_choices_do_not_scroll() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    for preset in ThemePreset::ALL {
+        w.appearance.preset = preset;
+        for page in STEPS {
+            w.page = page;
+            frame(&mut ui, &mut w);
+            frame(&mut ui, &mut w);
+            let rect = |id: &str| ui.rect_of(id).expect("drawn");
+            let (root, footer) = (rect("root"), rect("footer"));
+            assert!(
+                footer.y + footer.height <= root.height && footer.x + footer.width <= root.width,
+                "{preset:?} {page:?} {footer:?} in {root:?}"
+            );
+            if matches!(page, Page::Appearance | Page::Keyboard | Page::Region) {
+                let (view, content) = (rect("page"), rect("content"));
+                assert!(
+                    content.height <= view.height && content.width <= view.width,
+                    "{preset:?} {content:?} in {view:?}"
+                );
+            }
+        }
     }
 }
 
