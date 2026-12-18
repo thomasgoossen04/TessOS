@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### archiso on the development host
-Building the ISO needs archiso. The host already has QEMU, KVM and OVMF.
-- **Done when:** the human has installed `archiso` (`! sudo pacman -S archiso`). This is a host change
-  for the human, not an agent.
-
 ### An ISO that boots in the VM
 Everything after this builds on a live ISO that boots.
 - An archiso profile in `iso/`, based on `releng`, trimmed to what TessOS needs, branded TessOS
