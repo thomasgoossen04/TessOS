@@ -129,7 +129,12 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     plan.stage("Partitioning and encrypting the disk", 2);
     disk(&mut plan, config, ids);
     plan.stage("Downloading and installing packages", 8);
-    let drivers: Vec<&str> = config.gpus.iter().map(|gpu| gpu.package()).collect();
+    let drivers: Vec<&str> = config
+        .gpus
+        .iter()
+        .flat_map(|gpu| gpu.packages())
+        .copied()
+        .collect();
     plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, &drivers].concat());
     plan.stage("Setting up the system", 75);
     repository(&mut plan);

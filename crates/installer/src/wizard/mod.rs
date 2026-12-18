@@ -452,7 +452,11 @@ impl Wizard {
 
 impl View for Wizard {
     fn render(&mut self, cx: &mut Cx) -> Element {
-        apply_theme(cx, self.appearance.theme());
+        // Setting a theme asks for another frame, so it is only set when it differs.
+        let theme = self.appearance.theme();
+        if cx.theme() != theme.to_ui_theme() {
+            apply_theme(cx, theme);
+        }
         self.poll();
         self.apply_keyboard();
         if self.network_job.is_some() || self.install.events.is_some() {

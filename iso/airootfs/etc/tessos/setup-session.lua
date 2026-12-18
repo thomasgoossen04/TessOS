@@ -9,6 +9,7 @@ hl.config({
 
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("tess-installer --gui"))
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit())
+-- A wizard that fails ends the session, so that the console shows why.
 hl.on("hyprland.start", function()
-    hl.exec_cmd("tess-installer --gui")
+    hl.exec_cmd("tess-installer --gui >/tmp/tess-setup.log 2>&1 || hyprctl dispatch 'hl.dsp.exit()'")
 end)

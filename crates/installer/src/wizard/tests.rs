@@ -250,3 +250,15 @@ fn a_page_sits_in_the_middle_of_its_room() {
         "{above} {below}"
     );
 }
+
+#[test]
+fn an_untouched_page_stops_drawing() {
+    for page in [Page::Welcome, Page::Appearance, Page::Account] {
+        let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+        w.page = page;
+        for _ in 0..120 {
+            frame(&mut ui, &mut w);
+        }
+        assert!(!ui.needs_frame(), "{page:?}");
+    }
+}

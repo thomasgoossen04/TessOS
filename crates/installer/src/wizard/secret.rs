@@ -41,13 +41,19 @@ impl Secret {
         let field = &mut self.field;
         with_cx(|cx| {
             let theme = cx.theme();
+            let focused = cx.focused() == field.id();
+            // An input takes the colors of its cursor and selection, which only a focused one
+            // draws, from the theme.
             let mut blank = theme;
             blank.text = Color::TRANSPARENT;
             blank.selection = Color::TRANSPARENT;
-            // The input takes the colors of its cursor and selection from the theme.
-            cx.set_theme(blank);
+            if focused {
+                cx.set_theme(blank);
+            }
             let input = text_field(field).text_color(Color::TRANSPARENT);
-            cx.set_theme(theme);
+            if focused {
+                cx.set_theme(theme);
+            }
 
             let count = |to: usize| field.text.get(..to).map_or(0, |s| s.chars().count());
             let at = |to: usize| count(to) as f32 * STEP;
@@ -58,7 +64,6 @@ impl Secret {
             let mut drawn = div()
                 .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .clip();
-            let focused = cx.focused() == field.id();
             let selected = field.selection();
             if focused && !selected.is_empty() {
                 let (from, to) = (at(selected.start), at(selected.end));

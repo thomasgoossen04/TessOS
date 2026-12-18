@@ -97,12 +97,13 @@ impl Gpu {
         }
     }
 
-    pub(crate) fn package(self) -> &'static str {
+    pub(crate) fn packages(self) -> &'static [&'static str] {
         match self {
-            Gpu::Amd => "vulkan-radeon",
-            Gpu::Intel => "vulkan-intel",
-            Gpu::Nvidia => "vulkan-nouveau",
-            Gpu::Virtio => "vulkan-virtio",
+            Gpu::Amd => &["vulkan-radeon"],
+            Gpu::Intel => &["vulkan-intel"],
+            Gpu::Nvidia => &["vulkan-nouveau"],
+            // Without Vulkan on the host, a virtual machine renders in software.
+            Gpu::Virtio => &["vulkan-virtio", "vulkan-swrast"],
         }
     }
 

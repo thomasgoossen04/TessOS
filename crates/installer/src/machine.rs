@@ -256,7 +256,7 @@ pub(crate) fn gpus() -> Vec<Gpu> {
         .filter_map(|card| std::fs::read_to_string(card.path().join("device/vendor")).ok())
         .filter_map(|id| Gpu::from_vendor(&id))
         .collect();
-    found.sort_by_key(|gpu| gpu.package());
+    found.sort_by_key(|gpu| gpu.name());
     found.dedup();
     found
 }

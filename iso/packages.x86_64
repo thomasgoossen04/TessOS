@@ -24,5 +24,6 @@ vulkan-icd-loader
 vulkan-intel
 vulkan-nouveau
 vulkan-radeon
+vulkan-swrast
 vulkan-virtio
 wireless-regdb
