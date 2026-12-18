@@ -279,8 +279,9 @@ fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
         plan.run(&["mkdir", "-p", &to]);
         plan.run(&["cp", "-a", &format!("{dir}/."), &to]);
     }
+    plan.run(&["mkdir", "-p", "/mnt/etc/tessos"]);
+    plan.write("/etc/tessos/theme.conf", config.appearance.file());
     if let Some(ai) = &config.ai {
-        plan.run(&["mkdir", "-p", "/mnt/etc/tessos"]);
         plan.write("/etc/tessos/ai.conf", ai.file());
     }
     plan.chroot(&[&["systemctl", "enable"], SERVICES].concat());
@@ -476,6 +477,10 @@ mod tests {
         };
         assert!(wrote("hyprland.lua", "kb_layout = \"de\""));
         assert!(wrote("ai.conf", "provider=local"));
+        assert!(wrote(
+            "theme.conf",
+            "theme=Office\nmode=dark\nseed=Original\n"
+        ));
     }
 
     #[test]

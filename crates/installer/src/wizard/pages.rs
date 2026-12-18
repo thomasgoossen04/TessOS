@@ -1,17 +1,17 @@
 //! What each page of the wizard looks like.
 
 use g1::ui::{
-    Align, Color, Cx, Element, ElementId, Justify, TextField, Visual, column, label, row, scroll_y,
-    spacer,
+    Align, Color, Cx, Element, ElementId, Justify, TextField, Visual, column, div, label, row,
+    scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Tone, alert_dialog, app_shell, btn_danger, btn_outline, btn_primary, btn_secondary,
-    callout, card, checkbox, current_theme, field, heading, icon_styled, kv_text, muted,
-    progress_bar, search_input, sidebar_item, text_field,
+    LucideIcon, Mode, Seed, ThemePreset, Tone, alert_dialog, app_shell, btn_danger, btn_outline,
+    btn_primary, btn_secondary, callout, card, checkbox, current_theme, field, heading,
+    icon_styled, kv_text, muted, progress_bar, search_input, sidebar_item, text_field,
 };
 
 use super::{AI_CHOICES, AI_ENDPOINT, BACK, BRAND, LOCALES, LOG, Page, STEPS, Wizard};
-use crate::config::{Gpu, KEYBOARDS};
+use crate::config::{Appearance, Gpu, KEYBOARDS};
 use crate::machine::Security;
 
 /// Width of a page's content.
@@ -21,6 +21,7 @@ impl Wizard {
     pub(super) fn draw(&mut self, cx: &mut Cx) -> Element {
         let body = match self.page {
             Page::Welcome => self.welcome(),
+            Page::Appearance => self.appearance_page(),
             Page::Keyboard => self.keyboard_page(),
             Page::Region => self.region(),
             Page::Network => self.network_page(),
@@ -152,6 +153,51 @@ impl Wizard {
             "A few questions, then TessOS installs itself. Nothing is written to the disk until \
              you have reviewed your choices.",
         )
+    }
+
+    fn appearance_page(&mut self) -> Element {
+        let chosen = self.appearance;
+        let mut modes = row().gap(8.0);
+        for (mode, name) in [(Mode::Light, "Light"), (Mode::Dark, "Dark")] {
+            let item = choice(name, name, "", mode == chosen.mode, true).grow(1.0);
+            if item.clicked() {
+                self.appearance.mode = mode;
+            }
+            modes = modes.child(item);
+        }
+        let mut themes = column().gap(8.0);
+        for presets in ThemePreset::ALL.chunks(3) {
+            let mut line = row().gap(8.0);
+            for &preset in presets {
+                let item = theme_tile(Appearance { preset, ..chosen }, preset == chosen.preset);
+                if item.clicked() {
+                    self.appearance.preset = preset;
+                }
+                line = line.child(item);
+            }
+            themes = themes.child(line);
+        }
+        let mut seeds = column().gap(8.0);
+        for line in Seed::ALL.chunks(9) {
+            let mut swatches = row().gap(8.0);
+            for &seed in line {
+                let item = swatch(Appearance { seed, ..chosen }, seed == chosen.seed);
+                if item.clicked() {
+                    self.appearance.seed = seed;
+                }
+                swatches = swatches.child(item);
+            }
+            seeds = seeds.child(swatches);
+        }
+        page(
+            "Appearance",
+            "The look of your desktop. You can change it at any time.",
+        )
+        .child(modes)
+        .child(label("Theme").medium())
+        .child(themes)
+        .child(label(format!("Accent color: {}", chosen.seed.name())).medium())
+        .child(seeds)
     }
 
     fn keyboard_page(&mut self) -> Element {
@@ -423,9 +469,21 @@ impl Wizard {
             AI_ENDPOINT => format!("{ai}: {}", self.endpoint.text),
             _ => ai.into(),
         };
+        let look = self.appearance;
+        let look = format!(
+            "{}, {}, {} accent",
+            look.preset.name(),
+            if look.mode == Mode::Dark {
+                "dark"
+            } else {
+                "light"
+            },
+            look.seed.name().to_lowercase()
+        );
         let summary = card()
             .padding(18.0)
             .gap(10.0)
+            .child(kv_text("Appearance", &look))
             .child(kv_text("Keyboard", self.keyboard().name))
             .child(kv_text("Language", &config.locale))
             .child(kv_text("Time zone", &config.timezone))
@@ -548,6 +606,55 @@ fn choice(key: &str, title: &str, detail: &str, selected: bool, enabled: bool) -
         item.focusable().hover(Visual::background(p.field))
     } else {
         item.opacity(0.45).disabled(true)
+    }
+}
+
+/// A theme to choose, drawn in its own colors.
+fn theme_tile(look: Appearance, selected: bool) -> Element {
+    let theme = look.theme();
+    let colors = theme.colors();
+    let accent = current_theme().palette.accent;
+    let dot = |color| div().size(16.0, 16.0).rounded(8.0).background(color);
+    let name = look.preset.name();
+    let item = column()
+        .id(ElementId::new(name))
+        .grow(1.0)
+        .width(0.0)
+        .padding(10.0)
+        .gap(8.0)
+        .rounded(theme.style.radius.min(16.0))
+        .background(colors.canvas)
+        .focusable()
+        .focus_visual(Visual::default().with_border(accent))
+        .child(label(name).medium().text_color(colors.text))
+        .child(
+            row()
+                .gap(6.0)
+                .child(dot(colors.surface))
+                .child(dot(colors.accent))
+                .child(dot(colors.muted)),
+        );
+    if selected {
+        item.border(3.0, accent)
+    } else {
+        item.border(1.0, colors.border)
+    }
+}
+
+/// An accent color to choose.
+fn swatch(look: Appearance, selected: bool) -> Element {
+    let text = current_theme().palette.text;
+    let item = div()
+        .id(ElementId::new(look.seed.name()))
+        .size(32.0, 32.0)
+        .rounded(16.0)
+        .background(look.theme().colors().accent)
+        .focusable()
+        .focus_visual(Visual::default().with_border(text));
+    if selected {
+        item.border(3.0, text)
+    } else {
+        item.border(1.0, Color::TRANSPARENT)
     }
 }
 

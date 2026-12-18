@@ -11,13 +11,12 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use g1::ui::{
-    Action, AppOptions, Color, Cx, Element, TextField, Theme, View, WindowOptions,
-    run as run_window,
+    Action, AppOptions, Cx, Element, TextField, Theme, View, WindowOptions, run as run_window,
 };
-use g1::uic::{Mode, Seed, ThemePreset, UicTheme, apply_theme};
+use g1::uic::apply_theme;
 
 use crate::config::{
-    Ai, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
+    Ai, Appearance, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
 };
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
@@ -63,6 +62,7 @@ const AI_ENDPOINT: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Welcome,
+    Appearance,
     Keyboard,
     Region,
     Network,
@@ -77,8 +77,9 @@ pub(crate) enum Page {
 }
 
 /// The pages the owner walks through, with their names.
-const STEPS: [(Page, &str); 9] = [
+const STEPS: [(Page, &str); 10] = [
     (Page::Welcome, "Welcome"),
+    (Page::Appearance, "Appearance"),
     (Page::Keyboard, "Keyboard"),
     (Page::Region, "Language & region"),
     (Page::Network, "Network"),
@@ -107,6 +108,7 @@ struct Install {
 pub(crate) struct Wizard {
     machine: Machine,
     page: Page,
+    appearance: Appearance,
     keyboard: usize,
     /// What `set_keyboard` was last given.
     applied: Option<usize>,
@@ -161,6 +163,7 @@ impl Wizard {
         let detected = machine.gpus();
         Wizard {
             page: Page::Welcome,
+            appearance: Appearance::default(),
             keyboard: 0,
             applied: None,
             keyboard_error: String::new(),
@@ -340,6 +343,7 @@ impl Wizard {
             locale: LOCALES.get(self.locale).unwrap_or(&LOCALES[0]).1.into(),
             keymap: self.keyboard().keymap.into(),
             gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
+            appearance: self.appearance,
             ai: self.chosen_ai(),
             kernel_params: String::new(),
             passphrase: self.passphrase.text.clone(),
@@ -445,8 +449,7 @@ impl Wizard {
 
 impl View for Wizard {
     fn render(&mut self, cx: &mut Cx) -> Element {
-        let brand = Seed::Custom(Color::hex(BRAND));
-        apply_theme(cx, UicTheme::preset(ThemePreset::Office, Mode::Dark, brand));
+        apply_theme(cx, self.appearance.theme());
         self.poll();
         self.apply_keyboard();
         if self.network_job.is_some() || self.install.events.is_some() {

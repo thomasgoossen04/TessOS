@@ -5,13 +5,15 @@
 ## The wizard
 
 The live system boots into a graphical session with the wizard over the whole screen. Its pages are
-welcome, keyboard, language and time zone, network, disk and encryption, account, graphics drivers,
+welcome, appearance, keyboard, language and time zone, network, disk and encryption, account, graphics drivers,
 AI assistant and a review. Back keeps every choice, and the pages in the side bar that are already
 passed can be clicked. Erasing the disk is confirmed in a dialog that names its model, size and path.
 Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
 review with the choices kept.
 
 - Everything works with the mouse or with Tab, Enter and Space; `Alt+Left` goes back.
+- Appearance offers the 18 themes, light or dark, and the seed colors. The wizard takes on the choice
+  at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`).
 - The chosen keyboard layout applies at once, in the wizard and on the installed system. On the disk
   page the layout is US, because GRUB reads the passphrase with it.
 - The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.

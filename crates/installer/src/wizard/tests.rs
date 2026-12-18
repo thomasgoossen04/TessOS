@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use g1::ui::{DrawCommand, DrawList, Size, Theme, Ui};
+use g1::uic::ThemePreset;
 
 use super::*;
 
@@ -32,7 +33,12 @@ fn wait(ui: &mut Ui, wizard: &mut Wizard, done: impl Fn(&Wizard) -> bool) {
 
 /// Walks from the welcome page to the review, choosing what each page needs.
 fn fill_in(ui: &mut Ui, w: &mut Wizard) {
-    for expected in [Page::Keyboard, Page::Region, Page::Network] {
+    for expected in [
+        Page::Appearance,
+        Page::Keyboard,
+        Page::Region,
+        Page::Network,
+    ] {
         w.next();
         assert_eq!(w.page, expected);
         frame(ui, w);
@@ -107,6 +113,19 @@ fn the_passphrase_page_types_in_the_us_layout() {
     assert_eq!(w.typing_keyboard(), 0);
     w.page = Page::Account;
     assert_eq!(w.typing_keyboard(), 11);
+}
+
+#[test]
+fn every_theme_draws_every_page_and_reaches_the_config() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    for preset in ThemePreset::ALL {
+        w.appearance.preset = preset;
+        for (page, _) in STEPS {
+            w.page = page;
+            assert!(!frame(&mut ui, &mut w).commands.is_empty(), "{page:?}");
+        }
+        assert_eq!(w.config().appearance.preset, preset);
+    }
 }
 
 #[test]

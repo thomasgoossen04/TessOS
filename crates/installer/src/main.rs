@@ -90,6 +90,7 @@ fn command_line(cli: Cli) -> Result<(), String> {
         timezone: cli.timezone,
         locale: cli.locale,
         keymap: cli.keymap,
+        appearance: Default::default(),
         gpus: machine::gpus(),
         ai: None,
         kernel_params: cli.kernel_params.unwrap_or_default(),

@@ -38,7 +38,7 @@ enough. Audience: the owner first, shareable later.
    decision in plain language, with suggested defaults and Back and Continue controls that work
    with a keyboard or mouse. Going back preserves earlier choices.
 
-   The wizard covers keyboard, locale, network, disk encryption (LUKS), the user account, GPU drivers
+   The wizard covers appearance, keyboard, locale, network, disk encryption (LUKS), the user account, GPU drivers
    and AI provider selection and authentication, including a model download for local AI. It can be
    run simulated on any desktop, so its interface is worked on without a VM.
    Before writing to disk, it shows the selected drive's model and capacity, explains what
