@@ -5,9 +5,10 @@ use g1::ui::{
     scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, ThemePreset, Tone, alert_dialog, app_shell, btn_danger, btn_outline,
-    btn_primary, btn_secondary, callout, card, checkbox, current_theme, field, heading,
-    icon_styled, kv_text, muted, progress_bar, search_input, sidebar_item, text_field,
+    LucideIcon, Material, Mode, Seed, ThemePreset, Tone, alert_dialog, app_shell, btn_danger,
+    btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox, current_theme,
+    field, heading, icon_styled, kv_text, muted, progress_bar, search_input, sidebar_item,
+    text_field,
 };
 
 use super::{AI_CHOICES, AI_ENDPOINT, BACK, BRAND, LOCALES, LOG, Page, STEPS, Wizard};
@@ -51,11 +52,14 @@ impl Wizard {
     fn sidebar(&mut self) -> Element {
         let at = self.step().unwrap_or(STEPS.len());
         let done = matches!(self.page, Page::Installing | Page::Done | Page::Failed);
+        let theme = current_theme();
         let mut list = column()
             .width(220.0)
             .full_height()
             .padding(14.0)
             .gap(4.0)
+            .background(theme.surface_fill())
+            .backdrop_blur(theme.surface_blur())
             .child(
                 row()
                     .padding_xy(10.0, 12.0)
@@ -93,7 +97,13 @@ impl Wizard {
     /// Back and Continue, on the pages that have them.
     fn bar(&mut self) -> Option<Element> {
         self.step()?;
-        let mut bar = row().padding(16.0).gap(10.0).align(Align::Center);
+        let theme = current_theme();
+        let mut bar = row()
+            .padding(16.0)
+            .gap(10.0)
+            .align(Align::Center)
+            .background(theme.surface_fill())
+            .backdrop_blur(theme.surface_blur());
         if self.page != Page::Welcome {
             let back = btn_outline("Back");
             if back.clicked() {
@@ -194,9 +204,9 @@ impl Wizard {
             "The look of your desktop. You can change it at any time.",
         )
         .child(modes)
-        .child(label("Theme").medium())
+        .child(heading("Theme", 3))
         .child(themes)
-        .child(label(format!("Accent color: {}", chosen.seed.name())).medium())
+        .child(heading(&format!("Accent color: {}", chosen.seed.name()), 3))
         .child(seeds)
     }
 
@@ -240,9 +250,9 @@ impl Wizard {
             "Language & region",
             "How dates, numbers and messages look, and your clock.",
         )
-        .child(label("Language and formats").medium())
+        .child(heading("Language and formats", 3))
         .child(scroll_y("locales").height(220.0).child(locales))
-        .child(label(format!("Time zone: {}", self.timezone)).medium())
+        .child(heading(&format!("Time zone: {}", self.timezone), 3))
         .child(search)
         .child(scroll_y("zones").height(220.0).child(zones))
     }
@@ -574,9 +584,9 @@ impl Wizard {
 
 /// A page's title and what it asks, with room for its controls below.
 fn page(title: &str, about: &str) -> Element {
-    column()
+    card()
         .gap(16.0)
-        .child(heading(title, 1))
+        .child(card_header(title, ""))
         .child(muted(about).text_size(14.0).line_height(1.5))
 }
 
@@ -596,11 +606,14 @@ fn choice(key: &str, title: &str, detail: &str, selected: bool, enabled: bool) -
         .align(Align::Center)
         .rounded(theme.style.radius)
         .border(if selected { 2.0 } else { 1.0 }, border)
-        .background(p.surface)
+        .background(theme.surface_fill())
         .focus_visual(Visual::default().with_border(p.accent))
         .child(text);
     if selected {
         item = item.child(icon_styled(LucideIcon::Check, 16.0, p.accent, 2.4));
+    }
+    if theme.style.material == Material::Pixel {
+        item = item.stepped(3.0);
     }
     if enabled {
         item.focusable().hover(Visual::background(p.field))

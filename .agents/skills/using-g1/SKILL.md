@@ -25,6 +25,13 @@ Follow g1's style (`vendor/g1/.agents/skills/writing-g1/SKILL.md`): plain data w
 `Default`, no builders or typestate, owned values and handles instead of lifetimes, one small error
 enum per crate, threads/jobs/channels and no async, no `syn`/`quote`/`proc-macro2`.
 
+## Themed interfaces
+
+TessOS apps build their interface inside `g1::uic::ornate(..)`. g1-uic keeps a theme's decorations
+(backgrounds, window buttons, title bars, title and button styling) off unless a call asks for them,
+and without them the themes are mostly recolorings. Put content in `card` with a `card_header`, and
+give panels of your own `surface_fill` and `surface_blur`, so a theme's material reaches them.
+
 ## When g1 is missing something
 
 1. Check `vendor/g1/crates/` and its docs again. It may exist under another name.

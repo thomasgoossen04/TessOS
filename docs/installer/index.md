@@ -12,8 +12,8 @@ Then the wizard shows progress and the log, and offers to restart. After a failu
 review with the choices kept.
 
 - Everything works with the mouse or with Tab, Enter and Space; `Alt+Left` goes back.
-- Appearance offers the 18 themes, light or dark, and the seed colors. The wizard takes on the choice
-  at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`).
+- Appearance offers the 18 themes, light or dark, and the seed colors. The wizard takes on the choice,
+  with the theme's backgrounds and decorations, at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`).
 - The chosen keyboard layout applies at once, in the wizard and on the installed system. On the disk
   page the layout is US, because GRUB reads the passphrase with it.
 - The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.

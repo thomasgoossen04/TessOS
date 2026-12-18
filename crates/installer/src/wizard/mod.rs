@@ -13,7 +13,7 @@ use std::time::Duration;
 use g1::ui::{
     Action, AppOptions, Cx, Element, TextField, Theme, View, WindowOptions, run as run_window,
 };
-use g1::uic::apply_theme;
+use g1::uic::{apply_theme, ornate};
 
 use crate::config::{
     Ai, Appearance, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
@@ -461,7 +461,7 @@ impl View for Wizard {
             cx.request_redraw_after(Duration::from_secs(1));
         }
         let page = self.page;
-        let root = self.draw(cx);
+        let root = ornate(|| self.draw(cx));
         // A click during `draw` may have changed the page or the layout.
         self.apply_keyboard();
         if self.page != page {
