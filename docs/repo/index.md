@@ -4,6 +4,7 @@ How the TessOS repository is laid out and worked in.
 
 - `crates/<app>/`: one crate per TessOS app, `tess-<app>`, all Rust on g1 (`vendor/g1`, a symlink to
   a local goosestack-1 checkout).
+- `assets/logo/`: the TessOS logo as SVG, described in [branding](../branding.md).
 - `xtask/`: `cargo xtask check`, the check every commit passes.
 - `deps.allow`: external crates TessOS adds to its dependency tree.
 - `PLAN.md`: the rolling queue of work.
