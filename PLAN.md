@@ -6,16 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Scripted install, no AI
-The classic installer path, as plain steps that later become `tess-installer`.
-- Partition the VM disk (EFI + LUKS + btrfs with the subvolume layout snapper needs), pacstrap the
-  base, user, boot loader with bootable snapshots, snapper with pacman hooks.
-- A minimal Hyprland session that starts after login.
-- `cargo xtask vm` can boot the installed disk again (each run creates an empty one and tries the
-  ISO first).
-- **Done when:** in the VM, the install finishes, the system reboots into Hyprland, a pacman install
-  makes a snapshot, and that snapshot boots from the boot menu.
-
 ### TessOS package repository
 - PKGBUILDs for TessOS's packages and `cargo xtask repo`, which builds them into a local pacman
   repository the ISO and the installed system use.
@@ -24,12 +14,17 @@ The classic installer path, as plain steps that later become `tess-installer`.
 ### Graphical setup wizard (`tess-installer` v0)
 Give the owner a guided setup experience like macOS Setup Assistant or Windows Setup.
 - Start a minimal graphical session on the live ISO and open the wizard full-screen.
-- Walk through locale, network, disk and encryption, account, drivers and AI provider. Use the
-  scripted install steps to apply the choices after the owner reviews them.
-- **Needs:** g1 wishlist `g1-cli` (or a small temporary version if the human agrees).
+- Walk through locale, network, disk and encryption, account, drivers and AI provider. Apply the
+  choices with `tess-installer`'s install steps after the owner reviews them.
+- GRUB reads the disk passphrase with a US layout: the wizard says so when another is chosen.
 - **Done when:** in the VM, the ISO opens on the welcome screen. The owner can go back and change
   a choice, verify the target disk before confirming erasure, follow progress and restart into
   Hyprland without opening a terminal.
+
+### Roll back to a snapshot
+A snapshot boots read-only under an overlay; the owner needs one command that makes it the system.
+- **Done when:** in the VM, booting an earlier snapshot and running the command keeps that state
+  after a normal restart.
 
 ### `tess-agent` v0
 - One interface over `claude -p`, `agy -p`, Strata and OpenAI-compatible endpoints; TessOS's own
@@ -61,7 +56,8 @@ Give the owner a guided setup experience like macOS Setup Assistant or Windows S
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.
 - NVIDIA, laptops (power, brightness), Secure Boot, TPM unlock of LUKS, hibernation.
 - Automated install tests in QEMU.
-- CI: GitHub can't reach the local g1 checkout, so CI needs g1 reachable from GitHub first.
+- CI on GitHub, checking out g1 from its mirror (<https://github.com/thomasgoossen04/g1>) into
+  `vendor/g1`.
 
 ## Open questions
 

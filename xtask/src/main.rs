@@ -5,7 +5,7 @@
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
 //! - `iso`       build the live ISO into `out/` (needs no root)
-//! - `vm`        boot that ISO in QEMU; further arguments go to QEMU
+//! - `vm`        boot that ISO in QEMU; `--keep` keeps the disk, other arguments go to QEMU
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
@@ -31,7 +31,9 @@ fn main() -> ExitCode {
         ["iso"] => succeeded(iso::build(&root)),
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
-            eprintln!("usage: cargo xtask check | deps | versions | skills | iso | vm [qemu args]");
+            eprintln!(
+                "usage: cargo xtask check | deps | versions | skills | iso | vm [--keep] [qemu args]"
+            );
             false
         }
     };

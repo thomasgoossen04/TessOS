@@ -14,4 +14,5 @@ airootfs_image_type="squashfs"
 airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
 file_permissions=(
   ["/etc/shadow"]="0:0:400"
+  ["/usr/local/bin/tess-installer"]="0:0:755"
 )

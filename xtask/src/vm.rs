@@ -1,6 +1,6 @@
-//! `cargo xtask vm`: boots the newest ISO in `out/` in QEMU with KVM, UEFI and virtio devices, with
-//! an empty disk and fresh firmware variables in `work/vm/`. The guest's serial console is the
-//! terminal.
+//! `cargo xtask vm`: boots QEMU with KVM, UEFI and virtio devices, from the disk in `work/vm/`, or
+//! from the newest ISO in `out/` while that disk holds nothing bootable. The disk and the firmware
+//! variables start empty unless `--keep` is given. The guest's serial console is the terminal.
 
 use std::path::{Path, PathBuf};
 
@@ -8,21 +8,25 @@ const OVMF_CODE: &str = "/usr/share/edk2/x64/OVMF_CODE.4m.fd";
 const OVMF_VARS: &str = "/usr/share/edk2/x64/OVMF_VARS.4m.fd";
 const DISK_SIZE: &str = "40G";
 
-/// Boots the VM; `extra` is appended to the QEMU command line.
-pub(crate) fn boot(root: &Path, extra: &[&str]) -> Result<(), String> {
+/// Boots the VM; `args` other than `--keep` are appended to the QEMU command line.
+pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
+    let keep = args.contains(&"--keep");
+    let extra = args.iter().filter(|arg| **arg != "--keep");
     let iso = newest_iso(&root.join("out"))?;
     let dir = root.join("work").join("vm");
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     let disk = dir.join("disk.qcow2");
     let vars = dir.join("OVMF_VARS.4m.fd");
-    std::fs::copy(OVMF_VARS, &vars).map_err(|e| format!("can't copy {OVMF_VARS}: {e}"))?;
-    let create = ["qemu-img", "create", "-q", "-f", "qcow2"];
-    let mut create: Vec<String> = create.iter().map(|s| s.to_string()).collect();
-    create.extend([disk.display().to_string(), DISK_SIZE.to_string()]);
-    crate::run(&create)?;
+    if !(keep && disk.exists() && vars.exists()) {
+        std::fs::copy(OVMF_VARS, &vars).map_err(|e| format!("can't copy {OVMF_VARS}: {e}"))?;
+        let create = ["qemu-img", "create", "-q", "-f", "qcow2"];
+        let mut create: Vec<String> = create.iter().map(|s| s.to_string()).collect();
+        create.extend([disk.display().to_string(), DISK_SIZE.to_string()]);
+        crate::run(&create)?;
+    }
 
     let mut qemu = qemu(&iso, &disk, &vars);
-    qemu.extend(extra.iter().map(|s| s.to_string()));
+    qemu.extend(extra.map(|s| s.to_string()));
     println!("booting {} (Ctrl-A X quits)", iso.display());
     crate::run(&qemu)
 }
@@ -70,11 +74,11 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "-device".into(),
         "virtio-scsi-pci".into(),
         "-device".into(),
-        "scsi-cd,drive=cd,bootindex=0".into(),
+        "scsi-cd,drive=cd,bootindex=1".into(),
         "-drive".into(),
         format!("if=none,id=disk,format=qcow2,file={}", file(disk)),
         "-device".into(),
-        "virtio-blk-pci,drive=disk,bootindex=1".into(),
+        "virtio-blk-pci,drive=disk,bootindex=0".into(),
         "-device".into(),
         "virtio-vga".into(),
         "-nic".into(),

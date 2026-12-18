@@ -10,6 +10,7 @@ All Rust in TessOS is built on g1 (goosestack-1), at `vendor/g1`.
 - **On the development machine** `vendor/g1` is a symlink to `~/Dev/g1`. The workspace depends on
   the umbrella crate by path: `g1 = { path = "vendor/g1/crates/g1" }` in `[workspace.dependencies]`,
   and each app takes it as `g1 = { workspace = true, features = [...] }`.
+- **Elsewhere** g1 comes from its public mirror, <https://github.com/thomasgoossen04/g1>.
 - **In the ISO and on an installed system** g1's source ships next to TessOS's own, at the same
   relative path, so the apps rebuild there unchanged (see `docs/architecture.md`).
 - **Read g1's docs and skills before using a block:** `vendor/g1/docs/<block>/` and

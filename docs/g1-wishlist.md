@@ -6,10 +6,6 @@ more detail on them. g1 is developed separately; this list is input for that wor
 
 ## P0: needed for the first milestones
 
-### `g1-cli`: command-line arguments
-Argument parsing derived from a struct, with subcommands and generated help. Every TessOS app has a
-command line.
-
 ### `g1-app`: running as a program or service
 XDG and system paths, a settings file (plain struct, atomic write, reload on change), logging to
 stderr and the journal, signal handling, `sd_notify`.

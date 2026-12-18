@@ -21,7 +21,7 @@ enough. Audience: the owner first, shareable later.
 |-------|----------|
 | Base | Arch Linux, rolling. Chosen over NixOS: AI agents know Arch well, editing and rebuilding app source fits it naturally, and the AI CLIs run without workarounds. Rollback comes from snapshots instead of generations. |
 | Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
-| Boot | UEFI only. |
+| Boot | UEFI only. GRUB, because it reads the kernel from the encrypted btrfs root, so each snapshot boots with its own kernel; grub-btrfs lists the snapshots. |
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives everything: Hyprland, the TessOS apps, GTK, Qt, the terminal and the rest of the desktop. |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |

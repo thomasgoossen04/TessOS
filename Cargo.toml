@@ -1,7 +1,9 @@
 [workspace]
 resolver = "3"
 # Every app is listed here by path (see .agents/skills/new-app).
-members = ["xtask"]
+members = ["crates/installer", "xtask"]
+# g1 is its own workspace, reached through a symlink inside this folder.
+exclude = ["vendor"]
 
 # There is no workspace version: every crate has its own (see .agents/skills/versioning).
 [workspace.package]
@@ -13,6 +15,7 @@ publish = false
 # Every dependency of every crate comes from here. External crates need the human's approval and an
 # entry in deps.allow: see .agents/skills/adding-a-dependency.
 [workspace.dependencies]
+g1 = { path = "vendor/g1/crates/g1", features = ["cli"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

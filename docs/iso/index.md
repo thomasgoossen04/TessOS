@@ -10,6 +10,7 @@ trimmed to what installing TessOS needs:
 - UEFI only, booted by systemd-boot.
 - `packages.x86_64`: the base system, firmware, the partitioning, filesystem and encryption tools,
   `pacstrap`, and Wi-Fi through `iwd`.
+- [`tess-installer`](../installer/index.md), built from this repository by `cargo xtask iso`.
 - `airootfs/`: files laid over the live system: the TessOS name (`os-release`, `issue`, `motd`),
   networking through systemd-networkd and resolved, the pacman keyring set up at boot, and a root
   shell without a password on the screen and on the serial console.
@@ -19,12 +20,17 @@ trimmed to what installing TessOS needs:
 
 `cargo xtask iso` writes `out/tessos-<date>-x86_64.iso`, using `work/archiso/` while it runs. It
 needs the `archiso` package and no root: `mkarchiso` runs in a user namespace, which takes a range of
-subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages come from the mirrors in the build machine's `/etc/pacman.d/mirrorlist`.
+subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages the
+system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the build machine's
+`/etc/pacman.d/mirrorlist`.
 
 ## The VM
 
-`cargo xtask vm` boots the newest ISO in `out/` in QEMU with KVM, UEFI (OVMF) and virtio devices.
-Every run starts with an empty 40 GB disk and fresh firmware variables in `work/vm/`.
+`cargo xtask vm` starts QEMU with KVM, UEFI (OVMF) and virtio devices. Every run starts with an empty
+40 GB disk and fresh firmware variables in `work/vm/`, so the machine boots the newest ISO in `out/`.
+The disk comes first in the boot order: once something is installed, a restart boots it.
+`cargo xtask vm --keep` keeps the disk and firmware variables of the last run.
 
-The terminal is the guest's serial console, with a root shell; `Ctrl-A X` quits. Further arguments
-go to QEMU, so `cargo xtask vm -display none` runs without a window.
+The terminal is the guest's serial console, with a root shell on the live system; `Ctrl-A X` quits and
+`Ctrl-A C` switches to QEMU's monitor. Other arguments go to QEMU, so `cargo xtask vm -display none`
+runs without a window. The window has no 3D acceleration, so Hyprland renders in software.

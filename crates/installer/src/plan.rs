@@ -1,0 +1,443 @@
+//! The installation as a list of steps, built without touching the system.
+
+use crate::config::Config;
+
+/// Where the new system is mounted while it is installed.
+pub(crate) const TARGET: &str = "/mnt";
+/// The name of the opened LUKS volume.
+pub(crate) const MAPPING: &str = "root";
+const KEYFILE: &str = "/crypto_keyfile.bin";
+
+/// Every package of an installed system.
+const PACKAGES: &[&str] = &[
+    "amd-ucode",
+    "base",
+    "btrfs-progs",
+    "cryptsetup",
+    "dosfstools",
+    "e2fsprogs",
+    "efibootmgr",
+    "foot",
+    "grub",
+    "grub-btrfs",
+    "hyprland",
+    "inotify-tools",
+    "intel-ucode",
+    "iwd",
+    "less",
+    "linux",
+    "linux-firmware",
+    "mkinitcpio",
+    "nano",
+    "snap-pac",
+    "snapper",
+    "sudo",
+    "ttf-dejavu",
+];
+
+/// Subvolumes of the btrfs volume and where they are mounted. Only `@` is in a root snapshot, so
+/// rolling it back keeps home folders, logs and the package cache.
+const SUBVOLUMES: [(&str, &str); 5] = [
+    ("@", "/"),
+    ("@home", "/home"),
+    ("@snapshots", "/.snapshots"),
+    ("@log", "/var/log"),
+    ("@cache", "/var/cache"),
+];
+
+const SERVICES: &[&str] = &[
+    "grub-btrfsd.service",
+    "iwd.service",
+    "snapper-cleanup.timer",
+    "systemd-networkd.service",
+    "systemd-resolved.service",
+    "systemd-timesyncd.service",
+];
+
+/// The identifiers of the new filesystems, chosen before they are made.
+#[derive(Debug, Clone)]
+pub(crate) struct Ids {
+    pub luks: String,
+    pub btrfs: String,
+    /// Eight hex digits, the volume id of the EFI partition.
+    pub efi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// A command and what it reads from stdin, which may be a secret.
+    Run {
+        argv: Vec<String>,
+        input: Option<String>,
+    },
+    /// A file with these contents, replacing any there.
+    Write { path: String, contents: String },
+    /// A symlink at `path`, replacing any file there.
+    Link { path: String, to: String },
+}
+
+struct Plan(Vec<Step>);
+
+impl Plan {
+    fn run(&mut self, argv: &[&str]) {
+        self.feed(argv, None);
+    }
+
+    fn feed(&mut self, argv: &[&str], input: Option<String>) {
+        let argv = argv.iter().map(|s| s.to_string()).collect();
+        self.0.push(Step::Run { argv, input });
+    }
+
+    fn chroot(&mut self, argv: &[&str]) {
+        self.run(&[&["arch-chroot", TARGET], argv].concat());
+    }
+
+    fn write(&mut self, path: &str, contents: impl Into<String>) {
+        self.0.push(Step::Write {
+            path: format!("{TARGET}{path}"),
+            contents: contents.into(),
+        });
+    }
+
+    fn mount(&mut self, subvolume: &str, at: &str) {
+        let options = format!("subvol={subvolume},compress=zstd,noatime");
+        let device = format!("/dev/mapper/{MAPPING}");
+        let at = format!("{TARGET}{}", at.trim_end_matches('/'));
+        self.run(&["mount", "--mkdir", "-o", &options, &device, &at]);
+    }
+}
+
+/// The steps of installing `config`, which must have passed [`Config::check`].
+pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
+    let mut plan = Plan(Vec::new());
+    // pacstrap needs the live system's keyring, which is set up in the background at boot.
+    plan.run(&["systemctl", "start", "pacman-init.service"]);
+    disk(&mut plan, config, ids);
+    plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES].concat());
+    settings(&mut plan, config, ids);
+    accounts(&mut plan, config);
+    snapshots(&mut plan);
+    boot(&mut plan, config, ids);
+    session(&mut plan);
+    // Outside the chroot, where the live system's resolv.conf is no longer mounted over it.
+    plan.0.push(Step::Link {
+        path: format!("{TARGET}/etc/resolv.conf"),
+        to: "/run/systemd/resolve/stub-resolv.conf".into(),
+    });
+    plan.run(&["umount", "-R", TARGET]);
+    plan.run(&["cryptsetup", "close", MAPPING]);
+    plan.0
+}
+
+/// GPT with an EFI partition and a LUKS2 volume holding btrfs.
+fn disk(plan: &mut Plan, config: &Config, ids: &Ids) {
+    let (disk, efi, luks) = (
+        config.disk.as_str(),
+        config.partition(1),
+        config.partition(2),
+    );
+    let device = format!("/dev/mapper/{MAPPING}");
+    let secret = Some(config.passphrase.clone());
+    plan.run(&["wipefs", "--all", "--force", disk]);
+    plan.run(&["sgdisk", "--zap-all", disk]);
+    plan.run(&[
+        "sgdisk",
+        "--new=1:0:+1G",
+        "--typecode=1:ef00",
+        "--change-name=1:EFI",
+        "--new=2:0:0",
+        "--typecode=2:8309",
+        "--change-name=2:TessOS",
+        disk,
+    ]);
+    plan.run(&["udevadm", "settle"]);
+    plan.run(&["mkfs.fat", "-F", "32", "-n", "EFI", "-i", &ids.efi, &efi]);
+    // GRUB derives the key at boot on one core and many times slower than Linux, so the cost is
+    // fixed at RFC 9106's low-memory recommendation instead of measured on the fast side.
+    plan.feed(
+        &[
+            "cryptsetup",
+            "luksFormat",
+            "--batch-mode",
+            "--type=luks2",
+            "--pbkdf=argon2id",
+            "--pbkdf-memory=65536",
+            "--pbkdf-force-iterations=4",
+            "--pbkdf-parallel=4",
+            "--uuid",
+            &ids.luks,
+            "--key-file=-",
+            &luks,
+        ],
+        secret.clone(),
+    );
+    plan.feed(
+        &["cryptsetup", "open", "--key-file=-", &luks, MAPPING],
+        secret,
+    );
+    plan.run(&[
+        "mkfs.btrfs",
+        "-f",
+        "-L",
+        "tessos",
+        "-U",
+        &ids.btrfs,
+        &device,
+    ]);
+    plan.run(&["mount", &device, TARGET]);
+    for (subvolume, _) in SUBVOLUMES {
+        let path = format!("{TARGET}/{subvolume}");
+        plan.run(&["btrfs", "subvolume", "create", &path]);
+    }
+    plan.run(&["umount", TARGET]);
+    for (subvolume, at) in SUBVOLUMES {
+        plan.mount(subvolume, at);
+    }
+    let esp = format!("{TARGET}/efi");
+    plan.run(&["mount", "--mkdir", "-o", "umask=0077", &efi, &esp]);
+}
+
+fn fstab(ids: &Ids) -> String {
+    let mut fstab = String::new();
+    for (subvolume, at) in SUBVOLUMES {
+        fstab += &format!(
+            "UUID={} {at} btrfs subvol={subvolume},compress=zstd,noatime 0 0\n",
+            ids.btrfs
+        );
+    }
+    let (high, low) = ids.efi.split_at(4);
+    fstab += &format!(
+        "UUID={}-{} /efi vfat umask=0077 0 2\n",
+        high.to_uppercase(),
+        low.to_uppercase()
+    );
+    fstab
+}
+
+/// Name, language, time, and the network set up like the live system's.
+fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
+    plan.write("/etc/fstab", fstab(ids));
+    plan.write("/etc/hostname", format!("{}\n", config.hostname));
+    // The live system's os-release, without the lines that describe the image.
+    plan.run(&[
+        "sed",
+        "-n",
+        "/^IMAGE_/!w /mnt/etc/os-release",
+        "/etc/os-release",
+    ]);
+    let charset = config.locale.split_once('.').map_or("UTF-8", |(_, c)| c);
+    let mut locales = "en_US.UTF-8 UTF-8\n".to_string();
+    if config.locale != "en_US.UTF-8" {
+        locales += &format!("{} {charset}\n", config.locale);
+    }
+    plan.write("/etc/locale.gen", locales);
+    plan.write("/etc/locale.conf", format!("LANG={}\n", config.locale));
+    plan.write("/etc/vconsole.conf", format!("KEYMAP={}\n", config.keymap));
+    plan.0.push(Step::Link {
+        path: format!("{TARGET}/etc/localtime"),
+        to: format!("/usr/share/zoneinfo/{}", config.timezone),
+    });
+    plan.chroot(&["locale-gen"]);
+    for dir in [
+        "/etc/systemd/network",
+        "/etc/systemd/system/systemd-networkd-wait-online.service.d",
+        "/var/lib/iwd",
+    ] {
+        let to = format!("{TARGET}{dir}");
+        plan.run(&["mkdir", "-p", &to]);
+        plan.run(&["cp", "-a", &format!("{dir}/."), &to]);
+    }
+    plan.chroot(&[&["systemctl", "enable"], SERVICES].concat());
+}
+
+/// One user who may use sudo; root cannot log in.
+fn accounts(plan: &mut Plan, config: &Config) {
+    plan.chroot(&[
+        "useradd",
+        "--create-home",
+        "--groups",
+        "wheel",
+        &config.user,
+    ]);
+    plan.feed(
+        &["arch-chroot", TARGET, "chpasswd"],
+        Some(format!("{}:{}\n", config.user, config.password)),
+    );
+    plan.chroot(&["passwd", "--lock", "root"]);
+    plan.write("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n");
+    plan.run(&["chmod", "440", "/mnt/etc/sudoers.d/10-wheel"]);
+}
+
+/// The snapper config of the root subvolume. `create-config` insists on making `/.snapshots`
+/// itself, so its subvolume is swapped for `@snapshots` afterwards.
+fn snapshots(plan: &mut Plan) {
+    let dir = format!("{TARGET}/.snapshots");
+    plan.run(&["umount", &dir]);
+    plan.run(&["rmdir", &dir]);
+    plan.chroot(&["snapper", "--no-dbus", "-c", "root", "create-config", "/"]);
+    plan.chroot(&["btrfs", "subvolume", "delete", "/.snapshots"]);
+    plan.mount("@snapshots", "/.snapshots");
+    plan.run(&["chmod", "750", &dir]);
+    plan.chroot(&[
+        "snapper",
+        "--no-dbus",
+        "-c",
+        "root",
+        "set-config",
+        "TIMELINE_CREATE=no",
+        "NUMBER_LIMIT=20",
+        "NUMBER_LIMIT_IMPORTANT=10",
+    ]);
+}
+
+/// GRUB, which opens the LUKS volume to read the kernel from the root subvolume, so every
+/// snapshot boots with the kernel it was taken with. A keyfile inside the encrypted initramfs
+/// spares the second passphrase prompt.
+fn boot(plan: &mut Plan, config: &Config, ids: &Ids) {
+    let keyfile = format!("{TARGET}{KEYFILE}");
+    let of = format!("of={keyfile}");
+    plan.run(&[
+        "dd",
+        "if=/dev/urandom",
+        &of,
+        "bs=512",
+        "count=4",
+        "status=none",
+    ]);
+    plan.run(&["chmod", "000", &keyfile]);
+    plan.feed(
+        &[
+            "cryptsetup",
+            "luksAddKey",
+            "--key-file=-",
+            "--pbkdf=pbkdf2",
+            "--pbkdf-force-iterations=1000",
+            &config.partition(2),
+            &keyfile,
+        ],
+        Some(config.passphrase.clone()),
+    );
+    plan.write(
+        "/etc/mkinitcpio.conf.d/tessos.conf",
+        format!(
+            "HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont block \
+             encrypt filesystems fsck grub-btrfs-overlayfs)\nFILES=({KEYFILE})\n"
+        ),
+    );
+    plan.chroot(&["mkinitcpio", "-P"]);
+
+    let params = format!(
+        "cryptdevice=UUID={}:{MAPPING} root=/dev/mapper/{MAPPING} {}",
+        ids.luks, config.kernel_params
+    );
+    plan.write(
+        "/etc/default/grub",
+        format!(
+            "GRUB_DEFAULT=0\nGRUB_TIMEOUT=3\nGRUB_DISTRIBUTOR=\"TessOS\"\n\
+             GRUB_ENABLE_CRYPTODISK=y\nGRUB_GFXMODE=auto\nGRUB_DISABLE_RECOVERY=true\n\
+             GRUB_DISABLE_BOOTNEXT=true\n\
+             GRUB_CMDLINE_LINUX=\"{}\"\n",
+            params.trim_end()
+        ),
+    );
+    let grub = [
+        "grub-install",
+        "--target=x86_64-efi",
+        "--efi-directory=/efi",
+    ];
+    plan.chroot(&[&grub[..], &["--bootloader-id=TessOS"]].concat());
+    // The fallback path, for firmware that forgets its boot entries.
+    plan.chroot(&[&grub[..], &["--removable"]].concat());
+    // A snapshot boots read-only under an overlay, which fstab's btrfs options cannot remount.
+    plan.chroot(&[
+        "sed",
+        "-i",
+        "$a GRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS=\"systemd.mask=systemd-remount-fs.service\"",
+        "/etc/default/grub-btrfs/config",
+    ]);
+    plan.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]);
+}
+
+fn session(plan: &mut Plan) {
+    plan.write(
+        "/etc/profile.d/zz-tessos-session.sh",
+        include_str!("../files/session.sh"),
+    );
+    plan.run(&["mkdir", "-p", "/mnt/etc/xdg/hypr"]);
+    plan.write(
+        "/etc/xdg/hypr/hyprland.lua",
+        include_str!("../files/hyprland.lua"),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::example;
+
+    fn ids() -> Ids {
+        Ids {
+            luks: "luks-id".into(),
+            btrfs: "btrfs-id".into(),
+            efi: "0123abcd".into(),
+        }
+    }
+
+    fn argvs(steps: &[Step]) -> Vec<String> {
+        steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Run { argv, .. } => Some(argv.join(" ")),
+                Step::Write { .. } | Step::Link { .. } => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn secrets_are_only_given_on_stdin() {
+        let config = example();
+        for step in steps(&config, &ids()) {
+            let shown = match step {
+                Step::Run { argv, .. } => argv.join(" "),
+                Step::Write { contents, .. } => contents,
+                Step::Link { to, .. } => to,
+            };
+            assert!(!shown.contains(&config.passphrase), "{shown}");
+            assert!(!shown.contains(&config.password), "{shown}");
+        }
+    }
+
+    #[test]
+    fn only_the_chosen_disk_is_wiped() {
+        let mut config = example();
+        config.disk = "/dev/nvme1n1".into();
+        for line in argvs(&steps(&config, &ids())) {
+            for word in line.split(' ') {
+                assert!(!word.starts_with("/dev/nvme") || word.starts_with("/dev/nvme1n1"));
+                assert!(!word.starts_with("/dev/sd") && !word.starts_with("/dev/vd"));
+            }
+        }
+    }
+
+    #[test]
+    fn fstab_names_every_mount() {
+        let fstab = fstab(&ids());
+        assert!(fstab.contains("UUID=btrfs-id /.snapshots btrfs subvol=@snapshots,"));
+        assert!(fstab.ends_with("UUID=0123-ABCD /efi vfat umask=0077 0 2\n"));
+    }
+
+    #[test]
+    fn keyfile_and_cryptodisk_go_together() {
+        let steps = steps(&example(), &ids());
+        let written: String = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Write { contents, .. } => Some(contents.as_str()),
+                Step::Run { .. } | Step::Link { .. } => None,
+            })
+            .collect();
+        assert!(written.contains("FILES=(/crypto_keyfile.bin)"));
+        assert!(written.contains("GRUB_ENABLE_CRYPTODISK=y"));
+        assert!(written.contains("cryptdevice=UUID=luks-id:root root=/dev/mapper/root\""));
+    }
+}
