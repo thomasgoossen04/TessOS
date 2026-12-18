@@ -50,6 +50,8 @@ struct Cli {
     keymap: String,
     /// Extra kernel parameters for the installed system.
     kernel_params: Option<String>,
+    /// Use the disk passphrase as the user's password and log the user in at startup.
+    one_password: bool,
     /// Erase the disk without asking.
     yes: bool,
 }
@@ -95,6 +97,7 @@ fn command_line(cli: Cli) -> Result<(), String> {
         appearance: Default::default(),
         gpus: machine::gpus(),
         ai: None,
+        autologin: cli.one_password,
         kernel_params: cli.kernel_params.unwrap_or_default(),
         passphrase: "-".into(),
         password: "-".into(),
@@ -118,7 +121,11 @@ fn command_line(cli: Cli) -> Result<(), String> {
         "Disk passphrase (typed with a US layout at boot)",
         interactive,
     )?;
-    config.password = secret(&format!("Password of {}", config.user), interactive)?;
+    config.password = if config.autologin {
+        config.passphrase.clone()
+    } else {
+        secret(&format!("Password of {}", config.user), interactive)?
+    };
     config.check()?;
 
     install::install(&config, None)?;

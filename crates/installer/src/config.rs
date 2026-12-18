@@ -153,6 +153,9 @@ pub(crate) struct Config {
     /// Graphics drivers to install.
     pub gpus: Vec<Gpu>,
     pub ai: Option<Ai>,
+    /// The user's password is the disk passphrase, and the first session after a start needs no
+    /// login.
+    pub autologin: bool,
     /// Added to the kernel command line of the installed system.
     pub kernel_params: String,
     pub passphrase: String,
@@ -233,6 +236,7 @@ pub(crate) fn example() -> Config {
         appearance: Appearance::default(),
         gpus: Vec::new(),
         ai: None,
+        autologin: false,
         kernel_params: String::new(),
         passphrase: "disk secret".into(),
         password: "user secret".into(),

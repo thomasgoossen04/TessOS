@@ -315,3 +315,16 @@ fn the_menu_opens_a_terminal_and_closes() {
     frame(&mut ui, &mut w);
     assert!(!w.menu_open);
 }
+
+#[test]
+fn one_password_asks_for_no_other() {
+    let mut w = wizard(false);
+    w.page = Page::Account;
+    w.user.set_text("alex");
+    w.passphrase.set("disk secret");
+    assert!(w.problem().is_some());
+    w.one_password = true;
+    assert_eq!(w.problem(), None);
+    let config = w.config();
+    assert!(config.autologin && config.password == "disk secret");
+}

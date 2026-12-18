@@ -9,17 +9,25 @@ use g1::ui::{
     run as run_window,
 };
 use g1::uic::{
-    Tone, apply_theme, btn_primary, callout, card, card_header, field, ornate, text_field,
+    Tone, apply_theme, btn_primary, callout, card, card_header, field, ornate, select, text_field,
     theme_backdrop,
 };
 use tess_ui::{Appearance, Secret};
 
+use crate::accounts::{self, Session};
 use crate::greetd::log_in;
 
 struct Greeter {
     look: Appearance,
     simulate: bool,
-    user: TextField,
+    users: Vec<String>,
+    user: usize,
+    /// Typed in when the system lists nobody.
+    typed_user: TextField,
+    sessions: Vec<Session>,
+    session: usize,
+    user_open: bool,
+    session_open: bool,
     password: Secret,
     attempt: Option<Receiver<Result<(), String>>>,
     error: String,
@@ -30,7 +38,14 @@ struct Greeter {
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
     tess_ui::avoid_broken_vulkan()?;
     let users = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-    let mut greeter = Greeter::new(Appearance::load(), simulate, first_user(&users));
+    let mut greeter = Greeter::new(
+        Appearance::load(),
+        simulate,
+        accounts::users(&users),
+        accounts::sessions(),
+    );
+    let (user, session) = accounts::last();
+    greeter.choose(&user, &session);
     let options = AppOptions {
         window: WindowOptions {
             title: "TessOS Login".into(),
@@ -43,26 +58,23 @@ pub(crate) fn run(simulate: bool) -> Result<(), String> {
     run_window(&mut greeter, options).map_err(|e| format!("can't show the login screen: {e}"))
 }
 
-/// The first person in a password file: the owner.
-fn first_user(passwd: &str) -> String {
-    passwd
-        .lines()
-        .find_map(|line| {
-            let mut fields = line.split(':');
-            let name = fields.next()?;
-            let id: u32 = fields.nth(1)?.parse().ok()?;
-            let shell = fields.nth(3)?;
-            ((1000..60000).contains(&id) && !shell.ends_with("nologin")).then(|| name.into())
-        })
-        .unwrap_or_default()
-}
-
 impl Greeter {
-    fn new(look: Appearance, simulate: bool, user: String) -> Greeter {
+    fn new(
+        look: Appearance,
+        simulate: bool,
+        users: Vec<String>,
+        sessions: Vec<Session>,
+    ) -> Greeter {
         Greeter {
             look,
             simulate,
-            user: TextField::new(user),
+            users,
+            user: 0,
+            typed_user: TextField::default().with_placeholder("User name"),
+            sessions,
+            session: 0,
+            user_open: false,
+            session_open: false,
             password: Secret::new("Password"),
             attempt: None,
             error: String::new(),
@@ -70,12 +82,28 @@ impl Greeter {
         }
     }
 
+    /// Selects the user and session of an earlier login, where they still exist.
+    fn choose(&mut self, user: &str, session: &str) {
+        self.user = self.users.iter().position(|u| u == user).unwrap_or(0);
+        self.session = self
+            .sessions
+            .iter()
+            .position(|s| s.id == session)
+            // Without a last login, the desktop TessOS installs.
+            .or_else(|| self.sessions.iter().position(|s| s.id == "hyprland"))
+            .unwrap_or(0);
+    }
+
     fn submit(&mut self) {
         if self.attempt.is_some() || self.password.value().is_empty() {
             return;
         }
         let (send, result) = channel();
-        let (user, password) = (self.user.text.clone(), self.password.value().to_string());
+        let user = self.users.get(self.user).unwrap_or(&self.typed_user.text);
+        let (user, password) = (user.clone(), self.password.value().to_string());
+        let Some(session) = self.sessions.get(self.session).cloned() else {
+            return;
+        };
         let simulate = self.simulate;
         std::thread::spawn(move || {
             let logged_in = if simulate {
@@ -86,7 +114,8 @@ impl Greeter {
                 std::env::var_os("GREETD_SOCK")
                     .ok_or_else(|| "greetd did not start this login screen".to_string())
                     .and_then(|path| UnixStream::connect(path).map_err(|e| e.to_string()))
-                    .and_then(|mut socket| log_in(&mut socket, &user, &password))
+                    .and_then(|mut socket| log_in(&mut socket, &user, &password, &session))
+                    .inspect(|()| accounts::remember(&user, &session.id))
             };
             drop(send.send(logged_in));
         });
@@ -112,9 +141,19 @@ impl Greeter {
     }
 
     fn panel(&mut self) -> Element {
-        let user = text_field(&mut self.user);
+        let (user, typed) = if self.users.is_empty() {
+            let user = text_field(&mut self.typed_user);
+            let typed = user.submitted();
+            (user, typed)
+        } else {
+            let names: Vec<&str> = self.users.iter().map(String::as_str).collect();
+            let list = select("user", &names, &mut self.user, &mut self.user_open);
+            (list, false)
+        };
+        let names: Vec<&str> = self.sessions.iter().map(|s| s.name.as_str()).collect();
+        let session = select("session", &names, &mut self.session, &mut self.session_open);
         let password = self.password.input(false);
-        let submitted = user.submitted() || password.submitted();
+        let submitted = typed || password.submitted();
         let busy = self.attempt.is_some();
         let enter = btn_primary(if busy { "Logging in…" } else { "Log in" }).disabled(busy);
         if enter.clicked() || submitted {
@@ -124,8 +163,9 @@ impl Greeter {
             .width(380.0)
             .gap(14.0)
             .child(card_header("TessOS", ""))
-            .child(field("User name", "", user))
-            .child(field("Password", "", password));
+            .child(field("User", "", user))
+            .child(field("Password", "", password))
+            .child(field("Session", "", session));
         if !self.error.is_empty() {
             panel = panel.child(callout("Login failed", &self.error, Tone::Danger));
         }
@@ -183,7 +223,13 @@ mod tests {
                 preset,
                 ..Appearance::default()
             };
-            let mut greeter = Greeter::new(look, true, "alex".into());
+            let session = Session {
+                id: "hyprland".into(),
+                name: "Hyprland".into(),
+                command: "start-hyprland".into(),
+                desktop: "Hyprland".into(),
+            };
+            let mut greeter = Greeter::new(look, true, vec!["alex".into()], vec![session]);
             let mut ui = Ui::new(Theme::dark());
             frames(&mut ui, &mut greeter, 3);
             ui.push_event(InputEvent::Text("wrong".into()));
@@ -204,10 +250,19 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_is_the_first_person_who_can_log_in() {
-        let passwd = "root:x:0:0::/root:/bin/bash\n\
-                      greeter:x:967:967::/:/bin/bash\n\
-                      alex:x:1000:1000::/home/alex:/bin/bash\n";
-        assert_eq!(first_user(passwd), "alex");
+    fn the_last_login_is_selected_and_hyprland_without_one() {
+        let session = |id: &str| Session {
+            id: id.into(),
+            name: id.into(),
+            command: id.into(),
+            desktop: id.into(),
+        };
+        let users = vec!["alex".into(), "sam".into()];
+        let sessions = vec![session("gnome"), session("hyprland")];
+        let mut greeter = Greeter::new(Appearance::default(), true, users, sessions);
+        greeter.choose("", "");
+        assert_eq!((greeter.user, greeter.session), (0, 1));
+        greeter.choose("sam", "gnome");
+        assert_eq!((greeter.user, greeter.session), (1, 0));
     }
 }

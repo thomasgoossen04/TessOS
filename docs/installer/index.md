@@ -19,6 +19,8 @@ review with the choices kept.
 - The chosen keyboard layout applies at once, in the wizard and on the installed system. On the disk
   page the layout is US, because GRUB reads the passphrase with it.
 - The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.
+- On the account page "Use my disk passphrase and sign me in at startup" makes the passphrase the
+  user's password and logs in by itself after a start (`--one-password` on the command line).
 - The AI choice is written to `/etc/tessos/ai.conf`.
 - The three dots at the top right open a menu with "Open terminal"; `SUPER+Return` does the same. The
   terminal (Ghostty) floats over the wizard, moves by its title bar and resizes at its edges, or with

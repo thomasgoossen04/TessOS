@@ -139,6 +139,7 @@ pub(crate) struct Wizard {
     password: Secret,
     password_again: Secret,
     show_secrets: bool,
+    one_password: bool,
     gpus: [bool; 4],
     ai: usize,
     endpoint: TextField,
@@ -199,6 +200,7 @@ impl Wizard {
             password: Secret::new("Password"),
             password_again: Secret::new("Password again"),
             show_secrets: false,
+            one_password: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
             ai: AI_CHOICES.len() - 1,
             endpoint: TextField::default().with_placeholder("http://192.168.1.10:8080/v1"),
@@ -251,6 +253,7 @@ impl Wizard {
             Page::Account if !valid_hostname(&self.hostname.text) => {
                 Some("The computer name is letters, digits and dashes.")
             }
+            Page::Account if self.one_password => None,
             Page::Account => secret(&self.password, &self.password_again),
             Page::Ai if self.ai == AI_ENDPOINT && !valid_endpoint(&self.endpoint.text) => {
                 Some("Enter the server's http or https address.")
@@ -361,7 +364,12 @@ impl Wizard {
             ai: self.chosen_ai(),
             kernel_params: String::new(),
             passphrase: self.passphrase.value().to_string(),
-            password: self.password.value().to_string(),
+            password: if self.one_password {
+                self.passphrase.value().to_string()
+            } else {
+                self.password.value().to_string()
+            },
+            autologin: self.one_password,
         }
     }
 

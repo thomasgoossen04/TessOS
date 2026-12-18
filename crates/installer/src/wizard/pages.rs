@@ -613,16 +613,27 @@ impl Wizard {
     fn account(&mut self) -> Element {
         let user = text_field(&mut self.user);
         let hostname = text_field(&mut self.hostname);
-        let first = self.password.input(self.show_secrets);
-        let again = self.password_again.input(self.show_secrets);
-        let submit = again.submitted();
-        let body = page()
+        let mut body = page()
             .child(field("User name", "Lower case, without spaces", user))
             .child(field(
                 "Computer name",
                 "How it appears on your network",
                 hostname,
             ))
+            .child(checkbox(
+                "Use my disk passphrase and sign me in at startup",
+                &mut self.one_password,
+            ));
+        if self.one_password {
+            return body.child(muted(
+                "You type one password when the computer starts. It is also your password for \
+                 signing in again and for sudo.",
+            ));
+        }
+        let first = self.password.input(self.show_secrets);
+        let again = self.password_again.input(self.show_secrets);
+        let submit = again.submitted();
+        body = body
             .child(field("Password", "", first))
             .child(field("Again", "", again))
             .child(checkbox("Show passwords", &mut self.show_secrets));
@@ -703,6 +714,14 @@ impl Wizard {
             .child(kv_text("Disk", &disk))
             .child(kv_text("Encryption", "LUKS, with your passphrase"))
             .child(kv_text("User", &config.user))
+            .child(kv_text(
+                "Sign in",
+                if config.autologin {
+                    "Automatic at startup, with the disk passphrase"
+                } else {
+                    "With your password"
+                },
+            ))
             .child(kv_text("Computer name", &config.hostname))
             .child(kv_text("Graphics", &drivers))
             .child(kv_text("AI assistant", &ai));

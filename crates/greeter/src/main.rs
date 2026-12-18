@@ -3,6 +3,7 @@
 
 #![allow(clippy::print_stderr)]
 
+mod accounts;
 mod greetd;
 mod view;
 

@@ -9,11 +9,12 @@ What it does and how greetd runs it: `docs/greeter/index.md`.
 
 ## Modules
 
-- `src/view.rs`: the screen, the choice of user and the login thread.
+- `src/view.rs`: the screen and the login thread.
+- `src/accounts.rs`: the users, the Wayland sessions and the last login.
 - `src/greetd.rs`: greetd's protocol, tested against a fake greetd.
 - `src/main.rs`: `--simulate`.
 
-It reads `/etc/tessos/theme.conf` (through `tess-ui`), `/etc/passwd` and `GREETD_SOCK`. The installer
+It reads `/etc/tessos/theme.conf` (through `tess-ui`), `/etc/passwd`, the session folders, `/var/lib/tess-greeter/last` and `GREETD_SOCK`. The installer
 writes `/etc/greetd/config.toml` and `/etc/tessos/greeter.lua`
 (`crates/installer/files/greeter.lua`).
 

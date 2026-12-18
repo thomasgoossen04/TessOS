@@ -367,12 +367,18 @@ fn session(plan: &mut Plan, config: &Config) {
     plan.write("/etc/xdg/hypr/hyprland.lua", desktop);
     let greeter = include_str!("../files/greeter.lua").to_string() + &keyboard;
     plan.write("/etc/tessos/greeter.lua", greeter);
-    plan.write(
-        "/etc/greetd/config.toml",
-        "[terminal]\nvt = 1\n\n[default_session]\n\
+    let mut greetd = "[terminal]\nvt = 1\n\n[default_session]\n\
          command = \"env HOME=/var/lib/tess-greeter start-hyprland -- -c /etc/tessos/greeter.lua\"\n\
-         user = \"greeter\"\n",
-    );
+         user = \"greeter\"\n"
+        .to_string();
+    if config.autologin {
+        // greetd runs this once after a start; after a logout the login screen is back.
+        greetd += &format!(
+            "\n[initial_session]\ncommand = \"start-hyprland\"\nuser = \"{}\"\n",
+            config.user
+        );
+    }
+    plan.write("/etc/greetd/config.toml", greetd);
     // Hyprland wants a home of its own, and greetd's user has none.
     plan.chroot(&[
         "install",
@@ -459,6 +465,19 @@ mod tests {
             "theme.conf",
             "theme=Office\nmode=dark\nseed=Original\n"
         ));
+    }
+
+    #[test]
+    fn only_one_password_logs_in_by_itself() {
+        let logs_in = |autologin| {
+            let mut config = example();
+            config.autologin = autologin;
+            steps(&config, &ids()).iter().any(|step| {
+                matches!(step, Step::Write { contents, .. }
+                    if contents.contains("[initial_session]") && contents.contains("\"tess\""))
+            })
+        };
+        assert!(logs_in(true) && !logs_in(false));
     }
 
     #[test]

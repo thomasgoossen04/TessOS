@@ -26,7 +26,7 @@ fun ask(prompt, bullets) {
     field.SetOpacity(1);
     text = "";
     for (i = 0; i < bullets && i < 30; i++)
-        text += "● ";
+        text += "* ";
     dots.SetImage(Image.Text(text, @text, 1, "DejaVu Sans 12"));
     dots.SetOpacity(1);
 }

@@ -5,8 +5,7 @@ use std::io::{Read, Write};
 
 use g1::app::{DeJson, SerJson};
 
-/// What the user's session runs.
-const SESSION: &str = "start-hyprland";
+use crate::accounts::Session;
 
 #[derive(SerJson)]
 #[nserde(crate = "g1::app::nanoserde")]
@@ -64,11 +63,12 @@ fn exchange<S: Read + Write>(socket: &mut S, request: &str) -> Result<Reply, Str
     Reply::deserialize_json(&reply).map_err(|e| format!("bad answer from the login service: {e}"))
 }
 
-/// Logs `user` in and asks for the session to start once the greeter has exited.
+/// Logs `user` in and asks for `session` to start once the greeter has exited.
 pub(crate) fn log_in<S: Read + Write>(
     socket: &mut S,
     user: &str,
     password: &str,
+    session: &Session,
 ) -> Result<(), String> {
     let create = Create {
         kind: "create_session".into(),
@@ -95,8 +95,8 @@ pub(crate) fn log_in<S: Read + Write>(
     if reply.kind == "success" {
         let start = Start {
             kind: "start_session".into(),
-            cmd: vec![SESSION.into()],
-            env: Vec::new(),
+            cmd: vec![session.command.clone()],
+            env: session.environment(),
         };
         reply = exchange(socket, &start.serialize_json())?;
     }
@@ -167,21 +167,30 @@ mod tests {
         r#"{"type":"auth_message","auth_message_type":"secret","auth_message":"Password:"}"#;
     const OK: &str = r#"{"type":"success"}"#;
 
+    fn sway() -> Session {
+        Session {
+            id: "sway".into(),
+            name: "Sway".into(),
+            command: "sway".into(),
+            desktop: "sway".into(),
+        }
+    }
+
     #[test]
     fn answers_with_the_password_and_starts_the_session() {
         let mut greetd = Fake::new(&[ASK, OK, OK]);
-        assert_eq!(log_in(&mut greetd, "alex", "a\"b"), Ok(()));
+        assert_eq!(log_in(&mut greetd, "alex", "a\"b", &sway()), Ok(()));
         let asked = greetd.asked();
         assert!(asked.contains(r#""username":"alex""#), "{asked}");
         assert!(asked.contains(r#""response":"a\"b""#), "{asked}");
-        assert!(asked.contains(r#""cmd":["start-hyprland"]"#), "{asked}");
+        assert!(asked.contains(r#""cmd":["sway"]"#), "{asked}");
     }
 
     #[test]
     fn a_wrong_password_cancels_the_session() {
         let wrong = r#"{"type":"error","error_type":"auth_error","description":"pam"}"#;
         let mut greetd = Fake::new(&[ASK, wrong, OK]);
-        let refused = log_in(&mut greetd, "alex", "x");
+        let refused = log_in(&mut greetd, "alex", "x", &sway());
         assert_eq!(refused, Err("Wrong user name or password.".into()));
         assert!(greetd.asked().contains("cancel_session"));
     }
