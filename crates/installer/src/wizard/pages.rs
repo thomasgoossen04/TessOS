@@ -719,7 +719,8 @@ impl Wizard {
                 f32::from(self.install.percent) / 100.0,
                 Tone::Accent,
             ))
-            .child(self.log(14))
+            .children(self.install.packages.doing().map(|doing| muted(&doing)))
+            .child(self.log(12))
     }
 
     /// The newest `lines` of the installation log.

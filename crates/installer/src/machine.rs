@@ -205,7 +205,13 @@ impl Sim {
                 }
                 Step::Run { argv, .. } if argv.first().is_some_and(|a| a == "pacstrap") => {
                     say(format!("> {}", argv.join(" ")));
-                    for package in argv.iter().skip(3) {
+                    let packages: Vec<&String> = argv.iter().skip(3).collect();
+                    say(format!("Packages ({}) ...", packages.len()));
+                    for package in &packages {
+                        std::thread::sleep(self.pace);
+                        say(format!(" {package}-1-any downloading..."));
+                    }
+                    for package in &packages {
                         std::thread::sleep(self.pace);
                         say(format!("installing {package}..."));
                     }

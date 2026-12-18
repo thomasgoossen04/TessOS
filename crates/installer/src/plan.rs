@@ -11,6 +11,10 @@ const KEYFILE: &str = "/crypto_keyfile.bin";
 const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
 
+/// The part of the progress bar, in percent, that installing the packages takes.
+pub(crate) const PACKAGES_FROM: u8 = 8;
+pub(crate) const PACKAGES_TO: u8 = 75;
+
 /// Every package of an installed system.
 const PACKAGES: &[&str] = &[
     "amd-ucode",
@@ -128,7 +132,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     plan.run(&["systemctl", "start", "pacman-init.service"]);
     plan.stage("Partitioning and encrypting the disk", 2);
     disk(&mut plan, config, ids);
-    plan.stage("Downloading and installing packages", 8);
+    plan.stage("Downloading and installing packages", PACKAGES_FROM);
     let drivers: Vec<&str> = config
         .gpus
         .iter()
@@ -136,7 +140,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         .copied()
         .collect();
     plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, &drivers].concat());
-    plan.stage("Setting up the system", 75);
+    plan.stage("Setting up the system", PACKAGES_TO);
     repository(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);

@@ -1,6 +1,7 @@
 //! The setup wizard: the owner's choices page by page, then the installation. This file holds the
 //! choices and how the pages follow each other; `pages.rs` draws them.
 
+mod packages;
 mod pages;
 mod secret;
 
@@ -16,6 +17,7 @@ use g1::ui::{
 };
 use g1::uic::{apply_theme, ornate};
 
+use self::packages::Packages;
 use self::secret::Secret;
 use crate::config::{
     Ai, Appearance, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
@@ -102,6 +104,7 @@ struct Install {
     events: Option<Receiver<Progress>>,
     stage: &'static str,
     percent: u8,
+    packages: Packages,
     log: VecDeque<String>,
     error: String,
 }
@@ -417,12 +420,17 @@ impl Wizard {
                 Ok(Progress::Stage { name, percent }) => {
                     self.install.stage = name;
                     self.install.percent = percent;
+                    self.install.packages = Packages::default();
                 }
                 Ok(Progress::Line(line)) => {
                     if self.install.log.len() == LOG {
                         self.install.log.pop_front();
                     }
                     let shown = line.chars().filter(|c| !c.is_control()).collect();
+                    self.install.packages.read(&line);
+                    if let Some(percent) = self.install.packages.percent() {
+                        self.install.percent = percent;
+                    }
                     self.install.log.push_back(shown);
                 }
                 Ok(Progress::Finished(result)) => self.finish(result),

@@ -19,7 +19,7 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   keyboard layout, installing, restarting.
 - `src/main.rs`: command line, confirmation and password prompts.
 - `src/wizard/`: the graphical wizard on g1-uic. `mod.rs` holds the choices, page order, what blocks
-  Next and the background threads; `pages.rs` draws; `tests.rs` drives it without a window.
+  Next and the background threads; `packages.rs` reads pacman's lines for the progress bar; `pages.rs` draws; `tests.rs` drives it without a window.
 - `files/`: files copied into the installed system.
 
 The live system's session that opens the wizard is `iso/airootfs/etc/tessos/setup-session.lua`,
