@@ -6,10 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Boot a snapshot through the new menu
-Snapshot entries open the disk from GRUB and have only been generated, not booted.
-- **Done when:** in the VM, a snapshot entry asks for the passphrase and boots to the login screen.
-
 ### Roll back to a snapshot
 A snapshot boots read-only under an overlay; the owner needs one command that makes it the system.
 - **Done when:** in the VM, booting an earlier snapshot and running the command keeps that state
