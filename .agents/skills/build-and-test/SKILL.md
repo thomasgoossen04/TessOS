@@ -1,0 +1,45 @@
+---
+name: build-and-test
+description: How to build, test and check TessOS - cargo xtask check (fmt, clippy, tests, dependency audit, version and skill checks), testing everything distro-level in a QEMU VM and never on the host, and how visual work is verified. Use before building or testing a change and before every commit.
+---
+
+# Build, test, check
+
+Requires Rust 1.100 or newer (edition 2024; `rust-version` in the workspace `Cargo.toml`). Repo
+tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.cargo/config.toml`).
+
+| Command | What it does |
+|---------|--------------|
+| `cargo xtask check` | The check required before every commit: `cargo fmt --check`, clippy with `-D warnings`, `cargo test` (all `--workspace --all-features`), the dependency audit, the version check and the skill check |
+| `cargo xtask deps` | Only the dependency audit: every external crate is in `deps.allow` or g1's; members take dependencies only as `{ workspace = true }` |
+| `cargo xtask versions` | Only the version check (see `versioning`) |
+| `cargo xtask skills` | Only the skill check: every `tess-<app>` has `.agents/skills/tess-<app>/SKILL.md` and `docs/<app>/index.md` |
+
+Run `cargo fmt --all` to fix formatting. Plain `cargo build` and `cargo test -p tess-<app>` work as
+usual while you iterate. TessOS targets x86_64 Linux only.
+
+## The host is not the test machine
+
+The development host is the owner's daily Arch install. Never install packages on it, change its
+system config, write to its disks or bootloader, or run TessOS's installer or setup on it. Anything
+that touches a system (installing, partitioning, pacman, systemd units, snapshots, Hyprland config)
+runs inside the QEMU VM. Building the ISO needs root through archiso; ask the human to run that step
+(`! <command>`) when it does.
+
+The host has QEMU with KVM and OVMF (UEFI). The VM always boots with UEFI, since TessOS only supports
+UEFI. Build output, ISOs and VM disks go under `out/` and `work/` (ignored by git), never elsewhere
+in the repo.
+
+## Tests
+
+- Unit tests: `#[cfg(test)] mod tests` at the bottom of the file they test.
+- Rust code blocks in doc comments are doc tests and run with `cargo test`.
+- Anything that would change a real system is written so its plan can be tested without applying it
+  (build the list of commands or files, test the list), and is applied for real only in the VM.
+- Tests are deterministic and quick, and leave nothing behind: temporary files go under
+  `std::env::temp_dir()` in a directory unique to the test, and are removed.
+
+## Visual output
+
+Never take screenshots or capture the screen. Verify what you can with tests and the check, finish
+the task, and then ask the human to look: say what to run and what they should see.

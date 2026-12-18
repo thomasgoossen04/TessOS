@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(rtk git push:*)",
+      "Bash(git config core.hooksPath:*)",
+      "Bash(gh pr create:*)"
+    ]
+  }
+}

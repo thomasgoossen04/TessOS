@@ -1,0 +1,71 @@
+# TessOS architecture
+
+The design of TessOS and every decision made about it. Parts that aren't built yet are described as
+designed; `PLAN.md` says what is next.
+
+## What it is
+
+TessOS is the owner's own daily-driver distribution: minimal by default, and highly customizable
+without having to know how. Ricing is made accessible through AI. The installer handles what must
+always work (disks, user, network, drivers); then an AI setup session asks how the owner uses their
+PC and builds exactly that system, with nothing they don't need. After setup the same AI tweaks and
+fixes the system, and it can change and rebuild TessOS's own apps, whose source ships with the
+system.
+
+It is built and tested as an ISO in a VM. The owner moves their main machine to it once it is done
+enough. Audience: the owner first, shareable later.
+
+## Decisions
+
+| Topic | Decision |
+|-------|----------|
+| Base | Arch Linux, rolling. Chosen over NixOS: AI agents know Arch well, editing and rebuilding app source fits it naturally, and the AI CLIs run without workarounds. Rollback comes from snapshots instead of generations. |
+| Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
+| Boot | UEFI only. |
+| Desktop | Hyprland, with floating, tiling and scrolling layouts. |
+| Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives everything: Hyprland, the TessOS apps, GTK, Qt, the terminal and the rest of the desktop. |
+| Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
+| Source on the system | The apps' source, g1's source and their skills ship with the system, so the AI can change an app and rebuild it there. |
+| AI providers | Several, chosen during install: Claude Code (`claude -p`) and Antigravity (`agy -p`) with the owner's subscriptions, a local model through Strata (downloaded and set up during install), or any OpenAI-compatible endpoint with an API key. |
+| Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
+
+## Shape of the system (intended)
+
+### Install in two phases
+
+1. **Installer** (`tess-installer`, prebuilt on the ISO): the classic part, which must work without
+   AI. Disks (btrfs subvolume layout for snapper, LUKS), locale, user, network, GPU drivers, the
+   boot loader, the base packages, and choosing and authenticating an AI provider (including
+   downloading a local model).
+2. **Setup session** (first boot of the installed system): a minimal Hyprland session where the
+   owner talks with the AI. It installs and configures what they ask for, picks the theme and
+   layouts, and writes the system's notes. It runs on the installed disk, so everything it does is
+   snapshotted and survives reboots, and it can be resumed.
+
+### The agent layer
+
+`tess-agent` puts one interface in front of every provider. Claude Code and Antigravity bring their
+own tools; for a plain model endpoint (Strata or OpenAI-compatible) TessOS runs its own tool loop
+(shell, file edits, privileged actions). Privileged actions go through TessOS with the owner's
+confirmation, not through unrestricted sudo. Every session starts with a snapshot.
+
+### The system's notes
+
+The AI keeps a notes folder about the system, on the model of the owner's `system` preset in
+`~/Dev/dotfiles/claude/presets/system`: an `AGENTS.md` describing the system and its working rules,
+and topic folders (customization, software, hardware, troubleshooting). The setup session writes it;
+later sessions read it first and keep it current.
+
+### Packages
+
+TessOS's apps and configs are Arch packages in TessOS's own pacman repository, which the ISO and the
+installed system both use. Each app's package version is its crate version.
+
+### Recovery
+
+- Boot into an earlier snapshot from the boot menu.
+- `tess fix`, the AI from a TTY, for when the graphical session is broken.
+
+## Open questions
+
+See `PLAN.md` → Open questions.

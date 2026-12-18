@@ -1,0 +1,6 @@
+/target
+/out
+/work
+*.qcow2
+*.iso
+*.img

@@ -1,0 +1,23 @@
+---
+name: new-app
+description: How to start a new TessOS app (a crate in crates/) - naming, manifest, workspace wiring, the skill and docs it comes with, and its package. Use when a task needs a new crate.
+---
+
+# Starting a new app
+
+An app is one crate, `crates/<app>/`, named `tess-<app>` (binary `tess-<app>`). Check with the human
+before adding one that `PLAN.md` or `docs/architecture.md` doesn't already name.
+
+1. **Manifest**: `crates/<app>/Cargo.toml` with `name = "tess-<app>"`, `version = "0.1.0"`, a
+   one-line `description`, and `edition`, `rust-version`, `license` and `publish` from the workspace
+   (`.workspace = true`), plus `[lints] workspace = true`. Dependencies only as
+   `{ workspace = true }`.
+2. **Workspace**: add `"crates/<app>"` to `members` in the root `Cargo.toml`. The first app that
+   uses g1 adds `g1 = { path = "vendor/g1/crates/g1" }` to `[workspace.dependencies]`.
+3. **Code**: `src/main.rs` with a `//!` overview; split logic that can be tested without touching a
+   system into modules with unit tests (see `build-and-test`).
+4. **Skill**: `.agents/skills/tess-<app>/SKILL.md` (see `writing-docs`), and a row for it in the
+   skills table of `AGENTS.md` if the general row isn't enough.
+5. **Docs**: `docs/<app>/index.md`, and a line for it in `docs/index.md`.
+6. **Package**: a PKGBUILD for it in the package set, once that exists (see `docs/architecture.md`).
+7. `cargo xtask check` passes, including the skill check. Commit.

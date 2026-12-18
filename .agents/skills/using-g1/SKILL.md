@@ -1,0 +1,34 @@
+---
+name: using-g1
+description: How TessOS uses goosestack-1 (g1) for all Rust code - where it lives, how to depend on it, the house style it brings, and what to do when g1 lacks something. Read before writing Rust here.
+---
+
+# Using g1
+
+All Rust in TessOS is built on g1 (goosestack-1), at `vendor/g1`.
+
+- **On the development machine** `vendor/g1` is a symlink to `~/Dev/g1`. The workspace depends on
+  the umbrella crate by path: `g1 = { path = "vendor/g1/crates/g1" }` in `[workspace.dependencies]`,
+  and each app takes it as `g1 = { workspace = true, features = [...] }`.
+- **In the ISO and on an installed system** g1's source ships next to TessOS's own, at the same
+  relative path, so the apps rebuild there unchanged (see `docs/architecture.md`).
+- **Read g1's docs and skills before using a block:** `vendor/g1/docs/<block>/` and
+  `vendor/g1/.agents/skills/g1-<block>/SKILL.md`. The themes are g1-uic's
+  (`vendor/g1/crates/uic/themes.json`).
+- **Never edit anything under `vendor/g1`.** g1 is developed separately, by the human or another
+  agent.
+
+## Style
+
+Follow g1's style (`vendor/g1/.agents/skills/writing-g1/SKILL.md`): plain data with public fields and
+`Default`, no builders or typestate, owned values and handles instead of lifetimes, one small error
+enum per crate, threads/jobs/channels and no async, no `syn`/`quote`/`proc-macro2`.
+
+## When g1 is missing something
+
+1. Check `vendor/g1/crates/` and its docs again. It may exist under another name.
+2. If it is general-purpose (anyone building apps would want it), add it to `docs/g1-wishlist.md`
+   with what TessOS needs it for. Move the item that needs it to Blocked in `PLAN.md`, or keep going
+   with a small, clearly temporary version inside TessOS if the human agrees.
+3. If it is specific to TessOS, write it in a TessOS crate.
+4. An external crate needs the human's approval first (see `adding-a-dependency`).

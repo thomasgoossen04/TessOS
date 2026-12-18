@@ -1,0 +1,9 @@
+#!/bin/sh
+# Pushing is for the human driving the session, never for a coding agent (see AGENTS.md).
+# Refuse the push when the environment says it comes from an agent.
+# Enabled per clone with: git config core.hooksPath .githooks
+if env | grep -qE '^(AI_AGENT|CLAUDECODE|CLAUDE_CODE_[A-Z_]*|CODEX_[A-Z_]*|ANTIGRAVITY[A-Z_]*|GEMINI_CLI)='; then
+    echo "pre-push: agents may not push in this repo; ask the human to push." >&2
+    exit 1
+fi
+exit 0

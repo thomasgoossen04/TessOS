@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+# Every app is listed here by path (see .agents/skills/new-app).
+members = ["xtask"]
+
+# There is no workspace version: every crate has its own (see .agents/skills/versioning).
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+# Every dependency of every crate comes from here. External crates need the human's approval and an
+# entry in deps.allow: see .agents/skills/adding-a-dependency.
+[workspace.dependencies]
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"

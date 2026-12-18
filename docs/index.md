@@ -1,0 +1,7 @@
+# TessOS docs
+
+How TessOS works and why. Every folder has an `index.md` like this one.
+
+- [architecture.md](architecture.md): the design of TessOS and every decision made about it.
+- [g1-wishlist.md](g1-wishlist.md): the building blocks TessOS needs from goosestack-1.
+- [repo/](repo/index.md): how this repository works: layout, tooling, conventions.

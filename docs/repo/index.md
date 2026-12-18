@@ -1,0 +1,14 @@
+# The repository
+
+How the TessOS repository is laid out and worked in.
+
+- `crates/<app>/`: one crate per TessOS app, `tess-<app>`, all Rust on g1 (`vendor/g1`, a symlink to
+  a local goosestack-1 checkout).
+- `xtask/`: `cargo xtask check`, the check every commit passes.
+- `deps.allow`: external crates TessOS adds to its dependency tree.
+- `PLAN.md`: the rolling queue of work.
+- `AGENTS.md` and `.agents/`: instructions and skills for coding agents. `CLAUDE.md` and `.claude`
+  are symlinks to them.
+- `.githooks/`: a pre-push hook that stops coding agents from pushing. Enable it once per clone with
+  `git config core.hooksPath .githooks`.
+- `out/` and `work/`: build output, ISOs and VM disks; ignored by git.

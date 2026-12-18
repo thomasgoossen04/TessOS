@@ -1,0 +1,5 @@
+# External crates TessOS adds to its dependency tree, beyond those g1 already uses (which are allowed
+# through vendor/g1/deps.allow). One crate per line: `name  # reason`. Group the crates a dependency
+# pulls in under a comment that names it and the date it was approved. `cargo xtask check` fails on
+# any crate not listed here or in g1's list.
+# Adding to this file needs the human's approval: see .agents/skills/adding-a-dependency/SKILL.md.
