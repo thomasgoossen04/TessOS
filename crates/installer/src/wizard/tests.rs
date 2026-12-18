@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use g1::ui::{DrawCommand, DrawList, InputEvent, MouseButton, Point, Size, Theme, Ui};
+use g1::ui::{DrawCommand, DrawList, InputEvent, Key, MouseButton, Point, Size, Theme, Ui};
 use g1::uic::ThemePreset;
 
 use super::*;
@@ -165,8 +165,8 @@ fn glyphs(list: &DrawList) -> Vec<u16> {
         .collect()
 }
 
-/// Clicks the Wi-Fi password field, types, and returns what each following frame shows.
-fn type_password(w: &mut Wizard, text: &str) -> [Vec<u16>; 2] {
+/// Shows the Wi-Fi password field and clicks into it.
+fn click_password(w: &mut Wizard) -> Ui {
     let mut ui = Ui::new(Theme::dark());
     w.page = Page::Network;
     w.scanned = true;
@@ -186,21 +186,52 @@ fn type_password(w: &mut Wizard, text: &str) -> [Vec<u16>; 2] {
         ui.push_event(event);
     }
     frame(&mut ui, w);
-    ui.push_event(InputEvent::Text(text.into()));
-    [glyphs(&frame(&mut ui, w)), glyphs(&frame(&mut ui, w))]
+    frame(&mut ui, w);
+    ui
+}
+
+/// Sends one input and returns where the cursor is drawn afterwards.
+fn send(ui: &mut Ui, w: &mut Wizard, event: InputEvent) -> f32 {
+    ui.push_event(event);
+    frame(ui, w);
+    frame(ui, w);
+    let caret = w.network_password.field().id().child(9);
+    ui.rect_of(caret).expect("a cursor").x
+}
+
+fn key(key: Key) -> InputEvent {
+    InputEvent::KeyDown { key, repeat: false }
 }
 
 #[test]
-fn a_typed_password_shows_as_dots_and_never_as_itself() {
-    let (mut a, mut b) = (wizard(false), wizard(false));
-    let first = type_password(&mut a, "abcdefgh");
-    let second = type_password(&mut b, "stuvwxyz");
-    assert_eq!(a.network_password.value(), "abcdefgh");
-    assert_eq!(first, second, "what is drawn depends on the password");
-    assert!(first[1].len() > first[0].len(), "no dots appeared");
-    b.show_secrets = true;
-    let shown = type_password(&mut b, "");
-    assert_ne!(shown[1], first[1]);
+fn typing_key_by_key_keeps_the_order_and_moves_the_cursor() {
+    let mut w = wizard(false);
+    let mut ui = click_password(&mut w);
+    let at: Vec<f32> = ["a", "é", "c"]
+        .into_iter()
+        .map(|c| send(&mut ui, &mut w, InputEvent::Text(c.into())))
+        .collect();
+    assert_eq!(w.network_password.value(), "aéc");
+    assert!(at[1] - at[0] > 9.0 && at[2] - at[1] > 9.0, "{at:?}");
+    let left = send(&mut ui, &mut w, key(Key::Left));
+    assert!(at[2] - left > 9.0, "{left} {at:?}");
+    send(&mut ui, &mut w, InputEvent::Text("x".into()));
+    send(&mut ui, &mut w, key(Key::Backspace));
+    send(&mut ui, &mut w, key(Key::Backspace));
+    assert_eq!(w.network_password.value(), "ac");
+}
+
+#[test]
+fn a_typed_password_is_never_drawn_as_itself() {
+    let typed = |text: &str, shown: bool| {
+        let mut w = wizard(false);
+        w.show_secrets = shown;
+        let mut ui = click_password(&mut w);
+        ui.push_event(InputEvent::Text(text.into()));
+        [(); 2].map(|()| glyphs(&frame(&mut ui, &mut w)))
+    };
+    assert_eq!(typed("abcdefgh", false), typed("stuvwxyz", false));
+    assert_ne!(typed("abcdefgh", true), typed("stuvwxyz", true));
 }
 
 #[test]
@@ -218,19 +249,4 @@ fn a_page_sits_in_the_middle_of_its_room() {
         above > 10.0 && (above - below).abs() < 2.0,
         "{above} {below}"
     );
-}
-
-#[test]
-fn the_font_has_the_dot() {
-    struct Text(&'static str);
-    impl View for Text {
-        fn render(&mut self, _cx: &mut Cx) -> Element {
-            g1::ui::label(self.0)
-        }
-    }
-    let drawn = |text| {
-        glyphs(Ui::new(Theme::dark()).frame(&mut Text(text), Size::new(100.0, 50.0), 1.0, 0.0))
-    };
-    let missing = drawn("\u{e000}");
-    assert_ne!(drawn("●"), missing);
 }

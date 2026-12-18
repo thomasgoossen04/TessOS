@@ -1,34 +1,31 @@
-//! A password input showing a dot for each character. The text input it wraps edits the dots, so
-//! the cursor and the selection sit where they are seen; what was typed is carried over to the
-//! value.
+//! A password input showing a dot for each character. The text input holds the password and edits
+//! it as any text, drawn in no colour; the dots, the cursor and the selection are drawn over it.
 
-use g1::ui::{Color, Element, TextField, with_cx};
+use g1::ui::{Color, Element, TextField, div, with_cx};
 use g1::uic::text_field;
 
-/// Stands for one hidden character, and is on no keyboard.
-pub(super) const DOT: char = '●';
+/// From one dot to the next, and how wide a dot is.
+const STEP: f32 = 10.0;
+const DOT: f32 = 7.0;
 
 #[derive(Debug)]
 pub(super) struct Secret {
     field: TextField,
-    value: String,
 }
 
 impl Secret {
     pub(super) fn new(placeholder: &str) -> Secret {
         Secret {
             field: TextField::default().with_placeholder(placeholder),
-            value: String::new(),
         }
     }
 
     pub(super) fn value(&self) -> &str {
-        &self.value
+        &self.field.text
     }
 
     pub(super) fn set(&mut self, value: &str) {
-        self.value = value.into();
-        self.field.set_text("");
+        self.field.set_text(value);
     }
 
     #[cfg(test)]
@@ -38,67 +35,61 @@ impl Secret {
 
     /// The input, with the characters themselves when `shown`.
     pub(super) fn input(&mut self, shown: bool) -> Element {
-        let display = if shown {
-            self.value.clone()
-        } else {
-            self.value.chars().map(|_| DOT).collect()
-        };
-        if self.field.text != display {
-            self.field.text.clone_from(&display);
-        }
-        let input = text_field(&mut self.field);
-        if self.field.text == display {
-            return input;
-        }
         if shown {
-            self.value.clone_from(&self.field.text);
-            return input;
+            return text_field(&mut self.field);
         }
-        self.value = unmask(&self.value, &self.field.text, self.field.cursor());
-        // This frame's input still holds what was typed: hide it, and draw the dots next.
-        with_cx(|cx| cx.request_redraw());
-        input.text_color(Color::TRANSPARENT)
-    }
-}
+        let field = &mut self.field;
+        with_cx(|cx| {
+            let theme = cx.theme();
+            let mut blank = theme;
+            blank.text = Color::TRANSPARENT;
+            blank.selection = Color::TRANSPARENT;
+            // The input takes the colors of its cursor and selection from the theme.
+            cx.set_theme(blank);
+            let input = text_field(field).text_color(Color::TRANSPARENT);
+            cx.set_theme(theme);
 
-/// The value after the dots standing for `old` were edited into `edited`, with the cursor at byte
-/// `cursor`.
-fn unmask(old: &str, edited: &str, cursor: usize) -> String {
-    let dots = edited.chars().filter(|c| *c == DOT).count();
-    let mut old_chars = old.chars();
-    // Nothing was removed: every dot is still the character it stood for.
-    if dots == old.chars().count() {
-        return edited
-            .chars()
-            .filter_map(|c| if c == DOT { old_chars.next() } else { Some(c) })
-            .collect();
-    }
-    // Something was removed, and anything typed in its place ends at the cursor.
-    let (before, after) = edited.split_at(cursor.min(edited.len()));
-    let kept = before.trim_end_matches(|c| c != DOT);
-    let typed = &before[kept.len()..];
-    let tail = old.chars().count().saturating_sub(after.chars().count());
-    let head = old_chars.by_ref().take(kept.chars().count());
-    head.chain(typed.chars())
-        .chain(old.chars().skip(tail))
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn edits_of_the_dots_reach_the_value() {
-        let at = |dots: usize| dots * DOT.len_utf8();
-        // Typed at the end, and twice in the middle within one frame.
-        assert_eq!(unmask("", "a", 1), "a");
-        assert_eq!(unmask("ab", "●●c", at(2) + 1), "abc");
-        assert_eq!(unmask("ab", "●xy●", at(1) + 2), "axyb");
-        // Backspace, Delete, and a selection typed over.
-        assert_eq!(unmask("abc", "●●", at(2)), "ab");
-        assert_eq!(unmask("abc", "●●", at(1)), "ac");
-        assert_eq!(unmask("abcd", "●Z●", at(1) + 1), "aZd");
-        assert_eq!(unmask("abc", "", 0), "");
+            let count = |to: usize| field.text.get(..to).map_or(0, |s| s.chars().count());
+            let at = |to: usize| count(to) as f32 * STEP;
+            let height = theme.control_height;
+            let room = cx.rect_of(field.id()).map_or(0.0, |r| r.width - 24.0);
+            // A long password scrolls to keep its cursor in view.
+            let scroll = (at(field.cursor()) - room).max(0.0);
+            let mut drawn = div()
+                .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .clip();
+            let focused = cx.focused() == field.id();
+            let selected = field.selection();
+            if focused && !selected.is_empty() {
+                let (from, to) = (at(selected.start), at(selected.end));
+                drawn = drawn.child(
+                    div()
+                        .absolute(from - scroll, (height - 18.0) / 2.0)
+                        .size(to - from, 18.0)
+                        .background(theme.selection),
+                );
+            }
+            for i in 0..count(field.text.len()) {
+                let x = i as f32 * STEP + (STEP - DOT) / 2.0 - scroll;
+                drawn = drawn.child(
+                    div()
+                        .absolute(x, (height - DOT) / 2.0)
+                        .size(DOT, DOT)
+                        .rounded(DOT / 2.0)
+                        .background(theme.text),
+                );
+            }
+            if focused {
+                drawn = drawn.child(
+                    div()
+                        .id(field.id().child(9))
+                        .absolute(at(field.cursor()) - scroll, (height - 16.0) / 2.0)
+                        .size(1.5, 16.0)
+                        .background(theme.text),
+                );
+            }
+            input.child(drawn)
+        })
+        .unwrap_or_default()
     }
 }
