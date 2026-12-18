@@ -6,10 +6,6 @@ more detail on them. g1 is developed separately; this list is input for that wor
 
 ## P0: needed for the first milestones
 
-### `g1-tui`: terminal UI
-The installer runs on the live ISO's console, where no graphical session exists: screens, input,
-lists, forms, progress, and a chat view for talking with the AI. `tess fix` uses it too.
-
 ### `g1-cli`: command-line arguments
 Argument parsing derived from a struct, with subcommands and generated help. Every TessOS app has a
 command line.
@@ -36,3 +32,5 @@ Watching files (inotify), atomic writes, directory walking, file locks.
 
 - **`g1-dbus`**: a minimal D-Bus client (NetworkManager, BlueZ, logind, UPower, notifications).
   Until then TessOS uses the command-line tools.
+- **`g1-tui`**: a terminal chat view for `tess fix` so the owner can talk to the AI from a TTY
+  when the graphical session is broken.

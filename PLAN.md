@@ -12,7 +12,8 @@ Everything after this builds on a live ISO that boots.
   (`os-release`, boot menu).
 - `cargo xtask iso` builds it into `out/` (the root step is the human's), and `cargo xtask vm` boots
   it in QEMU with KVM, UEFI (OVMF), virtio-gpu and a fresh disk image in `work/`.
-- **Done when:** `cargo xtask vm` boots the ISO to a TessOS-branded root shell.
+- **Done when:** `cargo xtask vm` boots the ISO to a TessOS-branded root shell for install
+  script testing.
 
 ### Scripted install, no AI
 The classic installer path, as plain steps that later become `tess-installer`.
@@ -27,10 +28,15 @@ The classic installer path, as plain steps that later become `tess-installer`.
   repository the ISO and the installed system use.
 - **Done when:** the ISO installs a stub `tess-hello` package from the repo and it runs.
 
-### `tess-installer` v0
-- The scripted install as a TUI app on the live ISO: disks, user, network, drivers, provider choice.
-- **Needs:** g1 wishlist `g1-tui`, `g1-cli` (or small temporary versions, if the human agrees).
-- **Done when:** a VM install through the installer reboots into Hyprland.
+### Graphical setup wizard (`tess-installer` v0)
+Give the owner a guided setup experience like macOS Setup Assistant or Windows Setup.
+- Start a minimal graphical session on the live ISO and open the wizard full-screen.
+- Walk through locale, network, disk and encryption, account, drivers and AI provider. Use the
+  scripted install steps to apply the choices after the owner reviews them.
+- **Needs:** g1 wishlist `g1-cli` (or a small temporary version if the human agrees).
+- **Done when:** in the VM, the ISO opens on the welcome screen. The owner can go back and change
+  a choice, verify the target disk before confirming erasure, follow progress and restart into
+  Hyprland without opening a terminal.
 
 ### `tess-agent` v0
 - One interface over `claude -p`, `agy -p`, Strata and OpenAI-compatible endpoints; TessOS's own
@@ -75,4 +81,3 @@ The classic installer path, as plain steps that later become `tess-installer`.
   configs.
 - **Where the pacman repository is hosted** (the NAS, GitHub releases, ...).
 - **How g1 ships:** a snapshot of g1 at a pinned commit inside each TessOS release?
-- **Installer UI:** TUI on the console (assumed above), or a minimal graphical session on the ISO?

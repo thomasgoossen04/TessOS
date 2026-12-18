@@ -33,10 +33,18 @@ enough. Audience: the owner first, shareable later.
 
 ### Install in two phases
 
-1. **Installer** (`tess-installer`, prebuilt on the ISO): the classic part, which must work without
-   AI. Disks (btrfs subvolume layout for snapper, LUKS), locale, user, network, GPU drivers, the
-   boot loader, the base packages, and choosing and authenticating an AI provider (including
-   downloading a local model).
+1. **Installer** (`tess-installer`, prebuilt on the ISO) runs without AI. The live ISO starts a
+   minimal graphical session and opens a full-screen TessOS welcome screen. Each page covers one
+   decision in plain language, with suggested defaults and Back and Continue controls that work
+   with a keyboard or mouse. Going back preserves earlier choices.
+
+   The wizard covers locale, network, disk encryption (LUKS), the user account, GPU drivers and
+   AI provider selection and authentication, including a model download for local AI.
+   Before writing to disk, it shows the selected drive's model and capacity, explains what
+   will be erased and asks for explicit confirmation. It shows progress as it prepares the btrfs
+   subvolumes for snapper, installs the base packages and sets up the boot loader.
+   The last screen offers to restart and explains what happens on first boot.
+
 2. **Setup session** (first boot of the installed system): a minimal Hyprland session where the
    owner talks with the AI. It installs and configures what they ask for, picks the theme and
    layouts, and writes the system's notes. It runs on the installed disk, so everything it does is
