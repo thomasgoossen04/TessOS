@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use g1::ui::{DrawCommand, DrawList, Size, Theme, Ui};
+use g1::ui::{DrawCommand, DrawList, InputEvent, MouseButton, Point, Size, Theme, Ui};
 use g1::uic::ThemePreset;
 
 use super::*;
@@ -47,11 +47,11 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     assert_eq!(w.page, Page::Network, "offline must not continue");
     wait(ui, w, |w| w.scanned);
     w.network = Some("Tessellate".into());
-    w.network_password.set_text("wrong");
+    w.network_password.set("wrong");
     w.join();
     wait(ui, w, |w| w.network_job.is_none());
     assert!(!w.online && !w.network_error.is_empty());
-    w.network_password.set_text("correct horse");
+    w.network_password.set("correct horse");
     w.join();
     wait(ui, w, |w| w.online);
     w.next();
@@ -59,15 +59,15 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     w.disk = Some("/dev/sdb".into());
     assert!(w.problem().is_some(), "a disk in use can't be chosen");
     w.disk = Some("/dev/nvme0n1".into());
-    w.passphrase.set_text("disk secret");
-    w.passphrase_again.set_text("disk secre");
+    w.passphrase.set("disk secret");
+    w.passphrase_again.set("disk secre");
     w.next();
     assert_eq!(w.page, Page::Disk);
-    w.passphrase_again.set_text("disk secret");
+    w.passphrase_again.set("disk secret");
     w.next();
     w.user.set_text("alex");
-    w.password.set_text("user secret");
-    w.password_again.set_text("user secret");
+    w.password.set("user secret");
+    w.password_again.set("user secret");
     for expected in [Page::Drivers, Page::Ai, Page::Review] {
         w.next();
         assert_eq!(w.page, expected);
@@ -135,8 +135,9 @@ fn the_panel_fits_the_window_and_long_choices_do_not_scroll() {
         w.appearance.preset = preset;
         for page in STEPS {
             w.page = page;
-            frame(&mut ui, &mut w);
-            frame(&mut ui, &mut w);
+            for _ in 0..3 {
+                frame(&mut ui, &mut w);
+            }
             let rect = |id: &str| ui.rect_of(id).expect("drawn");
             let (root, footer) = (rect("root"), rect("footer"));
             assert!(
@@ -154,21 +155,82 @@ fn the_panel_fits_the_window_and_long_choices_do_not_scroll() {
     }
 }
 
+fn glyphs(list: &DrawList) -> Vec<u16> {
+    list.commands
+        .iter()
+        .filter_map(|c| match c {
+            DrawCommand::Glyph { glyph, color, .. } if color.a > 0.0 => Some(*glyph),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Clicks the Wi-Fi password field, types, and returns what each following frame shows.
+fn type_password(w: &mut Wizard, text: &str) -> [Vec<u16>; 2] {
+    let mut ui = Ui::new(Theme::dark());
+    w.page = Page::Network;
+    w.scanned = true;
+    w.networks = w.machine.scan().expect("simulated networks");
+    w.network = Some("Tessellate".into());
+    for _ in 0..3 {
+        frame(&mut ui, w);
+    }
+    let rect = ui.rect_of(w.network_password.field().id()).expect("drawn");
+    let zoomed = |v: f32| v * 1.1;
+    let at = Point::new(zoomed(rect.x + 20.0), zoomed(rect.y + rect.height / 2.0));
+    for event in [
+        InputEvent::MouseMoved(at),
+        InputEvent::MouseDown(MouseButton::Left),
+        InputEvent::MouseUp(MouseButton::Left),
+    ] {
+        ui.push_event(event);
+    }
+    frame(&mut ui, w);
+    ui.push_event(InputEvent::Text(text.into()));
+    [glyphs(&frame(&mut ui, w)), glyphs(&frame(&mut ui, w))]
+}
+
 #[test]
-fn passwords_are_not_drawn() {
-    let hidden = |w: &mut Wizard| {
-        let mut ui = Ui::new(Theme::dark());
-        frame(&mut ui, w)
-            .commands
-            .iter()
-            .filter(|c| matches!(c, DrawCommand::Glyph { color, .. } if color.a == 0.0))
-            .count()
-    };
-    let mut w = wizard(false);
+fn a_typed_password_shows_as_dots_and_never_as_itself() {
+    let (mut a, mut b) = (wizard(false), wizard(false));
+    let first = type_password(&mut a, "abcdefgh");
+    let second = type_password(&mut b, "stuvwxyz");
+    assert_eq!(a.network_password.value(), "abcdefgh");
+    assert_eq!(first, second, "what is drawn depends on the password");
+    assert!(first[1].len() > first[0].len(), "no dots appeared");
+    b.show_secrets = true;
+    let shown = type_password(&mut b, "");
+    assert_ne!(shown[1], first[1]);
+}
+
+#[test]
+fn a_page_sits_in_the_middle_of_its_room() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
     w.page = Page::Account;
-    w.password.set_text("abcdef");
-    w.password_again.set_text("abc");
-    assert_eq!(hidden(&mut w), 9);
-    w.show_secrets = true;
-    assert_eq!(hidden(&mut w), 0);
+    for _ in 0..4 {
+        frame(&mut ui, &mut w);
+    }
+    let (view, content) = (ui.rect_of("page"), ui.rect_of("content"));
+    let (view, content) = view.zip(content).expect("drawn");
+    let above = content.y - view.y;
+    let below = view.y + view.height - content.y - content.height;
+    assert!(
+        above > 10.0 && (above - below).abs() < 2.0,
+        "{above} {below}"
+    );
+}
+
+#[test]
+fn the_font_has_the_dot() {
+    struct Text(&'static str);
+    impl View for Text {
+        fn render(&mut self, _cx: &mut Cx) -> Element {
+            g1::ui::label(self.0)
+        }
+    }
+    let drawn = |text| {
+        glyphs(Ui::new(Theme::dark()).frame(&mut Text(text), Size::new(100.0, 50.0), 1.0, 0.0))
+    };
+    let missing = drawn("\u{e000}");
+    assert_ne!(drawn("●"), missing);
 }

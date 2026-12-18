@@ -14,8 +14,8 @@ stderr and the journal, signal handling, `sd_notify`.
 
 ### Password input in `g1-ui`
 A text input that draws a mark for each character, with copying off. The installer's wizard asks for
-the disk passphrase, the user password and Wi-Fi passwords; it hides the text of a plain input and
-counts the characters beside it.
+the disk passphrase, the user password and Wi-Fi passwords, with its own wrapper that lets a plain
+input edit a row of dots and carries the edits over to the value.
 
 ### `g1-ui` on Wayland layer-shell
 The TessOS desktop pieces (bar, launcher, notifications, the AI panel) are layer-shell surfaces:

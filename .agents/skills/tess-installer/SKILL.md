@@ -53,7 +53,8 @@ on the serial console.
 
 Pitfalls:
 
-- g1 has no password input: `secret` in `pages.rs` draws the text transparent.
+- g1 has no password input: `wizard/secret.rs` lets a text input edit dots and maps the edits to
+  the value. A frame in which something was typed draws the input transparent.
 - The disk page types with a US layout (`typing_keyboard`), as GRUB does.
 - GRUB asks for the passphrase on the serial console, but draws its menu only on the screen.
 - A snapshot boot masks `systemd-remount-fs`: the overlay root rejects the btrfs options in fstab.

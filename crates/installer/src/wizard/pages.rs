@@ -2,8 +2,8 @@
 //! of Windows, with the question on the left, the choices on the right and Back and Next below.
 
 use g1::ui::{
-    Align, Color, Cx, Element, ElementId, Justify, TextField, Visual, column, div, label, row,
-    scroll_y, spacer,
+    Align, Color, Cx, Element, ElementId, Justify, Visual, column, div, label, row, scroll_y,
+    spacer,
 };
 use g1::uic::{
     LucideIcon, Material, Mode, Seed, ThemePreset, TitleStyle, Tone, alert_dialog, badge,
@@ -17,11 +17,14 @@ use crate::config::{Appearance, Gpu, KEYBOARDS};
 use crate::machine::Security;
 
 /// The largest size of the panel; a smaller window shrinks it.
-const PANEL: (f32, f32) = (1040.0, 660.0);
+const PANEL: (f32, f32) = (1000.0, 640.0);
 /// Width of the column that names a page.
-const INTRO: f32 = 250.0;
+const INTRO: f32 = 230.0;
+/// The width of a page of choices in columns, and of a form.
+const WIDE: f32 = 620.0;
+const NARROW: f32 = 440.0;
 /// The width of one of two columns of choices, and of one of six theme tiles.
-const HALF: f32 = 310.0;
+const HALF: f32 = 300.0;
 const TILE: f32 = 96.0;
 /// The parts of the setup shown above a page.
 const PHASES: [&str; 4] = ["Personalize", "Connect", "Set up", "Install"];
@@ -44,25 +47,48 @@ impl Wizard {
             Page::Done => self.done(),
             Page::Failed => self.failed(),
         };
-        let mut content = column().id("content").gap(12.0).padding(4.0).child(body);
+        let width = match self.page {
+            Page::Appearance | Page::Keyboard | Page::Region => WIDE,
+            _ => NARROW,
+        };
+        let mut content = column()
+            .id("content")
+            .width(width)
+            .gap(12.0)
+            .padding(2.0)
+            .child(body);
         if !self.keyboard_error.is_empty() {
             content = content.child(callout("Keyboard", &self.keyboard_error, Tone::Danger));
         }
+        // A scrolled column is as high as its content, so it is told how much room there is.
+        let height = cx.rect_of("page").map_or(0.0, |r| r.height);
+        if height != self.view_height || height == 0.0 {
+            self.view_height = height;
+            cx.request_redraw();
+        }
+        let centred = column()
+            .min_height(height)
+            .justify(Justify::Center)
+            .align(Align::Center)
+            .child(content);
         // Built after the page, so that it shows what the page has just changed.
         let footer = self.footer(cx);
         let main = row()
             .grow(1.0)
             .gap(28.0)
             .child(self.intro())
-            .child(scroll_y("page").grow(1.0).child(content));
+            .child(scroll_y("page").grow(1.0).child(centred));
+        let line = || div().height(1.0).shrink(0.0).background(theme.palette.line);
         let panel = card()
             .full_width()
             .max_width(PANEL.0)
             .grow(1.0)
             .max_height(PANEL.1)
-            .gap(16.0)
+            .gap(12.0)
             .child(self.header().shrink(0.0))
+            .child(line())
             .child(main)
+            .child(line())
             .child(footer.shrink(0.0));
         let screen = column()
             .full_size()
@@ -197,11 +223,20 @@ impl Wizard {
             ),
         };
         let accent = current_theme().palette.accent;
+        let badge = row()
+            .size(40.0, 40.0)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .rounded(current_theme().style.radius.min(12.0))
+            .background(accent.with_alpha(0.14))
+            .child(icon_styled(symbol, 20.0, accent, 2.0));
         column()
             .width(INTRO)
             .shrink(0.0)
-            .gap(14.0)
-            .child(icon_styled(symbol, 56.0, accent, 1.6))
+            .justify(Justify::Center)
+            .padding_xy(8.0, 0.0)
+            .gap(12.0)
+            .child(row().child(badge))
             .child(page_title(title))
             .child(muted(about).text_size(13.5).line_height(1.5))
     }
@@ -303,8 +338,8 @@ impl Wizard {
                     .gap(14.0)
                     .align(Align::Center)
                     .padding_xy(4.0, 6.0)
-                    .child(icon_styled(symbol, 22.0, accent, 1.8))
-                    .child(label(what).text_size(15.0)),
+                    .child(icon_styled(symbol, 18.0, accent, 2.0))
+                    .child(label(what).text_size(14.0)),
             );
         }
         body
@@ -444,7 +479,7 @@ impl Wizard {
         }
         if chosen != self.network {
             self.network = chosen;
-            self.network_password.set_text("");
+            self.network_password.set("");
             self.network_error.clear();
         }
         body = body.child(list);
@@ -456,7 +491,7 @@ impl Wizard {
         if let Some(security) = security {
             let mut submit = false;
             if security == Security::Psk {
-                let input = secret(&mut self.network_password, self.show_secrets);
+                let input = self.network_password.input(self.show_secrets);
                 submit = input.submitted();
                 body = body
                     .child(input)
@@ -529,12 +564,12 @@ impl Wizard {
                 Tone::Accent,
             ));
         }
-        let first = secret(&mut self.passphrase, self.show_secrets);
-        let again = secret(&mut self.passphrase_again, self.show_secrets);
+        let first = self.passphrase.input(self.show_secrets);
+        let again = self.passphrase_again.input(self.show_secrets);
         let submit = again.submitted();
         body = body
-            .child(field("Disk passphrase", &count(&self.passphrase), first))
-            .child(field("Again", &count(&self.passphrase_again), again))
+            .child(field("Disk passphrase", "", first))
+            .child(field("Again", "", again))
             .child(checkbox("Show passwords", &mut self.show_secrets));
         if submit {
             self.next();
@@ -545,8 +580,8 @@ impl Wizard {
     fn account(&mut self) -> Element {
         let user = text_field(&mut self.user);
         let hostname = text_field(&mut self.hostname);
-        let first = secret(&mut self.password, self.show_secrets);
-        let again = secret(&mut self.password_again, self.show_secrets);
+        let first = self.password.input(self.show_secrets);
+        let again = self.password_again.input(self.show_secrets);
         let submit = again.submitted();
         let body = page()
             .child(field("User name", "Lower case, without spaces", user))
@@ -555,8 +590,8 @@ impl Wizard {
                 "How it appears on your network",
                 hostname,
             ))
-            .child(field("Password", &count(&self.password), first))
-            .child(field("Again", &count(&self.password_again), again))
+            .child(field("Password", "", first))
+            .child(field("Again", "", again))
             .child(checkbox("Show passwords", &mut self.show_secrets));
         if submit {
             self.next();
@@ -789,24 +824,5 @@ fn swatch(look: Appearance, selected: bool) -> Element {
         item.border(3.0, text)
     } else {
         item.border(1.0, Color::TRANSPARENT)
-    }
-}
-
-/// A text field whose text is invisible unless `shown`.
-fn secret(value: &mut TextField, shown: bool) -> Element {
-    let input = text_field(value);
-    if shown {
-        input
-    } else {
-        input.text_color(Color::TRANSPARENT)
-    }
-}
-
-/// How much has been typed, for a field that does not show it.
-fn count(value: &TextField) -> String {
-    match value.text.chars().count() {
-        0 => String::new(),
-        1 => "1 character".into(),
-        n => format!("{n} characters"),
     }
 }

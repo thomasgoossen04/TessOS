@@ -2,6 +2,7 @@
 //! choices and how the pages follow each other; `pages.rs` draws them.
 
 mod pages;
+mod secret;
 
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ use g1::ui::{
 };
 use g1::uic::{apply_theme, ornate};
 
+use self::secret::Secret;
 use crate::config::{
     Ai, Appearance, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
 };
@@ -122,24 +124,26 @@ pub(crate) struct Wizard {
     networks: Vec<Wifi>,
     scanned: bool,
     network: Option<String>,
-    network_password: TextField,
+    network_password: Secret,
     network_job: Option<Receiver<NetworkEvent>>,
     joining: bool,
     network_error: String,
     disks: Vec<Disk>,
     disk_error: String,
     disk: Option<String>,
-    passphrase: TextField,
-    passphrase_again: TextField,
+    passphrase: Secret,
+    passphrase_again: Secret,
     user: TextField,
     hostname: TextField,
-    password: TextField,
-    password_again: TextField,
+    password: Secret,
+    password_again: Secret,
     show_secrets: bool,
     gpus: [bool; 4],
     ai: usize,
     endpoint: TextField,
     confirming: bool,
+    /// The height of the page area in the last frame, to centre a page in it.
+    view_height: f32,
     install: Install,
 }
 
@@ -176,24 +180,25 @@ impl Wizard {
             networks: Vec::new(),
             scanned: false,
             network: None,
-            network_password: TextField::default().with_placeholder("Wi-Fi password"),
+            network_password: Secret::new("Wi-Fi password"),
             network_job: None,
             joining: false,
             network_error: String::new(),
             disks: Vec::new(),
             disk_error: String::new(),
             disk: None,
-            passphrase: TextField::default().with_placeholder("Disk passphrase"),
-            passphrase_again: TextField::default().with_placeholder("Disk passphrase again"),
+            passphrase: Secret::new("Disk passphrase"),
+            passphrase_again: Secret::new("Disk passphrase again"),
             user: TextField::default().with_placeholder("alex"),
             hostname: TextField::new("tessos"),
-            password: TextField::default().with_placeholder("Password"),
-            password_again: TextField::default().with_placeholder("Password again"),
+            password: Secret::new("Password"),
+            password_again: Secret::new("Password again"),
             show_secrets: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
             ai: AI_CHOICES.len() - 1,
             endpoint: TextField::default().with_placeholder("http://192.168.1.10:8080/v1"),
             confirming: false,
+            view_height: 0.0,
             install: Install::default(),
             machine,
         }
@@ -220,10 +225,10 @@ impl Wizard {
 
     /// Why the current page can't be left forwards, if it can't.
     fn problem(&self) -> Option<&'static str> {
-        let secret = |first: &TextField, again: &TextField| {
-            if first.text.is_empty() {
+        let secret = |first: &Secret, again: &Secret| {
+            if first.value().is_empty() {
                 Some("Choose one and type it twice.")
-            } else if first.text != again.text {
+            } else if first.value() != again.value() {
                 Some("The two do not match.")
             } else {
                 None
@@ -313,7 +318,7 @@ impl Wizard {
         else {
             return;
         };
-        let password = self.network_password.text.clone();
+        let password = self.network_password.value().to_string();
         let short = network.security == Security::Psk && !(8..=63).contains(&password.len());
         if short && !(self.machine.is_simulated() && password == "wrong") {
             self.network_error = "A Wi-Fi password has 8 to 63 characters.".into();
@@ -346,8 +351,8 @@ impl Wizard {
             appearance: self.appearance,
             ai: self.chosen_ai(),
             kernel_params: String::new(),
-            passphrase: self.passphrase.text.clone(),
-            password: self.password.text.clone(),
+            passphrase: self.passphrase.value().to_string(),
+            password: self.password.value().to_string(),
         }
     }
 
