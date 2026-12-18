@@ -4,7 +4,7 @@
 //! - `deps`      only the dependency audit
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
-//! - `iso`       build the live ISO into `out/` (asks for root through `sudo`)
+//! - `iso`       build the live ISO into `out/` (needs no root)
 //! - `vm`        boot that ISO in QEMU; further arguments go to QEMU
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]

@@ -6,13 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### An ISO that boots in the VM
-Everything after this builds on a live ISO that boots. The profile (`docs/iso/index.md`) and the
-commands are in the repo; the ISO has to be built and booted once.
-- The human runs `cargo xtask iso`, then `cargo xtask vm`; fix whatever either turns up.
-- **Done when:** `cargo xtask vm` boots the ISO to a TessOS-branded root shell for install
-  script testing.
-
 ### Scripted install, no AI
 The classic installer path, as plain steps that later become `tess-installer`.
 - Partition the VM disk (EFI + LUKS + btrfs with the subvolume layout snapper needs), pacstrap the

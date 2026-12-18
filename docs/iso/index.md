@@ -18,8 +18,8 @@ trimmed to what installing TessOS needs:
 ## Building
 
 `cargo xtask iso` writes `out/tessos-<date>-x86_64.iso`, using `work/archiso/` while it runs. It
-needs the `archiso` package and root: it asks through `sudo`, so run it in a terminal that can take
-a password. Packages come from the mirrors in the build machine's `/etc/pacman.d/mirrorlist`.
+needs the `archiso` package and no root: `mkarchiso` runs in a user namespace, which takes a range of
+subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages come from the mirrors in the build machine's `/etc/pacman.d/mirrorlist`.
 
 ## The VM
 
