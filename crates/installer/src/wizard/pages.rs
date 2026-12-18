@@ -6,10 +6,10 @@ use g1::ui::{
     scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Material, Mode, Seed, ThemePreset, Tone, alert_dialog, badge, btn_danger,
-    btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox, current_theme,
-    field, heading, icon_styled, kv_text, muted, progress_bar, search_input, text_field,
-    theme_backdrop,
+    LucideIcon, Material, Mode, Seed, ThemePreset, TitleStyle, Tone, alert_dialog, badge,
+    btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox,
+    current_theme, field, heading, icon_styled, kv_text, muted, progress_bar, search_input,
+    text_field, theme_backdrop,
 };
 
 use super::{AI_CHOICES, AI_ENDPOINT, BACK, BRAND, LOCALES, LOG, Page, Wizard};
@@ -202,7 +202,7 @@ impl Wizard {
             .shrink(0.0)
             .gap(14.0)
             .child(icon_styled(symbol, 56.0, accent, 1.6))
-            .child(card_header(title, ""))
+            .child(page_title(title))
             .child(muted(about).text_size(13.5).line_height(1.5))
     }
 
@@ -686,6 +686,25 @@ impl Wizard {
             .child(callout("Error", &self.install.error, Tone::Danger))
             .child(self.log(LOG))
     }
+}
+
+/// A page's name in the theme's title style. Some themes' card headers draw window buttons, which
+/// promise what a part of a page can't do.
+fn page_title(title: &str) -> Element {
+    let theme = current_theme();
+    if theme.style.title_style == TitleStyle::Bar {
+        let p = &theme.palette;
+        return row().padding_xy(8.0, 5.0).background(p.accent).child(
+            label(title)
+                .font(theme.style.heading_font)
+                .text_size(13.5)
+                .text_color(p.on_accent),
+        );
+    }
+    if theme.style.material == Material::Glass {
+        return heading(title, 2);
+    }
+    card_header(title, "")
 }
 
 /// The right side of a page, with room for its controls.
