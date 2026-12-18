@@ -16,7 +16,8 @@ use super::{AI_CHOICES, AI_ENDPOINT, BACK, LOCALES, LOG, Page, Wizard};
 use crate::config::{Appearance, Gpu, KEYBOARDS};
 use crate::machine::Security;
 
-/// The largest size of the panel; a smaller window shrinks it.
+/// The largest size of the panel; a smaller window shrinks it. Its height is not a maximum on a
+/// growing box, which g1 would centre by its size before the maximum.
 const PANEL: (f32, f32) = (1000.0, 640.0);
 /// Width of the column that names a page.
 const INTRO: f32 = 230.0;
@@ -80,10 +81,10 @@ impl Wizard {
             .child(scroll_y("page").grow(1.0).child(centred));
         let line = || div().height(1.0).shrink(0.0).background(theme.palette.line);
         let panel = card()
+            .id("panel")
             .full_width()
             .max_width(PANEL.0)
-            .grow(1.0)
-            .max_height(PANEL.1)
+            .height(PANEL.1)
             .gap(12.0)
             .child(card_header("TessOS Setup", "").shrink(0.0))
             .child(self.header().shrink(0.0))

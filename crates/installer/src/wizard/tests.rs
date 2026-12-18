@@ -262,3 +262,27 @@ fn an_untouched_page_stops_drawing() {
         assert!(!ui.needs_frame(), "{page:?}");
     }
 }
+
+#[test]
+fn the_panel_sits_in_the_middle_of_any_window() {
+    for (width, height) in [
+        (900.0, 620.0),
+        (1100.0, 760.0),
+        (1280.0, 800.0),
+        (2560.0, 1440.0),
+    ] {
+        let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+        for _ in 0..4 {
+            ui.frame(&mut w, Size::new(width, height), 1.0, 1.0 / 60.0);
+        }
+        let (root, panel) = ui.rect_of("root").zip(ui.rect_of("panel")).expect("drawn");
+        let left = panel.x - root.x;
+        let right = root.width - panel.width - left;
+        let above = panel.y - root.y;
+        let below = root.height - panel.height - above;
+        assert!(
+            (left - right).abs() < 2.0 && (above - below).abs() < 2.0,
+            "{width}x{height}: {left} {right} {above} {below}"
+        );
+    }
+}
