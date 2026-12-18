@@ -6,6 +6,7 @@ cryptsetup
 dosfstools
 e2fsprogs
 efibootmgr
+ghostty
 gptfdisk
 hyprland
 intel-ucode

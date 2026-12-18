@@ -2,6 +2,9 @@
 -- SUPER+Shift+E leaves the session.
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
-hl.bind("SUPER + Return", hl.dsp.exec_cmd("foot"))
+-- A virtio GPU offers an older OpenGL than Ghostty needs, so there it renders in software.
+hl.bind("SUPER + Return", hl.dsp.exec_cmd(
+    "grep -qx 0x1af4 /sys/class/drm/card*/device/vendor && export LIBGL_ALWAYS_SOFTWARE=1; exec ghostty"
+))
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit())

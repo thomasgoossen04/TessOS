@@ -20,6 +20,7 @@ review with the choices kept.
   page the layout is US, because GRUB reads the passphrase with it.
 - The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.
 - The AI choice is written to `/etc/tessos/ai.conf`.
+- `SUPER+Return` opens a terminal (Ghostty) floating over the wizard.
 - `SUPER+SHIFT+R` starts the wizard again, `SUPER+SHIFT+E` leaves for the text console.
 
 ## Trying the wizard
@@ -71,4 +72,5 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 
 ## The session
 
-`/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout. `SUPER+Return` opens a terminal (foot), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.
+`/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout. `SUPER+Return` opens a terminal (Ghostty, the default; in a virtual machine
+with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.

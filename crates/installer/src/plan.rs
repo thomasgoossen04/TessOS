@@ -20,7 +20,7 @@ const PACKAGES: &[&str] = &[
     "dosfstools",
     "e2fsprogs",
     "efibootmgr",
-    "foot",
+    "ghostty",
     "grub",
     "grub-btrfs",
     "hyprland",
