@@ -148,7 +148,7 @@ fn the_panel_fits_the_window_and_long_choices_do_not_scroll() {
                 let (view, content) = (rect("page"), rect("content"));
                 assert!(
                     content.height <= view.height && content.width <= view.width,
-                    "{preset:?} {content:?} in {view:?}"
+                    "{preset:?} {page:?} {content:?} in {view:?}"
                 );
             }
         }

@@ -23,8 +23,6 @@ use crate::config::{
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
 
-/// The colour of the TessOS mark.
-const BRAND: u32 = 0xE0862B;
 const BACK: Action = Action::new(1);
 /// Lines of the installation log that are kept.
 pub(crate) const LOG: usize = 200;

@@ -30,7 +30,8 @@ enum per crate, threads/jobs/channels and no async, no `syn`/`quote`/`proc-macro
 TessOS apps build their interface inside `g1::uic::ornate(..)`. g1-uic keeps a theme's decorations
 (backgrounds, window buttons, title bars, title and button styling) off unless a call asks for them,
 and without them the themes are mostly recolorings. Put content in `card` with a `card_header`, except
-where its decoration is window buttons (Glass, and Classic's title bar) and the card is no window.
+where its decoration is window buttons (Glass, and Classic's title bar) and the card stands for no
+window: the outermost panel of a full-screen app does, the parts inside it do not.
 Give panels of your own `surface_fill` and `surface_blur`, so a theme's material reaches them.
 
 ## When g1 is missing something

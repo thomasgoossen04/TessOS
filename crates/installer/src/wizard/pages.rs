@@ -12,7 +12,7 @@ use g1::uic::{
     text_field, theme_backdrop,
 };
 
-use super::{AI_CHOICES, AI_ENDPOINT, BACK, BRAND, LOCALES, LOG, Page, Wizard};
+use super::{AI_CHOICES, AI_ENDPOINT, BACK, LOCALES, LOG, Page, Wizard};
 use crate::config::{Appearance, Gpu, KEYBOARDS};
 use crate::machine::Security;
 
@@ -85,6 +85,7 @@ impl Wizard {
             .grow(1.0)
             .max_height(PANEL.1)
             .gap(12.0)
+            .child(card_header("TessOS Setup", "").shrink(0.0))
             .child(self.header().shrink(0.0))
             .child(line())
             .child(main)
@@ -92,7 +93,7 @@ impl Wizard {
             .child(footer.shrink(0.0));
         let screen = column()
             .full_size()
-            .padding(24.0)
+            .padding(18.0)
             .align(Align::Center)
             .justify(Justify::Center)
             .child(panel);
@@ -112,7 +113,7 @@ impl Wizard {
         root
     }
 
-    /// The name of the system and how far along the setup is.
+    /// How far along the setup is.
     fn header(&self) -> Element {
         let theme = current_theme();
         let p = &theme.palette;
@@ -122,12 +123,6 @@ impl Wizard {
             Page::Disk | Page::Account | Page::Drivers | Page::Ai => 2,
             Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
         };
-        let brand = row().child(label("Tess").text_size(18.0).medium()).child(
-            label("OS")
-                .text_size(18.0)
-                .medium()
-                .text_color(Color::hex(BRAND)),
-        );
         let mut phases = row().gap(22.0);
         for (i, name) in PHASES.iter().enumerate() {
             let line = if i <= phase { p.accent } else { p.line };
@@ -142,7 +137,6 @@ impl Wizard {
         let mut header = row()
             .align(Align::Center)
             .gap(32.0)
-            .child(brand)
             .child(phases)
             .child(spacer());
         if self.machine.is_simulated() {
@@ -388,7 +382,7 @@ impl Wizard {
     }
 
     fn keyboard_page(&mut self) -> Element {
-        let mut list = column().gap(4.0);
+        let mut list = column().gap(3.0);
         for (at, pair) in KEYBOARDS.chunks(2).enumerate() {
             let mut line = row().gap(6.0);
             for (i, keyboard) in (at * 2..).zip(pair) {
@@ -724,7 +718,7 @@ impl Wizard {
 }
 
 /// A page's name in the theme's title style. Some themes' card headers draw window buttons, which
-/// promise what a part of a page can't do.
+/// belong to the panel around the page and not to a part of it.
 fn page_title(title: &str) -> Element {
     let theme = current_theme();
     if theme.style.title_style == TitleStyle::Bar {
@@ -758,7 +752,7 @@ fn choice(key: &str, title: &str, detail: &str, selected: bool, enabled: bool) -
     }
     let mut item = row()
         .id(ElementId::new(key))
-        .padding_xy(14.0, 8.0)
+        .padding_xy(14.0, 6.0)
         .gap(10.0)
         .align(Align::Center)
         .rounded(theme.style.radius)
