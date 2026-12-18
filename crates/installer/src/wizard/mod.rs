@@ -1,0 +1,489 @@
+//! The setup wizard: the owner's choices page by page, then the installation. This file holds the
+//! choices and how the pages follow each other; `pages.rs` draws them.
+
+mod pages;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
+use g1::ui::{
+    Action, AppOptions, Color, Cx, Element, TextField, Theme, View, WindowOptions,
+    run as run_window,
+};
+use g1::uic::{Mode, Seed, ThemePreset, UicTheme, apply_theme};
+
+use crate::config::{
+    Ai, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
+};
+use crate::install::Progress;
+use crate::machine::{Disk, Machine, Security, Wifi};
+
+/// The colour of the TessOS mark.
+const BRAND: u32 = 0xE0862B;
+const BACK: Action = Action::new(1);
+/// Lines of the installation log that are kept.
+pub(crate) const LOG: usize = 200;
+
+pub(crate) const LOCALES: &[(&str, &str)] = &[
+    ("English (United States)", "en_US.UTF-8"),
+    ("English (United Kingdom)", "en_GB.UTF-8"),
+    ("Dansk", "da_DK.UTF-8"),
+    ("Deutsch (Deutschland)", "de_DE.UTF-8"),
+    ("Deutsch (Schweiz)", "de_CH.UTF-8"),
+    ("Español (España)", "es_ES.UTF-8"),
+    ("Français (France)", "fr_FR.UTF-8"),
+    ("Français (Belgique)", "fr_BE.UTF-8"),
+    ("Italiano", "it_IT.UTF-8"),
+    ("Nederlands (Nederland)", "nl_NL.UTF-8"),
+    ("Nederlands (België)", "nl_BE.UTF-8"),
+    ("Norsk", "nb_NO.UTF-8"),
+    ("Polski", "pl_PL.UTF-8"),
+    ("Português (Brasil)", "pt_BR.UTF-8"),
+    ("Português (Portugal)", "pt_PT.UTF-8"),
+    ("Suomi", "fi_FI.UTF-8"),
+    ("Svenska", "sv_SE.UTF-8"),
+];
+
+const AI_CHOICES: [(&str, &str); 5] = [
+    ("Claude Code", "Anthropic's agent, with your subscription."),
+    ("Antigravity", "Google's agent, with your subscription."),
+    ("Local model", "Runs on this computer through Strata."),
+    (
+        "OpenAI-compatible server",
+        "Any endpoint, on your network or on the internet.",
+    ),
+    ("Decide later", "Set TessOS up without choosing now."),
+];
+const AI_ENDPOINT: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    Welcome,
+    Keyboard,
+    Region,
+    Network,
+    Disk,
+    Account,
+    Drivers,
+    Ai,
+    Review,
+    Installing,
+    Done,
+    Failed,
+}
+
+/// The pages the owner walks through, with their names.
+const STEPS: [(Page, &str); 9] = [
+    (Page::Welcome, "Welcome"),
+    (Page::Keyboard, "Keyboard"),
+    (Page::Region, "Language & region"),
+    (Page::Network, "Network"),
+    (Page::Disk, "Disk & encryption"),
+    (Page::Account, "Account"),
+    (Page::Drivers, "Graphics"),
+    (Page::Ai, "AI assistant"),
+    (Page::Review, "Review"),
+];
+
+#[derive(Debug)]
+enum NetworkEvent {
+    Scanned(Result<Vec<Wifi>, String>),
+    Joined(Result<(), String>),
+}
+
+#[derive(Debug, Default)]
+struct Install {
+    events: Option<Receiver<Progress>>,
+    stage: &'static str,
+    percent: u8,
+    log: VecDeque<String>,
+    error: String,
+}
+
+pub(crate) struct Wizard {
+    machine: Machine,
+    page: Page,
+    keyboard: usize,
+    /// What `set_keyboard` was last given.
+    applied: Option<usize>,
+    keyboard_error: String,
+    try_typing: TextField,
+    locale: usize,
+    timezones: Vec<String>,
+    timezone: String,
+    timezone_search: TextField,
+    online: bool,
+    networks: Vec<Wifi>,
+    scanned: bool,
+    network: Option<String>,
+    network_password: TextField,
+    network_job: Option<Receiver<NetworkEvent>>,
+    joining: bool,
+    network_error: String,
+    disks: Vec<Disk>,
+    disk_error: String,
+    disk: Option<String>,
+    passphrase: TextField,
+    passphrase_again: TextField,
+    user: TextField,
+    hostname: TextField,
+    password: TextField,
+    password_again: TextField,
+    show_secrets: bool,
+    gpus: [bool; 4],
+    ai: usize,
+    endpoint: TextField,
+    confirming: bool,
+    install: Install,
+}
+
+/// Opens the wizard and returns when it is closed.
+pub(crate) fn run(machine: Machine) -> Result<(), String> {
+    let mut wizard = Wizard::new(machine);
+    let options = AppOptions {
+        window: WindowOptions {
+            title: "TessOS Setup".into(),
+            size: (1100, 760),
+            ..WindowOptions::default()
+        },
+        theme: Theme::dark(),
+        ..AppOptions::default()
+    };
+    run_window(&mut wizard, options).map_err(|e| format!("can't show the wizard: {e}"))
+}
+
+impl Wizard {
+    pub(crate) fn new(machine: Machine) -> Wizard {
+        let detected = machine.gpus();
+        Wizard {
+            page: Page::Welcome,
+            keyboard: 0,
+            applied: None,
+            keyboard_error: String::new(),
+            try_typing: TextField::default().with_placeholder("Type here to try the layout"),
+            locale: 0,
+            timezones: timezones(),
+            timezone: "UTC".into(),
+            timezone_search: TextField::default().with_placeholder("Search a city or region"),
+            online: false,
+            networks: Vec::new(),
+            scanned: false,
+            network: None,
+            network_password: TextField::default().with_placeholder("Wi-Fi password"),
+            network_job: None,
+            joining: false,
+            network_error: String::new(),
+            disks: Vec::new(),
+            disk_error: String::new(),
+            disk: None,
+            passphrase: TextField::default().with_placeholder("Disk passphrase"),
+            passphrase_again: TextField::default().with_placeholder("Disk passphrase again"),
+            user: TextField::default().with_placeholder("alex"),
+            hostname: TextField::new("tessos"),
+            password: TextField::default().with_placeholder("Password"),
+            password_again: TextField::default().with_placeholder("Password again"),
+            show_secrets: false,
+            gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
+            ai: AI_CHOICES.len() - 1,
+            endpoint: TextField::default().with_placeholder("http://192.168.1.10:8080/v1"),
+            confirming: false,
+            install: Install::default(),
+            machine,
+        }
+    }
+
+    fn keyboard(&self) -> &'static Keyboard {
+        KEYBOARDS.get(self.keyboard).unwrap_or(&KEYBOARDS[0])
+    }
+
+    /// The layout the current page is typed with: GRUB reads the disk passphrase with a US
+    /// layout, so it is typed with one.
+    fn typing_keyboard(&self) -> usize {
+        if self.page == Page::Disk {
+            0
+        } else {
+            self.keyboard
+        }
+    }
+
+    fn chosen_disk(&self) -> Option<&Disk> {
+        let path = self.disk.as_deref()?;
+        self.disks.iter().find(|d| d.path == path && d.usable())
+    }
+
+    /// Why the current page can't be left forwards, if it can't.
+    fn problem(&self) -> Option<&'static str> {
+        let secret = |first: &TextField, again: &TextField| {
+            if first.text.is_empty() {
+                Some("Choose one and type it twice.")
+            } else if first.text != again.text {
+                Some("The two do not match.")
+            } else {
+                None
+            }
+        };
+        match self.page {
+            Page::Network if !self.online => Some("Connect to a network to continue."),
+            Page::Disk if self.chosen_disk().is_none() => Some("Choose a disk."),
+            Page::Disk => secret(&self.passphrase, &self.passphrase_again),
+            Page::Account if !valid_user(&self.user.text) => {
+                Some("The user name is lower case letters, digits, - and _, and not root.")
+            }
+            Page::Account if !valid_hostname(&self.hostname.text) => {
+                Some("The computer name is letters, digits and dashes.")
+            }
+            Page::Account => secret(&self.password, &self.password_again),
+            Page::Ai if self.ai == AI_ENDPOINT && !valid_endpoint(&self.endpoint.text) => {
+                Some("Enter the server's http or https address.")
+            }
+            _ => None,
+        }
+    }
+
+    fn step(&self) -> Option<usize> {
+        STEPS.iter().position(|(page, _)| *page == self.page)
+    }
+
+    fn next(&mut self) {
+        if self.problem().is_some() {
+            return;
+        }
+        if let Some((page, _)) = self.step().and_then(|at| STEPS.get(at + 1)) {
+            self.enter(*page);
+        }
+    }
+
+    fn back(&mut self) {
+        if self.page == Page::Failed {
+            self.enter(Page::Review);
+        } else if let Some((page, _)) = self
+            .step()
+            .and_then(|at| at.checked_sub(1))
+            .and_then(|at| STEPS.get(at))
+        {
+            self.enter(*page);
+        }
+    }
+
+    fn enter(&mut self, page: Page) {
+        self.page = page;
+        self.confirming = false;
+        match page {
+            Page::Network => {
+                self.online = self.machine.online();
+                if !self.scanned {
+                    self.scan();
+                }
+            }
+            Page::Disk => match self.machine.disks() {
+                Ok(disks) => {
+                    self.disks = disks;
+                    self.disk_error.clear();
+                }
+                Err(e) => self.disk_error = e,
+            },
+            _ => {}
+        }
+    }
+
+    fn scan(&mut self) {
+        if self.network_job.is_some() {
+            return;
+        }
+        let (send, events) = channel();
+        let machine = self.machine.clone();
+        std::thread::spawn(move || drop(send.send(NetworkEvent::Scanned(machine.scan()))));
+        self.network_job = Some(events);
+        self.joining = false;
+    }
+
+    fn join(&mut self) {
+        let chosen = self.network.as_deref();
+        let Some(network) = self
+            .networks
+            .iter()
+            .find(|n| Some(n.name.as_str()) == chosen)
+        else {
+            return;
+        };
+        let password = self.network_password.text.clone();
+        let short = network.security == Security::Psk && !(8..=63).contains(&password.len());
+        if short && !(self.machine.is_simulated() && password == "wrong") {
+            self.network_error = "A Wi-Fi password has 8 to 63 characters.".into();
+            return;
+        }
+        if self.network_job.is_some() || network.security == Security::Other {
+            return;
+        }
+        let (send, events) = channel();
+        let (machine, network) = (self.machine.clone(), network.clone());
+        std::thread::spawn(move || {
+            let joined = machine.connect(&network, &password);
+            drop(send.send(NetworkEvent::Joined(joined)));
+        });
+        self.network_job = Some(events);
+        self.joining = true;
+        self.network_error.clear();
+    }
+
+    fn config(&self) -> Config {
+        let gpus = Gpu::ALL.into_iter().zip(self.gpus);
+        Config {
+            disk: self.disk.clone().unwrap_or_default(),
+            user: self.user.text.clone(),
+            hostname: self.hostname.text.clone(),
+            timezone: self.timezone.clone(),
+            locale: LOCALES.get(self.locale).unwrap_or(&LOCALES[0]).1.into(),
+            keymap: self.keyboard().keymap.into(),
+            gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
+            ai: self.chosen_ai(),
+            kernel_params: String::new(),
+            passphrase: self.passphrase.text.clone(),
+            password: self.password.text.clone(),
+        }
+    }
+
+    fn chosen_ai(&self) -> Option<Ai> {
+        match self.ai {
+            0 => Some(Ai::Claude),
+            1 => Some(Ai::Antigravity),
+            2 => Some(Ai::Local),
+            AI_ENDPOINT => Some(Ai::Endpoint(self.endpoint.text.clone())),
+            _ => None,
+        }
+    }
+
+    fn start_install(&mut self) {
+        let (send, events) = channel();
+        let (machine, config) = (self.machine.clone(), self.config());
+        std::thread::spawn(move || {
+            let result = machine.install(&config, &send);
+            drop(send.send(Progress::Finished(result)));
+        });
+        self.install = Install {
+            events: Some(events),
+            stage: "Preparing",
+            ..Install::default()
+        };
+        self.enter(Page::Installing);
+    }
+
+    /// Takes in what the background threads have to say.
+    fn poll(&mut self) {
+        match self.network_job.as_ref().map(Receiver::try_recv) {
+            Some(Ok(NetworkEvent::Scanned(result))) => {
+                self.network_job = None;
+                self.scanned = true;
+                match result {
+                    Ok(networks) => self.networks = networks,
+                    Err(e) => self.network_error = e,
+                }
+            }
+            Some(Ok(NetworkEvent::Joined(result))) => {
+                self.network_job = None;
+                match result {
+                    Ok(()) => self.online = true,
+                    Err(e) => self.network_error = e,
+                }
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.network_job = None;
+                self.network_error = "the network task stopped".into();
+            }
+            Some(Err(TryRecvError::Empty)) | None => {}
+        }
+        while let Some(events) = &self.install.events {
+            match events.try_recv() {
+                Ok(Progress::Stage { name, percent }) => {
+                    self.install.stage = name;
+                    self.install.percent = percent;
+                }
+                Ok(Progress::Line(line)) => {
+                    if self.install.log.len() == LOG {
+                        self.install.log.pop_front();
+                    }
+                    let shown = line.chars().filter(|c| !c.is_control()).collect();
+                    self.install.log.push_back(shown);
+                }
+                Ok(Progress::Finished(result)) => self.finish(result),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.finish(Err("the installation stopped unexpectedly".into()));
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self, result: Result<(), String>) {
+        self.install.events = None;
+        match result {
+            Ok(()) => self.enter(Page::Done),
+            Err(e) => {
+                self.install.error = e;
+                self.enter(Page::Failed);
+            }
+        }
+    }
+
+    fn apply_keyboard(&mut self) {
+        let wanted = self.typing_keyboard();
+        if self.applied == Some(wanted) {
+            return;
+        }
+        self.applied = Some(wanted);
+        let keyboard = KEYBOARDS.get(wanted).unwrap_or(&KEYBOARDS[0]);
+        self.keyboard_error = match self.machine.set_keyboard(keyboard) {
+            Ok(()) => String::new(),
+            Err(e) => format!("Can't switch the keyboard layout: {e}"),
+        };
+    }
+}
+
+impl View for Wizard {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        let brand = Seed::Custom(Color::hex(BRAND));
+        apply_theme(cx, UicTheme::preset(ThemePreset::Office, Mode::Dark, brand));
+        self.poll();
+        self.apply_keyboard();
+        if self.network_job.is_some() || self.install.events.is_some() {
+            cx.request_redraw_after(Duration::from_millis(50));
+        }
+        // A cable may be plugged in at any time.
+        if self.page == Page::Network && !self.online {
+            self.online = self.machine.online();
+            cx.request_redraw_after(Duration::from_secs(1));
+        }
+        let page = self.page;
+        let root = self.draw(cx);
+        // A click during `draw` may have changed the page or the layout.
+        self.apply_keyboard();
+        if self.page != page {
+            cx.request_redraw();
+        }
+        root
+    }
+
+    fn on_action(&mut self, action: Action, _cx: &mut Cx) {
+        if action == BACK {
+            self.back();
+        }
+    }
+}
+
+/// Every time zone of the running system, `UTC` first.
+fn timezones() -> Vec<String> {
+    let table = std::fs::read_to_string("/usr/share/zoneinfo/zone1970.tab").unwrap_or_default();
+    let mut zones: Vec<String> = table
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split('\t').nth(2))
+        .map(String::from)
+        .collect();
+    zones.sort();
+    zones.insert(0, "UTC".into());
+    zones
+}

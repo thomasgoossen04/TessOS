@@ -1,5 +1,143 @@
 //! What the owner chooses, and the checks that need no system.
 
+/// A keyboard layout: what the console calls it and what Wayland (XKB) calls it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Keyboard {
+    pub name: &'static str,
+    pub keymap: &'static str,
+    pub layout: &'static str,
+    pub variant: &'static str,
+}
+
+/// The layouts offered. All type Latin letters, so a user name and a passphrase can be typed.
+pub(crate) const KEYBOARDS: &[Keyboard] = &[
+    keyboard("English (US)", "us", "us", ""),
+    keyboard("English (US, international)", "us-acentos", "us", "intl"),
+    keyboard("English (UK)", "uk", "gb", ""),
+    keyboard("English (Dvorak)", "dvorak", "us", "dvorak"),
+    keyboard("English (Colemak)", "colemak", "us", "colemak"),
+    keyboard("Belgian", "be-latin1", "be", ""),
+    keyboard("Danish", "dk-latin1", "dk", ""),
+    keyboard("Dutch", "nl", "nl", ""),
+    keyboard("Finnish", "fi", "fi", ""),
+    keyboard("French", "fr-latin1", "fr", ""),
+    keyboard("French (Switzerland)", "fr_CH-latin1", "ch", "fr"),
+    keyboard("German", "de-latin1", "de", ""),
+    keyboard("German (Switzerland)", "de_CH-latin1", "ch", ""),
+    keyboard("Italian", "it", "it", ""),
+    keyboard("Norwegian", "no-latin1", "no", ""),
+    keyboard("Polish", "pl", "pl", ""),
+    keyboard("Portuguese", "pt-latin1", "pt", ""),
+    keyboard("Portuguese (Brazil)", "br-abnt2", "br", ""),
+    keyboard("Spanish", "es", "es", ""),
+    keyboard("Swedish", "sv-latin1", "se", ""),
+];
+
+const fn keyboard(
+    name: &'static str,
+    keymap: &'static str,
+    layout: &'static str,
+    variant: &'static str,
+) -> Keyboard {
+    Keyboard {
+        name,
+        keymap,
+        layout,
+        variant,
+    }
+}
+
+/// A kind of graphics hardware and the Vulkan driver it needs beside Mesa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gpu {
+    Amd,
+    Intel,
+    Nvidia,
+    Virtio,
+}
+
+impl Gpu {
+    pub(crate) const ALL: [Gpu; 4] = [Gpu::Amd, Gpu::Intel, Gpu::Nvidia, Gpu::Virtio];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Gpu::Amd => "AMD",
+            Gpu::Intel => "Intel",
+            Gpu::Nvidia => "NVIDIA (open driver)",
+            Gpu::Virtio => "Virtual machine (virtio)",
+        }
+    }
+
+    pub(crate) fn package(self) -> &'static str {
+        match self {
+            Gpu::Amd => "vulkan-radeon",
+            Gpu::Intel => "vulkan-intel",
+            Gpu::Nvidia => "vulkan-nouveau",
+            Gpu::Virtio => "vulkan-virtio",
+        }
+    }
+
+    /// The kind of the PCI vendor `id`, written as in sysfs.
+    pub(crate) fn from_vendor(id: &str) -> Option<Gpu> {
+        match id.trim() {
+            "0x1002" => Some(Gpu::Amd),
+            "0x8086" => Some(Gpu::Intel),
+            "0x10de" => Some(Gpu::Nvidia),
+            "0x1af4" => Some(Gpu::Virtio),
+            _ => None,
+        }
+    }
+}
+
+/// Who runs the AI on the installed system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Ai {
+    Claude,
+    Antigravity,
+    Local,
+    /// An OpenAI-compatible server at this URL.
+    Endpoint(String),
+}
+
+impl Ai {
+    /// The contents of the installed system's `/etc/tessos/ai.conf`.
+    pub(crate) fn file(&self) -> String {
+        match self {
+            Ai::Claude => "provider=claude\n".into(),
+            Ai::Antigravity => "provider=antigravity\n".into(),
+            Ai::Local => "provider=local\n".into(),
+            Ai::Endpoint(url) => format!("provider=openai\nendpoint={url}\n"),
+        }
+    }
+}
+
+pub(crate) fn valid_endpoint(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"));
+    rest.is_some_and(|r| !r.is_empty() && !r.starts_with('/'))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn word(s: &str, extra: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+}
+
+pub(crate) fn valid_user(user: &str) -> bool {
+    user.starts_with(|c: char| c.is_ascii_lowercase())
+        && user.len() <= 32
+        && word(user, "_-")
+        && !user.chars().any(|c| c.is_ascii_uppercase())
+        && user != "root"
+}
+
+pub(crate) fn valid_hostname(hostname: &str) -> bool {
+    hostname.len() <= 63 && word(hostname, "-")
+}
+
 /// One installation. [`Config::check`] must pass before it is planned.
 #[derive(Debug, Clone)]
 pub(crate) struct Config {
@@ -9,6 +147,9 @@ pub(crate) struct Config {
     pub timezone: String,
     pub locale: String,
     pub keymap: String,
+    /// Graphics drivers to install.
+    pub gpus: Vec<Gpu>,
+    pub ai: Option<Ai>,
     /// Added to the kernel command line of the installed system.
     pub kernel_params: String,
     pub passphrase: String,
@@ -18,25 +159,17 @@ pub(crate) struct Config {
 impl Config {
     /// Rejects values that would break the files and commands they are written into.
     pub(crate) fn check(&self) -> Result<(), String> {
-        let word = |s: &str, extra: &str| {
-            !s.is_empty()
-                && !s.starts_with('-')
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
-        };
-        let user = self.user.starts_with(|c: char| c.is_ascii_lowercase())
-            && self.user.len() <= 32
-            && word(&self.user, "_-")
-            && !self.user.chars().any(|c| c.is_ascii_uppercase())
-            && self.user != "root";
         let checks = [
             (
                 self.disk.starts_with("/dev/"),
                 "disk must be a path in /dev",
             ),
-            (user, "user must be a lower case name other than root"),
             (
-                self.hostname.len() <= 63 && word(&self.hostname, "-"),
+                valid_user(&self.user),
+                "user must be a lower case name other than root",
+            ),
+            (
+                valid_hostname(&self.hostname),
                 "hostname may hold letters, digits and dashes",
             ),
             (
@@ -52,6 +185,10 @@ impl Config {
                 !self.kernel_params.contains(['"', '\\', '$', '`', '\n']),
                 "kernel parameters may not hold quotes, `$` or `\\`",
             ),
+            (
+                !matches!(&self.ai, Some(Ai::Endpoint(url)) if !valid_endpoint(url)),
+                "the AI endpoint must be an http or https URL",
+            ),
             (!self.passphrase.is_empty(), "the disk passphrase is empty"),
             (!self.password.is_empty(), "the user password is empty"),
             (
@@ -63,6 +200,11 @@ impl Config {
             Some((_, problem)) => Err((*problem).to_string()),
             None => Ok(()),
         }
+    }
+
+    /// The XKB layout of the console keymap, when it is one of [`KEYBOARDS`].
+    pub(crate) fn keyboard(&self) -> Option<&'static Keyboard> {
+        KEYBOARDS.iter().find(|k| k.keymap == self.keymap)
     }
 
     /// The path of partition `n` of the disk.
@@ -85,6 +227,8 @@ pub(crate) fn example() -> Config {
         timezone: "Europe/Brussels".into(),
         locale: "en_US.UTF-8".into(),
         keymap: "us".into(),
+        gpus: Vec::new(),
+        ai: None,
         kernel_params: String::new(),
         passphrase: "disk secret".into(),
         password: "user secret".into(),
@@ -109,6 +253,20 @@ mod tests {
             let mut config = example();
             change(&mut config);
             assert!(config.check().is_err(), "{config:?}");
+        }
+    }
+
+    #[test]
+    fn endpoints_are_web_addresses() {
+        assert!(valid_endpoint("http://localhost:8080/v1"));
+        for bad in [
+            "",
+            "https://",
+            "ftp://x",
+            "http://a b",
+            "http://a\nprovider=x",
+        ] {
+            assert!(!valid_endpoint(bad), "{bad}");
         }
     }
 

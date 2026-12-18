@@ -6,12 +6,9 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Graphical setup wizard (`tess-installer` v0)
-Give the owner a guided setup experience like macOS Setup Assistant or Windows Setup.
-- Start a minimal graphical session on the live ISO and open the wizard full-screen.
-- Walk through locale, network, disk and encryption, account, drivers and AI provider. Apply the
-  choices with `tess-installer`'s install steps after the owner reviews them.
-- GRUB reads the disk passphrase with a US layout: the wizard says so when another is chosen.
+### Try the setup wizard in the VM
+The wizard has only run simulated. The live session, the keyboard switching, Wi-Fi and a real
+installation through it need a VM run.
 - **Done when:** in the VM, the ISO opens on the welcome screen. The owner can go back and change
   a choice, verify the target disk before confirming erasure, follow progress and restart into
   Hyprland without opening a terminal.
@@ -25,6 +22,13 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
 - One interface over `claude -p`, `agy -p`, Strata and OpenAI-compatible endpoints; TessOS's own
   tool loop for plain endpoints; privileged actions confirmed by the owner; a snapshot per session.
 - **Done when:** in the VM, the same request ("install htop") succeeds through two providers.
+
+### AI sign-in in the wizard
+The wizard records which provider the owner chose; signing in, an API key and the local model's
+download belong to it too.
+- **Needs:** `tess-agent` v0.
+- **Done when:** in the VM, the chosen provider answers in the installed system without further
+  setup, and the key is readable by the owner only.
 
 ### Setup session v0
 - First boot starts the AI session in Hyprland; it writes the system's notes folder and can be

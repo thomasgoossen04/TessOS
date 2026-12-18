@@ -30,6 +30,7 @@ const PACKAGES: &[&str] = &[
     "less",
     "linux",
     "linux-firmware",
+    "mesa",
     "mkinitcpio",
     "nano",
     "snap-pac",
@@ -37,6 +38,7 @@ const PACKAGES: &[&str] = &[
     "sudo",
     "tess-hello",
     "ttf-dejavu",
+    "vulkan-icd-loader",
 ];
 
 /// Subvolumes of the btrfs volume and where they are mounted. Only `@` is in a root snapshot, so
@@ -78,11 +80,18 @@ pub(crate) enum Step {
     Write { path: String, contents: String },
     /// A symlink at `path`, replacing any file there.
     Link { path: String, to: String },
+    /// The part of the installation the following steps belong to, and how far along the whole
+    /// installation is when it starts, in percent.
+    Stage { name: &'static str, percent: u8 },
 }
 
 struct Plan(Vec<Step>);
 
 impl Plan {
+    fn stage(&mut self, name: &'static str, percent: u8) {
+        self.0.push(Step::Stage { name, percent });
+    }
+
     fn run(&mut self, argv: &[&str]) {
         self.feed(argv, None);
     }
@@ -115,15 +124,22 @@ impl Plan {
 pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     let mut plan = Plan(Vec::new());
     // pacstrap needs the live system's keyring, which is set up in the background at boot.
+    plan.stage("Preparing", 0);
     plan.run(&["systemctl", "start", "pacman-init.service"]);
+    plan.stage("Partitioning and encrypting the disk", 2);
     disk(&mut plan, config, ids);
-    plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES].concat());
+    plan.stage("Downloading and installing packages", 8);
+    let drivers: Vec<&str> = config.gpus.iter().map(|gpu| gpu.package()).collect();
+    plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, &drivers].concat());
+    plan.stage("Setting up the system", 75);
     repository(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
     snapshots(&mut plan);
+    plan.stage("Installing the boot loader", 85);
     boot(&mut plan, config, ids);
-    session(&mut plan);
+    plan.stage("Finishing", 97);
+    session(&mut plan, config);
     // Outside the chroot, where the live system's resolv.conf is no longer mounted over it.
     plan.0.push(Step::Link {
         path: format!("{TARGET}/etc/resolv.conf"),
@@ -263,6 +279,10 @@ fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
         plan.run(&["mkdir", "-p", &to]);
         plan.run(&["cp", "-a", &format!("{dir}/."), &to]);
     }
+    if let Some(ai) = &config.ai {
+        plan.run(&["mkdir", "-p", "/mnt/etc/tessos"]);
+        plan.write("/etc/tessos/ai.conf", ai.file());
+    }
     plan.chroot(&[&["systemctl", "enable"], SERVICES].concat());
 }
 
@@ -374,22 +394,26 @@ fn boot(plan: &mut Plan, config: &Config, ids: &Ids) {
     plan.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]);
 }
 
-fn session(plan: &mut Plan) {
+fn session(plan: &mut Plan, config: &Config) {
     plan.write(
         "/etc/profile.d/zz-tessos-session.sh",
         include_str!("../files/session.sh"),
     );
     plan.run(&["mkdir", "-p", "/mnt/etc/xdg/hypr"]);
-    plan.write(
-        "/etc/xdg/hypr/hyprland.lua",
-        include_str!("../files/hyprland.lua"),
-    );
+    let mut hyprland = include_str!("../files/hyprland.lua").to_string();
+    if let Some(k) = config.keyboard().filter(|k| k.keymap != "us") {
+        hyprland += &format!(
+            "hl.config({{ input = {{ kb_layout = \"{}\", kb_variant = \"{}\" }} }})\n",
+            k.layout, k.variant
+        );
+    }
+    plan.write("/etc/xdg/hypr/hyprland.lua", hyprland);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::example;
+    use crate::config::{Ai, Gpu, example};
 
     fn ids() -> Ids {
         Ids {
@@ -404,7 +428,7 @@ mod tests {
             .iter()
             .filter_map(|step| match step {
                 Step::Run { argv, .. } => Some(argv.join(" ")),
-                Step::Write { .. } | Step::Link { .. } => None,
+                Step::Write { .. } | Step::Link { .. } | Step::Stage { .. } => None,
             })
             .collect()
     }
@@ -417,6 +441,7 @@ mod tests {
                 Step::Run { argv, .. } => argv.join(" "),
                 Step::Write { contents, .. } => contents,
                 Step::Link { to, .. } => to,
+                Step::Stage { name, .. } => name.to_string(),
             };
             assert!(!shown.contains(&config.passphrase), "{shown}");
             assert!(!shown.contains(&config.password), "{shown}");
@@ -436,6 +461,24 @@ mod tests {
     }
 
     #[test]
+    fn the_choices_reach_the_installed_system() {
+        let mut config = example();
+        config.keymap = "de-latin1".into();
+        config.gpus = vec![Gpu::Amd];
+        config.ai = Some(Ai::Local);
+        let steps = steps(&config, &ids());
+        assert!(argvs(&steps).iter().any(|a| a.ends_with(" vulkan-radeon")));
+        let wrote = |end: &str, part: &str| {
+            steps.iter().any(|step| {
+                matches!(step, Step::Write { path, contents }
+                    if path.ends_with(end) && contents.contains(part))
+            })
+        };
+        assert!(wrote("hyprland.lua", "kb_layout = \"de\""));
+        assert!(wrote("ai.conf", "provider=local"));
+    }
+
+    #[test]
     fn fstab_names_every_mount() {
         let fstab = fstab(&ids());
         assert!(fstab.contains("UUID=btrfs-id /.snapshots btrfs subvol=@snapshots,"));
@@ -449,7 +492,7 @@ mod tests {
             .iter()
             .filter_map(|step| match step {
                 Step::Write { contents, .. } => Some(contents.as_str()),
-                Step::Run { .. } | Step::Link { .. } => None,
+                Step::Run { .. } | Step::Link { .. } | Step::Stage { .. } => None,
             })
             .collect();
         assert!(written.contains("FILES=(/crypto_keyfile.bin)"));

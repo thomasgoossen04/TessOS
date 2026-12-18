@@ -2,7 +2,33 @@
 
 `tess-installer` installs TessOS on a disk from the live system, erasing the disk.
 
-## Use
+## The wizard
+
+The live system boots into a graphical session with the wizard over the whole screen. Its pages are
+welcome, keyboard, language and time zone, network, disk and encryption, account, graphics drivers,
+AI assistant and a review. Back keeps every choice, and the pages in the side bar that are already
+passed can be clicked. Erasing the disk is confirmed in a dialog that names its model, size and path.
+Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
+review with the choices kept.
+
+- Everything works with the mouse or with Tab, Enter and Space; `Alt+Left` goes back.
+- The chosen keyboard layout applies at once, in the wizard and on the installed system. On the disk
+  page the layout is US, because GRUB reads the passphrase with it.
+- The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.
+- The AI choice is written to `/etc/tessos/ai.conf`.
+- `SUPER+SHIFT+R` starts the wizard again, `SUPER+SHIFT+E` leaves for the text console.
+
+## Trying the wizard
+
+```sh
+cargo run -p tess-installer -- --simulate
+```
+
+This opens the wizard in a window on any Linux desktop, with made-up disks and Wi-Fi networks.
+Nothing on the machine changes: the installation walks through the real plan and only prints it. The
+Wi-Fi password `wrong` is refused, and `--simulate-failure` makes the installation fail.
+
+## The command line
 
 ```sh
 tess-installer --disk /dev/nvme0n1 --user alex --timezone Europe/Brussels
@@ -23,6 +49,7 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 | Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`) and `@cache` (`/var/cache`) |
 | Boot | GRUB, which opens the LUKS volume itself; also installed at the firmware's fallback path |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
+| Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
 | Packages | Arch's and the [TessOS repository](../packages/index.md), copied to `/var/lib/tessos/repo` |
 | Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
 | User | one user in `wheel` with sudo; root is locked |
@@ -40,5 +67,4 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 
 ## The session
 
-`SUPER+Return` opens a terminal (foot), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves. The
-configuration is `/etc/xdg/hypr/hyprland.lua`.
+`/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout. `SUPER+Return` opens a terminal (foot), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.

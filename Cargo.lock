@@ -8,6 +8,8 @@ version = "0.1.15"
 dependencies = [
  "g1-cli",
  "g1-core",
+ "g1-ui",
+ "g1-uic",
 ]
 
 [[package]]
@@ -32,6 +34,64 @@ dependencies = [
 [[package]]
 name = "g1-core-macros"
 version = "0.1.0"
+
+[[package]]
+name = "g1-gpu"
+version = "0.1.4"
+dependencies = [
+ "g1-core",
+ "g1-gpu-macros",
+]
+
+[[package]]
+name = "g1-gpu-macros"
+version = "0.1.3"
+
+[[package]]
+name = "g1-store"
+version = "0.1.1"
+dependencies = [
+ "g1-core",
+ "g1-store-macros",
+]
+
+[[package]]
+name = "g1-store-macros"
+version = "0.1.0"
+
+[[package]]
+name = "g1-ui"
+version = "0.1.3"
+dependencies = [
+ "g1-core",
+ "g1-gpu",
+ "g1-store",
+]
+
+[[package]]
+name = "g1-uic"
+version = "0.1.4"
+dependencies = [
+ "g1-core",
+ "g1-gpu",
+ "g1-ui",
+ "nanoserde",
+]
+
+[[package]]
+name = "nanoserde"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a36fb3a748a4c9736ed7aeb5f2dfc99665247f1ce306abbddb2bf0ba2ac530a4"
+dependencies = [
+ "nanoserde-derive",
+]
+
+[[package]]
+name = "nanoserde-derive"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a846cbc04412cf509efcd8f3694b114fc700a035fb5a37f21517f9fb019f1ebc"
 
 [[package]]
 name = "tess-installer"

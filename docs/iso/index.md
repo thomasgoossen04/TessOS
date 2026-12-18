@@ -11,9 +11,12 @@ trimmed to what installing TessOS needs:
 - `packages.x86_64`: the base system, firmware, the partitioning, filesystem and encryption tools,
   `pacstrap`, and Wi-Fi through `iwd`.
 - [`tess-installer`](../installer/index.md), from the [TessOS repository](../packages/index.md).
+- Hyprland, Mesa and the Vulkan drivers. The root login on the screen starts
+  `airootfs/etc/tessos/setup-session.lua`, which opens the installer's wizard.
 - `airootfs/`: files laid over the live system: the TessOS name (`os-release`, `issue`, `motd`),
   networking through systemd-networkd and resolved, the pacman keyring set up at boot, and a root
-  shell without a password on the screen and on the serial console.
+  shell without a password on the serial console, and on the screen once the graphical session is
+  left.
 - The image is compressed with zstd, which keeps builds quick.
 
 ## Building
