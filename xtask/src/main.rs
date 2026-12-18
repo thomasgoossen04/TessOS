@@ -4,8 +4,13 @@
 //! - `deps`      only the dependency audit
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
+//! - `iso`       build the live ISO into `out/` (asks for root through `sudo`)
+//! - `vm`        boot that ISO in QEMU; further arguments go to QEMU
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
+
+mod iso;
+mod vm;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -23,8 +28,10 @@ fn main() -> ExitCode {
         ["deps"] => report("dependency audit", audit_deps(&root)),
         ["versions"] => report("version check", audit_versions(&root)),
         ["skills"] => report("skill check", audit_skills(&root)),
+        ["iso"] => succeeded(iso::build(&root)),
+        ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
-            eprintln!("usage: cargo xtask check | deps | versions | skills");
+            eprintln!("usage: cargo xtask check | deps | versions | skills | iso | vm [qemu args]");
             false
         }
     };
@@ -82,6 +89,24 @@ fn check(root: &Path) -> bool {
         println!("xtask check: FAILED: {}", failed.join(", "));
         false
     }
+}
+
+/// Prints the error of a command, and says whether it succeeded.
+fn succeeded(result: Result<(), String>) -> bool {
+    result.inspect_err(|e| eprintln!("error: {e}")).is_ok()
+}
+
+/// Runs a program with its arguments, attached to the terminal.
+fn run(command: &[String]) -> Result<(), String> {
+    let (program, args) = command.split_first().ok_or("empty command")?;
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .map_err(|e| format!("can't run {program}: {e}"))?;
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| format!("`{}` failed: {status}", command.join(" ")))
 }
 
 /// Prints the outcome of a check that returns its problems, and says whether it passed.

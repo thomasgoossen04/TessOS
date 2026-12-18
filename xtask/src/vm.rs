@@ -1,0 +1,110 @@
+//! `cargo xtask vm`: boots the newest ISO in `out/` in QEMU with KVM, UEFI and virtio devices, with
+//! an empty disk and fresh firmware variables in `work/vm/`. The guest's serial console is the
+//! terminal.
+
+use std::path::{Path, PathBuf};
+
+const OVMF_CODE: &str = "/usr/share/edk2/x64/OVMF_CODE.4m.fd";
+const OVMF_VARS: &str = "/usr/share/edk2/x64/OVMF_VARS.4m.fd";
+const DISK_SIZE: &str = "40G";
+
+/// Boots the VM; `extra` is appended to the QEMU command line.
+pub(crate) fn boot(root: &Path, extra: &[&str]) -> Result<(), String> {
+    let iso = newest_iso(&root.join("out"))?;
+    let dir = root.join("work").join("vm");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    let disk = dir.join("disk.qcow2");
+    let vars = dir.join("OVMF_VARS.4m.fd");
+    std::fs::copy(OVMF_VARS, &vars).map_err(|e| format!("can't copy {OVMF_VARS}: {e}"))?;
+    let create = ["qemu-img", "create", "-q", "-f", "qcow2"];
+    let mut create: Vec<String> = create.iter().map(|s| s.to_string()).collect();
+    create.extend([disk.display().to_string(), DISK_SIZE.to_string()]);
+    crate::run(&create)?;
+
+    let mut qemu = qemu(&iso, &disk, &vars);
+    qemu.extend(extra.iter().map(|s| s.to_string()));
+    println!("booting {} (Ctrl-A X quits)", iso.display());
+    crate::run(&qemu)
+}
+
+/// The ISO with the highest name in `out`; the names carry the build date.
+fn newest_iso(out: &Path) -> Result<PathBuf, String> {
+    std::fs::read_dir(out)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("tessos-") && name.ends_with(".iso")
+        })
+        .max()
+        .ok_or_else(|| format!("no ISO in {}; run `cargo xtask iso` first", out.display()))
+}
+
+fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
+    // QEMU reads a doubled comma in an option value as a literal one.
+    let file = |path: &Path| path.display().to_string().replace(',', ",,");
+    let args = [
+        "qemu-system-x86_64".to_string(),
+        "-name".into(),
+        "tessos".into(),
+        "-machine".into(),
+        "q35".into(),
+        "-enable-kvm".into(),
+        "-cpu".into(),
+        "host".into(),
+        "-smp".into(),
+        "4".into(),
+        "-m".into(),
+        "4G".into(),
+        "-drive".into(),
+        format!("if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}"),
+        "-drive".into(),
+        format!("if=pflash,format=raw,unit=1,file={}", file(vars)),
+        "-drive".into(),
+        format!(
+            "if=none,id=cd,media=cdrom,readonly=on,format=raw,file={}",
+            file(iso)
+        ),
+        "-device".into(),
+        "virtio-scsi-pci".into(),
+        "-device".into(),
+        "scsi-cd,drive=cd,bootindex=0".into(),
+        "-drive".into(),
+        format!("if=none,id=disk,format=qcow2,file={}", file(disk)),
+        "-device".into(),
+        "virtio-blk-pci,drive=disk,bootindex=1".into(),
+        "-device".into(),
+        "virtio-vga".into(),
+        "-nic".into(),
+        "user,model=virtio-net-pci".into(),
+        "-device".into(),
+        "virtio-rng-pci".into(),
+        "-serial".into(),
+        "mon:stdio".into(),
+    ];
+    args.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_the_latest_iso() {
+        let dir = std::env::temp_dir().join(format!("xtask-vm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        assert!(newest_iso(&dir).is_err());
+        for name in [
+            "tessos-2026.01.02-x86_64.iso",
+            "tessos-2025.12.31-x86_64.iso",
+            "z.iso",
+        ] {
+            std::fs::write(dir.join(name), "").expect("temp file");
+        }
+        let newest = newest_iso(&dir);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+        assert_eq!(newest, Ok(dir.join("tessos-2026.01.02-x86_64.iso")));
+    }
+}

@@ -15,6 +15,9 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 | `cargo xtask versions` | Only the version check (see `versioning`) |
 | `cargo xtask skills` | Only the skill check: every `tess-<app>` has `.agents/skills/tess-<app>/SKILL.md` and `docs/<app>/index.md` |
 
+| `cargo xtask iso` | Builds the ISO into `out/`; needs root through `sudo`, so the human runs it |
+| `cargo xtask vm` | Boots that ISO in QEMU with the serial console on the terminal (see `docs/iso/index.md`) |
+
 Run `cargo fmt --all` to fix formatting. Plain `cargo build` and `cargo test -p tess-<app>` work as
 usual while you iterate. TessOS targets x86_64 Linux only.
 
@@ -23,8 +26,8 @@ usual while you iterate. TessOS targets x86_64 Linux only.
 The development host is the owner's daily Arch install. Never install packages on it, change its
 system config, write to its disks or bootloader, or run TessOS's installer or setup on it. Anything
 that touches a system (installing, partitioning, pacman, systemd units, snapshots, Hyprland config)
-runs inside the QEMU VM. Building the ISO needs root through archiso; ask the human to run that step
-(`! <command>`) when it does.
+runs inside the QEMU VM. Building the ISO needs root through archiso; ask the human to run
+`cargo xtask iso` in their own terminal.
 
 The host has QEMU with KVM and OVMF (UEFI). The VM always boots with UEFI, since TessOS only supports
 UEFI. Build output, ISOs and VM disks go under `out/` and `work/` (ignored by git), never elsewhere

@@ -1,0 +1,8 @@
+NAME="TessOS"
+PRETTY_NAME="TessOS"
+ID=tessos
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;224;134;43"
+HOME_URL="https://github.com/thomasgoossen04/TessOS"
+LOGO=tessos

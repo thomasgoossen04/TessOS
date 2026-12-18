@@ -7,11 +7,9 @@ is in `docs/architecture.md`.
 ## Queue
 
 ### An ISO that boots in the VM
-Everything after this builds on a live ISO that boots.
-- An archiso profile in `iso/`, based on `releng`, trimmed to what TessOS needs, branded TessOS
-  (`os-release`, boot menu).
-- `cargo xtask iso` builds it into `out/` (the root step is the human's), and `cargo xtask vm` boots
-  it in QEMU with KVM, UEFI (OVMF), virtio-gpu and a fresh disk image in `work/`.
+Everything after this builds on a live ISO that boots. The profile (`docs/iso/index.md`) and the
+commands are in the repo; the ISO has to be built and booted once.
+- The human runs `cargo xtask iso`, then `cargo xtask vm`; fix whatever either turns up.
 - **Done when:** `cargo xtask vm` boots the ISO to a TessOS-branded root shell for install
   script testing.
 
@@ -20,6 +18,8 @@ The classic installer path, as plain steps that later become `tess-installer`.
 - Partition the VM disk (EFI + LUKS + btrfs with the subvolume layout snapper needs), pacstrap the
   base, user, boot loader with bootable snapshots, snapper with pacman hooks.
 - A minimal Hyprland session that starts after login.
+- `cargo xtask vm` can boot the installed disk again (each run creates an empty one and tries the
+  ISO first).
 - **Done when:** in the VM, the install finishes, the system reboots into Hyprland, a pacman install
   makes a snapshot, and that snapshot boots from the boot menu.
 
