@@ -1,4 +1,5 @@
-//! `cargo xtask vm`: boots QEMU with KVM, UEFI and virtio devices, from the disk in `work/vm/`, or
+//! `cargo xtask vm`: boots QEMU with KVM, UEFI and virtio devices, the graphics accelerated by the
+//! host's GPU, from the disk in `work/vm/`, or
 //! from the newest ISO in `out/` while that disk holds nothing bootable. The disk and the firmware
 //! variables start empty unless `--keep` is given. The guest's serial console is the terminal.
 
@@ -27,6 +28,9 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
 
     let mut qemu = qemu(&iso, &disk, &vars);
     qemu.extend(extra.map(|s| s.to_string()));
+    if !args.contains(&"-display") {
+        qemu.extend(["-display".to_string(), "gtk,gl=on".to_string()]);
+    }
     println!("booting {} (Ctrl-A X quits)", iso.display());
     crate::run(&qemu)
 }
@@ -80,7 +84,7 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "-device".into(),
         "virtio-blk-pci,drive=disk,bootindex=0".into(),
         "-device".into(),
-        "virtio-vga".into(),
+        "virtio-vga-gl".into(),
         "-nic".into(),
         "user,model=virtio-net-pci".into(),
         "-device".into(),

@@ -32,5 +32,7 @@ The disk comes first in the boot order: once something is installed, a restart b
 `cargo xtask vm --keep` keeps the disk and firmware variables of the last run.
 
 The terminal is the guest's serial console, with a root shell on the live system; `Ctrl-A X` quits and
-`Ctrl-A C` switches to QEMU's monitor. Other arguments go to QEMU, so `cargo xtask vm -display none`
-runs without a window. The window has no 3D acceleration, so Hyprland renders in software.
+`Ctrl-A C` switches to QEMU's monitor. Other arguments go to QEMU; a `-display` of your own replaces
+the window, and it must support OpenGL: `cargo xtask vm -display egl-headless` keeps the acceleration without one.
+
+The graphics are `virtio-vga-gl`, so the guest renders on the host's GPU through virgl.
