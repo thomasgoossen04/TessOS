@@ -151,6 +151,7 @@ pub(crate) struct Wizard {
 
 /// Opens the wizard and returns when it is closed.
 pub(crate) fn run(machine: Machine) -> Result<(), String> {
+    crate::gpu::avoid_broken_vulkan()?;
     let mut wizard = Wizard::new(machine);
     let options = AppOptions {
         window: WindowOptions {

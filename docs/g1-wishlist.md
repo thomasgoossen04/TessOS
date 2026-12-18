@@ -15,7 +15,8 @@ stderr and the journal, signal handling, `sd_notify`.
 ### `g1-gpu` falling back when Vulkan fails to start
 `BackendKind::Auto` tries OpenGL only on `NoBackend`. A loader whose drivers all fail returns
 `VK_ERROR_INITIALIZATION_FAILED` from `vkEnumeratePhysicalDevices`, which ends the program, as in a
-virtual machine without Venus. TessOS installs the software Vulkan driver to cover it.
+virtual machine without Venus. The installer covers it by starting itself again with the Vulkan
+drivers hidden.
 
 ### Password input in `g1-ui`
 A text input that draws a mark for each character, with copying off. The installer's wizard asks for

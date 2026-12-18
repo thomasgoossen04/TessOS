@@ -6,6 +6,7 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod config;
+mod gpu;
 mod install;
 mod machine;
 mod plan;

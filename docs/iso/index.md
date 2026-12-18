@@ -13,8 +13,8 @@ trimmed to what installing TessOS needs:
 - [`tess-installer`](../installer/index.md), from the [TessOS repository](../packages/index.md).
 - Hyprland, Mesa and the Vulkan drivers. The root login on the screen starts
   `airootfs/etc/tessos/setup-session.lua`, which opens the installer's wizard. If
-  the wizard fails, the session ends and the console shows what it said (`/tmp/tess-setup.log`). The
-  software Vulkan driver (`vulkan-swrast`) draws it where no hardware driver starts, as in the VM.
+  the wizard fails, the session ends and the console shows what it said (`/tmp/tess-setup.log`). Where no
+  Vulkan driver starts, as in the VM, the wizard draws with OpenGL.
 - `airootfs/`: files laid over the live system: the TessOS name (`os-release`, `issue`, `motd`),
   networking through systemd-networkd and resolved, the pacman keyring set up at boot, and a root
   shell without a password on the serial console, and on the screen once the graphical session is

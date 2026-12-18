@@ -8,6 +8,7 @@ version = "0.1.16"
 dependencies = [
  "g1-cli",
  "g1-core",
+ "g1-gpu",
  "g1-ui",
  "g1-uic",
 ]

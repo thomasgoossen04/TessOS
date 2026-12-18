@@ -102,8 +102,7 @@ impl Gpu {
             Gpu::Amd => &["vulkan-radeon"],
             Gpu::Intel => &["vulkan-intel"],
             Gpu::Nvidia => &["vulkan-nouveau"],
-            // Without Vulkan on the host, a virtual machine renders in software.
-            Gpu::Virtio => &["vulkan-virtio", "vulkan-swrast"],
+            Gpu::Virtio => &["vulkan-virtio"],
         }
     }
 
