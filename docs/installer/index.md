@@ -54,23 +54,31 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 |------|--------|
 | Partitions | GPT: a 1 GiB EFI partition at `/efi`, the rest LUKS2 |
 | Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`) and `@cache` (`/var/cache`) |
-| Boot | GRUB, which opens the LUKS volume itself; also installed at the firmware's fallback path |
+| Boot | GRUB with its menu on the EFI partition, also at the firmware's fallback path. The current system starts from a copy of its kernel there, snapshots from inside the encrypted root |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
 | Packages | Arch's and the [TessOS repository](../packages/index.md), copied to `/var/lib/tessos/repo` |
 | Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
 | User | one user in `wheel` with sudo; root is locked |
-| Session | logging in on the first terminal starts Hyprland |
+| Session | greetd shows [the login screen](../greeter/index.md), then starts Hyprland |
 
 ## Why
 
-- **The kernel is inside the root subvolume.** A snapshot then boots with the kernel and modules it
-  was taken with. That takes a boot loader that reads btrfs on LUKS, which is GRUB.
-- **One passphrase prompt.** GRUB asks for it; the initramfs, itself inside the encrypted volume,
-  holds a keyfile for the second unlock.
+- **Two ways to the kernel.** The current kernel and initramfs are copied to the EFI partition after
+  every `mkinitcpio` run (`/etc/initcpio/post/tessos-esp`), so Linux starts before the disk is open
+  and Plymouth asks for the passphrase in the chosen theme. A snapshot holds its own kernel inside
+  the encrypted root, so it boots with the modules it was taken with: GRUB opens the disk for it.
+- **What that costs.** The kernel on the EFI partition is not encrypted, so someone with the computer
+  in their hands can replace it. Booting a snapshot asks for the passphrase twice, first by GRUB as
+  text.
+- **No key on disk.** The initramfs is unencrypted and holds none.
+- **The passphrase is typed as on a US keyboard**, at the boot screen and in GRUB.
 - **A fixed key derivation cost** (argon2id, 64 MiB, 4 passes). GRUB computes it on one core and many
   times slower than Linux, so a cost measured by `cryptsetup` makes boot take a minute.
 - **Snapshots boot read-only** under an overlay, so nothing done there persists.
+
+The boot menu is `/efi/grub/grub.cfg`, written by the installer; `grub-mkconfig` is not used. The
+snapshot entries beside it (`grub-btrfs.cfg`) are kept by grub-btrfs.
 
 ## The session
 

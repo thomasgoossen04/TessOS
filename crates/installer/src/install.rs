@@ -66,6 +66,10 @@ fn apply(step: &Step, report: Option<&Sender<Progress>>) -> Result<(), String> {
             say(report, format!("> write {path}"));
             std::fs::write(path, contents).map_err(|e| format!("can't write {path}: {e}"))
         }
+        Step::Picture { path, contents } => {
+            say(report, format!("> write {path}"));
+            std::fs::write(path, contents).map_err(|e| format!("can't write {path}: {e}"))
+        }
         Step::Link { path, to } => {
             say(report, format!("> link {path} -> {to}"));
             match std::fs::remove_file(path) {

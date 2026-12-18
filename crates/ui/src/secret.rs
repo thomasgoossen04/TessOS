@@ -9,32 +9,32 @@ const STEP: f32 = 10.0;
 const DOT: f32 = 7.0;
 
 #[derive(Debug)]
-pub(super) struct Secret {
+pub struct Secret {
     field: TextField,
 }
 
 impl Secret {
-    pub(super) fn new(placeholder: &str) -> Secret {
+    pub fn new(placeholder: &str) -> Secret {
         Secret {
             field: TextField::default().with_placeholder(placeholder),
         }
     }
 
-    pub(super) fn value(&self) -> &str {
+    pub fn value(&self) -> &str {
         &self.field.text
     }
 
-    pub(super) fn set(&mut self, value: &str) {
+    pub fn set(&mut self, value: &str) {
         self.field.set_text(value);
     }
 
-    #[cfg(test)]
-    pub(super) fn field(&self) -> &TextField {
+    /// The input's element, for focus.
+    pub fn field(&self) -> &TextField {
         &self.field
     }
 
     /// The input, with the characters themselves when `shown`.
-    pub(super) fn input(&mut self, shown: bool) -> Element {
+    pub fn input(&mut self, shown: bool) -> Element {
         if shown {
             return text_field(&mut self.field);
         }

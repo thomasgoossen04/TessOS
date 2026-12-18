@@ -13,8 +13,9 @@ use g1::uic::{
 };
 
 use super::{AI_CHOICES, AI_ENDPOINT, BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
-use crate::config::{Appearance, Gpu, KEYBOARDS};
+use crate::config::{Gpu, KEYBOARDS};
 use crate::machine::Security;
+use tess_ui::Appearance;
 
 /// The largest size of the panel; a smaller window shrinks it. Its height is not a maximum on a
 /// growing box, which g1 would centre by its size before the maximum.

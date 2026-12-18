@@ -12,7 +12,7 @@ const DRIVERS: &str = "VK_DRIVER_FILES";
 
 /// Starts the program again without Vulkan drivers if Vulkan can't list its GPUs. Returns when
 /// there is nothing to do; call it before anything is shown.
-pub(crate) fn avoid_broken_vulkan() -> Result<(), String> {
+pub fn avoid_broken_vulkan() -> Result<(), String> {
     // Already set by the owner, or by the first start.
     if std::env::var_os(DRIVERS).is_some() || Device::adapters(BackendKind::Vulkan).is_ok() {
         return Ok(());

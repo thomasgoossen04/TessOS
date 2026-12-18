@@ -5,11 +5,12 @@
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod boot;
 mod config;
-mod gpu;
 mod install;
 mod machine;
 mod plan;
+mod png;
 mod wizard;
 
 use std::io::{BufRead, IsTerminal, Write};

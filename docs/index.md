@@ -8,5 +8,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [iso/](iso/index.md): the live ISO and the VM it is tested in.
 - [packages/](packages/index.md): TessOS's pacman repository and its packages.
 - [installer/](installer/index.md): `tess-installer` and the system it makes.
+- [greeter/](greeter/index.md): `tess-greeter`, the login screen.
+- [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.
 - [g1-wishlist.md](g1-wishlist.md): the building blocks TessOS needs from goosestack-1.
 - [repo/](repo/index.md): how this repository works: layout, tooling, conventions.

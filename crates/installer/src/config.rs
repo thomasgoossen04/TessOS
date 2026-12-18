@@ -1,33 +1,6 @@
 //! What the owner chooses, and the checks that need no system.
 
-use g1::uic::{Mode, Seed, ThemePreset, UicTheme};
-
-/// The g1-uic theme of the desktop.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Appearance {
-    pub preset: ThemePreset,
-    pub mode: Mode,
-    pub seed: Seed,
-}
-
-impl Appearance {
-    pub(crate) fn theme(self) -> UicTheme {
-        UicTheme::preset(self.preset, self.mode, self.seed)
-    }
-
-    /// The contents of the installed system's `/etc/tessos/theme.conf`.
-    pub(crate) fn file(self) -> String {
-        let mode = match self.mode {
-            Mode::Light => "light",
-            Mode::Dark => "dark",
-        };
-        format!(
-            "theme={}\nmode={mode}\nseed={}\n",
-            self.preset.name(),
-            self.seed.name()
-        )
-    }
-}
+use tess_ui::Appearance;
 
 /// A keyboard layout: what the console calls it and what Wayland (XKB) calls it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -6,12 +6,9 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Try the setup wizard in the VM
-The wizard has only run simulated. The live session, the keyboard switching, Wi-Fi and a real
-installation through it need a VM run.
-- **Done when:** in the VM, the ISO opens on the welcome screen. The owner can go back and change
-  a choice, verify the target disk before confirming erasure, follow progress and restart into
-  Hyprland without opening a terminal.
+### Boot a snapshot through the new menu
+Snapshot entries open the disk from GRUB and have only been generated, not booted.
+- **Done when:** in the VM, a snapshot entry asks for the passphrase and boots to the login screen.
 
 ### Roll back to a snapshot
 A snapshot boots read-only under an overlay; the owner needs one command that makes it the system.

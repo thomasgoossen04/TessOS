@@ -3,7 +3,6 @@
 
 mod packages;
 mod pages;
-mod secret;
 
 #[cfg(test)]
 mod tests;
@@ -18,12 +17,12 @@ use g1::ui::{
 use g1::uic::{apply_theme, ornate};
 
 use self::packages::Packages;
-use self::secret::Secret;
 use crate::config::{
-    Ai, Appearance, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
+    Ai, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
 };
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
+use tess_ui::{Appearance, Secret};
 
 const BACK: Action = Action::new(1);
 const CLOSE_MENU: Action = Action::new(2);
@@ -154,7 +153,7 @@ pub(crate) struct Wizard {
 
 /// Opens the wizard and returns when it is closed.
 pub(crate) fn run(machine: Machine) -> Result<(), String> {
-    crate::gpu::avoid_broken_vulkan()?;
+    tess_ui::avoid_broken_vulkan()?;
     let mut wizard = Wizard::new(machine);
     let options = AppOptions {
         window: WindowOptions {

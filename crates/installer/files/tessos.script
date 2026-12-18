@@ -1,0 +1,46 @@
+# The boot screen: a panel that asks for the disk passphrase. The installer puts the theme's
+# colors in place of the @ words.
+Window.SetBackgroundTopColor(@canvas);
+Window.SetBackgroundBottomColor(@canvas);
+
+middle_x = Window.GetX() + Window.GetWidth() / 2;
+middle_y = Window.GetY() + Window.GetHeight() / 2;
+
+fun place(image, x, y, z) {
+    sprite = Sprite(image);
+    sprite.SetPosition(middle_x + x, middle_y + y, z);
+    return sprite;
+}
+
+panel = place(Image("panel.png"), -210, -105, 1);
+title = place(Image.Text("TessOS", @text, 1, "DejaVu Sans 20"), -180, -82, 2);
+line = place(Image("accent.png"), -180, -38, 2);
+status = place(Image.Text("Starting...", @muted, 1, "DejaVu Sans 11"), -180, -14, 2);
+field = place(Image("field.png"), -180, 16, 2);
+dots = place(Image.Text("", @text, 1, "DejaVu Sans 12"), -168, 28, 3);
+note = place(Image.Text("", @muted, 1, "DejaVu Sans 10"), -180, 70, 2);
+field.SetOpacity(0);
+
+fun ask(prompt, bullets) {
+    status.SetImage(Image.Text("Disk passphrase (US keyboard layout)", @muted, 1, "DejaVu Sans 11"));
+    field.SetOpacity(1);
+    text = "";
+    for (i = 0; i < bullets && i < 30; i++)
+        text += "● ";
+    dots.SetImage(Image.Text(text, @text, 1, "DejaVu Sans 12"));
+    dots.SetOpacity(1);
+}
+
+fun normal() {
+    status.SetImage(Image.Text("Starting...", @muted, 1, "DejaVu Sans 11"));
+    field.SetOpacity(0);
+    dots.SetOpacity(0);
+}
+
+fun message(text) {
+    note.SetImage(Image.Text(text, @muted, 1, "DejaVu Sans 10"));
+}
+
+Plymouth.SetDisplayPasswordFunction(ask);
+Plymouth.SetDisplayNormalFunction(normal);
+Plymouth.SetMessageFunction(message);

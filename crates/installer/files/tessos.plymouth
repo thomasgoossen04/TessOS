@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=TessOS
+Description=The disk passphrase in the theme chosen during the installation
+ModuleName=script
+Font=DejaVu Sans 12
+
+[script]
+ImageDir=/usr/share/plymouth/themes/tessos
+ScriptFile=/usr/share/plymouth/themes/tessos/tessos.script

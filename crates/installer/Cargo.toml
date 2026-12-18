@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 g1 = { workspace = true, features = ["gpu", "ui", "uic"] }
+tess-ui = { workspace = true }
 
 [lints]
 workspace = true

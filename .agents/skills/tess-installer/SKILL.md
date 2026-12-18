@@ -12,7 +12,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 - `src/config.rs`: the owner's choices and the checks on them.
 - `src/plan.rs`: the installation as a list of `Step`s (command, file write, symlink), with the
   package, subvolume and service lists. Touches nothing, so it is what the tests check.
-- `src/gpu.rs`: restarts the wizard without Vulkan drivers where none starts, so g1 uses OpenGL.
+- `src/boot.rs`: the boot screen's Plymouth theme, the kernel copy on the EFI partition and the GRUB
+  menu; `src/png.rs` draws its pictures.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
   failure.
 - `src/machine.rs`: `Machine`, the live system or made-up hardware (`--simulate`): disks, GPUs, Wi-Fi,
@@ -38,6 +39,7 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 - Values from the owner go into commands as single arguments and into files only after
   `Config::check` accepts them.
 - `/boot` stays inside `@`: snapshot boot entries take the kernel from the snapshot.
+- The initramfs is copied to the unencrypted EFI partition: nothing secret may go into it.
 
 ## Changing it
 
@@ -55,9 +57,7 @@ on the serial console.
 
 Pitfalls:
 
-- g1 has no password input: `wizard/secret.rs` keeps the password in a text input drawn in no
-  colour and draws dots, cursor and selection over it. A click places the cursor by the widths of
-  the hidden letters, so it can land a character or two beside the dot clicked.
+- The password input and the OpenGL fallback are `tess-ui`'s.
 - The disk page types with a US layout (`typing_keyboard`), as GRUB does.
 - GRUB asks for the passphrase on the serial console, but draws its menu only on the screen.
 - A snapshot boot masks `systemd-remount-fs`: the overlay root rejects the btrfs options in fstab.

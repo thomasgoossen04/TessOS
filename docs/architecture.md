@@ -21,7 +21,8 @@ enough. Audience: the owner first, shareable later.
 |-------|----------|
 | Base | Arch Linux, rolling. Chosen over NixOS: AI agents know Arch well, editing and rebuilding app source fits it naturally, and the AI CLIs run without workarounds. Rollback comes from snapshots instead of generations. |
 | Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
-| Boot | UEFI only. GRUB, because it reads the kernel from the encrypted btrfs root, so each snapshot boots with its own kernel; grub-btrfs lists the snapshots. |
+| Boot | UEFI only. GRUB. The current kernel is copied to the unencrypted EFI partition, so Plymouth asks for the disk passphrase in the chosen theme; snapshots boot their own kernel from the encrypted btrfs root, which GRUB can read, and grub-btrfs lists them. |
+| Login | greetd with `tess-greeter`, TessOS's own login screen, in the chosen theme. |
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |

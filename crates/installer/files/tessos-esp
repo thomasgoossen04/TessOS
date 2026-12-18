@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run by mkinitcpio after each image: the boot menu starts the current system from the EFI
+# partition, which is not encrypted, so that the boot screen can ask for the disk passphrase.
+# Snapshots keep their own kernel inside the encrypted root.
+set -e
+mkdir -p /efi/tessos
+for file in "$1" "$2"; do
+    cp "$file" "/efi/tessos/${file##*/}.new"
+    mv "/efi/tessos/${file##*/}.new" "/efi/tessos/${file##*/}"
+done

@@ -1,12 +1,12 @@
 //! The installation as a list of steps, built without touching the system.
 
+use crate::boot;
 use crate::config::Config;
 
 /// Where the new system is mounted while it is installed.
 pub(crate) const TARGET: &str = "/mnt";
 /// The name of the opened LUKS volume.
 pub(crate) const MAPPING: &str = "root";
-const KEYFILE: &str = "/crypto_keyfile.bin";
 /// The live system's copy of the TessOS repository, and where the installed system keeps its own.
 const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
@@ -26,6 +26,7 @@ const PACKAGES: &[&str] = &[
     "efibootmgr",
     "ghostty",
     "grub",
+    "greetd",
     "grub-btrfs",
     "hyprland",
     "inotify-tools",
@@ -37,9 +38,11 @@ const PACKAGES: &[&str] = &[
     "mesa",
     "mkinitcpio",
     "nano",
+    "plymouth",
     "snap-pac",
     "snapper",
     "sudo",
+    "tess-greeter",
     "tess-hello",
     "ttf-dejavu",
     "vulkan-icd-loader",
@@ -56,6 +59,7 @@ const SUBVOLUMES: [(&str, &str); 5] = [
 ];
 
 const SERVICES: &[&str] = &[
+    "greetd.service",
     "grub-btrfsd.service",
     "iwd.service",
     "snapper-cleanup.timer",
@@ -84,19 +88,21 @@ pub(crate) enum Step {
     Write { path: String, contents: String },
     /// A symlink at `path`, replacing any file there.
     Link { path: String, to: String },
+    /// A binary file, replacing any there.
+    Picture { path: String, contents: Vec<u8> },
     /// The part of the installation the following steps belong to, and how far along the whole
     /// installation is when it starts, in percent.
     Stage { name: &'static str, percent: u8 },
 }
 
-struct Plan(Vec<Step>);
+pub(crate) struct Plan(Vec<Step>);
 
 impl Plan {
     fn stage(&mut self, name: &'static str, percent: u8) {
         self.0.push(Step::Stage { name, percent });
     }
 
-    fn run(&mut self, argv: &[&str]) {
+    pub(crate) fn run(&mut self, argv: &[&str]) {
         self.feed(argv, None);
     }
 
@@ -105,14 +111,21 @@ impl Plan {
         self.0.push(Step::Run { argv, input });
     }
 
-    fn chroot(&mut self, argv: &[&str]) {
+    pub(crate) fn chroot(&mut self, argv: &[&str]) {
         self.run(&[&["arch-chroot", TARGET], argv].concat());
     }
 
-    fn write(&mut self, path: &str, contents: impl Into<String>) {
+    pub(crate) fn write(&mut self, path: &str, contents: impl Into<String>) {
         self.0.push(Step::Write {
             path: format!("{TARGET}{path}"),
             contents: contents.into(),
+        });
+    }
+
+    pub(crate) fn picture(&mut self, path: &str, contents: Vec<u8>) {
+        self.0.push(Step::Picture {
+            path: format!("{TARGET}{path}"),
+            contents,
         });
     }
 
@@ -146,7 +159,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     accounts(&mut plan, config);
     snapshots(&mut plan);
     plan.stage("Installing the boot loader", 85);
-    boot(&mut plan, config, ids);
+    boot::steps(&mut plan, config, ids);
     plan.stage("Finishing", 97);
     session(&mut plan, config);
     // Outside the chroot, where the live system's resolv.conf is no longer mounted over it.
@@ -273,7 +286,11 @@ fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
     }
     plan.write("/etc/locale.gen", locales);
     plan.write("/etc/locale.conf", format!("LANG={}\n", config.locale));
-    plan.write("/etc/vconsole.conf", format!("KEYMAP={}\n", config.keymap));
+    // Plymouth reads the XKB layout: the disk passphrase is typed as on a US keyboard.
+    plan.write(
+        "/etc/vconsole.conf",
+        format!("KEYMAP={}\nXKBLAYOUT=us\n", config.keymap),
+    );
     plan.0.push(Step::Link {
         path: format!("{TARGET}/etc/localtime"),
         to: format!("/usr/share/zoneinfo/{}", config.timezone),
@@ -336,88 +353,36 @@ fn snapshots(plan: &mut Plan) {
     ]);
 }
 
-/// GRUB, which opens the LUKS volume to read the kernel from the root subvolume, so every
-/// snapshot boots with the kernel it was taken with. A keyfile inside the encrypted initramfs
-/// spares the second passphrase prompt.
-fn boot(plan: &mut Plan, config: &Config, ids: &Ids) {
-    let keyfile = format!("{TARGET}{KEYFILE}");
-    let of = format!("of={keyfile}");
-    plan.run(&[
-        "dd",
-        "if=/dev/urandom",
-        &of,
-        "bs=512",
-        "count=4",
-        "status=none",
-    ]);
-    plan.run(&["chmod", "000", &keyfile]);
-    plan.feed(
-        &[
-            "cryptsetup",
-            "luksAddKey",
-            "--key-file=-",
-            "--pbkdf=pbkdf2",
-            "--pbkdf-force-iterations=1000",
-            &config.partition(2),
-            &keyfile,
-        ],
-        Some(config.passphrase.clone()),
-    );
-    plan.write(
-        "/etc/mkinitcpio.conf.d/tessos.conf",
-        format!(
-            "HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont block \
-             encrypt filesystems fsck grub-btrfs-overlayfs)\nFILES=({KEYFILE})\n"
-        ),
-    );
-    plan.chroot(&["mkinitcpio", "-P"]);
-
-    let params = format!(
-        "cryptdevice=UUID={}:{MAPPING} root=/dev/mapper/{MAPPING} {}",
-        ids.luks, config.kernel_params
-    );
-    plan.write(
-        "/etc/default/grub",
-        format!(
-            "GRUB_DEFAULT=0\nGRUB_TIMEOUT=3\nGRUB_DISTRIBUTOR=\"TessOS\"\n\
-             GRUB_ENABLE_CRYPTODISK=y\nGRUB_GFXMODE=auto\nGRUB_DISABLE_RECOVERY=true\n\
-             GRUB_DISABLE_BOOTNEXT=true\n\
-             GRUB_CMDLINE_LINUX=\"{}\"\n",
-            params.trim_end()
-        ),
-    );
-    let grub = [
-        "grub-install",
-        "--target=x86_64-efi",
-        "--efi-directory=/efi",
-    ];
-    plan.chroot(&[&grub[..], &["--bootloader-id=TessOS"]].concat());
-    // The fallback path, for firmware that forgets its boot entries.
-    plan.chroot(&[&grub[..], &["--removable"]].concat());
-    // A snapshot boots read-only under an overlay, which fstab's btrfs options cannot remount.
-    plan.chroot(&[
-        "sed",
-        "-i",
-        "$a GRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS=\"systemd.mask=systemd-remount-fs.service\"",
-        "/etc/default/grub-btrfs/config",
-    ]);
-    plan.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]);
-}
-
+/// The login screen on the first terminal, and the owner's Hyprland session behind it.
 fn session(plan: &mut Plan, config: &Config) {
-    plan.write(
-        "/etc/profile.d/zz-tessos-session.sh",
-        include_str!("../files/session.sh"),
-    );
-    plan.run(&["mkdir", "-p", "/mnt/etc/xdg/hypr"]);
-    let mut hyprland = include_str!("../files/hyprland.lua").to_string();
+    let mut keyboard = String::new();
     if let Some(k) = config.keyboard().filter(|k| k.keymap != "us") {
-        hyprland += &format!(
+        keyboard = format!(
             "hl.config({{ input = {{ kb_layout = \"{}\", kb_variant = \"{}\" }} }})\n",
             k.layout, k.variant
         );
     }
-    plan.write("/etc/xdg/hypr/hyprland.lua", hyprland);
+    plan.run(&["mkdir", "-p", "/mnt/etc/xdg/hypr"]);
+    let desktop = include_str!("../files/hyprland.lua").to_string() + &keyboard;
+    plan.write("/etc/xdg/hypr/hyprland.lua", desktop);
+    let greeter = include_str!("../files/greeter.lua").to_string() + &keyboard;
+    plan.write("/etc/tessos/greeter.lua", greeter);
+    plan.write(
+        "/etc/greetd/config.toml",
+        "[terminal]\nvt = 1\n\n[default_session]\n\
+         command = \"env HOME=/var/lib/tess-greeter start-hyprland -- -c /etc/tessos/greeter.lua\"\n\
+         user = \"greeter\"\n",
+    );
+    // Hyprland wants a home of its own, and greetd's user has none.
+    plan.chroot(&[
+        "install",
+        "-d",
+        "-o",
+        "greeter",
+        "-g",
+        "greeter",
+        "/var/lib/tess-greeter",
+    ]);
 }
 
 #[cfg(test)]
@@ -438,7 +403,10 @@ mod tests {
             .iter()
             .filter_map(|step| match step {
                 Step::Run { argv, .. } => Some(argv.join(" ")),
-                Step::Write { .. } | Step::Link { .. } | Step::Stage { .. } => None,
+                Step::Write { .. }
+                | Step::Picture { .. }
+                | Step::Link { .. }
+                | Step::Stage { .. } => None,
             })
             .collect()
     }
@@ -452,6 +420,7 @@ mod tests {
                 Step::Write { contents, .. } => contents,
                 Step::Link { to, .. } => to,
                 Step::Stage { name, .. } => name.to_string(),
+                Step::Picture { path, .. } => path,
             };
             assert!(!shown.contains(&config.passphrase), "{shown}");
             assert!(!shown.contains(&config.password), "{shown}");
@@ -500,17 +469,24 @@ mod tests {
     }
 
     #[test]
-    fn keyfile_and_cryptodisk_go_together() {
-        let steps = steps(&example(), &ids());
+    fn the_boot_screen_asks_and_the_key_is_nowhere_on_disk() {
+        let mut config = example();
+        config.appearance.preset = g1::uic::ThemePreset::Terminal;
+        let steps = steps(&config, &ids());
         let written: String = steps
             .iter()
             .filter_map(|step| match step {
                 Step::Write { contents, .. } => Some(contents.as_str()),
-                Step::Run { .. } | Step::Link { .. } | Step::Stage { .. } => None,
+                _ => None,
             })
             .collect();
-        assert!(written.contains("FILES=(/crypto_keyfile.bin)"));
-        assert!(written.contains("GRUB_ENABLE_CRYPTODISK=y"));
-        assert!(written.contains("cryptdevice=UUID=luks-id:root root=/dev/mapper/root\""));
+        // The initramfs is not encrypted, so it must not hold a key.
+        assert!(!written.contains("FILES="));
+        assert!(!argvs(&steps).iter().any(|a| a.contains("luksAddKey")));
+        assert!(written.contains("block plymouth encrypt"));
+        assert!(written.contains("linux /tessos/vmlinuz-linux cryptdevice=UUID=luks-id:root"));
+        assert!(written.contains("cryptomount -u luksid"));
+        assert!(!written.contains("@canvas") && !written.contains("@text"));
+        assert!(written.contains("theme=Terminal"));
     }
 }

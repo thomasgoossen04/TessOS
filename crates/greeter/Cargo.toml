@@ -1,0 +1,15 @@
+[package]
+name = "tess-greeter"
+description = "The login screen of TessOS, a greeter for greetd in the owner's theme."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["app", "ui", "uic"] }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true
