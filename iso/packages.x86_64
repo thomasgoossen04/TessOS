@@ -16,4 +16,5 @@ mkinitcpio
 mkinitcpio-archiso
 nano
 parted
+tess-installer
 wireless-regdb

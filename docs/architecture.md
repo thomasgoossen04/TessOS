@@ -67,7 +67,8 @@ later sessions read it first and keep it current.
 ### Packages
 
 TessOS's apps and configs are Arch packages in TessOS's own pacman repository, which the ISO and the
-installed system both use. Each app's package version is its crate version.
+installed system both use. Each app's package version is its crate version. How it is built and how a
+system gets it: [packages](packages/index.md).
 
 ### Recovery
 

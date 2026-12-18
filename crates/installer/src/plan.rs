@@ -7,6 +7,9 @@ pub(crate) const TARGET: &str = "/mnt";
 /// The name of the opened LUKS volume.
 pub(crate) const MAPPING: &str = "root";
 const KEYFILE: &str = "/crypto_keyfile.bin";
+/// The live system's copy of the TessOS repository, and where the installed system keeps its own.
+const LIVE_REPO: &str = "/usr/share/tessos/repo";
+const REPO: &str = "/var/lib/tessos/repo";
 
 /// Every package of an installed system.
 const PACKAGES: &[&str] = &[
@@ -32,6 +35,7 @@ const PACKAGES: &[&str] = &[
     "snap-pac",
     "snapper",
     "sudo",
+    "tess-hello",
     "ttf-dejavu",
 ];
 
@@ -114,6 +118,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     plan.run(&["systemctl", "start", "pacman-init.service"]);
     disk(&mut plan, config, ids);
     plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES].concat());
+    repository(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
     snapshots(&mut plan);
@@ -212,6 +217,17 @@ fn fstab(ids: &Ids) -> String {
         low.to_uppercase()
     );
     fstab
+}
+
+/// Gives the installed system the TessOS repository its packages came from.
+fn repository(plan: &mut Plan) {
+    let to = format!("{TARGET}{REPO}");
+    plan.run(&["mkdir", "-p", &to]);
+    plan.run(&["cp", "-a", &format!("{LIVE_REPO}/."), &to]);
+    let section = format!(
+        "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = file://{REPO}\\n"
+    );
+    plan.run(&["sed", "-i", &section, &format!("{TARGET}/etc/pacman.conf")]);
 }
 
 /// Name, language, time, and the network set up like the live system's.

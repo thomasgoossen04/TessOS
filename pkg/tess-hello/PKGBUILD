@@ -1,0 +1,13 @@
+# The smallest package of the TessOS repository: it shows that packages reach a system.
+pkgname=tess-hello
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Says hello from the TessOS package repository"
+arch=('any')
+license=('MIT')
+source=('tess-hello')
+sha256sums=('SKIP')
+
+package() {
+    install -Dm755 "$srcdir/tess-hello" -t "$pkgdir/usr/bin"
+}

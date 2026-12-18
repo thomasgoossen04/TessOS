@@ -10,7 +10,7 @@ trimmed to what installing TessOS needs:
 - UEFI only, booted by systemd-boot.
 - `packages.x86_64`: the base system, firmware, the partitioning, filesystem and encryption tools,
   `pacstrap`, and Wi-Fi through `iwd`.
-- [`tess-installer`](../installer/index.md), built from this repository by `cargo xtask iso`.
+- [`tess-installer`](../installer/index.md), from the [TessOS repository](../packages/index.md).
 - `airootfs/`: files laid over the live system: the TessOS name (`os-release`, `issue`, `motd`),
   networking through systemd-networkd and resolved, the pacman keyring set up at boot, and a root
   shell without a password on the screen and on the serial console.
@@ -33,6 +33,7 @@ The disk comes first in the boot order: once something is installed, a restart b
 
 The terminal is the guest's serial console, with a root shell on the live system; `Ctrl-A X` quits and
 `Ctrl-A C` switches to QEMU's monitor. Other arguments go to QEMU; a `-display` of your own replaces
-the window, and it must support OpenGL: `cargo xtask vm -display egl-headless` keeps the acceleration without one.
+the window, and it must support OpenGL: `cargo xtask vm -display egl-headless`
+keeps the acceleration without one.
 
 The graphics are `virtio-vga-gl`, so the guest renders on the host's GPU through virgl.

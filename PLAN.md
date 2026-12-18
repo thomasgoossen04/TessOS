@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### TessOS package repository
-- PKGBUILDs for TessOS's packages and `cargo xtask repo`, which builds them into a local pacman
-  repository the ISO and the installed system use.
-- **Done when:** the ISO installs a stub `tess-hello` package from the repo and it runs.
-
 ### Graphical setup wizard (`tess-installer` v0)
 Give the owner a guided setup experience like macOS Setup Assistant or Windows Setup.
 - Start a minimal graphical session on the live ISO and open the wizard full-screen.

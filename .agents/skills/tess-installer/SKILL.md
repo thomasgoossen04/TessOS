@@ -16,7 +16,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   after a failure.
 - `files/`: files copied into the installed system.
 
-It reads the live system's `/etc/os-release`, `/etc/systemd/network/` and `/var/lib/iwd/`.
+It reads the live system's `/etc/os-release`, `/etc/systemd/network/`, `/var/lib/iwd/` and the TessOS repository in `/usr/share/tessos/repo/`. It
+is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it runs another program.
 
 ## Invariants
 
@@ -30,7 +31,7 @@ It reads the live system's `/etc/os-release`, `/etc/systemd/network/` and `/var/
 ## Changing it
 
 Never run it on the development host. `cargo test -p tess-installer`, then `cargo xtask iso` (which
-puts the release build on the ISO) and `cargo xtask vm`. In the VM's serial shell:
+packages it onto the ISO) and `cargo xtask vm`. In the VM's serial shell:
 
 ```sh
 printf 'passphrase\npassword\n' | tess-installer --disk /dev/vda --user tess --yes \

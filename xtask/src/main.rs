@@ -4,12 +4,14 @@
 //! - `deps`      only the dependency audit
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
+//! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
 //! - `iso`       build the live ISO into `out/` (needs no root)
 //! - `vm`        boot that ISO in QEMU; `--keep` keeps the disk, other arguments go to QEMU
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod iso;
+mod repo;
 mod vm;
 
 use std::collections::BTreeSet;
@@ -28,11 +30,12 @@ fn main() -> ExitCode {
         ["deps"] => report("dependency audit", audit_deps(&root)),
         ["versions"] => report("version check", audit_versions(&root)),
         ["skills"] => report("skill check", audit_skills(&root)),
+        ["repo"] => succeeded(repo::build(&root)),
         ["iso"] => succeeded(iso::build(&root)),
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | iso | vm [--keep] [qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo | iso | vm [--keep] [qemu args]"
             );
             false
         }

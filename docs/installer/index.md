@@ -23,6 +23,7 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 | Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`) and `@cache` (`/var/cache`) |
 | Boot | GRUB, which opens the LUKS volume itself; also installed at the firmware's fallback path |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
+| Packages | Arch's and the [TessOS repository](../packages/index.md), copied to `/var/lib/tessos/repo` |
 | Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
 | User | one user in `wheel` with sudo; root is locked |
 | Session | logging in on the first terminal starts Hyprland |

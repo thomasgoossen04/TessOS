@@ -19,5 +19,7 @@ before adding one that `PLAN.md` or `docs/architecture.md` doesn't already name.
 4. **Skill**: `.agents/skills/tess-<app>/SKILL.md` (see `writing-docs`), and a row for it in the
    skills table of `AGENTS.md` if the general row isn't enough.
 5. **Docs**: `docs/<app>/index.md`, and a line for it in `docs/index.md`.
-6. **Package**: a PKGBUILD for it in the package set, once that exists (see `docs/architecture.md`).
+6. **Package**: `pkg/tess-<app>/PKGBUILD`, after the one in `pkg/tess-installer/`, a row in
+   `docs/packages/index.md`, and its name in the package list of whatever installs it
+   (`iso/packages.x86_64`, or `PACKAGES` in `crates/installer/src/plan.rs`).
 7. `cargo xtask check` passes, including the skill check. Commit.

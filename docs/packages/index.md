@@ -1,0 +1,29 @@
+# Packages
+
+TessOS's own software is Arch packages in TessOS's own pacman repository, `tessos`.
+
+## The packages
+
+One folder per package in `pkg/`, holding its `PKGBUILD`:
+
+| Package | What it is |
+|---------|------------|
+| `tess-installer` | [The installer](../installer/index.md) |
+| `tess-hello` | A script that says hello, showing that the repository reaches a system |
+
+A `PKGBUILD` builds from the checkout it is in, not from a downloaded source. An app's `pkgver` is
+read from its crate's `Cargo.toml`, so the crate holds the only copy of the version.
+
+## Building
+
+`cargo xtask repo` runs `makepkg` on every package and writes the repository to `out/repo/`, starting
+from empty. It needs `base-devel` on the build machine, installs nothing there (`makepkg --nodeps`,
+so build tools such as Rust must already be present) and needs no root.
+
+## Where a system gets them
+
+`cargo xtask iso` builds the repository first and installs the ISO's own TessOS packages from it. The
+ISO carries a copy in `/usr/share/tessos/repo/`; `tess-installer` installs from it and copies it to
+`/var/lib/tessos/repo/` on the new system. Both systems list it in `/etc/pacman.conf`, ahead of
+Arch's repositories. The packages are unsigned, so `SigLevel` is `Optional TrustAll`; the copy is a
+local folder.

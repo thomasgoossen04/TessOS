@@ -6,9 +6,10 @@ How the TessOS repository is laid out and worked in.
   a local goosestack-1 checkout).
 - `assets/logo/`: the TessOS logo as SVG, described in [branding](../branding.md).
 - `crates/installer/`: [`tess-installer`](../installer/index.md).
+- `pkg/`: the `PKGBUILD` of every TessOS package, described in [packages](../packages/index.md).
 - `iso/`: the archiso profile of the live ISO, described in [iso](../iso/index.md).
-- `xtask/`: `cargo xtask check`, the check every commit passes, and `iso` and `vm`, which build and
-  boot the ISO.
+- `xtask/`: `cargo xtask check`, the check every commit passes, and `repo`, `iso` and `vm`, which build
+  the packages and the ISO and boot it.
 - `deps.allow`: external crates TessOS adds to its dependency tree.
 - `PLAN.md`: the rolling queue of work.
 - `AGENTS.md` and `.agents/`: instructions and skills for coding agents. `CLAUDE.md` and `.claude`

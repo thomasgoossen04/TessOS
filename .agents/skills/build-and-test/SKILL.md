@@ -15,7 +15,8 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 | `cargo xtask versions` | Only the version check (see `versioning`) |
 | `cargo xtask skills` | Only the skill check: every `tess-<app>` has `.agents/skills/tess-<app>/SKILL.md` and `docs/<app>/index.md` |
 
-| `cargo xtask iso` | Builds the ISO into `out/`; no root needed |
+| `cargo xtask repo` | Builds the packages in `pkg/` into `out/repo/` (see `docs/packages/index.md`) |
+| `cargo xtask iso` | Builds that repository and the ISO into `out/`; no root needed |
 | `cargo xtask vm [--keep]` | Boots QEMU from that ISO, or with `--keep` from the installed disk, with the serial console on the terminal (see `docs/iso/index.md`) |
 
 Run `cargo fmt --all` to fix formatting. Plain `cargo build` and `cargo test -p tess-<app>` work as

@@ -1,10 +1,15 @@
-//! `cargo xtask iso`: builds the archiso profile in `iso/`, with `tess-installer` added, into
-//! `out/`. It needs no root: `mkarchiso` run by a user works in a user namespace.
+//! `cargo xtask iso`: builds the TessOS repository, then the archiso profile in `iso/` with that
+//! repository, into `out/`. It needs no root: `mkarchiso` run by a user works in a user namespace.
 
 use std::path::Path;
 
+use crate::repo;
+
 /// A program and its arguments.
 type Step = Vec<String>;
+
+/// Where the live system has its copy of the TessOS repository.
+const SHIPPED_REPO: &str = "/usr/share/tessos/repo";
 
 pub(crate) fn build(root: &Path) -> Result<(), String> {
     // mkarchiso needs the parent of its work directory to exist.
@@ -14,6 +19,7 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
             .map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     }
     let [remove, make] = plan(root);
+    repo::build(root)?;
     stage(root)?;
     crate::run(&remove)?;
     crate::run(&make)?;
@@ -21,26 +27,16 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies the profile to `work/profile` and adds the release build of `tess-installer`.
+/// Copies the profile to `work/profile` and adds the TessOS repository: the image is built from
+/// `out/repo`, and carries a copy that the live system and the installer use.
 fn stage(root: &Path) -> Result<(), String> {
-    let cargo = crate::cargo_bin();
-    let manifest = root.join("Cargo.toml").display().to_string();
-    let target = root.join("target");
     let profile = root.join("work").join("profile");
-    let bin = profile.join("airootfs/usr/local/bin");
+    let shipped = profile.join("airootfs").join(&SHIPPED_REPO[1..]);
     let text = |path: &Path| path.display().to_string();
     let step = |args: &[&str]| args.iter().map(|s| s.to_string()).collect::<Step>();
-    crate::run(&step(&[
-        &cargo,
-        "build",
-        "--release",
-        "--package",
-        "tess-installer",
-        "--manifest-path",
-        &manifest,
-        "--target-dir",
-        &text(&target),
-    ]))?;
+    let parent = shipped
+        .parent()
+        .ok_or("the repository path has no parent")?;
     crate::run(&step(&["rm", "-rf", "--", &text(&profile)]))?;
     crate::run(&step(&[
         "cp",
@@ -48,19 +44,40 @@ fn stage(root: &Path) -> Result<(), String> {
         &text(&root.join("iso")),
         &text(&profile),
     ]))?;
-    std::fs::create_dir_all(&bin).map_err(|e| format!("can't create {}: {e}", bin.display()))?;
-    let built = target.join("release/tess-installer");
-    crate::run(&step(&["cp", &text(&built), &text(&bin)]))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|e| format!("can't create {}: {e}", parent.display()))?;
+    let built = root.join("out").join("repo");
+    crate::run(&step(&["cp", "-a", &text(&built), &text(&shipped)]))?;
 
     // A user cannot write to the system's package cache, and pacman would download into /tmp.
     let cache = root.join("work").join("pkg");
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("can't create {}: {e}", cache.display()))?;
+    // A rebuilt package keeps its name, so a cached copy would not match the new repository.
+    let stale = step(&["find", &text(&cache), "-name", "tess-*", "-delete"]);
+    crate::run(&stale)?;
+
     let conf = profile.join("pacman.conf");
-    let old = std::fs::read_to_string(&conf)
+    let base = std::fs::read_to_string(&conf)
         .map_err(|e| format!("can't read {}: {e}", conf.display()))?;
-    std::fs::write(&conf, with_cache(&old, &text(&cache)))
-        .map_err(|e| format!("can't write {}: {e}", conf.display()))
+    let write = |path: &Path, contents: String| {
+        std::fs::write(path, contents).map_err(|e| format!("can't write {}: {e}", path.display()))
+    };
+    let live = profile.join("airootfs/etc/pacman.conf");
+    write(&live, with_repo(&base, SHIPPED_REPO))?;
+    write(
+        &conf,
+        with_cache(&with_repo(&base, &text(&built)), &text(&cache)),
+    )
+}
+
+/// The pacman configuration with the TessOS repository in `dir`, ahead of Arch's.
+fn with_repo(conf: &str, dir: &str) -> String {
+    let section = format!(
+        "[{}]\nSigLevel = Optional TrustAll\nServer = file://{dir}\n\n[core]\n",
+        repo::NAME
+    );
+    conf.replacen("[core]\n", &section, 1)
 }
 
 /// The pacman configuration reading the system's package cache and downloading into `cache`.
@@ -95,6 +112,14 @@ fn plan(root: &Path) -> [Step; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_repository_comes_before_core() {
+        assert_eq!(
+            with_repo("[options]\n[core]\n", "/r"),
+            "[options]\n[tessos]\nSigLevel = Optional TrustAll\nServer = file:///r\n\n[core]\n"
+        );
+    }
 
     #[test]
     fn downloads_go_to_the_second_cache() {
