@@ -20,7 +20,9 @@ review with the choices kept.
   page the layout is US, because GRUB reads the passphrase with it.
 - The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.
 - The AI choice is written to `/etc/tessos/ai.conf`.
-- `SUPER+Return` opens a terminal (Ghostty) floating over the wizard.
+- The three dots at the top right open a menu with "Open terminal"; `SUPER+Return` does the same. The
+  terminal (Ghostty) floats over the wizard, moves by its title bar and resizes at its edges, or with
+  `SUPER` and the left or right mouse button.
 - `SUPER+SHIFT+R` starts the wizard again, `SUPER+SHIFT+E` leaves for the text console.
 
 ## Trying the wizard

@@ -24,6 +24,7 @@ use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
 
 const BACK: Action = Action::new(1);
+const CLOSE_MENU: Action = Action::new(2);
 /// Lines of the installation log that are kept.
 pub(crate) const LOG: usize = 200;
 
@@ -140,6 +141,9 @@ pub(crate) struct Wizard {
     ai: usize,
     endpoint: TextField,
     confirming: bool,
+    menu_open: bool,
+    /// What the last choice in the menu came to, shown on the page it was made on.
+    notice: String,
     /// The height of the page area in the last frame, to centre a page in it.
     view_height: f32,
     install: Install,
@@ -196,6 +200,8 @@ impl Wizard {
             ai: AI_CHOICES.len() - 1,
             endpoint: TextField::default().with_placeholder("http://192.168.1.10:8080/v1"),
             confirming: false,
+            menu_open: false,
+            notice: String::new(),
             view_height: 0.0,
             install: Install::default(),
             machine,
@@ -278,6 +284,8 @@ impl Wizard {
     fn enter(&mut self, page: Page) {
         self.page = page;
         self.confirming = false;
+        self.menu_open = false;
+        self.notice.clear();
         match page {
             Page::Network => {
                 self.online = self.machine.online();
@@ -436,6 +444,17 @@ impl Wizard {
         }
     }
 
+    fn open_terminal(&mut self) {
+        self.menu_open = false;
+        self.notice = match self.machine.open_terminal() {
+            Ok(()) if self.machine.is_simulated() => {
+                "The live system opens a terminal here; the simulation has none.".into()
+            }
+            Ok(()) => String::new(),
+            Err(e) => e,
+        };
+    }
+
     fn apply_keyboard(&mut self) {
         let wanted = self.typing_keyboard();
         if self.applied == Some(wanted) {
@@ -480,6 +499,8 @@ impl View for Wizard {
     fn on_action(&mut self, action: Action, _cx: &mut Cx) {
         if action == BACK {
             self.back();
+        } else if action == CLOSE_MENU {
+            self.menu_open = false;
         }
     }
 }

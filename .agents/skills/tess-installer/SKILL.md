@@ -22,7 +22,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 - `files/`: files copied into the installed system.
 
 The live system's session that opens the wizard is `iso/airootfs/etc/tessos/setup-session.lua`,
-started by `iso/airootfs/etc/profile.d/zz-tessos-setup.sh`.
+started by `iso/airootfs/etc/profile.d/zz-tessos-setup.sh`. Its terminal, for the wizard's menu and
+`SUPER+Return`, is `iso/airootfs/usr/local/bin/tess-terminal`.
 
 It reads the live system's `/etc/os-release`, `/etc/systemd/network/`, `/var/lib/iwd/` and the TessOS repository in `/usr/share/tessos/repo/`. It
 is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it runs another program.

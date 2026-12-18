@@ -166,6 +166,21 @@ impl Machine {
         }
     }
 
+    /// Opens a terminal of the live system beside the wizard; the simulation has none.
+    pub(crate) fn open_terminal(&self) -> Result<(), String> {
+        match self {
+            Machine::Real => {
+                let mut terminal = Command::new("tess-terminal")
+                    .spawn()
+                    .map_err(|e| format!("can't open a terminal: {e}"))?;
+                // Waited for, so that a closed terminal does not stay behind as a process.
+                std::thread::spawn(move || drop(terminal.wait()));
+                Ok(())
+            }
+            Machine::Simulated(_) => Ok(()),
+        }
+    }
+
     pub(crate) fn restart(&self) -> Result<(), String> {
         match self {
             Machine::Real => output(&["systemctl", "reboot"]).map(drop),

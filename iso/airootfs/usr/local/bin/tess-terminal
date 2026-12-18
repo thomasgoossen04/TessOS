@@ -1,0 +1,5 @@
+#!/bin/sh
+# The live system's terminal: Ghostty with a title bar to drag it by. A virtio GPU offers an older
+# OpenGL than Ghostty needs, so there it renders in software.
+grep -qx 0x1af4 /sys/class/drm/card*/device/vendor && export LIBGL_ALWAYS_SOFTWARE=1
+exec ghostty --window-decoration=client

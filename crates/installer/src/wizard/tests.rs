@@ -286,3 +286,32 @@ fn the_panel_sits_in_the_middle_of_any_window() {
         );
     }
 }
+
+#[test]
+fn the_menu_opens_a_terminal_and_closes() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    let click = |ui: &mut Ui, w: &mut Wizard, id: &str| {
+        for _ in 0..3 {
+            frame(ui, w);
+        }
+        let r = ui.rect_of(id).expect("drawn");
+        println!("{id}: {r:?}");
+        let at = Point::new((r.x + r.width / 2.0) * 1.1, (r.y + r.height / 2.0) * 1.1);
+        for event in [
+            InputEvent::MouseMoved(at),
+            InputEvent::MouseDown(MouseButton::Left),
+            InputEvent::MouseUp(MouseButton::Left),
+        ] {
+            ui.push_event(event);
+        }
+        frame(ui, w);
+    };
+    click(&mut ui, &mut w, "menu-button");
+    assert!(w.menu_open);
+    click(&mut ui, &mut w, "menu-terminal");
+    assert!(!w.menu_open && w.notice.contains("terminal"));
+    click(&mut ui, &mut w, "menu-button");
+    ui.push_event(key(Key::Escape));
+    frame(&mut ui, &mut w);
+    assert!(!w.menu_open);
+}

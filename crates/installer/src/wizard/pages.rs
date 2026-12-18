@@ -6,13 +6,13 @@ use g1::ui::{
     spacer,
 };
 use g1::uic::{
-    LucideIcon, Material, Mode, Seed, ThemePreset, TitleStyle, Tone, alert_dialog, badge,
-    btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox,
-    current_theme, field, heading, icon_styled, kv_text, muted, progress_bar, search_input,
-    text_field, theme_backdrop,
+    LucideIcon, Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, Variant, alert_dialog,
+    badge, btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header,
+    checkbox, current_theme, field, heading, icon_button, icon_styled, kv_text, menu_item, muted,
+    popover_menu, progress_bar, search_input, text_field, theme_backdrop,
 };
 
-use super::{AI_CHOICES, AI_ENDPOINT, BACK, LOCALES, LOG, Page, Wizard};
+use super::{AI_CHOICES, AI_ENDPOINT, BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
 use crate::config::{Appearance, Gpu, KEYBOARDS};
 use crate::machine::Security;
 
@@ -61,6 +61,9 @@ impl Wizard {
         if !self.keyboard_error.is_empty() {
             content = content.child(callout("Keyboard", &self.keyboard_error, Tone::Danger));
         }
+        if !self.notice.is_empty() {
+            content = content.child(callout("Terminal", &self.notice, Tone::Accent));
+        }
         // A scrolled column is as high as its content, so it is told how much room there is.
         let height = cx.rect_of("page").map_or(0.0, |r| r.height);
         if height != self.view_height || height == 0.0 {
@@ -87,7 +90,7 @@ impl Wizard {
             .height(PANEL.1)
             .gap(12.0)
             .child(card_header("TessOS Setup", "").shrink(0.0))
-            .child(self.header().shrink(0.0))
+            .child(self.header(cx).shrink(0.0))
             .child(line())
             .child(main)
             .child(line())
@@ -108,6 +111,9 @@ impl Wizard {
             root = root.child(backdrop);
         }
         root = root.child(screen);
+        if self.menu_open {
+            root = root.children(self.menu(cx));
+        }
         if let Some(dialog) = self.confirmation() {
             root = root.child(dialog);
         }
@@ -115,7 +121,7 @@ impl Wizard {
     }
 
     /// How far along the setup is.
-    fn header(&self) -> Element {
+    fn header(&mut self, cx: &mut Cx) -> Element {
         let theme = current_theme();
         let p = &theme.palette;
         let phase = match self.page {
@@ -143,7 +149,38 @@ impl Wizard {
         if self.machine.is_simulated() {
             header = header.child(badge("Simulation: nothing changes", Tone::Warning));
         }
-        header
+        let dots = icon_button("menu", LucideIcon::Ellipsis, Variant::Ghost, Size::Sm)
+            .id("menu-button")
+            .focusable();
+        if dots.clicked() {
+            self.menu_open = !self.menu_open;
+            cx.request_redraw();
+        }
+        header.child(dots)
+    }
+
+    /// The menu under the three dots, over a layer that closes it when clicked.
+    fn menu(&mut self, cx: &mut Cx) -> [Element; 2] {
+        const MENU: f32 = 200.0;
+        let outside = div()
+            .id("menu-outside")
+            .absolute(0.0, 0.0)
+            .full_size()
+            .interactive()
+            .shortcut("Escape", CLOSE_MENU);
+        if outside.clicked() {
+            self.menu_open = false;
+            cx.request_redraw();
+        }
+        let terminal = menu_item("menu-terminal", "Open terminal", "", false).id("menu-terminal");
+        if terminal.clicked() {
+            self.open_terminal();
+            cx.request_redraw();
+        }
+        let dots = cx.rect_of("menu-button").unwrap_or_default();
+        let menu = popover_menu(MENU, vec![terminal])
+            .absolute(dots.x + dots.width - MENU, dots.y + dots.height + 6.0);
+        [outside, menu]
     }
 
     /// The page's picture, name and question.
