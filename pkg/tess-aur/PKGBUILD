@@ -1,0 +1,23 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-aur
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/aur/Cargo.toml")
+pkgrel=1
+pkgdesc="Warns before building an AUR package that is listed as compromised"
+arch=('x86_64')
+license=('MIT')
+depends=('curl' 'gcc-libs' 'glibc' 'pacman')
+backup=('etc/tessos/aur-lists')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-aur \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-aur" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/aur/files/aur-lists" -t "$pkgdir/etc/tessos"
+    install -d "$pkgdir/usr/lib/tessos"
+    ln -s /usr/bin/tess-aur "$pkgdir/usr/lib/tessos/aur-makepkg"
+}

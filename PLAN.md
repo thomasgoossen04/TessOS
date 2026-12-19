@@ -6,13 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Extra repositories and yay
-Software outside Arch's main repositories is easy to get, with a warning about known bad packages.
-- The multilib repository is on, and `yay` comes from the TessOS repository, built from a pinned
-  source.
-- Before an AUR package is built, its name is checked against published lists of compromised ones.
-- **Done when:** in the VM `yay -S` builds a package, and one named on a list asks first.
-
 ### Strata setup in the installer
 A new system can have a working local model without a second machine.
 - The AI page offers: install Strata here, use a server on the network, or decide later.

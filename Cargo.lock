@@ -156,6 +156,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-aur"
+version = "0.1.0"
+dependencies = [
+ "g1",
+]
+
+[[package]]
 name = "tess-greeter"
 version = "0.1.4"
 dependencies = [

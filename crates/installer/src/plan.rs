@@ -22,12 +22,14 @@ const MODELS: &str = "/var/lib/tessos/models";
 const PACKAGES: &[&str] = &[
     "amd-ucode",
     "base",
+    "base-devel",
     "btrfs-progs",
     "cryptsetup",
     "dosfstools",
     "e2fsprogs",
     "efibootmgr",
     "ghostty",
+    "git",
     "grub",
     "greetd",
     "grub-btrfs",
@@ -46,12 +48,14 @@ const PACKAGES: &[&str] = &[
     "snapper",
     "sudo",
     "tess-agent",
+    "tess-aur",
     "tess-greeter",
     "tess-hello",
     "tess-models",
     "tess-setup",
     "ttf-dejavu",
     "vulkan-icd-loader",
+    "yay",
 ];
 
 /// Subvolumes of the btrfs volume and where they are mounted. Only `@` is in a root snapshot, so
@@ -163,6 +167,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, &drivers].concat());
     plan.stage("Setting up the system", PACKAGES_TO);
     repository(&mut plan);
+    extra_software(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
     models(&mut plan);
@@ -275,6 +280,19 @@ fn repository(plan: &mut Plan) {
         "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = file://{REPO}\\n"
     );
     plan.run(&["sed", "-i", &section, &format!("{TARGET}/etc/pacman.conf")]);
+}
+
+/// Arch's 32-bit repository, and yay going through the check of `tess-aur`.
+fn extra_software(plan: &mut Plan) {
+    let conf = format!("{TARGET}/etc/pacman.conf");
+    plan.run(&["sed", "-i", "/^#\\[multilib\\]/,+1 s/^#//", &conf]);
+    plan.chroot(&["pacman", "-Sy"]);
+    plan.run(&["mkdir", "-p", "/mnt/usr/local/bin"]);
+    plan.write(
+        "/usr/local/bin/yay",
+        "#!/bin/sh\nexec /usr/bin/yay --makepkg /usr/lib/tessos/aur-makepkg \"$@\"\n",
+    );
+    plan.run(&["chmod", "755", "/mnt/usr/local/bin/yay"]);
 }
 
 /// Name, language, time, and the network set up like the live system's.

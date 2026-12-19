@@ -1,0 +1,9 @@
+# Lists of compromised AUR packages, one URL per line. A name on any of them is asked about before
+# it is built.
+
+# The Arch Linux list of the packages affected by the 2026 supply chain attack.
+https://md.archlinux.org/s/SxbqukK6IA/download
+# Community lists, by lenucksi/aur-malware-check.
+https://raw.githubusercontent.com/lenucksi/aur-malware-check/HEAD/data/campaigns/aur-infected/packages.txt
+https://raw.githubusercontent.com/lenucksi/aur-malware-check/HEAD/data/campaigns/russian-spam/packages.txt
+https://raw.githubusercontent.com/lenucksi/aur-malware-check/HEAD/data/campaigns/chaos-rat/packages.txt

@@ -1,0 +1,27 @@
+# yay from a pinned release, so installing it runs nothing from the AUR. Taken from the AUR's
+# PKGBUILD by Jguer; to update, set pkgver and sha256sums from it.
+pkgname=yay
+pkgver=13.1.0
+pkgrel=1
+pkgdesc="Pacman wrapper and AUR helper"
+arch=('x86_64')
+url="https://github.com/Jguer/yay"
+license=('GPL-3.0-or-later')
+depends=('git' 'pacman' 'tess-aur')
+makedepends=('go')
+options=('!debug' '!lto')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Jguer/yay/archive/v$pkgver.tar.gz")
+sha256sums=('acd3c97fac52449ba3589fefc076b90f42fa5072ef274f5bcbcd381f50b2701a')
+
+build() {
+    export GOPATH="$srcdir/gopath" CGO_ENABLED=1
+    cd "$srcdir/$pkgname-$pkgver"
+    make VERSION="$pkgver" PREFIX=/usr build
+    # Go writes its module cache read-only, which would stop the next build from removing it.
+    chmod -R u+w "$GOPATH"
+}
+
+package() {
+    cd "$srcdir/$pkgname-$pkgver"
+    make VERSION="$pkgver" DESTDIR="$pkgdir" PREFIX=/usr install
+}
