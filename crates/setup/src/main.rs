@@ -23,6 +23,8 @@ struct Cli {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
+    // Before the theme is applied, which renders with the GPU.
+    tess_ui::avoid_broken_vulkan()?;
     let (home, choices) = if cli.simulate {
         (None, Choices::new(Appearance::default()))
     } else {
@@ -57,7 +59,6 @@ fn main() -> Result<(), String> {
             .unwrap_or_else(|| Choices::new(Appearance::load()));
         (Some(home), choices)
     };
-    tess_ui::avoid_broken_vulkan()?;
     let mut wizard = view::Wizard::new(home, choices);
     let options = AppOptions {
         window: WindowOptions {

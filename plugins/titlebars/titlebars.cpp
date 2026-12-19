@@ -1,0 +1,505 @@
+// Title bars for TessOS's floating layout. It only draws and handles the bar: the look comes from
+// files in ~/.config/tessos/titlebar, which tess-ui renders from a g1-uic theme.
+//
+// Adapted from hyprbars in https://github.com/hyprwm/hyprland-plugins (see LICENSE).
+
+#define WLR_USE_UNSTABLE
+
+#include <hyprland/src/desktop/state/FocusState.hpp>
+#include <hyprland/src/desktop/state/ViewHitTester.hpp>
+#include <hyprland/src/desktop/state/ViewState.hpp>
+#include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#include <hyprland/src/config/ConfigValue.hpp>
+#include <hyprland/src/config/shared/actions/ConfigActions.hpp>
+#include <hyprland/src/devices/IPointer.hpp>
+#include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/layout/LayoutManager.hpp>
+#include <hyprland/src/managers/SeatManager.hpp>
+#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/protocols/LayerShell.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
+#include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/render/decorations/DecorationPositioner.hpp>
+#include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
+#include <hyprland/src/render/pass/PassElement.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
+
+#include <cairo/cairo.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+using namespace Render::GL;
+
+namespace {
+
+// Logical pixels. The files tess-ui writes are twice as large.
+constexpr double BUTTON  = 18;
+constexpr double GAP     = 8;
+constexpr double PADDING = 10;
+
+struct SImage {
+    std::string          file;
+    Vector2D             size; // logical
+    SP<Render::ITexture> texture;
+    bool                 tried = false;
+};
+
+struct SStyle {
+    int         height   = 30;
+    CHyprColor  fill     = CHyprColor{0xff1c1c28};
+    CHyprColor  text     = CHyprColor{0xffe8e4f0};
+    CHyprColor  inactive = CHyprColor{0xffc4c0d4};
+    std::string font     = "Sans";
+    int         textSize = 11;
+    bool        center   = false;
+    bool        buttonsLeft = false;
+    SImage      close{"close"}, closeHover{"close-hover"}, maximize{"maximize"}, maximizeHover{"maximize-hover"}, ornament{"ornament"};
+};
+
+class CTitleBar;
+
+HANDLE                       handle = nullptr;
+SStyle                       style;
+std::vector<WP<CTitleBar>>   bars;
+std::vector<CHyprSignalListener> listeners;
+
+std::string styleDir() {
+    const char* home = std::getenv("HOME");
+    return std::string{home ? home : ""} + "/.config/tessos/titlebar/";
+}
+
+// `#rrggbb`; anything else leaves the color as it was.
+void parseColor(const std::string& value, CHyprColor& color) {
+    if (value.size() != 7 || value[0] != '#' || value.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+        return;
+    color = CHyprColor{0xff000000ULL | std::stoull(value.substr(1), nullptr, 16)};
+}
+
+void parseNumber(const std::string& value, int& number, int low, int high) {
+    int parsed = 0;
+    if (std::istringstream{value} >> parsed)
+        number = std::clamp(parsed, low, high);
+}
+
+void loadStyle() {
+    SStyle        next;
+    std::ifstream file{styleDir() + "style"};
+    for (std::string line; std::getline(file, line);) {
+        const auto split = line.find('=');
+        if (split == std::string::npos)
+            continue;
+        const auto key = line.substr(0, split), value = line.substr(split + 1);
+        if (key == "height")
+            parseNumber(value, next.height, 16, 96);
+        else if (key == "text_size")
+            parseNumber(value, next.textSize, 6, 48);
+        else if (key == "fill")
+            parseColor(value, next.fill);
+        else if (key == "text")
+            parseColor(value, next.text);
+        else if (key == "inactive_text")
+            parseColor(value, next.inactive);
+        else if (key == "font")
+            next.font = value;
+        else if (key == "align")
+            next.center = value == "center";
+        else if (key == "buttons")
+            next.buttonsLeft = value == "left";
+    }
+    style = std::move(next);
+}
+
+// An image file is "width height\n" and then premultiplied BGRA rows, cairo's ARGB32.
+SP<Render::ITexture> texture(SImage& image) {
+    if (image.tried)
+        return image.texture;
+    image.tried = true;
+
+    std::ifstream file{styleDir() + image.file, std::ios::binary};
+    int           width = 0, height = 0;
+    if (!(file >> width >> height) || file.get() != '\n' || width < 1 || height < 1 || width > 4096 || height > 512)
+        return nullptr;
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+    if (!file.read(reinterpret_cast<char*>(pixels.data()), pixels.size()))
+        return nullptr;
+
+    const auto surface = cairo_image_surface_create_for_data(pixels.data(), CAIRO_FORMAT_ARGB32, width, height, width * 4);
+    if (cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS) {
+        image.texture = g_pHyprRenderer->createTexture(surface);
+        image.size    = Vector2D{width / 2.0, height / 2.0};
+    }
+    cairo_surface_destroy(surface);
+    return image.texture;
+}
+
+class CTitleBar : public IHyprWindowDecoration {
+  public:
+    CTitleBar(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {
+        listeners_[0] = Event::bus()->m_events.input.mouse.button.listen([this](IPointer::SButtonEvent e, Event::SCallbackInfo& info) { onButton(info, e); });
+        listeners_[1] = Event::bus()->m_events.input.mouse.move.listen([this](Vector2D, Event::SCallbackInfo&) { onMove(); });
+        if (const auto monitor = window->m_monitor.lock())
+            monitor->m_scheduledRecalc = true;
+    }
+
+    virtual ~CTitleBar() {
+        std::erase(bars, m_self);
+    }
+
+    SDecorationPositioningInfo getPositioningInfo() override {
+        SDecorationPositioningInfo info;
+        info.policy         = DECORATION_POSITION_STICKY;
+        info.edges          = DECORATION_EDGE_TOP;
+        info.priority       = 5000;
+        info.reserved       = true;
+        info.desiredExtents = {{0, style.height}, {0, 0}};
+        return info;
+    }
+
+    void onPositioningReply(const SDecorationPositioningReply& reply) override {
+        m_box = reply.assignedGeometry;
+    }
+
+    void draw(Render::CRenderContext& ctx, PHLMONITOR, const float& a, const Render::SWindowRenderPresentation&) override;
+
+    eDecorationType getDecorationType() override {
+        return DECORATION_CUSTOM;
+    }
+    eDecorationLayer getDecorationLayer() override {
+        return DECORATION_LAYER_UNDER;
+    }
+    uint64_t getDecorationFlags() override {
+        return DECORATION_ALLOWS_MOUSE_INPUT | DECORATION_PART_OF_MAIN_WINDOW;
+    }
+    std::string getDisplayName() override {
+        return "TessTitleBar";
+    }
+    void updateWindow(PHLWINDOW) override {
+        damageEntire();
+    }
+    void damageEntire() override {
+        g_pHyprRenderer->damageBox(boxGlobal());
+    }
+
+    void reload() {
+        m_titleTexture = nullptr;
+        g_pDecorationPositioner->repositionDeco(this);
+        damageEntire();
+    }
+
+    PHLWINDOW owner() {
+        return m_window.lock();
+    }
+
+    CBox boxGlobal() {
+        const auto window = m_window.lock();
+        if (!validMapped(window))
+            return {};
+        CBox box = m_box;
+        box.translate(g_pDecorationPositioner->getEdgeDefinedPoint(DECORATION_EDGE_TOP, window));
+        const auto workspace = window->m_workspace;
+        if (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
+            box.translate(workspace->m_renderOffset->value());
+        return box;
+    }
+
+    void render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a);
+
+    WP<CTitleBar> m_self;
+
+  private:
+    // The buttons, counted from their side of the bar: close, then maximize.
+    CBox buttonBox(const CBox& bar, int index) const {
+        const double offset = PADDING + index * (BUTTON + GAP);
+        const double x      = style.buttonsLeft ? offset : bar.w - offset - BUTTON;
+        return {x, (bar.h - BUTTON) / 2.0, BUTTON, BUTTON};
+    }
+
+    Vector2D cursor() {
+        return g_pInputManager->getMouseCoordsInternal() - boxGlobal().pos();
+    }
+
+    int buttonAt(const Vector2D& at) {
+        const auto bar = boxGlobal();
+        for (int i = 0; i < 2; ++i) {
+            const auto box = buttonBox(bar, i);
+            if (VECINRECT(at, box.x - GAP / 2, 0, box.x + box.w + GAP / 2, bar.h))
+                return i;
+        }
+        return -1;
+    }
+
+    // Whether a press at the cursor is meant for this bar and not something above it.
+    bool reachable() {
+        const auto window = m_window.lock();
+        if (!validMapped(window) || (g_pSeatManager->m_seatGrab && !g_pSeatManager->m_seatGrab->accepts(window->wlSurface()->resource())))
+            return false;
+        const auto mouse   = g_pInputManager->getMouseCoordsInternal();
+        const auto monitor = Desktop::focusState()->monitor();
+        if (!monitor)
+            return false;
+        Desktop::CViewHitTester hits{*Desktop::viewState()};
+        const auto under = hits.windowAt(mouse, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
+        if (under != window && (window != Desktop::focusState()->window() || under))
+            return false;
+        PHLLS    surface;
+        Vector2D local;
+        for (const auto layer : {ZWLR_LAYER_SHELL_V1_LAYER_TOP, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY}) {
+            hits.layerSurfaceAt(mouse, &monitor->m_layerSurfaceLayers[layer], &local, &surface);
+            if (surface)
+                return false;
+        }
+        return true;
+    }
+
+    void toggleMaximize() {
+        const auto window = m_window.lock();
+        const bool maximized = Fullscreen::controller()->isFullscreen(window, Fullscreen::FSMODE_MAXIMIZED);
+        (void)Config::Actions::fullscreenWindow(maximized ? Fullscreen::FSMODE_NONE : Fullscreen::FSMODE_MAXIMIZED, false, window);
+    }
+
+    void onButton(Event::SCallbackInfo& info, const IPointer::SButtonEvent& e) {
+        // The release belongs to whoever took the press, wherever the cursor went.
+        if (e.state != WL_POINTER_BUTTON_STATE_PRESSED) {
+            if (!m_pressed)
+                return;
+            info.cancelled = true;
+            m_pressed      = false;
+            m_dragPending  = false;
+            if (m_dragging) {
+                m_dragging = false;
+                g_layoutManager->endDragTarget();
+            }
+            return;
+        }
+
+        // Left button only; Super with a drag stays Hyprland's.
+        constexpr uint32_t LEFT = 0x110;
+        if (e.button != LEFT || !reachable())
+            return;
+
+        const auto window = m_window.lock();
+        const auto at     = cursor();
+        const auto bar    = boxGlobal();
+
+        // Hyprland measures its resize band from the window's content, so above the bar it is
+        // the bar that has to start the resize.
+        static auto resizeOnBorder = CConfigValue<Config::INTEGER>("general:resize_on_border");
+        static auto extendGrab     = CConfigValue<Config::INTEGER>("general:extend_border_grab_area");
+        const double grab          = window->presentation().borderSize() + *extendGrab;
+        const bool  topEdge        = *resizeOnBorder && window->isFloating() && !Fullscreen::controller()->isFullscreen(window) && at.y < 0 && at.y >= -grab &&
+            at.x >= -grab && at.x < bar.w + grab;
+
+        if (!topEdge && !VECINRECT(at, 0, 0, bar.w, bar.h - 1))
+            return;
+        if (!topEdge && window->hasPopupAt(at + bar.pos()))
+            return;
+
+        if (Desktop::focusState()->window() != window)
+            Desktop::focusState()->fullWindowFocus(window, Desktop::FOCUS_REASON_CLICK);
+        if (window->isFloating())
+            Desktop::windowState()->raise(window);
+        info.cancelled = true;
+        m_pressed      = true;
+
+        if (topEdge) {
+            g_layoutManager->beginDragTarget(window->layoutTarget(), MBIND_RESIZE);
+            m_dragging = true;
+            return;
+        }
+        switch (buttonAt(at)) {
+            case 0: (void)Config::Actions::closeWindow(window); return;
+            case 1: toggleMaximize(); return;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (now - m_lastPress < std::chrono::milliseconds{400}) {
+            toggleMaximize();
+            m_lastPress = {};
+        } else {
+            m_lastPress   = now;
+            m_dragPending = true;
+        }
+    }
+
+    void onMove() {
+        const auto window = m_window.lock();
+        if (!validMapped(window))
+            return;
+        if (m_dragPending) {
+            m_dragPending = false;
+            m_dragging    = true;
+            g_layoutManager->beginDragTarget(window->layoutTarget(), MBIND_MOVE);
+        }
+        const auto at    = cursor();
+        const int  hover = VECINRECT(at, 0, 0, boxGlobal().w, boxGlobal().h) ? buttonAt(at) : -1;
+        if (hover != m_hover) {
+            m_hover = hover;
+            damageEntire();
+        }
+    }
+
+    PHLWINDOWREF         m_window;
+    CBox                 m_box;
+    SP<Render::ITexture> m_titleTexture;
+    std::string          m_title;
+    CHyprColor           m_titleColor;
+    int                  m_titleWidth = 0, m_titlePoints = 0;
+    bool                 m_pressed = false, m_dragPending = false, m_dragging = false;
+    int                  m_hover = -1;
+    std::chrono::steady_clock::time_point m_lastPress{};
+    CHyprSignalListener  listeners_[2];
+};
+
+class CTitleBarPass : public IPassElement {
+  public:
+    CTitleBarPass(CTitleBar* bar, float a) : m_bar(bar), m_a(a) {}
+
+    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
+        m_bar->render(ctx, ctx.m_data.pMonitor.lock(), m_a);
+        return {};
+    }
+    bool needsLiveBlur(Render::CRenderContext&) override {
+        return false;
+    }
+    bool needsPrecomputeBlur(Render::CRenderContext&) override {
+        return false;
+    }
+    std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override {
+        // Some slack, or occlusion culls too much.
+        return m_bar->boxGlobal().translate(-ctx.m_data.pMonitor->m_position).expand(10);
+    }
+    const char* passName() override {
+        return "CTitleBarPass";
+    }
+    ePassElementType type() override {
+        return EK_CUSTOM;
+    }
+
+  private:
+    CTitleBar* m_bar;
+    float      m_a;
+};
+
+void CTitleBar::draw(Render::CRenderContext& ctx, PHLMONITOR, const float& a, const Render::SWindowRenderPresentation&) {
+    const auto window = m_window.lock();
+    if (!validMapped(window) || !window->m_ruleApplicator->decorate().valueOrDefault())
+        return;
+    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CTitleBarPass>(this, a));
+}
+
+void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a) {
+    const auto   window = m_window.lock();
+    const double scale  = monitor->m_scale;
+    const auto   global = boxGlobal();
+
+    CBox bar = {global.x - monitor->m_position.x, global.y - monitor->m_position.y, global.w, global.h};
+    bar.translate(window->presentation().floatingOffset()).scale(scale).round();
+    if (bar.w < 1 || bar.h < 1)
+        return;
+
+    auto fill = style.fill;
+    fill.a *= a;
+    g_pHyprOpenGL->renderRect(ctx, bar, fill, {});
+
+    const auto draw = [&](SImage& image, double x, double y) {
+        if (const auto tex = texture(image)) {
+            CBox box = {bar.x + x * scale, bar.y + y * scale, image.size.x * scale, image.size.y * scale};
+            box.round();
+            g_pHyprOpenGL->renderTexture(ctx, tex, box, {.a = a});
+        }
+    };
+
+    const auto logical = CBox{0, 0, global.w, global.h};
+    for (int i = 0; i < 2; ++i) {
+        const auto button = buttonBox(logical, i);
+        auto&      image  = i == 0 ? (m_hover == 0 ? style.closeHover : style.close) : (m_hover == 1 ? style.maximizeHover : style.maximize);
+        draw(image, button.x, button.y);
+    }
+
+    // The ornament and the title share what the buttons leave.
+    const double buttons = PADDING + 2 * (BUTTON + GAP);
+    double       left    = style.buttonsLeft ? buttons : PADDING;
+    const double right   = style.buttonsLeft ? PADDING : buttons;
+    if (texture(style.ornament)) {
+        draw(style.ornament, left, (global.h - style.ornament.size.y) / 2.0);
+        left += style.ornament.size.x + GAP;
+    }
+
+    const int    width  = std::max(0.0, (global.w - left - right) * scale);
+    const int    points = std::round(style.textSize * scale);
+    const auto   color  = window == Desktop::focusState()->window() ? style.text : style.inactive;
+    const auto&  title  = window->metadata().title();
+    if (!m_titleTexture || title != m_title || width != m_titleWidth || points != m_titlePoints || color != m_titleColor) {
+        m_title        = title;
+        m_titleWidth   = width;
+        m_titlePoints  = points;
+        m_titleColor   = color;
+        m_titleTexture = title.empty() || width < 1 ? nullptr : g_pHyprRenderer->renderText(title, color, points, false, style.font, width);
+    }
+    if (m_titleTexture) {
+        const auto size = m_titleTexture->m_size;
+        double     x    = left * scale;
+        if (style.center)
+            x = std::clamp((bar.w - size.x) / 2.0, x, std::max(x, bar.w - right * scale - size.x));
+        CBox box = {bar.x + x, bar.y + (bar.h - size.y) / 2.0, size.x, size.y};
+        box.round();
+        g_pHyprOpenGL->renderTexture(ctx, m_titleTexture, box, {.a = a});
+    }
+}
+
+void addBar(PHLWINDOW window) {
+    if (std::ranges::any_of(window->presentation().decorations(), [](const auto& d) { return d->getDisplayName() == "TessTitleBar"; }))
+        return;
+    auto bar    = makeShared<CTitleBar>(window);
+    bar->m_self = bar;
+    bars.emplace_back(bar);
+    HyprlandAPI::addWindowDecoration(handle, window, std::move(bar));
+}
+
+} // namespace
+
+// Hyprland looks for these three by name.
+APICALL EXPORT std::string PLUGIN_API_VERSION() {
+    return HYPRLAND_API_VERSION;
+}
+
+APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
+    handle = pluginHandle;
+    if (std::string{__hyprland_api_get_hash()} != __hyprland_api_get_client_hash()) {
+        HyprlandAPI::addNotification(handle, "Title bars are off: they were built for another Hyprland version.", CHyprColor{1.0, 0.2, 0.2, 1.0}, 8000);
+        throw std::runtime_error("tess-titlebars: Hyprland version mismatch");
+    }
+
+    loadStyle();
+    listeners.emplace_back(Event::bus()->m_events.window.open.listen([](PHLWINDOW window) { addBar(window); }));
+    // tess-ui writes the style and then reloads Hyprland.
+    listeners.emplace_back(Event::bus()->m_events.config.reloaded.listen([] {
+        loadStyle();
+        for (const auto& bar : bars) {
+            if (bar)
+                bar->reload();
+        }
+    }));
+    for (const auto& window : Desktop::windowState()->windows()) {
+        if (!window->isHidden() && validMapped(window))
+            addBar(window);
+    }
+
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.0"};
+}
+
+APICALL EXPORT void PLUGIN_EXIT() {
+    listeners.clear();
+    g_pHyprRenderer->context().m_pass.removeAllOfType("CTitleBarPass");
+    for (const auto& monitor : State::monitorState()->monitors())
+        monitor->m_scheduledRecalc = true;
+    style = {};
+}

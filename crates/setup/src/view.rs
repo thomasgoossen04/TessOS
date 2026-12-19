@@ -16,7 +16,7 @@ use g1::uic::{
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
-use tess_ui::{Appearance, Secret, custom_seed};
+use tess_ui::{Appearance, Secret, Titlebar, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
 
@@ -374,7 +374,40 @@ impl Wizard {
             }
             line = line.child(item);
         }
-        column().gap(20.0).child(line).child(callout("Desktop shortcuts", "Super + Enter opens a terminal. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
+        let mut body = column().gap(20.0).child(line);
+        if self.choices.layout == 0 {
+            body = body.child(self.titlebars());
+        }
+        body.child(callout("Desktop shortcuts", "Super + Enter opens a terminal. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
+    }
+
+    /// Which theme floating windows take their title bars from, or none.
+    fn titlebars(&mut self) -> Element {
+        let choices: Vec<(&str, Titlebar)> =
+            [("As theme", Titlebar::Theme), ("Off", Titlebar::Off)]
+                .into_iter()
+                .chain(ThemePreset::ALL.map(|preset| (preset.name(), Titlebar::Preset(preset))))
+                .collect();
+        let mut body = column().gap(6.0).child(heading("Title bars", 3));
+        for group in choices.chunks(7) {
+            let mut line = row().gap(6.0);
+            for &(name, titlebar) in group {
+                let item = pick(
+                    &format!("titlebar {name}"),
+                    self.look.titlebar == titlebar,
+                    label(name).text_size(12.0),
+                )
+                .width(92.0)
+                .padding(6.0);
+                if item.clicked() {
+                    self.look.titlebar = titlebar;
+                }
+                line = line.child(item);
+            }
+            body = body.child(line);
+        }
+        self.choices.theme = self.look.file();
+        body
     }
 
     fn browser(&mut self) -> Element {

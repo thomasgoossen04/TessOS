@@ -2,7 +2,7 @@
 
 use g1::llm::{DeJson, SerJson};
 use g1::uic::ThemePreset;
-use tess_ui::Appearance;
+use tess_ui::{Appearance, Titlebar};
 
 pub(crate) const PAGES: [&str; 6] = [
     "Appearance",
@@ -146,6 +146,9 @@ impl Choices {
         );
         if self.layout == 0 {
             lua.push_str("hl.window_rule({ match = { class = \".*\" }, float = true })\n");
+            if Appearance::parse(&self.theme).titlebar != Titlebar::Off {
+                lua.push_str("hl.plugin.load(\"/usr/lib/tessos/tess-titlebars.so\")\n");
+            }
         }
         lua
     }

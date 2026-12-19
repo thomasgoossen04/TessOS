@@ -1,0 +1,52 @@
+pkgname=tess-titlebars
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Title bars for TessOS's floating windows, a Hyprland plugin"
+arch=('x86_64')
+license=('BSD-3-Clause')
+# Not pinned to a Hyprland version, which would block system upgrades: the plugin refuses to load
+# into a Hyprland other than the one it was built for.
+depends=('cairo' 'gcc-libs' 'glibc' 'hyprland')
+makedepends=('fakeroot' 'hyprland' 'libdrm' 'libglvnd' 'libinput' 'libxkbcommon' 'lua' 'pango'
+    'pixman' 'pkgconf' 'wayland')
+options=('!debug' '!lto')
+
+# A machine that only builds TessOS needs no Hyprland: the headers of the current packages are
+# unpacked into the build folder, after checking their signatures. Prints the folder they are in.
+_hyprland_headers() {
+    if [[ -d /usr/include/hyprland/src ]]; then
+        echo /usr/include
+        return
+    fi
+    local db="$srcdir/db" root="$srcdir/root" url file
+    mkdir -p "$db" "$root" "$srcdir/headers"
+    # A package list of our own, so the headers match what an ISO built now installs.
+    fakeroot -- pacman -Sy --disable-sandbox --dbpath "$db" --logfile /dev/null >&2
+    for url in $(pacman -Sddp --dbpath "$db" hyprland aquamarine hyprcursor hyprgraphics hyprlang \
+        hyprutils hyprwire); do
+        file="$srcdir/headers/${url##*/}"
+        curl -sfL -o "$file" "$url"
+        curl -sfL -o "$file.sig" "$url.sig"
+        pacman-key --verify "$file.sig" "$file" >&2
+        bsdtar -xf "$file" -C "$root" usr/include
+    done
+    echo "$root/usr/include"
+}
+
+build() {
+    local include flags
+    include=$(_hyprland_headers)
+    flags=$(pkg-config --cflags cairo egl glesv2 libdrm libinput libudev lua pango pangocairo \
+        pixman-1 wayland-server xkbcommon)
+    g++ -std=c++2b -shared -fPIC -O2 --no-gnu-unique -Wall -Wno-c++11-narrowing \
+        -ffile-prefix-map="$srcdir"=. \
+        -I"$include" -I"$include/hyprland" -I"$include/hyprland/protocols" \
+        -I"$include/hyprland/src" $flags $LDFLAGS \
+        "$_root/plugins/titlebars/titlebars.cpp" -lcairo -o tess-titlebars.so
+}
+
+package() {
+    install -Dm755 tess-titlebars.so -t "$pkgdir/usr/lib/tessos"
+    install -Dm644 "$_root/plugins/titlebars/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+}

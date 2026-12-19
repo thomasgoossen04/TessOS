@@ -21,6 +21,8 @@ build tools and codecs for the wallpaper previews.
    JPEG. Personal pictures are referenced by path. Keep the file in place. If it disappears,
    the gallery selection supplies the background at login.
 3. **Windows** offers overlapping floating windows, automatic tiling and horizontal scrolling.
+   Floating windows get
+   [title bars](../titlebars/index.md), in a style chosen here.
    Use Super and the arrow keys to move focus. Super with a left or right drag moves or resizes.
 4. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
    Decide later leaves browser settings alone.

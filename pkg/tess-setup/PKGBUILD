@@ -7,6 +7,7 @@ arch=('x86_64')
 license=('MIT' 'CC0-1.0')
 depends=('adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
     'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt6ct' 'snapper' 'sudo' 'swaybg'
+    'tess-titlebars'
     'vulkan-icd-loader' 'wayland' 'xdg-utils')
 makedepends=('imagemagick' 'librsvg' 'libwebp')
 options=('!debug' '!lto')

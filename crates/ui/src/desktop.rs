@@ -258,6 +258,8 @@ impl Appearance {
     /// Writes the desktop theme and has the running programs pick it up. Qt watches its settings
     /// itself. Needs the owner's session bus for GTK.
     pub fn apply_desktop(self, home: &Path) -> io::Result<()> {
+        // The rest of the desktop changes even where the title bars can't be rendered.
+        let titlebar = self.write_titlebar(home);
         const INTERFACE: &str = "org.gnome.desktop.interface";
         let selected = Command::new("/usr/bin/gsettings")
             .args(["get", INTERFACE, "gtk-theme"])
@@ -283,7 +285,7 @@ impl Appearance {
             .args(["-x", "ghostty"])
             .stdout(Stdio::null())
             .status()?;
-        Ok(())
+        titlebar
     }
 }
 

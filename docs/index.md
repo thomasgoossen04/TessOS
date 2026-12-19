@@ -9,6 +9,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [packages/](packages/index.md): TessOS's pacman repository and its packages.
 - [installer/](installer/index.md): `tess-installer` and the system it makes.
 - [setup/](setup/index.md) covers first-login desktop and application choices.
+- [titlebars/](titlebars/index.md): title bars on floating windows, a Hyprland plugin.
 - [agent/](agent/index.md) explains model sessions and package approvals.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.

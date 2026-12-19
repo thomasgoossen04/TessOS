@@ -12,6 +12,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-installer` | [The installer](../installer/index.md) |
 | `tess-setup` | [Desktop setup](../setup/index.md) and wallpapers |
+| `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 
 A `PKGBUILD` builds from the checkout it is in, not from a downloaded source. An app's `pkgver` is

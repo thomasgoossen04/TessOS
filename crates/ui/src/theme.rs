@@ -12,6 +12,18 @@ pub struct Appearance {
     pub preset: ThemePreset,
     pub mode: Mode,
     pub seed: Seed,
+    pub titlebar: Titlebar,
+}
+
+/// The title bars of floating windows.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Titlebar {
+    /// In the style of the desktop theme.
+    #[default]
+    Theme,
+    /// In the style of another theme.
+    Preset(ThemePreset),
+    Off,
 }
 
 impl Appearance {
@@ -29,7 +41,16 @@ impl Appearance {
             Seed::Custom(color) => color.to_hex(),
             named => named.name().to_owned(),
         };
-        format!("theme={}\nmode={mode}\nseed={}\n", self.preset.name(), seed)
+        let titlebar = match self.titlebar {
+            Titlebar::Theme => String::new(),
+            Titlebar::Preset(preset) => format!("titlebars={}\n", preset.name()),
+            Titlebar::Off => "titlebars=off\n".to_owned(),
+        };
+        format!(
+            "theme={}\nmode={mode}\nseed={}\n{titlebar}",
+            self.preset.name(),
+            seed
+        )
     }
 
     /// Reads what [`Appearance::file`] writes; anything missing or unknown is the default.
@@ -44,6 +65,12 @@ impl Appearance {
                 Some(("seed", name)) => {
                     let named = Seed::ALL.into_iter().find(|s| s.name() == name);
                     look.seed = named.or_else(|| custom_seed(name)).unwrap_or(look.seed);
+                }
+                Some(("titlebars", "off")) => look.titlebar = Titlebar::Off,
+                Some(("titlebars", name)) => {
+                    if let Some(preset) = ThemePreset::from_name(name) {
+                        look.titlebar = Titlebar::Preset(preset);
+                    }
                 }
                 _ => {}
             }
@@ -99,8 +126,14 @@ mod tests {
                     preset,
                     mode,
                     seed: Seed::Teal,
+                    titlebar: Titlebar::Preset(preset),
                 };
                 assert_eq!(Appearance::parse(&look.file()), look);
+                let off = Appearance {
+                    titlebar: Titlebar::Off,
+                    ..look
+                };
+                assert_eq!(Appearance::parse(&off.file()), off);
             }
         }
     }

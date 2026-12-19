@@ -6,17 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Title bars in the floating layout
-Hyprland draws no window decorations, so floating windows have nothing to drag or close them by.
-The title bars take their look from the chosen g1-uic theme, as its card headers do: the traffic
-lights of Glass, the filled bar with a close button, the shapes of Bauhaus.
-- A small TessOS Hyprland plugin draws the bar and title and handles drag, maximize and close. uic
-  renders each theme's buttons and ornaments to images for it.
-- The owner can turn them off or pick a different style from the desktop theme's.
-- The plugin is built against one Hyprland version, so updates of the two ship together.
-- **Done when:** in the floating layout, windows are moved, maximized and closed with the mouse
-  alone, the bars follow a theme switch, and the other layouts have none.
-
 ### Central model store
 Every model is downloaded once, whichever app asks for it.
 - `/var/lib/tessos/models` on the system drive, on its own btrfs subvolume so snapshots and
@@ -30,6 +19,7 @@ A new system can have a working local model without a second machine.
 - The AI page offers: install Strata here, use a server on the network, or decide later.
 - Installing offers every model Strata offers, read from Strata's own catalog, with the download
   size and whether it fits the GPU, RAM and disk. Files go to the model store.
+- Also extra 
 - A failed or skipped download finishes the installation and can be resumed afterwards.
 - **Needs:** central model store.
 - **Done when:** on a fresh install the chosen model answers `tess-agent 'Hello'` after reboot.
@@ -39,6 +29,7 @@ Every app and widget ships as a prebuilt binary with its source, and the owner o
 one. This settles how they are packaged, so it comes before there are many of them.
 - Unforked apps update through pacman from the TessOS repository.
 - A forked app is built on the system and keeps its local changes when upstream moves.
+- A Hyprland update reaches a system together with title bars rebuilt for it.
 - One command forks, rebuilds, updates and returns an app to the shipped version.
 - A setting chooses whether the AI resolves conflicts. Without it, the owner resolves them, keeps
   the old fork or returns to the shipped version.
