@@ -19,7 +19,8 @@ A new system can have a working local model without a second machine.
 - The AI page offers: install Strata here, use a server on the network, or decide later.
 - Installing offers every model Strata offers, read from Strata's own catalog, with the download
   size and whether it fits the GPU, RAM and disk. Files go to the model store.
-- Also extra 
+- Also extra functionality to be done in this work; make the installer have a proper way to install gpu drivers including proprietary nvidia drivers dkms etc... 
+- Setting up the extra repositories and yay for easy install of things (also maybe include a anti-virus scan since extra stuff sometimes has virus in it and online there are lists with compromised packages?)
 - A failed or skipped download finishes the installation and can be resumed afterwards.
 - **Needs:** central model store.
 - **Done when:** on a fresh install the chosen model answers `tess-agent 'Hello'` after reboot.
