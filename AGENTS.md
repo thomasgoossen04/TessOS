@@ -24,7 +24,8 @@ booted and rolled back to.
 
 1. **Never push.** Don't run `git push` in any form, and never use `--no-verify` to get around the
    hook. Pushing is for the human. Commit on your own; see `git-workflow`.
-2. **Rust on g1.** No async. If g1 is missing something general-purpose, add it to
+2. **Rust on g1.** The one exception is the Hyprland plugin for title bars, which must be C++ and
+   only draws and handles the bars. No async. If g1 is missing something general-purpose, add it to
    `docs/g1-wishlist.md` instead of writing a workaround; see `using-g1`.
 3. **No new external crate without the human's approval.** See `adding-a-dependency`.
 4. **Keep `PLAN.md` current in the same commit as the work.** Remove what's finished, add what's

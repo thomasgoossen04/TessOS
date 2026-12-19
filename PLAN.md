@@ -14,7 +14,7 @@ lights of Glass, the filled bar with a close button, the shapes of Bauhaus.
   renders each theme's buttons and ornaments to images for it.
 - The owner can turn them off or pick a different style from the desktop theme's.
 - The plugin is built against one Hyprland version, so updates of the two ship together.
-- **Needs:** the open question on C++; g1 drawing a view to an image.
+- **Needs:** g1 drawing a view to an image.
 - **Done when:** in the floating layout, windows are moved, maximized and closed with the mouse
   alone, the bars follow a theme switch, and the other layouts have none.
 
@@ -134,6 +134,3 @@ default apps for common file types, using existing tools.
   `vendor/g1`.
 
 ## Open questions
-
-- **C++ for the title bars:** Hyprland plugins are C++, and TessOS code is Rust on g1. Proposed:
-  allow one small plugin that only draws and handles the bar, with the styles made in Rust.
