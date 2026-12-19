@@ -176,6 +176,7 @@ version = "0.1.10"
 dependencies = [
  "g1",
  "tess-agent",
+ "tess-strata",
  "tess-ui",
 ]
 
@@ -193,6 +194,13 @@ dependencies = [
  "g1",
  "tess-agent",
  "tess-ui",
+]
+
+[[package]]
+name = "tess-strata"
+version = "0.1.0"
+dependencies = [
+ "g1",
 ]
 
 [[package]]

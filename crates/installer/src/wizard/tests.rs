@@ -360,7 +360,7 @@ fn strata_requires_an_answer_for_the_exact_server_and_model() {
     );
     w.back();
     assert_eq!(w.model.text, "Qwen4");
-    w.ai = 1;
+    w.ai = AI_CHOICES.len() - 1;
     assert!(w.config().ai.is_none());
 }
 
@@ -376,8 +376,42 @@ fn failed_strata_test_allows_retry_or_skip() {
     assert_eq!(w.problem(), Some("The simulated server did not answer."));
     w.test_strata();
     assert!(w.probe.is_some());
-    w.ai = 1;
+    w.ai = AI_CHOICES.len() - 1;
     w.next();
     assert_eq!(w.page, Page::Review);
     assert!(w.config().ai.is_none());
+}
+
+#[test]
+fn a_local_model_is_read_from_strata_and_must_fit() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    w.disks = w.machine.disks().expect("disks");
+    w.disk = Some("/dev/nvme0n1".into());
+    w.enter(Page::Ai);
+    w.ai = LOCAL;
+    frame(&mut ui, &mut w);
+    assert_eq!(w.problem(), Some("Reading Strata's models…"));
+    wait(&mut ui, &mut w, |w| w.catalog.is_some());
+    assert_eq!(w.problem(), None);
+    let config = w.config();
+    assert_eq!(config.local.expect("choice").model, "IQ2_XS");
+    let ai = config.ai.expect("settings");
+    assert_eq!(ai.server.to_string(), "127.0.0.1:8080");
+    assert_eq!(ai.model, "swift-iq2_xs");
+    w.picked = Some(2);
+    assert!(w.problem().is_some(), "4 TB does not fit");
+    w.ai = AI_CHOICES.len() - 1;
+    assert!(w.config().local.is_none() && w.config().ai.is_none());
+}
+
+#[test]
+fn an_unreadable_model_list_leaves_the_other_choices() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(true));
+    w.enter(Page::Ai);
+    w.ai = LOCAL;
+    frame(&mut ui, &mut w);
+    wait(&mut ui, &mut w, |w| w.catalog.is_some());
+    assert_eq!(w.problem(), Some("Try again, or choose another option."));
+    w.ai = AI_CHOICES.len() - 1;
+    assert_eq!(w.problem(), None);
 }

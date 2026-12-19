@@ -13,6 +13,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-models` | [The model store](../models/index.md) |
 | `tess-aur` | [The AUR check](../aur/index.md) |
 | `yay` | The AUR helper, from a pinned release |
+| `tess-strata` | [Strata on this computer](../strata/index.md) |
 | `tess-installer` | [The installer](../installer/index.md) |
 | `tess-setup` | [Desktop setup](../setup/index.md) and wallpapers |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |

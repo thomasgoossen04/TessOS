@@ -97,6 +97,7 @@ fn command_line(cli: Cli) -> Result<(), String> {
         appearance: Default::default(),
         gpus: machine::gpus(),
         ai: None,
+        local: None,
         autologin: cli.one_password,
         kernel_params: cli.kernel_params.unwrap_or_default(),
         passphrase: "-".into(),

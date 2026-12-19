@@ -34,6 +34,8 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 ## Invariants
 
 - It installs only on the live system (`/run/archiso`); it erases disks.
+- `tess_strata` owns the local model: its list, `/etc/tessos/strata.conf` and the service, which
+  downloads on the installed system, never during installation.
 - `tess_agent::Strata` owns the installed `/etc/tessos/ai.conf` format and the connection test.
   Keep server calls off the UI thread, bind results to the tested address and model, and skip
   the settings file when the owner chooses Decide later.

@@ -20,6 +20,7 @@ use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
 use crate::plan::{PACKAGES_FROM, PACKAGES_TO};
 use tess_agent::Strata;
+use tess_strata::Catalog;
 use tess_ui::{Appearance, Packages, Secret};
 
 const BACK: Action = Action::new(1);
@@ -47,11 +48,23 @@ pub(crate) const LOCALES: &[(&str, &str)] = &[
     ("Svenska", "sv_SE.UTF-8"),
 ];
 
-const AI_CHOICES: [(&str, &str); 2] = [
-    ("Strata", "Connect to an existing model server."),
+const AI_CHOICES: [(&str, &str); 3] = [
+    (
+        "Strata on this computer",
+        "Download a model when the new system first starts.",
+    ),
+    (
+        "Strata on another computer",
+        "Connect to an existing model server.",
+    ),
     ("Decide later", "Install without an AI connection."),
 ];
-const STRATA: usize = 0;
+const LOCAL: usize = 0;
+const STRATA: usize = 1;
+/// What the system takes of a disk beside the model, in bytes, with room to work in.
+const SYSTEM_ROOM: u64 = 30_000_000_000;
+
+type Models = Result<Catalog, String>;
 
 type Probe = Result<(), &'static str>;
 
@@ -138,6 +151,10 @@ pub(crate) struct Wizard {
     ai: usize,
     endpoint: TextField,
     model: TextField,
+    catalog: Option<Models>,
+    catalog_job: Option<Receiver<Models>>,
+    /// The chosen entry of the catalog.
+    picked: Option<usize>,
     probe: Option<Receiver<(Strata, Probe)>>,
     tested: Option<(Strata, Probe)>,
     confirming: bool,
@@ -202,6 +219,9 @@ impl Wizard {
             ai: AI_CHOICES.len() - 1,
             endpoint: TextField::default().with_placeholder("192.168.1.10:8080"),
             model: TextField::default().with_placeholder("Qwen4"),
+            catalog: None,
+            catalog_job: None,
+            picked: None,
             probe: None,
             tested: None,
             confirming: false,
@@ -255,6 +275,15 @@ impl Wizard {
             }
             Page::Account if self.one_password => None,
             Page::Account => secret(&self.password, &self.password_again),
+            Page::Ai if self.ai == LOCAL => match (&self.catalog, self.local()) {
+                (None, _) => Some("Reading Strata's models…"),
+                (Some(Err(_)), _) => Some("Try again, or choose another option."),
+                (Some(Ok(_)), None) => Some("Choose a model."),
+                (Some(Ok(_)), Some(model)) if !self.disk_holds(model) => {
+                    Some("That model does not fit on the chosen disk.")
+                }
+                _ => None,
+            },
             Page::Ai if self.ai == STRATA => match self.strata() {
                 Err(message) => Some(message),
                 Ok(_) if self.probe.is_some() => Some("Waiting for Strata…"),
@@ -366,11 +395,18 @@ impl Wizard {
             keymap: self.keyboard().keymap.into(),
             gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
             appearance: self.appearance,
-            ai: if self.ai == STRATA {
-                self.strata().ok()
-            } else {
-                None
+            ai: match self.ai {
+                LOCAL => self.local().map(|model| Strata {
+                    server: ([127, 0, 0, 1], tess_strata::PORT).into(),
+                    model: model.name.clone(),
+                }),
+                STRATA => self.strata().ok(),
+                _ => None,
             },
+            local: self
+                .local()
+                .filter(|_| self.ai == LOCAL)
+                .map(tess_strata::Model::choice),
             kernel_params: String::new(),
             passphrase: self.passphrase.value().to_string(),
             password: if self.one_password {
@@ -380,6 +416,29 @@ impl Wizard {
             },
             autologin: self.one_password,
         }
+    }
+
+    /// The chosen model of the catalog.
+    fn local(&self) -> Option<&tess_strata::Model> {
+        let catalog = self.catalog.as_ref()?.as_ref().ok()?;
+        catalog.models.get(self.picked?)
+    }
+
+    fn disk_holds(&self, model: &tess_strata::Model) -> bool {
+        let size = self.chosen_disk().map_or(0, |disk| disk.size);
+        model.download_gb * 1e9 + SYSTEM_ROOM as f64 <= size as f64
+    }
+
+    fn read_catalog(&mut self) {
+        if self.catalog_job.is_some() {
+            return;
+        }
+        let (send, receive) = channel();
+        let machine = self.machine.clone();
+        std::thread::spawn(move || drop(send.send(machine.catalog())));
+        self.catalog = None;
+        self.picked = None;
+        self.catalog_job = Some(receive);
     }
 
     fn strata(&self) -> Result<Strata, &'static str> {
@@ -434,6 +493,24 @@ impl Wizard {
                 self.tested = Some(result);
             }
             Some(Err(TryRecvError::Disconnected)) => self.probe = None,
+            Some(Err(TryRecvError::Empty)) | None => {}
+        }
+        match self.catalog_job.as_ref().map(Receiver::try_recv) {
+            Some(Ok(result)) => {
+                self.catalog_job = None;
+                // Strata's recommendation, when the disk has room for it.
+                self.picked = result.as_ref().ok().and_then(|catalog| {
+                    let models = &catalog.models;
+                    models
+                        .iter()
+                        .position(|m| m.recommended && self.disk_holds(m))
+                });
+                self.catalog = Some(result);
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.catalog_job = None;
+                self.catalog = Some(Err("Reading the models stopped.".into()));
+            }
             Some(Err(TryRecvError::Empty)) | None => {}
         }
         match self.network_job.as_ref().map(Receiver::try_recv) {

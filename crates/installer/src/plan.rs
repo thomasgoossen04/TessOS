@@ -53,6 +53,7 @@ const PACKAGES: &[&str] = &[
     "tess-hello",
     "tess-models",
     "tess-setup",
+    "tess-strata",
     "ttf-dejavu",
     "vulkan-icd-loader",
     "yay",
@@ -171,6 +172,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
     models(&mut plan);
+    local_model(&mut plan, config);
     snapshots(&mut plan);
     plan.stage("Installing the boot loader", 85);
     boot::steps(&mut plan, config, ids);
@@ -364,12 +366,32 @@ fn models(plan: &mut Plan) {
     let cache = format!("{MODELS}/huggingface");
     let llama = format!("{MODELS}/llama.cpp");
     plan.chroot(&[
-        "install", "-d", "-m", "2775", "-o", "root", "-g", "wheel", MODELS, &cache, &llama,
+        "install",
+        "-d",
+        "-m",
+        "2775",
+        "-o",
+        "root",
+        "-g",
+        "wheel",
+        MODELS,
+        &cache,
+        &llama,
+        tess_strata::DATA,
     ]);
     plan.write(
         "/etc/environment",
         format!("HF_HUB_CACHE={cache}\nLLAMA_CACHE={llama}\n"),
     );
+}
+
+/// Has the new system download and serve the chosen model when it starts.
+fn local_model(plan: &mut Plan, config: &Config) {
+    if let Some(choice) = &config.local {
+        plan.write(tess_strata::CHOICE, choice.file());
+        let service = format!("tess-strata@{}.service", config.user);
+        plan.chroot(&["systemctl", "enable", &service]);
+    }
 }
 
 /// The snapper config of the root subvolume. `create-config` insists on making `/.snapshots`
@@ -553,6 +575,25 @@ mod tests {
         assert!(packages.ends_with(" linux-headers nvidia-open-dkms nvidia-utils"));
         assert!(!hooks_of_nvidia.contains(" kms "));
         assert!(hooks(Gpu::Amd).1.contains(" kms "));
+    }
+
+    #[test]
+    fn a_local_model_is_left_for_the_new_system_to_download() {
+        let mut config = example();
+        let plain = steps(&config, &ids());
+        config.local = Some(tess_strata::Choice {
+            family: "swift".into(),
+            model: "IQ2_XS".into(),
+        });
+        let steps = steps(&config, &ids());
+        assert!(steps.iter().any(|step| matches!(step, Step::Write { path, contents }
+            if path == "/mnt/etc/tessos/strata.conf" && contents == "family=swift\nmodel=IQ2_XS\n")));
+        let enables = |steps: &[Step]| {
+            argvs(steps)
+                .iter()
+                .any(|a| a.ends_with("systemctl enable tess-strata@tess.service"))
+        };
+        assert!(enables(&steps) && !enables(&plain));
     }
 
     #[test]

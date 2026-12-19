@@ -135,6 +135,8 @@ pub(crate) struct Config {
     /// Graphics drivers to install.
     pub gpus: Vec<Gpu>,
     pub ai: Option<tess_agent::Strata>,
+    /// The model Strata on the new system serves; `ai` then points there.
+    pub local: Option<tess_strata::Choice>,
     /// The user's password is the disk passphrase, and the first session after a start needs no
     /// login.
     pub autologin: bool,
@@ -149,6 +151,9 @@ impl Config {
     pub(crate) fn check(&self) -> Result<(), String> {
         if let Some(ai) = &self.ai {
             ai.check()?;
+        }
+        if let Some(local) = &self.local {
+            local.check()?;
         }
         let checks = [
             (
@@ -217,6 +222,7 @@ pub(crate) fn example() -> Config {
         appearance: Appearance::default(),
         gpus: Vec::new(),
         ai: None,
+        local: None,
         autologin: false,
         kernel_params: String::new(),
         passphrase: "disk secret".into(),

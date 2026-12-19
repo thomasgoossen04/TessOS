@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Installs TessOS on a disk from the live system"
 arch=('x86_64')
 license=('MIT')
-depends=('arch-install-scripts' 'btrfs-progs' 'cryptsetup' 'dosfstools' 'gcc-libs' 'glibc' 'gptfdisk'
+depends=('arch-install-scripts' 'curl' 'tar' 'btrfs-progs' 'cryptsetup' 'dosfstools' 'gcc-libs' 'glibc' 'gptfdisk'
     'hyprland' 'iwd' 'libxkbcommon' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
 

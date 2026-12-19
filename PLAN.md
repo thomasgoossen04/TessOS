@@ -6,15 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Strata setup in the installer
-A new system can have a working local model without a second machine.
-- The AI page offers: install Strata here, use a server on the network, or decide later.
-- Installing offers every model Strata offers, read from Strata's own catalog, with the download
-  size and whether it fits the GPU, RAM and disk.
-- The installer records the choice. The installed system downloads at boot into
-  `/var/lib/tessos/models/strata` (`--data-dir`) and resumes a download that stopped.
-- **Done when:** on a fresh install the chosen model answers `tess-agent 'Hello'` after reboot.
-
 ### Forking and updating the apps
 Every app and widget ships as a prebuilt binary with its source, and the owner or the AI can fork
 one. This settles how they are packaged, so it comes before there are many of them.

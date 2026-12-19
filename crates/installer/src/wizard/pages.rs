@@ -12,7 +12,7 @@ use g1::uic::{
     popover_menu, progress_bar, search_input, text_field, theme_backdrop,
 };
 
-use super::{AI_CHOICES, BACK, CLOSE_MENU, LOCALES, LOG, Page, STRATA, Wizard};
+use super::{AI_CHOICES, BACK, CLOSE_MENU, LOCAL, LOCALES, LOG, Page, STRATA, Wizard};
 use crate::config::{Gpu, KEYBOARDS};
 use crate::machine::Security;
 use tess_ui::Appearance;
@@ -675,6 +675,9 @@ impl Wizard {
             }
             body = body.child(item);
         }
+        if self.ai == LOCAL {
+            body = self.local_models(body);
+        }
         if self.ai == STRATA {
             let address = text_field(&mut self.endpoint);
             let model = text_field(&mut self.model);
@@ -700,6 +703,74 @@ impl Wizard {
         body
     }
 
+    fn local_models(&mut self, mut body: Element) -> Element {
+        if self.catalog.is_none() {
+            self.read_catalog();
+        }
+        let catalog = match &self.catalog {
+            None => {
+                return body.child(muted(
+                    "Downloading Strata and reading its model list. This takes a minute.",
+                ));
+            }
+            Some(Err(error)) => {
+                let retry = btn_secondary("Try again");
+                let again = retry.clicked();
+                body = body
+                    .child(callout("Strata", error, Tone::Danger))
+                    .child(row().child(retry));
+                if again {
+                    self.read_catalog();
+                }
+                return body;
+            }
+            Some(Ok(catalog)) => catalog.clone(),
+        };
+        let ram = self.machine.ram_gb();
+        body = body.child(muted(
+            "The model is downloaded after the first start, and continues if it is interrupted.",
+        ));
+        if !catalog.gpu {
+            body = body.child(callout(
+                "Graphics memory unknown",
+                "Strata can read the card only with its driver running, which the new system has. \
+                 What fits below does not count the card.",
+                Tone::Accent,
+            ));
+        }
+        let mut family = "";
+        for (i, model) in catalog.models.iter().enumerate() {
+            if model.title != family {
+                family = &model.title;
+                body = body.child(heading(family, 3));
+            }
+            let room = self.disk_holds(model);
+            let fit = if !room {
+                "too big for the disk".to_string()
+            } else if model.ram_gb > ram {
+                format!("needs {:.0} GB of memory", model.ram_gb)
+            } else {
+                model.words.clone()
+            };
+            let recommended = if model.recommended {
+                " · recommended"
+            } else {
+                ""
+            };
+            let detail = format!(
+                "{:.0} GB · {fit}{recommended}. {}",
+                model.download_gb, model.about
+            );
+            let key = format!("model {} {}", model.family, model.model);
+            let item = choice(&key, &model.model, &detail, self.picked == Some(i), room);
+            if item.clicked() && room {
+                self.picked = Some(i);
+            }
+            body = body.child(item);
+        }
+        body
+    }
+
     fn review(&mut self) -> Element {
         let config = self.config();
         let disk = self.chosen_disk().map_or_else(
@@ -712,9 +783,15 @@ impl Wizard {
         } else {
             drivers.join(", ")
         };
-        let ai = match &config.ai {
-            Some(settings) => format!("Strata · {} · {}", settings.model, settings.server),
-            None => "Decide later".into(),
+        let ai = match (&config.ai, self.local().filter(|_| config.local.is_some())) {
+            (_, Some(model)) => format!(
+                "Strata here · {} {} · {:.0} GB at first start",
+                model.title, model.model, model.download_gb
+            ),
+            (Some(settings), None) => {
+                format!("Strata · {} · {}", settings.model, settings.server)
+            }
+            (None, None) => "Decide later".into(),
         };
         let look = self.appearance;
         let look = format!(

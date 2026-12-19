@@ -15,9 +15,8 @@ installer creates it, writable by the `wheel` group.
 | `sudo tess-models restore` | Moves it back to the system drive |
 
 Programs with a setting for their download folder use the store directly: `/etc/environment` points
-Hugging Face libraries (`HF_HUB_CACHE`) and llama.cpp (`LLAMA_CACHE`) at folders in it. Strata takes
-its data folder with `--data-dir`, for which the store has room in `strata/`. Any other app gets a
-link.
+Hugging Face libraries (`HF_HUB_CACHE`) and llama.cpp (`LLAMA_CACHE`) at folders in it.
+[Strata](../strata/index.md) is given `strata/` in it with `--data-dir`. Any other app gets a link.
 
 ## Moving it
 

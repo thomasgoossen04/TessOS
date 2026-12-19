@@ -33,7 +33,7 @@ enough. Audience: the owner first, shareable later.
 | g1 | Each TessOS release holds a snapshot of g1 at a pinned commit. |
 | Title bars | Floating windows have title bars in the style of a g1-uic theme, which the owner can change or turn off. A small Hyprland plugin in C++ draws and handles them, from images uic renders. It is the only code outside Rust. |
 | Models | AI model files live once, in a [central store](models/index.md) on the system drive by default, on its own subvolume. Apps that need their own folder get symlinks into it. |
-| AI providers | The owner can connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
+| AI providers | The owner can run [Strata on the computer](strata/index.md), connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
 
 ## Shape of the system (intended)
@@ -46,7 +46,8 @@ enough. Audience: the owner first, shareable later.
    with a keyboard or mouse. Going back preserves earlier choices.
 
    The wizard covers appearance, keyboard, locale, network, disk encryption (LUKS), the user account, GPU drivers
-   and a tool-free connection test for the chosen Strata model. It can be
+   the choice of a local model from Strata's list or a tool-free connection test for a model on the
+   network. It can be
    run simulated on any desktop, so its interface is worked on without a VM.
    Before writing to disk, it shows the selected drive's model and capacity, explains what
    will be erased and asks for explicit confirmation. It shows progress as it prepares the btrfs

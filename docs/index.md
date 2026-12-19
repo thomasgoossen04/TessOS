@@ -12,6 +12,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [titlebars/](titlebars/index.md): title bars on floating windows, a Hyprland plugin.
 - [aur/](aur/index.md): `yay`, and `tess-aur`, its check for compromised packages.
 - [models/](models/index.md): `tess-models`, the shared store of AI models.
+- [strata/](strata/index.md): `tess-strata`, a model served by Strata on this computer.
 - [agent/](agent/index.md) explains model sessions and package approvals.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.

@@ -1,0 +1,18 @@
+[Unit]
+Description=Strata with the chosen model, for %i
+ConditionPathExists=/etc/tessos/strata.conf
+Wants=network-online.target
+After=network-online.target tess-models.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=%i
+ExecStart=/usr/bin/tess-strata
+# The server Strata starts stays in the service after the command has ended.
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,223 @@
+//! Strata on this computer: installing its Terminal, reading its model list and the model the
+//! owner chose.
+
+use g1::llm::DeJson;
+use std::os::unix::fs::chown;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// The model the installed system serves.
+pub const CHOICE: &str = "/etc/tessos/strata.conf";
+/// Where Strata keeps the model files, in the store of `tess-models`.
+pub const DATA: &str = "/var/lib/tessos/models/strata";
+pub const PORT: u16 = 8080;
+const INSTALLER: &str = "https://github.com/Niko1221/Strata/releases/latest/download/install.sh";
+/// The user the live system runs the downloaded installer as.
+const NOBODY: u32 = 65534;
+
+/// A model as Strata's command line names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub family: String,
+    pub model: String,
+}
+
+impl Choice {
+    /// Both parts become single arguments of `strata launch`.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let word = |s: &str| {
+            s.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        };
+        if word(&self.family) && word(&self.model) {
+            Ok(())
+        } else {
+            Err("Strata's model names hold letters, digits, dots, dashes and underscores.")
+        }
+    }
+
+    pub fn file(&self) -> String {
+        format!("family={}\nmodel={}\n", self.family, self.model)
+    }
+
+    pub fn parse(text: &str) -> Result<Self, &'static str> {
+        let mut lines = text.lines();
+        let mut value = |key| {
+            lines
+                .next()
+                .and_then(|line| line.strip_prefix(key))
+                .map(str::to_owned)
+                .ok_or("The chosen model is not written as family and model.")
+        };
+        let choice = Self {
+            family: value("family=")?,
+            model: value("model=")?,
+        };
+        choice.check()?;
+        Ok(choice)
+    }
+}
+
+/// A model Strata offers, with what it needs.
+#[derive(Debug, Clone, Default, PartialEq, DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+pub struct Model {
+    pub family: String,
+    /// The family's name for people.
+    pub title: String,
+    pub model: String,
+    /// What the server calls it in requests.
+    pub name: String,
+    pub about: String,
+    pub download_gb: f64,
+    pub ram_gb: f64,
+    /// Strata's verdict for this computer, such as `fits`.
+    pub words: String,
+    pub recommended: bool,
+}
+
+impl Model {
+    pub fn choice(&self) -> Choice {
+        Choice {
+            family: self.family.clone(),
+            model: self.model.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+pub struct Catalog {
+    /// Whether Strata could read a graphics card, so that the verdicts count it.
+    pub gpu: bool,
+    pub models: Vec<Model>,
+}
+
+impl Catalog {
+    fn read(printed: &str) -> Result<Self, String> {
+        let line = printed.lines().last().unwrap_or_default();
+        let catalog = Self::deserialize_json(line)
+            .map_err(|_| "Strata's model list could not be read.".to_string())?;
+        if catalog.models.is_empty() {
+            return Err("Strata listed no models.".into());
+        }
+        Ok(catalog)
+    }
+}
+
+/// Runs `command`, keeping the last thing it said for the error.
+fn finish(command: &mut Command, what: &str) -> Result<String, String> {
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("can't {what}: {e}"))?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "Could not {what}. {}",
+            said.trim().lines().last().unwrap_or_default()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Strata's own installer, into `data` with its command in `bin`. It checks the archive's
+/// checksum and the release's signature. `prefix` runs it as someone else.
+pub fn install_terminal(
+    prefix: &[&str],
+    work: &Path,
+    data: &Path,
+    bin: &Path,
+) -> Result<(), String> {
+    let script = work.join("strata-install.sh");
+    let command = |program: &str| {
+        let mut command = match prefix.split_first() {
+            Some((first, rest)) => {
+                let mut command = Command::new(first);
+                command.args(rest).arg(program);
+                command
+            }
+            None => Command::new(program),
+        };
+        command.current_dir(work);
+        command
+    };
+    finish(
+        command("curl")
+            .args(["-fsSL", "--proto", "=https", "--max-time", "120", "-o"])
+            .arg(&script)
+            .arg(INSTALLER),
+        "download Strata's installer",
+    )?;
+    finish(
+        command("sh")
+            .arg(&script)
+            .env("STRATA_DATA_DIR", data)
+            .env("STRATA_BIN_DIR", bin),
+        "install Strata",
+    )
+    .map(drop)
+}
+
+/// The model list on the live system, run by root: Strata is put in `dir`, a temporary folder,
+/// and everything of it runs as nobody.
+pub fn live_catalog(dir: &Path) -> Result<Catalog, String> {
+    let fail = |e: std::io::Error| format!("can't prepare {}: {e}", dir.display());
+    let root = dir.join("terminal/current");
+    // Strata keeps state in the home folder, and root's is closed to nobody.
+    let home = format!("HOME={}", dir.display());
+    let prefix = [
+        "setpriv",
+        "--reuid=65534",
+        "--regid=65534",
+        "--clear-groups",
+        "env",
+        &home,
+    ];
+    if !root.exists() {
+        std::fs::create_dir_all(dir).map_err(fail)?;
+        chown(dir, Some(NOBODY), Some(NOBODY)).map_err(fail)?;
+        install_terminal(&prefix, dir, dir, &dir.join("bin"))?;
+    }
+    let printed = finish(
+        Command::new(prefix[0])
+            .args(&prefix[1..])
+            .arg(root.join("python/bin/python3"))
+            .args(["-I", "-B", "-c", include_str!("catalog.py")])
+            .arg(&root)
+            .current_dir(dir),
+        "read Strata's models",
+    )?;
+    Catalog::read(&printed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_survives_its_file_and_takes_no_options() {
+        let choice = Choice {
+            family: "qwen4-35b-a3b".into(),
+            model: "UD-Q4_K_XL".into(),
+        };
+        assert_eq!(Choice::parse(&choice.file()), Ok(choice));
+        assert!(Choice::parse("family=--yes\nmodel=x\n").is_err());
+        assert!(Choice::parse("family=a b\nmodel=x\n").is_err());
+        assert!(Choice::parse("model=x\n").is_err());
+    }
+
+    #[test]
+    fn reads_the_list_after_anything_strata_says() {
+        let printed = "a notice\n{\"gpu\":false,\"models\":[{\"family\":\"swift\",\
+            \"title\":\"Swift 1.5\",\"model\":\"IQ2_XS\",\"name\":\"swift-1.5-iq2_xs\",\
+            \"about\":\"2-bit\",\"download_gb\":68,\"ram_gb\":19.0,\"words\":\"fits\",\
+            \"recommended\":true}]}\n";
+        let catalog = Catalog::read(printed).expect("list");
+        assert_eq!(catalog.models[0].download_gb, 68.0);
+        assert_eq!(catalog.models[0].choice().check(), Ok(()));
+        assert!(Catalog::read("{\"gpu\":true,\"models\":[]}").is_err());
+        assert!(Catalog::read("Traceback").is_err());
+    }
+}
