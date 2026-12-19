@@ -103,6 +103,8 @@ default apps for common file types, using existing tools.
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.
 - NVIDIA, laptops (power, brightness), Secure Boot, TPM unlock of LUKS, hibernation.
 - Automated install tests in QEMU.
+- Apps render on the GPU that drives the screen. With a second card, Vulkan may pick that one and the
+  compositor refuse its frames, as the wizard did in a VM with an NVIDIA card passed through.
 - CI on GitHub, checking out g1 from its mirror (<https://github.com/thomasgoossen04/g1>) into
   `vendor/g1`.
 

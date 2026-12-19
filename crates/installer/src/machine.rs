@@ -308,13 +308,20 @@ pub(crate) fn output(argv: &[&str]) -> Result<String, String> {
 
 /// The graphics hardware of the running system.
 pub(crate) fn gpus() -> Vec<Gpu> {
-    let mut found: Vec<Gpu> = std::fs::read_dir("/sys/class/drm")
+    pci_gpus(Path::new("/sys/bus/pci/devices"))
+}
+
+/// Read from the PCI devices, so that a card no driver has taken is found too.
+fn pci_gpus(devices: &Path) -> Vec<Gpu> {
+    let mut found: Vec<Gpu> = std::fs::read_dir(devices)
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|card| {
-            let id = |file| std::fs::read_to_string(card.path().join("device").join(file)).ok();
-            Gpu::from_pci(&id("vendor")?, &id("device")?)
+        .filter_map(|device| {
+            let read = |file| std::fs::read_to_string(device.path().join(file)).ok();
+            // Display controllers; a card's sound device has its vendor too.
+            read("class")?.starts_with("0x03").then_some(())?;
+            Gpu::from_pci(&read("vendor")?, &read("device")?)
         })
         .collect();
     found.sort_by_key(|gpu| gpu.name());
@@ -557,6 +564,25 @@ fn simulated_networks() -> Vec<Wifi> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_graphics_cards_without_a_driver() {
+        let dir = std::env::temp_dir().join(format!("tess-gpus-{}", std::process::id()));
+        for (name, class, vendor) in [
+            ("a", "0x030000", "0x10de"),
+            ("b", "0x040300", "0x8086"),
+            ("c", "0x038000", "0x1002"),
+        ] {
+            let device = dir.join(name);
+            std::fs::create_dir_all(&device).expect("device");
+            for (file, value) in [("class", class), ("vendor", vendor), ("device", "0x2c05")] {
+                std::fs::write(device.join(file), value).expect(file);
+            }
+        }
+        let found = pci_gpus(&dir);
+        std::fs::remove_dir_all(&dir).expect("clean up");
+        assert_eq!(found, [Gpu::Amd, Gpu::Nvidia]);
+    }
 
     #[test]
     fn lists_only_writable_disks() {
