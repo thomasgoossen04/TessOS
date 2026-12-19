@@ -12,12 +12,6 @@ more detail on them. g1 is developed separately; this list is input for that wor
 virtual machine without Venus. The installer covers it by starting itself again with the Vulkan
 drivers hidden.
 
-### `g1-ui` drawing on a GPU the compositor accepts
-A window's device is opened with the default options, which prefer a dedicated card. Where the
-compositor renders on another GPU it may refuse that card's buffers, and the program ends with
-`wl_surface.attach: invalid arguments`, as in a virtual machine with a virtio display and a passed
-through NVIDIA card. The compositor names its GPU in the `linux-dmabuf` feedback.
-
 ### Password input in `g1-ui`
 A text input that draws a mark for each character, with copying off. The installer's wizard asks for
 the disk passphrase, the user password and Wi-Fi passwords, with its own wrapper that draws
