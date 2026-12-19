@@ -2,6 +2,7 @@
 
 use crate::boot;
 use crate::config::Config;
+use crate::packages::{PACKAGES, SERVER};
 
 /// Where the new system is mounted while it is installed.
 pub(crate) const TARGET: &str = "/mnt";
@@ -24,50 +25,6 @@ pub(crate) const PACKAGES_TO: u8 = 75;
 
 /// The model store of `tess-models`.
 const MODELS: &str = "/var/lib/tessos/models";
-
-/// Every package of an installed system.
-const PACKAGES: &[&str] = &[
-    "amd-ucode",
-    "base",
-    "base-devel",
-    "btrfs-progs",
-    "cryptsetup",
-    "dosfstools",
-    "e2fsprogs",
-    "efibootmgr",
-    "ghostty",
-    "git",
-    "grub",
-    "greetd",
-    "grub-btrfs",
-    "hyprland",
-    "inotify-tools",
-    "intel-ucode",
-    "iwd",
-    "less",
-    "linux",
-    "linux-firmware",
-    "mesa",
-    "mkinitcpio",
-    "nano",
-    "plymouth",
-    "snap-pac",
-    "snapper",
-    "sudo",
-    "tess-agent",
-    "tess-aur",
-    "tess-cli",
-    "tess-clock",
-    "tess-greeter",
-    "tess-hello",
-    "tess-models",
-    "tess-setup",
-    "tess-shell",
-    "tess-strata",
-    "ttf-dejavu",
-    "vulkan-icd-loader",
-    "yay",
-];
 
 /// Subvolumes of the btrfs volume and where they are mounted. Only `@` is in a root snapshot, so
 /// rolling it back keeps home folders, logs, the package cache and the AI models.
@@ -159,7 +116,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     plan.run(&["systemctl", "start", "pacman-init.service"]);
     plan.stage("Partitioning and encrypting the disk", 2);
     disk(&mut plan, config, ids);
-    plan.stage("Downloading and installing packages", PACKAGES_FROM);
+    plan.stage("Installing packages from the ISO", PACKAGES_FROM);
     let drivers: Vec<&str> = config
         .gpus
         .iter()
@@ -168,10 +125,18 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         .collect();
     // Vulkan runs llama.cpp on every maker's cards.
     let server: &[&str] = match &config.local {
-        Some(choice) if choice.small() => &["llama-cpp", "ggml-vulkan"],
+        Some(choice) if choice.small() => SERVER,
         _ => &[],
     };
-    plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, server, &drivers].concat());
+    plan.run(
+        &[
+            &["pacstrap", "-K", "-C", "/etc/tessos/install.conf", TARGET],
+            PACKAGES,
+            server,
+            &drivers,
+        ]
+        .concat(),
+    );
     plan.stage("Setting up the system", PACKAGES_TO);
     repository(&mut plan);
     extra_software(&mut plan);
@@ -297,7 +262,6 @@ fn repository(plan: &mut Plan) {
 fn extra_software(plan: &mut Plan) {
     let conf = format!("{TARGET}/etc/pacman.conf");
     plan.run(&["sed", "-i", "/^#\\[multilib\\]/,+1 s/^#//", &conf]);
-    plan.chroot(&["pacman", "-Sy"]);
     plan.run(&["mkdir", "-p", "/mnt/usr/local/bin"]);
     plan.write(
         "/usr/local/bin/yay",
@@ -524,11 +488,11 @@ mod tests {
         });
         let steps = steps(&config, &ids());
         assert!(argvs(&steps).iter().any(|a| a.ends_with(" vulkan-radeon")));
-        assert!(
-            argvs(&steps)
-                .iter()
-                .any(|a| a.starts_with("pacstrap ") && a.contains(" tess-agent "))
-        );
+        assert!(!argvs(&steps).iter().any(|a| a.contains("pacman -Sy")));
+        assert!(argvs(&steps).iter().any(|a| {
+            a.starts_with("pacstrap -K -C /etc/tessos/install.conf /mnt ")
+                && a.contains(" tess-agent ")
+        }));
         let wrote = |end: &str, part: &str| {
             steps.iter().any(|step| {
                 matches!(step, Step::Write { path, contents }

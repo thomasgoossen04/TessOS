@@ -211,7 +211,7 @@ impl Wizard {
             Page::Network => (
                 LucideIcon::Wifi,
                 "Network",
-                "TessOS downloads its packages while it installs. A network cable works by itself.",
+                "You can install offline. Connect now to save Wi-Fi settings for first boot.",
             ),
             Page::Disk => (
                 LucideIcon::HardDrive,
@@ -241,7 +241,7 @@ impl Wizard {
             Page::Installing => (
                 LucideIcon::Download,
                 "Installing TessOS",
-                "This takes a while. Keep the computer on and connected.",
+                "Keep the computer on and the installation media plugged in.",
             ),
             Page::Done => (
                 LucideIcon::CircleCheck,

@@ -29,6 +29,19 @@ subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages the
 system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the build machine's
 `/etc/pacman.d/mirrorlist`.
 
+## Offline installation
+
+The build resolves the [installer](../installer/index.md) package list against an empty pacman
+database, including every graphics driver and the optional llama.cpp runtime. This increases the
+size of the image and lets installation run without a mirror. Model weights download after boot.
+The live system initializes the keyring with the local clock while network time sync runs in
+the background. Check the firmware clock before installing offline.
+
+The ISO holds the selected Arch archives, detached signatures and matching core, extra and multilib databases in
+`/usr/share/tessos/arch/`. The installer passes `/etc/tessos/install.conf` to pacstrap. It points
+only to local files and keeps Arch package signature checks enabled. The installed system keeps
+the sync databases and uses the regular mirror list for Arch updates.
+
 ## The VM
 
 `cargo xtask vm` starts QEMU with KVM, UEFI (OVMF) and virtio devices. Every run starts with an empty

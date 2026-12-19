@@ -9,6 +9,7 @@ mod boot;
 mod config;
 mod install;
 mod machine;
+mod packages;
 mod plan;
 mod wizard;
 

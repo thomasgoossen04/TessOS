@@ -1,6 +1,8 @@
 # The installer
 
 `tess-installer` installs TessOS on a disk from the live system, erasing the disk.
+The [ISO](../iso/index.md) carries the packages needed to install offline. Once connected after
+installation, run `sudo pacman -Syu` to update from the configured repositories.
 
 ## The wizard
 
@@ -18,7 +20,7 @@ review with the choices kept.
   with the theme's backgrounds and decorations, at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`).
 - The chosen keyboard layout applies at once, in the wizard and on the installed system. On the disk
   page the layout is US, because GRUB reads the passphrase with it.
-- The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.
+- The network page lists Wi-Fi networks that are open or take a password. Choose Next to install offline.
 - On the account page "Use my disk passphrase and sign me in at startup" makes the passphrase the
   user's password and logs in by itself after a start (`--one-password` on the command line).
 - Graphics drivers are ticked for the cards found. An NVIDIA card from the GTX 16 or RTX 20 series
@@ -71,7 +73,7 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 | Boot | GRUB with its menu on the EFI partition, also at the firmware's fallback path. The current system starts from a copy of its kernel there, snapshots from inside the encrypted root |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
-| Packages | Arch's and the [TessOS repository](../packages/index.md), copied to `/var/lib/tessos/repo` |
+| Packages | Arch packages from the ISO and the [TessOS repository](../packages/index.md), which is copied to `/var/lib/tessos/repo` |
 | AI | [tess-agent](../agent/index.md) runs from the owner’s terminal |
 | Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
 | User | one user in `wheel` with sudo; root is locked |

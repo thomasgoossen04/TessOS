@@ -11,7 +11,9 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 
 - `src/config.rs`: the owner's choices and the checks on them.
 - `src/plan.rs`: the installation as a list of `Step`s (command, file write, symlink), with the
-  package (including tess-agent), subvolume and service lists. Touches nothing, so it is what the tests check.
+  subvolume and service lists. Touches nothing, so it is what the tests check.
+- `src/packages.rs` lists the base packages, local runtime and GPU drivers. `xtask/src/iso.rs`
+  compiles this module too so the ISO includes every option and its dependencies.
 - `src/boot.rs`: Plymouth configuration, the kernel copy on the EFI partition and the GRUB
   menu. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after installing the EFI hook.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
@@ -27,6 +29,9 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 The live system's session that opens the wizard is `iso/airootfs/etc/tessos/setup-session.lua`,
 started by `iso/airootfs/etc/profile.d/zz-tessos-setup.sh`. Its terminal, for the wizard's menu and
 `SUPER+Return`, is `iso/airootfs/usr/local/bin/tess-terminal`.
+
+Installation works offline. Keep `pacstrap -C /etc/tessos/install.conf` pointed at the ISO repositories
+and leave Arch updates to the installed system. See [the ISO](../../../docs/iso/index.md).
 
 It reads the live system's `/etc/os-release`, `/etc/systemd/network/`, `/var/lib/iwd/` and the TessOS repository in `/usr/share/tessos/repo/`. It
 is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it runs another program.

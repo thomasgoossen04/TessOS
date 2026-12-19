@@ -5,6 +5,9 @@ use std::path::Path;
 
 use crate::repo;
 
+#[path = "../../crates/installer/src/packages.rs"]
+mod packages;
+
 /// A program and its arguments.
 type Step = Vec<String>;
 
@@ -54,8 +57,9 @@ fn stage(root: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("can't create {}: {e}", cache.display()))?;
     // A rebuilt package keeps its name, so a cached copy would not match the new repository.
-    let stale = step(&["find", &text(&cache), "-name", "tess-*", "-delete"]);
-    crate::run(&stale)?;
+    for pattern in ["tess-*", "yay-*"] {
+        crate::run(&step(&["find", &text(&cache), "-name", pattern, "-delete"]))?;
+    }
 
     let conf = profile.join("pacman.conf");
     let base = std::fs::read_to_string(&conf)
@@ -65,10 +69,106 @@ fn stage(root: &Path) -> Result<(), String> {
     };
     let live = profile.join("airootfs/etc/pacman.conf");
     write(&live, with_repo(&base, SHIPPED_REPO))?;
+    let online = with_cache(&with_repo(&base, &text(&built)), &text(&cache));
+    write(&conf, online)?;
+    let sources = profile.join("sources.conf");
+    let local = format!("{} {}", text(&cache), text(&built));
     write(
-        &conf,
-        with_cache(&with_repo(&base, &text(&built)), &text(&cache)),
+        &sources,
+        with_multilib(&with_cache(&with_repo(&base, &text(&built)), &local)),
+    )?;
+    let install = profile.join("airootfs/etc/tessos/install.conf");
+    write(&install, offline_config(&base))?;
+    bundle(&profile, &sources, &cache)
+}
+
+fn with_multilib(conf: &str) -> String {
+    format!("{conf}\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n")
+}
+
+fn offline_config(base: &str) -> String {
+    with_multilib(&with_repo(base, SHIPPED_REPO)).replace(
+        "Include = /etc/pacman.d/mirrorlist",
+        "Server = file:///usr/share/tessos/arch",
     )
+}
+
+/// Resolve against an empty system. Keep Arch's databases with the matching archives so
+/// pacstrap can check their signatures and the installed system inherits the sync databases.
+fn bundle(profile: &Path, sources: &Path, cache: &Path) -> Result<(), String> {
+    use packages::{Gpu, PACKAGES, SERVER};
+    let db = profile.join("db");
+    let arch = profile.join("airootfs/usr/share/tessos/arch");
+    for dir in [&db, &arch] {
+        std::fs::create_dir_all(dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    }
+    let mut args = vec![
+        "--config",
+        sources.to_str().ok_or("invalid profile path")?,
+        "--dbpath",
+        db.to_str().ok_or("invalid database path")?,
+        "--logfile",
+        "/dev/null",
+        "--noconfirm",
+    ];
+    args.extend_from_slice(PACKAGES);
+    args.extend_from_slice(SERVER);
+    for gpu in Gpu::ALL {
+        args.extend_from_slice(gpu.packages());
+    }
+    let status = std::process::Command::new("unshare")
+        .args([
+            "--map-root-user",
+            "--",
+            "pacman",
+            "-Syw",
+            "--disable-sandbox",
+        ])
+        .args(&args)
+        .status()
+        .map_err(|e| format!("can't fetch installation packages: {e}"))?;
+    if !status.success() {
+        return Err(format!("fetching installation packages failed: {status}"));
+    }
+    let list = std::process::Command::new("pacman")
+        .args(["-Sp", "--print-format", "%r/%f"])
+        .args(&args)
+        .output()
+        .map_err(|e| format!("can't list installation packages: {e}"))?;
+    if !list.status.success() {
+        return Err(String::from_utf8_lossy(&list.stderr).into_owned());
+    }
+    let copy = |path: &Path| {
+        let name = path.file_name().ok_or("missing archive name")?;
+        std::fs::copy(path, arch.join(name))
+            .map_err(|e| format!("can't copy {}: {e}", path.display()))
+    };
+    for name in ["core.db", "extra.db", "multilib.db"] {
+        copy(&db.join("sync").join(name))?;
+    }
+    for line in String::from_utf8(list.stdout)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let (repo, name) = line
+            .split_once('/')
+            .ok_or_else(|| format!("unexpected package: {line}"))?;
+        if repo == repo::NAME {
+            continue;
+        }
+        if name.contains('/') || !name.ends_with(".pkg.tar.zst") {
+            return Err(format!("unexpected archive: {name}"));
+        }
+        for file in [name.to_string(), format!("{name}.sig")] {
+            let path = [cache, Path::new("/var/cache/pacman/pkg")]
+                .iter()
+                .map(|dir| dir.join(&file))
+                .find(|path| path.is_file())
+                .ok_or_else(|| format!("missing {file} in the package caches"))?;
+            copy(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// The pacman configuration with the TessOS repository in `dir`, ahead of Arch's.
@@ -82,7 +182,7 @@ fn with_repo(conf: &str, dir: &str) -> String {
 
 /// The pacman configuration reading the system's package cache and downloading into `cache`.
 fn with_cache(conf: &str, cache: &str) -> String {
-    let options = format!("[options]\nCacheDir = /var/cache/pacman/pkg/ {cache}/\n");
+    let options = format!("[options]\nCacheDir = {cache} /var/cache/pacman/pkg/\n");
     conf.replacen("[options]\n", &options, 1)
 }
 
@@ -122,10 +222,27 @@ mod tests {
     }
 
     #[test]
-    fn downloads_go_to_the_second_cache() {
+    fn installation_uses_only_local_servers_and_requires_arch_signatures() {
+        let config = offline_config(include_str!("../../iso/pacman.conf"));
+        assert!(!config.contains("Include"));
+        assert!(config.contains("SigLevel = Required DatabaseOptional"));
+        assert!(config.contains("Server = file:///usr/share/tessos/repo"));
+        for repo in ["core", "extra", "multilib"] {
+            assert!(config.contains(&format!("[{repo}]\nServer = file:///usr/share/tessos/arch")));
+        }
+        assert!(
+            config
+                .lines()
+                .filter(|line| line.starts_with("Server"))
+                .all(|line| line.starts_with("Server = file:///"))
+        );
+    }
+
+    #[test]
+    fn the_build_cache_comes_first() {
         assert_eq!(
             with_cache("[options]\nX\n", "/repo/work/pkg"),
-            "[options]\nCacheDir = /var/cache/pacman/pkg/ /repo/work/pkg/\nX\n"
+            "[options]\nCacheDir = /repo/work/pkg /var/cache/pacman/pkg/\nX\n"
         );
     }
 

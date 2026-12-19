@@ -45,7 +45,8 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
         frame(ui, w);
     }
     w.next();
-    assert_eq!(w.page, Page::Network, "offline must not continue");
+    assert_eq!(w.page, Page::Disk, "installation works offline");
+    w.back();
     wait(ui, w, |w| w.scanned);
     w.network = Some("Tessellate".into());
     w.network_password.set("wrong");

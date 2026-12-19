@@ -49,21 +49,9 @@ const fn keyboard(
     }
 }
 
-/// A kind of graphics hardware and the driver it needs beside Mesa.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Gpu {
-    Amd,
-    Intel,
-    /// NVIDIA's driver: its open kernel module and its userspace, which CUDA needs.
-    Nvidia,
-    /// NVIDIA cards older than that driver supports.
-    Nouveau,
-    Virtio,
-}
+pub(crate) use crate::packages::Gpu;
 
 impl Gpu {
-    pub(crate) const ALL: [Gpu; 5] = [Gpu::Amd, Gpu::Intel, Gpu::Nvidia, Gpu::Nouveau, Gpu::Virtio];
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             Gpu::Amd => "AMD",
@@ -71,16 +59,6 @@ impl Gpu {
             Gpu::Nvidia => "NVIDIA, GTX 16 and RTX 20 or newer",
             Gpu::Nouveau => "NVIDIA, older (nouveau)",
             Gpu::Virtio => "Virtual machine (virtio)",
-        }
-    }
-
-    pub(crate) fn packages(self) -> &'static [&'static str] {
-        match self {
-            Gpu::Amd => &["vulkan-radeon"],
-            Gpu::Intel => &["vulkan-intel"],
-            Gpu::Nvidia => &["linux-headers", "nvidia-open-dkms", "nvidia-utils"],
-            Gpu::Nouveau => &["vulkan-nouveau"],
-            Gpu::Virtio => &["vulkan-virtio"],
         }
     }
 

@@ -241,7 +241,7 @@ impl Sim {
                 }
                 Step::Run { argv, .. } if argv.first().is_some_and(|a| a == "pacstrap") => {
                     say(format!("> {}", argv.join(" ")));
-                    let packages: Vec<&String> = argv.iter().skip(3).collect();
+                    let packages: Vec<&String> = argv.iter().skip(5).collect();
                     say(format!("Packages ({}) ...", packages.len()));
                     for package in &packages {
                         std::thread::sleep(self.pace);

@@ -272,7 +272,6 @@ impl Wizard {
             }
         };
         match self.page {
-            Page::Network if !self.online => Some("Connect to a network to continue."),
             Page::Disk if self.chosen_disk().is_none() => Some("Choose a disk."),
             Page::Disk => secret(&self.passphrase, &self.passphrase_again),
             Page::Account if !valid_user(&self.user.text) => {

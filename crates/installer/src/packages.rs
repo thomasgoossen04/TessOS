@@ -1,0 +1,73 @@
+//! Package choices shared by the installer and the ISO build.
+
+/// Every package of an installed system.
+pub(crate) const PACKAGES: &[&str] = &[
+    "amd-ucode",
+    "base",
+    "base-devel",
+    "btrfs-progs",
+    "cryptsetup",
+    "dosfstools",
+    "e2fsprogs",
+    "efibootmgr",
+    "ghostty",
+    "git",
+    "grub",
+    "greetd",
+    "grub-btrfs",
+    "hyprland",
+    "inotify-tools",
+    "intel-ucode",
+    "iwd",
+    "less",
+    "linux",
+    "linux-firmware",
+    "mesa",
+    "mkinitcpio",
+    "nano",
+    "plymouth",
+    "snap-pac",
+    "snapper",
+    "sudo",
+    "tess-agent",
+    "tess-aur",
+    "tess-cli",
+    "tess-clock",
+    "tess-greeter",
+    "tess-hello",
+    "tess-models",
+    "tess-setup",
+    "tess-shell",
+    "tess-strata",
+    "ttf-dejavu",
+    "vulkan-icd-loader",
+    "yay",
+];
+
+pub(crate) const SERVER: &[&str] = &["llama-cpp", "ggml-vulkan"];
+
+/// A kind of graphics hardware and the driver it needs beside Mesa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gpu {
+    Amd,
+    Intel,
+    /// NVIDIA's driver: its open kernel module and its userspace, which CUDA needs.
+    Nvidia,
+    /// NVIDIA cards older than that driver supports.
+    Nouveau,
+    Virtio,
+}
+
+impl Gpu {
+    pub(crate) const ALL: [Gpu; 5] = [Gpu::Amd, Gpu::Intel, Gpu::Nvidia, Gpu::Nouveau, Gpu::Virtio];
+
+    pub(crate) fn packages(self) -> &'static [&'static str] {
+        match self {
+            Gpu::Amd => &["vulkan-radeon"],
+            Gpu::Intel => &["vulkan-intel"],
+            Gpu::Nvidia => &["linux-headers", "nvidia-open-dkms", "nvidia-utils"],
+            Gpu::Nouveau => &["vulkan-nouveau"],
+            Gpu::Virtio => &["vulkan-virtio"],
+        }
+    }
+}

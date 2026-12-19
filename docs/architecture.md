@@ -46,8 +46,10 @@ enough. Audience: the owner first, shareable later.
    decision in plain language, with suggested defaults and Back and Next controls that work
    with a keyboard or mouse. Going back preserves earlier choices.
 
-   The wizard covers appearance, keyboard, locale, network, disk encryption (LUKS), the user account, GPU drivers
-   the choice of a local model from Strata's list or a tool-free connection test for a model on the
+   The [ISO](iso/index.md) carries the Arch and TessOS packages for an offline installation.
+   Updates use the installed system's repositories once the computer is online.
+   The wizard covers appearance, keyboard, locale, optional networking, disk encryption (LUKS),
+   the user account, GPU drivers and the choice of a local model from Strata's list or a tool-free connection test for a model on the
    network. It can be
    run simulated on any desktop, so its interface is worked on without a VM.
    Before writing to disk, it shows the selected drive's model and capacity, explains what
