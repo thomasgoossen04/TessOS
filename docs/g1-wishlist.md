@@ -19,6 +19,11 @@ a key while keeping its session, and to stream answers.
 A window or layer surface whose background shows what is under it. Desktop widgets need it to sit on
 the wallpaper with rounded corners or no card at all.
 
+### An `ImageRenderer` that draws images of different sizes
+On the virgl GPU of a virtual machine, a `g1-ui` `ImageRenderer` that has drawn one size draws
+nothing, or a clipped image, at another. `tess-ui` makes a new renderer for each image on one device.
+Opening a new device for each instead fails there after some dozens.
+
 ## P2: useful later
 
 - **`g1-tui`**: a terminal chat view for `tess fix` so the owner can talk to the AI from a TTY

@@ -3,6 +3,7 @@
 use std::io;
 use std::path::Path;
 
+use g1::gpu::{Device, DeviceOptions};
 use g1::ui::{Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, column, div, label, row};
 use g1::uic::{
     LucideIcon, Material, ThemePreset, TitleStyle, Tone, UicTheme, apply_theme, card_header,
@@ -338,8 +339,11 @@ impl Appearance {
             g1::fs::write_atomic(dir.join(name), data).map_err(io::Error::other)
         };
 
-        let mut renderer = ImageRenderer::new().map_err(io::Error::other)?;
-        let mut draw = |name: &str, artwork, size| {
+        let device = Device::open(DeviceOptions::default()).map_err(io::Error::other)?;
+        let draw = |name: &str, artwork, size| {
+            // One renderer for each image: g1 draws nothing, or half, once the size changes on
+            // some GPUs, such as a virtual machine's.
+            let mut renderer = ImageRenderer::with_device(&device).map_err(io::Error::other)?;
             let mut ui = Ui::new(bar.theme.to_ui_theme());
             let image = renderer
                 .render(&mut ui, &mut Part(bar, artwork), size, SCALE)
@@ -414,14 +418,11 @@ mod tests {
             let close = std::fs::read(dir.join("close")).expect("close button");
             assert!(close.starts_with(b"36 36\n"));
             assert_eq!(close.len(), 6 + 36 * 36 * 4);
-            // Something shows in the button.
-            assert!(
-                close[6..]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|pixel| pixel[3] > 0)
-            );
+            for name in ["close", "close-hover", "maximize", "maximize-hover"] {
+                let button = std::fs::read(dir.join(name)).expect("button");
+                let shows = button[6..].as_chunks::<4>().0.iter().any(|p| p[3] > 0);
+                assert!(shows, "{preset:?} {name}");
+            }
             let bar = look.bar().expect("on");
             let background = std::fs::read(dir.join("background")).expect("background");
             let header = format!("8 {}\n", bar.height() * SCALE);
