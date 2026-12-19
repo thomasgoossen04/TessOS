@@ -284,10 +284,6 @@ impl Home {
         )?;
         drop(password);
         progress("Saving desktop settings and notes…", PACKAGES_TO);
-        // Before desktop.lua: Hyprland may load the title bar plugin as soon as that is written.
-        Appearance::parse(&choices.theme)
-            .write_titlebar(&self.0)
-            .map_err(|e| format!("Could not draw the title bars: {e}"))?;
         let browser = BROWSERS[choices.browser].2;
         if !browser.is_empty() {
             for mime in [
