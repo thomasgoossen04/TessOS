@@ -25,6 +25,10 @@ and go, so each has its bar and wallpaper widgets.
 `ext-session-lock-v1` surfaces for the lock screen. A layer-shell surface leaves the session
 unlocked if the program dies.
 
+### Drawing a `g1-ui` view to an image
+Laying out and rendering elements without a window and reading the pixels back, so uic's window
+decorations can be handed to the compositor.
+
 ### `g1-dbus`
 A minimal D-Bus client and service. Notifications and the tray require TessOS to serve D-Bus names,
 which command-line tools can't do. NetworkManager, BlueZ, logind and UPower use it too.

@@ -8,11 +8,15 @@ is in `docs/architecture.md`.
 
 ### Title bars in the floating layout
 Hyprland draws no window decorations, so floating windows have nothing to drag or close them by.
-Floating needs title bars with close and maximize in the theme's colors. Either build the `hyprbars`
-plugin, which Arch doesn't package and which must match the Hyprland version, or draw them from
-TessOS.
+The title bars take their look from the chosen g1-uic theme, as its card headers do: the traffic
+lights of Glass, the filled bar with a close button, the shapes of Bauhaus.
+- A small TessOS Hyprland plugin draws the bar and title and handles drag, maximize and close. uic
+  renders each theme's buttons and ornaments to images for it.
+- The owner can turn them off or pick a different style from the desktop theme's.
+- The plugin is built against one Hyprland version, so updates of the two ship together.
+- **Needs:** the open question on C++; g1 drawing a view to an image.
 - **Done when:** in the floating layout, windows are moved, maximized and closed with the mouse
-  alone, and the other layouts have no title bars.
+  alone, the bars follow a theme switch, and the other layouts have none.
 
 ### Central model store
 Every model is downloaded once, whichever app asks for it.
@@ -130,3 +134,6 @@ default apps for common file types, using existing tools.
   `vendor/g1`.
 
 ## Open questions
+
+- **C++ for the title bars:** Hyprland plugins are C++, and TessOS code is Rust on g1. Proposed:
+  allow one small plugin that only draws and handles the bar, with the styles made in Rust.
