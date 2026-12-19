@@ -18,4 +18,9 @@ package() {
     install -Dm755 "$_root/target/release/tess-strata" -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/strata/files/tess-strata@.service" \
         -t "$pkgdir/usr/lib/systemd/system"
+    install -Dm644 "$_root/crates/strata/files/srv-tessos.mount" \
+        -t "$pkgdir/usr/lib/systemd/system"
+    # Mounted at every start, so that `strata` run by hand finds the models too.
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../srv-tessos.mount "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 }

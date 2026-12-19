@@ -9,9 +9,8 @@ use std::process::Command;
 use std::time::Duration;
 use tess_strata::{CHOICE, Choice, PORT};
 
-/// Where the service sees `DATA`. Strata keeps no model files under `/var/lib`, and follows links
-/// back there, so the service mounts the folder here.
-const SERVED: &str = "/srv/tess-strata";
+/// `DATA` as `srv-tessos.mount` shows it. Strata keeps no model files under `/var/lib`.
+const SERVED: &str = "/srv/tessos/models/strata";
 /// The settings Strata saves once the chosen model has started.
 const PRESET: &str = "tessos";
 
@@ -171,10 +170,17 @@ mod tests {
             download_gb: 68,
         };
         let first = launch(&choice, false).join(" ");
-        assert!(first.contains("--family swift --model IQ2_XS --data-dir /srv/tess-strata "));
-        // The service is what makes that folder the one in the store.
+        assert!(
+            first.contains("--family swift --model IQ2_XS --data-dir /srv/tessos/models/strata ")
+        );
+        // The mount is what makes that folder the one in the store.
+        let mount = include_str!("../files/srv-tessos.mount");
+        let value = |key| mount.lines().find_map(|line| line.strip_prefix(key));
+        let from = value("What=").expect("source");
+        let to = value("Where=").expect("target");
+        assert_eq!(DATA.strip_prefix(from), SERVED.strip_prefix(to));
         let service = include_str!("../files/tess-strata@.service");
-        assert!(service.contains(&format!("BindPaths=-{DATA}:{SERVED}\n")));
+        assert!(service.contains("Requires=srv-tessos.mount\n"));
         assert!(first.ends_with("--save-preset tessos --yes --no-tui"));
         assert_eq!(
             launch(&choice, true).join(" "),

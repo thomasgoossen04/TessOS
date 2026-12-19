@@ -27,8 +27,8 @@ The installer writes `/etc/tessos/strata.conf` and `/etc/tessos/ai.conf` and ena
 - The choice's parts are single arguments: `Choice::check` rejects anything that reads as an option.
 - On the live system nothing downloaded runs as root.
 - The server listens on this computer only, since it has no API key.
-- Strata is given `/srv/tess-strata`, which the service bind mounts from the model store: it refuses
-  `/var/lib`, and resolves links.
+- Strata is given `/srv/tessos/models/strata`: it refuses `/var/lib` and resolves links.
+  `files/srv-tessos.mount` is a recursive bind of `/var/lib/tessos`, so that it follows a moved store.
 - `catalog.py` reads Strata's internal catalog. After a Strata release changes it, the installer's
   page shows an error and the other choices still work.
 

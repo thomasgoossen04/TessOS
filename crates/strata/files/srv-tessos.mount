@@ -1,0 +1,14 @@
+[Unit]
+# Strata keeps no model files under /var/lib, where the model store is, and follows links back
+# there. A recursive bind mount shows it elsewhere, and follows the store when it is moved.
+Description=TessOS data under /srv, for Strata
+RequiresMountsFor=/var/lib/tessos/models
+
+[Mount]
+What=/var/lib/tessos
+Where=/srv/tessos
+Type=none
+Options=rbind
+
+[Install]
+WantedBy=multi-user.target

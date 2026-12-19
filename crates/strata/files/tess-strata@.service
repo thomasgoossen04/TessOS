@@ -2,14 +2,13 @@
 Description=The chosen model, for %i
 ConditionPathExists=/etc/tessos/strata.conf
 Wants=network-online.target
-After=network-online.target tess-models.service
+Requires=srv-tessos.mount
+After=network-online.target tess-models.service srv-tessos.mount
 StartLimitIntervalSec=0
 
 [Service]
 Type=exec
 User=%i
-# Strata refuses folders under /var/lib.
-BindPaths=-/var/lib/tessos/models/strata:/srv/tess-strata
 ExecStart=/usr/bin/tess-strata
 # The server Strata starts stays in the service after the command has ended.
 RemainAfterExit=yes
