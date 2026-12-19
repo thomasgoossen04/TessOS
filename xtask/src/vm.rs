@@ -2,29 +2,47 @@
 //! host's GPU, from the disk in `work/vm/`, or
 //! from the newest ISO in `out/` while that disk holds nothing bootable. The disk and the firmware
 //! variables start empty unless `--keep` is given. The guest's serial console is the terminal.
+//! `--gpu` instead passes the host's NVIDIA card through (see `gpu`).
 
 use std::path::{Path, PathBuf};
 
-const OVMF_CODE: &str = "/usr/share/edk2/x64/OVMF_CODE.4m.fd";
+pub(crate) const OVMF_CODE: &str = "/usr/share/edk2/x64/OVMF_CODE.4m.fd";
 const OVMF_VARS: &str = "/usr/share/edk2/x64/OVMF_VARS.4m.fd";
 const DISK_SIZE: &str = "40G";
+
+/// Makes the disk and firmware variables of `dir`, unless `keep` is set and both are there.
+pub(crate) fn prepare(dir: &Path, keep: bool) -> Result<(), String> {
+    let disk = dir.join("disk.qcow2");
+    let vars = dir.join("OVMF_VARS.4m.fd");
+    if keep && disk.exists() && vars.exists() {
+        return Ok(());
+    }
+    // Removed first: libvirt may have left them to another owner.
+    let _ = std::fs::remove_file(&vars);
+    let _ = std::fs::remove_file(&disk);
+    std::fs::copy(OVMF_VARS, &vars).map_err(|e| format!("can't copy {OVMF_VARS}: {e}"))?;
+    let create = ["qemu-img", "create", "-q", "-f", "qcow2"];
+    let mut create: Vec<String> = create.iter().map(|s| s.to_string()).collect();
+    create.extend([disk.display().to_string(), DISK_SIZE.to_string()]);
+    crate::run(&create)
+}
 
 /// Boots the VM; `args` other than `--keep` are appended to the QEMU command line.
 pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     let keep = args.contains(&"--keep");
     let extra = args.iter().filter(|arg| **arg != "--keep");
     let iso = newest_iso(&root.join("out"))?;
+    if args.contains(&"--gpu") {
+        if args.iter().any(|arg| !["--gpu", "--keep"].contains(arg)) {
+            return Err("--gpu takes only --keep beside it".into());
+        }
+        return crate::gpu::boot(&iso, keep);
+    }
     let dir = root.join("work").join("vm");
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    prepare(&dir, keep)?;
     let disk = dir.join("disk.qcow2");
     let vars = dir.join("OVMF_VARS.4m.fd");
-    if !(keep && disk.exists() && vars.exists()) {
-        std::fs::copy(OVMF_VARS, &vars).map_err(|e| format!("can't copy {OVMF_VARS}: {e}"))?;
-        let create = ["qemu-img", "create", "-q", "-f", "qcow2"];
-        let mut create: Vec<String> = create.iter().map(|s| s.to_string()).collect();
-        create.extend([disk.display().to_string(), DISK_SIZE.to_string()]);
-        crate::run(&create)?;
-    }
 
     let mut qemu = qemu(&iso, &disk, &vars);
     qemu.extend(extra.map(|s| s.to_string()));

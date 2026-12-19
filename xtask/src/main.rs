@@ -6,10 +6,11 @@
 //! - `skills`    only the check that every app has its skill
 //! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
 //! - `iso`       build the live ISO into `out/` (needs no root)
-//! - `vm`        boot that ISO in QEMU; `--keep` keeps the disk, other arguments go to QEMU
+//! - `vm`        boot that ISO in QEMU; `--keep` keeps the disk, `--gpu` passes the card through
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod gpu;
 mod iso;
 mod repo;
 mod vm;
@@ -35,7 +36,7 @@ fn main() -> ExitCode {
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo | iso | vm [--keep] [qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo | iso | vm [--keep] [--gpu | qemu args]"
             );
             false
         }

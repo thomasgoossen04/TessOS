@@ -44,3 +44,23 @@ keeps the acceleration without one.
 The graphics are `virtio-vga-gl`, so the guest renders on the host's GPU through virgl. The pointer is a virtio tablet, so it moves in and out of the window without being captured.
 Press `Ctrl+Alt+G` in the window to send keys such as `Super` to the guest when the host's compositor
 takes them.
+
+## With the graphics card
+
+`cargo xtask vm --gpu` passes the host's NVIDIA card to the guest, to try the driver and a model on
+real hardware; `--keep` works as above. It needs another GPU for the host's screens, `virt-viewer`,
+and membership of the `libvirt` group.
+
+Binding the card to VFIO needs root, so libvirt runs this VM, named `tessos-gpu`, and the host's
+`/etc/libvirt/hooks/qemu` has to unbind the card from its driver when that domain starts and give it
+back when it stops. The command refuses to start while the hook does not name the domain, or while
+another VM has the card. Nothing on the host may be using the card either.
+
+- The guest has 16 GB of memory and also a virtual display, shown by virt-viewer.
+- The disk, firmware variables and a copy of the ISO are in `/var/tmp/tessos-vm`, or in
+  `$TESSOS_VM_DIR`, because libvirt's user can't read a private home folder.
+- The terminal is the serial console. `Ctrl-]` leaves it and stops the VM.
+- The guest caps the card at 270 W and 2800 MHz at each boot, before Strata starts. Host limits do
+  not reach a passed-through card. The units come from the VM's definition, as systemd
+  credentials, so the installed system holds nothing of this.
+
