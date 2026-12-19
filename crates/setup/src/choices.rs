@@ -156,7 +156,7 @@ impl Choices {
     pub(crate) fn summary(&self) -> String {
         let packages = self.packages();
         format!(
-            "Theme: {}\n{}Wallpaper: {}\nWindows: {}\nBrowser: {}\nPackages: {}",
+            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBrowser: {}\nPackages: {}",
             self.title(),
             self.theme,
             if self.picture.is_empty() {

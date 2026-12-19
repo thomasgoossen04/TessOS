@@ -260,7 +260,7 @@ impl Sim {
                     std::thread::sleep(self.pace / 2);
                     say(format!("> {}", argv.join(" ")));
                 }
-                Step::Write { path, .. } | Step::Picture { path, .. } => {
+                Step::Write { path, .. } => {
                     say(format!("> write {path}"));
                 }
                 Step::Link { path, to } => say(format!("> link {path} -> {to}")),

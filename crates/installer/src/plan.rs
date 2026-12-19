@@ -101,8 +101,6 @@ pub(crate) enum Step {
     Write { path: String, contents: String },
     /// A symlink at `path`, replacing any file there.
     Link { path: String, to: String },
-    /// A binary file, replacing any there.
-    Picture { path: String, contents: Vec<u8> },
     /// The part of the installation the following steps belong to, and how far along the whole
     /// installation is when it starts, in percent.
     Stage { name: &'static str, percent: u8 },
@@ -132,13 +130,6 @@ impl Plan {
         self.0.push(Step::Write {
             path: format!("{TARGET}{path}"),
             contents: contents.into(),
-        });
-    }
-
-    pub(crate) fn picture(&mut self, path: &str, contents: Vec<u8>) {
-        self.0.push(Step::Picture {
-            path: format!("{TARGET}{path}"),
-            contents,
         });
     }
 
@@ -477,10 +468,7 @@ mod tests {
             .iter()
             .filter_map(|step| match step {
                 Step::Run { argv, .. } => Some(argv.join(" ")),
-                Step::Write { .. }
-                | Step::Picture { .. }
-                | Step::Link { .. }
-                | Step::Stage { .. } => None,
+                Step::Write { .. } | Step::Link { .. } | Step::Stage { .. } => None,
             })
             .collect()
     }
@@ -494,7 +482,6 @@ mod tests {
                 Step::Write { contents, .. } => contents,
                 Step::Link { to, .. } => to,
                 Step::Stage { name, .. } => name.to_string(),
-                Step::Picture { path, .. } => path,
             };
             assert!(!shown.contains(&config.passphrase), "{shown}");
             assert!(!shown.contains(&config.password), "{shown}");
@@ -641,7 +628,11 @@ mod tests {
         assert!(written.contains("block plymouth encrypt"));
         assert!(written.contains("linux /tessos/vmlinuz-linux cryptdevice=UUID=luks-id:root"));
         assert!(written.contains("cryptomount -u luksid"));
-        assert!(!written.contains("@canvas") && !written.contains("@text"));
+        assert!(
+            argvs(&steps)
+                .iter()
+                .any(|a| a.ends_with(&format!("tess-boot-theme {}", config.appearance.file())))
+        );
         assert!(written.contains("theme=Terminal"));
     }
 }

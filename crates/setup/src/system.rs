@@ -274,6 +274,14 @@ impl Home {
                 log,
             )?;
         }
+        progress("Updating the disk unlock screen…", PACKAGES_TO);
+        privileged(
+            &["/usr/bin/tess-boot-theme", &choices.theme],
+            &password,
+            "Could not update the disk unlock screen.",
+            &output,
+            log,
+        )?;
         drop(password);
         progress("Saving desktop settings and notes…", PACKAGES_TO);
         let browser = BROWSERS[choices.browser].2;

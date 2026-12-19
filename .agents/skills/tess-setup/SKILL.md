@@ -17,6 +17,9 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   jobs.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
 - `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
+- `src/bin/tess-boot-theme.rs` renders the Plymouth theme in `files/` with the SVG logo and
+  rebuilds the initramfs. Both installation and desktop setup pass a canonical `Appearance::file()`
+  as one argument. Keep all output paths fixed and render only the parsed theme. Test real boots in the VM.
 - In Windows, use `Appearance::titlebar_preview` for the floating sample. Keep the sample terminal in the desktop theme when the bar has its own preset.
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with

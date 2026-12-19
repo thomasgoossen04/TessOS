@@ -15,7 +15,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `yay` | The AUR helper, from a pinned release |
 | `tess-strata` | [The model on this computer](../strata/index.md) |
 | `tess-installer` | [The installer](../installer/index.md) |
-| `tess-setup` | [Desktop setup](../setup/index.md) and wallpapers |
+| `tess-setup` | [Desktop setup](../setup/index.md), wallpapers and `tess-boot-theme` |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 

@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=TessOS
-Description=The disk passphrase in the theme chosen during the installation
+Description=The disk passphrase in the active TessOS theme
 ModuleName=script
 Font=DejaVu Sans 12
 

@@ -10,7 +10,6 @@ mod config;
 mod install;
 mod machine;
 mod plan;
-mod png;
 mod wizard;
 
 use std::io::{BufRead, IsTerminal, Write};

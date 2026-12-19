@@ -42,13 +42,24 @@ setup or **Continue while it downloads** leaves it running. The step stays first
    Setup checks the package list again, takes a Snapper root snapshot and runs pacman using
    its default answers. The root snapshot excludes your home folder.
 
-Setup passes the password to sudo through a pipe for the snapshot and package commands.
+Setup passes the password to sudo through a pipe for the snapshot, packages and disk unlock theme.
 The field clears on submission or cancellation.
 
 An install page then shows a progress bar, which follows pacman's downloads and installations, and
 the console output behind **Console output**. The output is also in
 `~/.local/state/tessos/setup.log`. If a step fails, the page keeps the output and earlier changes
 may remain. **Back to review** tries again.
+
+## Disk unlock
+
+The installer and **Authenticate and apply** run `tess-boot-theme` with the selected appearance.
+The next normal boot shows the TessOS logo and wordmark in the theme's colors, with a different
+border pattern for each preset. The password field shows up to 30 dots. Typing continues beyond
+that limit. The keyboard uses the US layout.
+
+The helper renders the logo, panel and prompt with librsvg, writes the Plymouth theme under
+`/usr/share/plymouth/themes/tessos` and runs `mkinitcpio -P`. This makes the theme available
+before the encrypted home directory opens. The prompt is shared by everyone on the machine.
 
 ## Resume or revisit
 

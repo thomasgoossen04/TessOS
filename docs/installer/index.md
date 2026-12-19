@@ -81,7 +81,7 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 
 - **Two ways to the kernel.** The current kernel and initramfs are copied to the EFI partition after
   every `mkinitcpio` run (`/etc/initcpio/post/tessos-esp`), so Linux starts before the disk is open
-  and Plymouth asks for the passphrase in the chosen theme. A snapshot holds its own kernel inside
+  and Plymouth shows the [themed disk prompt](../setup/index.md#disk-unlock). A snapshot holds its own kernel inside
   the encrypted root, so it boots with the modules it was taken with: GRUB opens the disk for it.
 - **What that costs.** The kernel on the EFI partition is not encrypted, so someone with the computer
   in their hands can replace it. Booting a snapshot asks for the passphrase twice, first by GRUB as

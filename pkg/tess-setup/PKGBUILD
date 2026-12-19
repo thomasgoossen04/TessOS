@@ -7,9 +7,9 @@ arch=('x86_64')
 license=('MIT' 'CC0-1.0')
 depends=('adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
     'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt6ct' 'snapper' 'sudo' 'swaybg'
-    'tess-titlebars'
+    'tess-titlebars' 'librsvg' 'mkinitcpio' 'plymouth' 'ttf-dejavu'
     'vulkan-icd-loader' 'wayland' 'xdg-utils')
-makedepends=('imagemagick' 'librsvg' 'libwebp')
+makedepends=('imagemagick' 'libwebp')
 options=('!debug' '!lto')
 
 build() {
@@ -19,6 +19,7 @@ build() {
 
 package() {
     install -Dm755 "$_root/target/release/tess-setup" -t "$pkgdir/usr/bin"
+    install -Dm755 "$_root/target/release/tess-boot-theme" -t "$pkgdir/usr/bin"
     local dir="$pkgdir/usr/share/tessos/wallpapers" file name
     install -d "$dir"
     for file in "$_root"/assets/wallpapers/*.{svg,webp}; do
