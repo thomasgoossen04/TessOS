@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "tess-greeter"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
  "tess-ui",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "tess-installer"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "g1",
  "tess-agent",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "tess-setup"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
  "tess-agent",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "tess-ui"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
 ]
