@@ -61,7 +61,7 @@ impl Choices {
         Self {
             theme: look.file(),
             wallpaper: slug(look.preset),
-            layout: 1,
+            layout: 0,
             ..Self::default()
         }
     }

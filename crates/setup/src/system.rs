@@ -379,7 +379,6 @@ mod tests {
         std::fs::create_dir(&home.0).expect("scratch home");
         let mut choices = Choices::new(Appearance::default());
         choices.page = 4;
-        choices.layout = 0;
         choices.name = "Personal".into();
         choices.browser = 1;
         choices.apps = vec!["firefox".into(), "kate".into()];

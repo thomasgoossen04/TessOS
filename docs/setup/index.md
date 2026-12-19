@@ -22,7 +22,7 @@ build tools and codecs for the wallpaper previews.
    JPEG. Personal pictures are referenced by path. Keep the file in place. If it disappears,
    the gallery selection supplies the background at login.
 3. **Windows** offers overlapping floating windows, automatic tiling and horizontal scrolling.
-   Choose **Floating** to preview [title bars](../titlebars/index.md) on a sample terminal.
+   **Floating** is selected by default and previews [title bars](../titlebars/index.md) on a sample terminal.
    Hover over the buttons to see their highlights. **As theme** follows the desktop, a named
    preset changes only the bar, and **Off** leaves the terminal without a bar.
    Use Super and the arrow keys to move focus. Super with a left or right drag moves or resizes.

@@ -1128,7 +1128,7 @@ mod tests {
         let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
         let mut ui = Ui::new(Theme::dark());
         click(&mut ui, &mut wizard, "Windows");
-        click(&mut ui, &mut wizard, "Floating");
+        assert!(ui.rect_of("titlebar-preview").is_some());
         for preset in ThemePreset::ALL {
             click(&mut ui, &mut wizard, &format!("titlebar {}", preset.name()));
             let saved = Appearance::parse(&wizard.choices.theme);
