@@ -6,15 +6,26 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### GPU drivers in the installer
+NVIDIA cards need NVIDIA's driver to run models.
+- `nvidia-open-dkms` with NVIDIA's userspace for Turing and newer, nouveau for older cards.
+- **Done when:** a fresh install on an NVIDIA machine shows the card in `nvidia-smi`.
+
+### Extra repositories and yay
+Software outside Arch's main repositories is easy to get, with a warning about known bad packages.
+- The multilib repository is on, and `yay` comes from the TessOS repository, built from a pinned
+  source.
+- Before an AUR package is built, its name is checked against published lists of compromised ones.
+- **Done when:** in the VM `yay -S` builds a package, and one named on a list asks first.
+
 ### Strata setup in the installer
 A new system can have a working local model without a second machine.
 - The AI page offers: install Strata here, use a server on the network, or decide later.
 - Installing offers every model Strata offers, read from Strata's own catalog, with the download
-  size and whether it fits the GPU, RAM and disk. Files go to the model store: Strata is installed
-  with `--data-dir /var/lib/tessos/models/strata` (`docs/models/index.md`).
-- Also extra functionality to be done in this work; make the installer have a proper way to install gpu drivers including proprietary nvidia drivers dkms etc... 
-- Setting up the extra repositories and yay for easy install of things (also maybe include a anti-virus scan since extra stuff sometimes has virus in it and online there are lists with compromised packages?)
-- A failed or skipped download finishes the installation and can be resumed afterwards.
+  size and whether it fits the GPU, RAM and disk.
+- The installer records the choice. The installed system downloads at boot into
+  `/var/lib/tessos/models/strata` (`--data-dir`) and resumes a download that stopped.
+- **Needs:** GPU drivers in the installer.
 - **Done when:** on a fresh install the chosen model answers `tess-agent 'Hello'` after reboot.
 
 ### Forking and updating the apps
