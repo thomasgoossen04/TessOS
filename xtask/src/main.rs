@@ -6,12 +6,14 @@
 //! - `skills`    only the check that every app has its skill
 //! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
 //! - `iso`       build the live ISO into `out/` (needs no root)
+//! - `release`   build that repository and upload it to GitHub releases (for the human)
 //! - `vm`        boot that ISO in QEMU; `--keep` keeps the disk, `--gpu` passes the card through
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod gpu;
 mod iso;
+mod release;
 mod repo;
 mod vm;
 
@@ -33,10 +35,11 @@ fn main() -> ExitCode {
         ["skills"] => report("skill check", audit_skills(&root)),
         ["repo"] => succeeded(repo::build(&root)),
         ["iso"] => succeeded(iso::build(&root)),
+        ["release"] => succeeded(release::publish(&root)),
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo | iso | vm [--keep] [--gpu | qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo | iso | release | vm [--keep] [--gpu | qemu args]"
             );
             false
         }

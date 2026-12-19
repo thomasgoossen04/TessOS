@@ -10,6 +10,8 @@ pub(crate) const MAPPING: &str = "root";
 /// The live system's copy of the TessOS repository, and where the installed system keeps its own.
 const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
+/// Where TessOS releases its packages (`cargo xtask release`).
+const RELEASES: &str = "https://github.com/thomasgoossen04/TessOS/releases/download/repo";
 
 /// The part of the progress bar, in percent, that installing the packages takes.
 pub(crate) const PACKAGES_FROM: u8 = 8;
@@ -49,6 +51,7 @@ const PACKAGES: &[&str] = &[
     "sudo",
     "tess-agent",
     "tess-aur",
+    "tess-cli",
     "tess-greeter",
     "tess-hello",
     "tess-models",
@@ -269,13 +272,14 @@ fn fstab(ids: &Ids) -> String {
     fstab
 }
 
-/// Gives the installed system the TessOS repository its packages came from.
+/// Gives the installed system the TessOS repository: updates come from the releases, and the copy
+/// its packages came from serves while they can't be reached.
 fn repository(plan: &mut Plan) {
     let to = format!("{TARGET}{REPO}");
     plan.run(&["mkdir", "-p", &to]);
     plan.run(&["cp", "-a", &format!("{LIVE_REPO}/."), &to]);
     let section = format!(
-        "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = file://{REPO}\\n"
+        "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = {RELEASES}\\nServer = file://{REPO}\\n"
     );
     plan.run(&["sed", "-i", &section, &format!("{TARGET}/etc/pacman.conf")]);
 }

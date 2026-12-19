@@ -6,18 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Forking and updating the apps
-Every app and widget ships as a prebuilt binary with its source, and the owner or the AI can fork
-one. This settles how they are packaged, so it comes before there are many of them.
-- Unforked apps update through pacman from the TessOS repository.
-- A forked app is built on the system and keeps its local changes when upstream moves.
-- A Hyprland update reaches a system together with title bars rebuilt for it.
-- One command forks, rebuilds, updates and returns an app to the shipped version.
-- A setting chooses whether the AI resolves conflicts. Without it, the owner resolves them, keeps
-  the old fork or returns to the shipped version.
-- **Done when:** in the VM, a forked app and an unforked one both take an update, and the fork
-  keeps its change, with AI turned off too.
-
 ### `tess-shell`, the widget host
 The base for every widget: it starts them, restarts one that crashes, places them per monitor from a
 config that reloads on change, and passes on keybinds and theme changes.
@@ -74,7 +62,6 @@ It should also have an option to install a small embedded model to make searchin
 
 ### Snapshots and updates app
 Lists snapshots with what changed, rolls back, installs updates and shows which apps are forked.
-- **Needs:** forking and updating the apps.
 - **Done when:** an update is installed and rolled back from the app in the VM.
 
 ### Screenshots, clipboard history and window switcher

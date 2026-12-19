@@ -1,0 +1,16 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = aquamarine
+Target = hyprcursor
+Target = hyprgraphics
+Target = hyprland
+Target = hyprlang
+Target = hyprutils
+Target = tess-titlebars
+
+[Action]
+Description = Building the title bars for this Hyprland...
+When = PostTransaction
+Exec = /usr/lib/tessos/rebuild-titlebars

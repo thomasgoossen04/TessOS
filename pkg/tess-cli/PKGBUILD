@@ -1,0 +1,19 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-cli
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/cli/Cargo.toml")
+pkgrel=1
+pkgdesc="The tess command: forks TessOS apps and keeps the forks updated"
+arch=('x86_64')
+license=('MIT')
+depends=('gcc-libs' 'git' 'glibc' 'pacman' 'sudo' 'tess-agent' 'tess-source')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-cli \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess" -t "$pkgdir/usr/bin"
+}

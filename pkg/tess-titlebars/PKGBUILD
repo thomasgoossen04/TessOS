@@ -5,11 +5,11 @@ pkgrel=1
 pkgdesc="Title bars for TessOS's floating windows, a Hyprland plugin"
 arch=('x86_64')
 license=('BSD-3-Clause')
-# Not pinned to a Hyprland version, which would block system upgrades: the plugin refuses to load
-# into a Hyprland other than the one it was built for.
-depends=('cairo' 'gcc-libs' 'glibc' 'hyprland')
-makedepends=('fakeroot' 'hyprland' 'libdrm' 'libglvnd' 'libinput' 'libxkbcommon' 'lua' 'pango'
-    'pixman' 'pkgconf' 'wayland')
+# Not pinned to a Hyprland version, which would block system upgrades: a pacman hook compiles the
+# plugin again on the system when Hyprland changes, which takes the compiler and the source.
+depends=('cairo' 'gcc' 'gcc-libs' 'glibc' 'hyprland' 'libdrm' 'libglvnd' 'libinput'
+    'libxkbcommon' 'lua' 'pango' 'pixman' 'pkgconf' 'tess-source' 'wayland')
+makedepends=('fakeroot')
 options=('!debug' '!lto')
 
 # A machine that only builds TessOS needs no Hyprland: the headers of the current packages are
@@ -35,18 +35,15 @@ _hyprland_headers() {
 }
 
 build() {
-    local include flags
+    local include
     include=$(_hyprland_headers)
-    flags=$(pkg-config --cflags cairo egl glesv2 libdrm libinput libudev lua pango pangocairo \
-        pixman-1 wayland-server xkbcommon)
-    g++ -std=c++2b -shared -fPIC -O2 --no-gnu-unique -Wall -Wno-c++11-narrowing \
-        -ffile-prefix-map="$srcdir"=. \
-        -I"$include" -I"$include/hyprland" -I"$include/hyprland/protocols" \
-        -I"$include/hyprland/src" $flags $LDFLAGS \
-        "$_root/plugins/titlebars/titlebars.cpp" -lcairo -o tess-titlebars.so
+    "$_root/plugins/titlebars/build.sh" "$include" "$srcdir/tess-titlebars.so"
 }
 
 package() {
-    install -Dm755 tess-titlebars.so -t "$pkgdir/usr/lib/tessos"
-    install -Dm644 "$_root/plugins/titlebars/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+    local dir="$_root/plugins/titlebars"
+    install -Dm755 "$srcdir/tess-titlebars.so" -t "$pkgdir/usr/lib/tessos"
+    install -Dm755 "$dir/rebuild.sh" "$pkgdir/usr/lib/tessos/rebuild-titlebars"
+    install -Dm644 "$dir/tess-titlebars.hook" -t "$pkgdir/usr/share/libalpm/hooks"
+    install -Dm644 "$dir/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
 }

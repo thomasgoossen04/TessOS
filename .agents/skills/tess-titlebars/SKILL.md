@@ -16,6 +16,9 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - Keep the BSD notice in `LICENSE`; the code is adapted from `hyprbars`.
 - The package's `pkgver` and the version in `PLUGIN_INIT` match.
 
+- `build.sh` compiles it for the package and for `rebuild.sh`, the pacman hook's script, which runs
+  as root: it builds from the shipped source only, never from a folder a user can write.
+
 Build with `cargo xtask repo`. Test in the VM, never on the host: `hyprctl plugin load` the built
 library, then drag, maximize, resize and close a floating window, `hyprctl reload` and
 `hyprctl plugin unload`.

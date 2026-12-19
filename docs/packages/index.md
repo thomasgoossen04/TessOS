@@ -9,6 +9,8 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | Package | What it is |
 |---------|------------|
 | `tess-agent` | [AI sessions and package installs](../agent/index.md) |
+| `tess-cli` | [`tess`, which forks the apps](../cli/index.md) |
+| `tess-source` | The source of TessOS and g1, in `/usr/share/tessos/source` |
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-models` | [The model store](../models/index.md) |
 | `tess-aur` | [The AUR check](../aur/index.md) |
@@ -20,7 +22,8 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 
 A `PKGBUILD` builds from the checkout it is in, not from a downloaded source. An app's `pkgver` is
-read from its crate's `Cargo.toml`, so the crate holds the only copy of the version.
+read from its crate's `Cargo.toml`, so the crate holds the only copy of the version. No package has an epoch, which
+[marks a fork](../cli/index.md). `tess-source`'s version counts the commits of TessOS and g1.
 
 ## Building
 
@@ -32,6 +35,12 @@ so build tools such as Rust must already be present) and needs no root.
 
 `cargo xtask iso` builds the repository first and installs the ISO's own TessOS packages from it. The
 ISO carries a copy in `/usr/share/tessos/repo/`; `tess-installer` installs from it and copies it to
-`/var/lib/tessos/repo/` on the new system. Both systems list it in `/etc/pacman.conf`, ahead of
-Arch's repositories. The packages are unsigned, so `SigLevel` is `Optional TrustAll`; the copy is a
-local folder.
+`/var/lib/tessos/repo/` on the new system. The installed system lists two servers for `tessos`,
+ahead of Arch's repositories: the GitHub release that updates come from, then that copy, which serves
+while the release can't be reached. The packages are unsigned, so `SigLevel` is `Optional TrustAll`.
+
+## Releasing
+
+`cargo xtask release` builds the repository from committed sources of TessOS and g1 and uploads it to
+the release tagged `repo` of <https://github.com/thomasgoossen04/TessOS>. It needs `gh`, signed in.
+It publishes, so it is the human's to run and refuses a coding agent.

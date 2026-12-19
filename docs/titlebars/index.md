@@ -34,11 +34,14 @@ An image file is `width height`, a newline and premultiplied BGRA rows, at twice
   C++ because Hyprland plugins are; it has no settings or styles of its own.
 - **Images and not uic itself**, so that nothing of g1 runs inside the compositor.
 - **One Hyprland version.** Plugins use Hyprland's C++ interface, so the plugin refuses to load into
-  any other version and says so. The package doesn't pin Hyprland, which would block upgrades.
+  any other version and says so. The package doesn't pin Hyprland, which would block upgrades;
+  instead a pacman hook (`rebuild.sh`) compiles the plugin again from the
+  [shipped source](../cli/index.md) after Hyprland or a library of it changes. A forked plugin is
+  left to `tess update`.
 
 ## Building
 
-The package builds with the headers in `/usr/include/hyprland`. A machine without Hyprland downloads
+`build.sh` compiles the plugin, for the package and for the hook. The package builds with the headers in `/usr/include/hyprland`. A machine without Hyprland downloads
 the current header packages into the build folder and checks their signatures; nothing is installed.
 
 A program that draws its own header bar, as libadwaita apps do, shows it below the title bar.

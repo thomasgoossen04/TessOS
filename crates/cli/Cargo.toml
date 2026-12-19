@@ -1,0 +1,18 @@
+[package]
+name = "tess-cli"
+description = "The tess command: forks TessOS apps and keeps the forks updated."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tess"
+path = "src/main.rs"
+
+[dependencies]
+g1 = { workspace = true, features = ["fs"] }
+
+[lints]
+workspace = true
