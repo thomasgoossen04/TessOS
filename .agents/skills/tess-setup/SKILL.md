@@ -13,6 +13,7 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 - `src/view.rs` draws the pages, saves edits and polls chat, preview and apply jobs.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
 - `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
+- The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
   the Arch package and theme presets.
 

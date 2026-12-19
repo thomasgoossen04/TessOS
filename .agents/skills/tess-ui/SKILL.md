@@ -10,12 +10,16 @@ What it offers and why: `docs/ui/index.md`.
 ## Modules
 
 - `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds.
+- `src/desktop.rs`: the theme of GTK, Qt and Ghostty.
 - `src/secret.rs`: `Secret`, the password input.
 - `src/gpu.rs`: `avoid_broken_vulkan`.
 
 ## Invariants
 
 - `Appearance::parse` reads anything `file` writes and never fails: an unknown value is the default.
+- `write_desktop` only writes files under the home it is given, so tests use a temporary one.
+  Commands belong in `apply_desktop`.
+- The files of the owner that it touches keep their other settings.
 - `Secret` draws nothing of the password itself.
 
 ## Changing it

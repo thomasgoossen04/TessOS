@@ -37,6 +37,16 @@ fn main() -> Result<(), String> {
             return Err("Start setup as the desktop owner.".into());
         }
         let home = Home(std::env::var_os("HOME").ok_or("HOME is unset")?.into());
+        if cli.startup {
+            // Every login, so GTK, Qt and the terminal match the theme before setup is done. A
+            // theming failure must not keep the owner out of setup.
+            if let Err(error) = Appearance::load().apply_desktop(&home.0) {
+                #[allow(clippy::print_stderr)]
+                {
+                    eprintln!("tess-setup: desktop theme: {error}");
+                }
+            }
+        }
         if cli.startup
             && let Some(done) = home.load("completed.json")?
         {

@@ -5,8 +5,9 @@ pkgrel=1
 pkgdesc="Personalize TessOS and choose applications at first login"
 arch=('x86_64')
 license=('MIT' 'CC0-1.0')
-depends=('gcc-libs' 'glibc' 'hyprland' 'libglvnd' 'libxkbcommon' 'pacman' 'snapper'
-    'sudo' 'swaybg' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
+depends=('adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
+    'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt6ct' 'snapper' 'sudo' 'swaybg'
+    'vulkan-icd-loader' 'wayland' 'xdg-utils')
 makedepends=('imagemagick' 'librsvg' 'libwebp')
 options=('!debug' '!lto')
 

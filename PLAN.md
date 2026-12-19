@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Theme engine
-- Extend the [desktop theme](docs/setup/index.md) to GTK, Qt and the terminal. Refresh running
-  applications when the owner switches a preset.
-- **Done when:** switching a preset in the VM changes all of them. The human checks it visually.
-
 ### Central model store
 Every model is downloaded once, whichever app asks for it.
 - `/var/lib/tessos/models` on the system drive, on its own btrfs subvolume so snapshots and

@@ -7,8 +7,26 @@ each app, so it has no package.
   `Appearance::load` prefers the [owner’s theme](../setup/index.md) in `~/.config/tessos/theme.conf`
   and falls back to the installation theme. A seed is a named color or `#rrggbb`.
   `Appearance::theme` gives the g1-uic theme.
+- **The rest of the desktop.** `Appearance::apply_desktop` writes the theme for other programs into
+  the owner's home and has running ones pick it up. See
+  [the desktop theme](#the-desktop-theme).
 - **Password input.** `Secret` shows dots. It keeps the password in a text input drawn in no colour
   and draws dots, cursor and selection over it, because g1 has no password input.
 - **OpenGL where Vulkan can't start.** `avoid_broken_vulkan` starts the program again with the Vulkan
   drivers hidden when none of them works, as in a virtual machine, so that g1 falls back to OpenGL.
   An app calls it before it opens a window.
+
+## The desktop theme
+
+[Desktop setup](../setup/index.md) applies the theme at each login and when the owner changes it.
+
+| Program | What is written | When a running program changes |
+|---------|-----------------|--------------------------------|
+| GTK 3 | A theme for GTK 3 and 4 in `~/.local/share/themes/tessos-a` or `tessos-b`: [adw-gtk3](https://github.com/lassekongo83/adw-gtk3) with the theme's colors, selected with `gsettings` | At once |
+| GTK 4 and libadwaita | The same colors in `~/.config/gtk-4.0/tessos.css`, imported by `gtk.css`, and light or dark in `gsettings` | When it is started again |
+| Qt 6 | A qt6ct color scheme, chosen in `~/.config/qt6ct/qt6ct.conf` | At once |
+| Ghostty | `~/.config/ghostty/themes/tessos`, with `theme = tessos` in the config | At once |
+
+The owner's other settings in these files stay. A `theme` already named in the Ghostty config wins.
+GTK reads a theme again only when its name changes, which is why there are two directories. The
+session sets `QT_QPA_PLATFORMTHEME=qt6ct` for Qt.

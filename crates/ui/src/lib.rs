@@ -1,5 +1,6 @@
 //! What the interfaces of the TessOS apps share.
 
+mod desktop;
 mod gpu;
 mod secret;
 mod theme;

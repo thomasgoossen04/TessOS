@@ -3,9 +3,10 @@
 use crate::choices::{BROWSERS, Choices};
 use g1::llm::{DeJson, SerJson};
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use tess_ui::Appearance;
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
     g1::fs::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
@@ -112,6 +113,14 @@ impl Home {
                 .find(|p| p.is_file())
                 .ok_or("Wallpaper is missing from the setup package.")?
         };
+        // Replace the one showing the previous wallpaper; pkill fails when there is none.
+        let uid = std::fs::metadata("/proc/self")
+            .map_err(|e| e.to_string())?
+            .uid();
+        Command::new("/usr/bin/pkill")
+            .args(["-u", &uid.to_string(), "-x", "swaybg"])
+            .status()
+            .map_err(|e| e.to_string())?;
         Command::new("/usr/bin/swaybg")
             .args(["-m", "fill", "-i"])
             .arg(file)
@@ -205,6 +214,9 @@ impl Home {
             }
         }
         self.personalize(choices)?;
+        Appearance::parse(&choices.theme)
+            .apply_desktop(&self.0)
+            .map_err(|e| format!("Could not apply the desktop theme: {e}"))?;
         run(Command::new("/usr/bin/hyprctl").arg("reload"))?;
         write(&self.state("completed.json"), &choices.serialize_json())
     }
@@ -249,7 +261,6 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tess_ui::Appearance;
 
     #[test]
     fn only_a_sudo_prompt_gets_one_line_of_input() {

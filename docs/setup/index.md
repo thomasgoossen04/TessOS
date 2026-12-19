@@ -46,7 +46,8 @@ choices. Unchecking a package leaves installed software in place.
 
 The owner’s theme and Hyprland settings live in `~/.config/tessos/theme.conf` and
 `~/.config/tessos/desktop.lua`. Named copies go under `~/.config/tessos/themes/`.
-The theme supplies the TessOS interface colors and window borders. Layout rules apply to
+The theme supplies the colors of the TessOS interfaces and window borders, and of
+[GTK, Qt and the terminal](../ui/index.md#the-desktop-theme). Layout rules apply to
 new windows. The [system notes](../architecture.md#the-systems-notes) live in
 `~/.local/share/tessos/system/`. Setup maintains `customization/setup.md` and
 `software/setup.md` and keeps chat history out of the notes.

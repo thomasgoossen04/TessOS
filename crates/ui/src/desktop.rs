@@ -1,0 +1,366 @@
+//! Carries the theme to the programs that aren't TessOS apps: GTK, Qt and the Ghostty terminal.
+
+use std::io;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use g1::ui::Color;
+use g1::uic::{Mode, ThemeColors};
+
+use crate::Appearance;
+
+/// The GTK theme comes in two directories with the same kind of content. GTK reads a theme again
+/// only when its name changes, so each switch writes the one that isn't selected.
+const GTK_THEMES: [&str; 2] = ["tessos-a", "tessos-b"];
+
+/// A theme's colors with translucent ones laid over the window background.
+fn colors(look: Appearance) -> ThemeColors {
+    let mut c = look.theme().colors();
+    let canvas = c.canvas.with_alpha(1.);
+    let flat = |color: Color| canvas.lerp(color.with_alpha(1.), color.a);
+    for color in [
+        &mut c.surface,
+        &mut c.field,
+        &mut c.text,
+        &mut c.muted,
+        &mut c.border,
+        &mut c.selection,
+    ] {
+        *color = flat(*color);
+    }
+    c.canvas = canvas;
+    c
+}
+
+fn gtk_colors(c: &ThemeColors) -> String {
+    let named = [
+        ("accent_color", c.emphasis),
+        ("accent_bg_color", c.accent),
+        ("accent_fg_color", c.on_accent),
+        ("destructive_color", c.danger),
+        ("destructive_bg_color", c.danger),
+        ("destructive_fg_color", c.on_danger),
+        ("error_color", c.danger),
+        ("error_bg_color", c.danger),
+        ("error_fg_color", c.on_danger),
+        ("success_color", c.success),
+        ("success_bg_color", c.success),
+        ("success_fg_color", c.canvas),
+        ("warning_color", c.warning),
+        ("warning_bg_color", c.warning),
+        ("warning_fg_color", c.canvas),
+        ("window_bg_color", c.canvas),
+        ("window_fg_color", c.text),
+        ("view_bg_color", c.field),
+        ("view_fg_color", c.text),
+        ("headerbar_bg_color", c.surface),
+        ("headerbar_fg_color", c.text),
+        ("sidebar_bg_color", c.surface),
+        ("sidebar_fg_color", c.text),
+        ("card_bg_color", c.surface),
+        ("card_fg_color", c.text),
+        ("dialog_bg_color", c.surface),
+        ("dialog_fg_color", c.text),
+        ("popover_bg_color", c.surface),
+        ("popover_fg_color", c.text),
+        ("borders", c.border),
+    ];
+    named
+        .iter()
+        .map(|(name, color)| format!("@define-color {name} {};\n", color.to_hex()))
+        .collect()
+}
+
+/// A Ghostty theme file: the window colors and the 16 terminal colors.
+fn ghostty(c: &ThemeColors, mode: Mode) -> String {
+    let (black, white, bright_white) = match mode {
+        Mode::Dark => (c.field, c.text, c.text),
+        Mode::Light => (c.text, c.muted, c.muted),
+    };
+    let hues = [
+        c.danger, c.success, c.warning, c.emphasis, c.syntax, c.literal,
+    ];
+    let palette = std::iter::once(black)
+        .chain(hues)
+        .chain([white, c.muted])
+        .chain(hues)
+        .chain([bright_white]);
+    let mut file = format!(
+        "background = {}\nforeground = {}\ncursor-color = {}\nselection-background = {}\nselection-foreground = {}\n",
+        c.canvas.to_hex(),
+        c.text.to_hex(),
+        c.accent.with_alpha(1.).to_hex(),
+        c.selection.to_hex(),
+        c.text.to_hex(),
+    );
+    for (index, color) in palette.enumerate() {
+        file += &format!("palette = {index}={}\n", color.with_alpha(1.).to_hex());
+    }
+    file
+}
+
+/// A qt6ct color scheme. The values follow the order of `QPalette::ColorRole`.
+fn qt_colors(c: &ThemeColors) -> String {
+    let group = |text: Color| {
+        [
+            text,         // WindowText
+            c.surface,    // Button
+            c.surface,    // Light
+            c.field,      // Midlight
+            c.line,       // Dark
+            c.border,     // Mid
+            text,         // Text
+            c.on_accent,  // BrightText
+            text,         // ButtonText
+            c.field,      // Base
+            c.canvas,     // Window
+            Color::BLACK, // Shadow
+            c.accent,     // Highlight
+            c.on_accent,  // HighlightedText
+            c.emphasis,   // Link
+            c.syntax,     // LinkVisited
+            c.surface,    // AlternateBase
+            c.canvas,     // NoRole
+            c.surface,    // ToolTipBase
+            text,         // ToolTipText
+            c.muted,      // PlaceholderText
+            c.accent,     // Accent
+        ]
+        .map(|color| format!("#ff{}", &color.with_alpha(1.).to_hex()[1..]))
+        .join(", ")
+    };
+    format!(
+        "[ColorScheme]\nactive_colors={}\ndisabled_colors={}\ninactive_colors={}\n",
+        group(c.text),
+        group(c.muted),
+        group(c.text),
+    )
+}
+
+/// `ini` with `key` in `[section]` set to `value`, keeping everything else.
+fn set_key(ini: &str, section: &str, key: &str, value: &str) -> String {
+    let header = format!("[{section}]");
+    let entry = format!("{key}={value}");
+    let mut lines: Vec<&str> = ini.lines().collect();
+    let Some(start) = lines.iter().position(|line| line.trim() == header) else {
+        lines.extend([header.as_str(), entry.as_str()]);
+        return lines.join("\n") + "\n";
+    };
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| line.starts_with('['))
+        .map_or(lines.len(), |i| start + 1 + i);
+    let found = lines[start + 1..end]
+        .iter()
+        .position(|line| line.split_once('=').is_some_and(|(k, _)| k.trim() == key));
+    match found {
+        Some(i) => lines[start + 1 + i] = &entry,
+        None => lines.insert(start + 1, &entry),
+    }
+    lines.join("\n") + "\n"
+}
+
+fn read(path: &Path) -> io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+fn write(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    g1::fs::write_atomic(path, text.as_bytes()).map_err(io::Error::other)
+}
+
+/// Point Ghostty at the theme, unless the owner's config already names one.
+fn use_ghostty_theme(dir: &Path) -> io::Result<()> {
+    let old = dir.join("config");
+    let new = dir.join("config.ghostty");
+    let (old_text, new_text) = (read(&old)?, read(&new)?);
+    let themed = |text: &str| {
+        text.lines().any(|line| {
+            line.split_once('=')
+                .is_some_and(|(k, _)| k.trim() == "theme")
+        })
+    };
+    if themed(&old_text) || themed(&new_text) {
+        return Ok(());
+    }
+    let (path, mut text) = if old.is_file() && !new.is_file() {
+        (old, old_text)
+    } else {
+        (new, new_text)
+    };
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str("theme = tessos\n");
+    write(&path, &text)
+}
+
+impl Appearance {
+    /// Writes the theme of GTK, Qt and Ghostty into the owner's home. Returns the name of the GTK
+    /// theme to select; `selected` is the one selected now.
+    pub fn write_desktop(self, home: &Path, selected: &str) -> io::Result<&'static str> {
+        let c = colors(self);
+        let config = home.join(".config");
+        let name = GTK_THEMES[usize::from(selected == GTK_THEMES[0])];
+
+        let base = match self.mode {
+            Mode::Light => "adw-gtk3",
+            Mode::Dark => "adw-gtk3-dark",
+        };
+        let overrides = gtk_colors(&c);
+        let theme = home.join(".local/share/themes").join(name);
+        for version in ["gtk-3.0", "gtk-4.0"] {
+            let import =
+                format!("@import url(\"file:///usr/share/themes/{base}/{version}/gtk.css\");");
+            write(
+                &theme.join(version).join("gtk.css"),
+                &format!("{import}\n{overrides}"),
+            )?;
+        }
+
+        // libadwaita ignores the GTK theme and reads only the owner's stylesheet.
+        let gtk4 = config.join("gtk-4.0");
+        write(&gtk4.join("tessos.css"), &overrides)?;
+        let user = gtk4.join("gtk.css");
+        let css = read(&user)?;
+        let import = "@import url(\"tessos.css\");";
+        if !css.contains(import) {
+            write(&user, &format!("{import}\n{css}"))?;
+        }
+
+        let ghostty_dir = config.join("ghostty");
+        write(&ghostty_dir.join("themes/tessos"), &ghostty(&c, self.mode))?;
+        use_ghostty_theme(&ghostty_dir)?;
+
+        let qt = config.join("qt6ct");
+        let scheme = qt.join("colors/tessos.conf");
+        write(&scheme, &qt_colors(&c))?;
+        let conf = qt.join("qt6ct.conf");
+        let mut ini = read(&conf)?;
+        if !ini.lines().any(|line| line.starts_with("style=")) {
+            ini = set_key(&ini, "Appearance", "style", "Fusion");
+        }
+        ini = set_key(&ini, "Appearance", "custom_palette", "true");
+        let path = scheme.to_string_lossy();
+        write(
+            &conf,
+            &set_key(&ini, "Appearance", "color_scheme_path", &path),
+        )?;
+        Ok(name)
+    }
+
+    /// Writes the desktop theme and has the running programs pick it up. Qt watches its settings
+    /// itself. Needs the owner's session bus for GTK.
+    pub fn apply_desktop(self, home: &Path) -> io::Result<()> {
+        const INTERFACE: &str = "org.gnome.desktop.interface";
+        let selected = Command::new("/usr/bin/gsettings")
+            .args(["get", INTERFACE, "gtk-theme"])
+            .output()?;
+        let selected = String::from_utf8_lossy(&selected.stdout);
+        let name = self.write_desktop(home, selected.trim().trim_matches('\''))?;
+        let scheme = match self.mode {
+            Mode::Light => "prefer-light",
+            Mode::Dark => "prefer-dark",
+        };
+        for (key, value) in [("color-scheme", scheme), ("gtk-theme", name)] {
+            let status = Command::new("/usr/bin/gsettings")
+                .args(["set", INTERFACE, key, value])
+                .status()?;
+            if !status.success() {
+                return Err(io::Error::other(format!("gsettings could not set {key}")));
+            }
+        }
+        // pkill fails when no terminal is open.
+        Command::new("/usr/bin/pkill")
+            .args(["-USR2", "-u"])
+            .arg(std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self")?).to_string())
+            .args(["-x", "ghostty"])
+            .stdout(Stdio::null())
+            .status()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use g1::uic::ThemePreset;
+
+    #[test]
+    fn every_theme_gives_complete_files() {
+        for preset in ThemePreset::ALL {
+            for mode in [Mode::Light, Mode::Dark] {
+                let c = colors(Appearance {
+                    preset,
+                    mode,
+                    ..Default::default()
+                });
+                let terminal = ghostty(&c, mode);
+                assert_eq!(terminal.matches("palette = ").count(), 16);
+                // Every color is opaque `#rrggbb`.
+                for line in terminal.lines() {
+                    let hex = line.rsplit_once('#').expect("color").1;
+                    assert_eq!(hex.len(), 6, "{line}");
+                }
+                let qt = qt_colors(&c);
+                for line in qt.lines().skip(1) {
+                    assert_eq!(line.split(", ").count(), 22);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn set_key_keeps_the_rest() {
+        let ini = "[Appearance]\nstyle=kvantum\ncustom_palette=false\n[Fonts]\ngeneral=x\n";
+        let ini = set_key(ini, "Appearance", "custom_palette", "true");
+        let ini = set_key(&ini, "Appearance", "color_scheme_path", "/a");
+        assert_eq!(
+            ini,
+            "[Appearance]\ncolor_scheme_path=/a\nstyle=kvantum\ncustom_palette=true\n[Fonts]\ngeneral=x\n"
+        );
+        assert_eq!(set_key("", "A", "k", "v"), "[A]\nk=v\n");
+    }
+
+    #[test]
+    fn switching_keeps_the_owners_settings() {
+        let home = std::env::temp_dir().join(format!("tess-ui-desktop-{}", std::process::id()));
+        let file = |path: &str| std::fs::read_to_string(home.join(path)).expect("theme file");
+        write(&home.join(".config/gtk-4.0/gtk.css"), "window {}\n").expect("user css");
+        write(&home.join(".config/ghostty/config"), "font-size = 12").expect("user config");
+
+        let dark = Appearance::default();
+        let light = Appearance {
+            mode: Mode::Light,
+            ..dark
+        };
+        let first = dark.write_desktop(&home, "Adwaita").expect("write");
+        let second = light.write_desktop(&home, first).expect("write again");
+        assert_ne!(first, second);
+        assert_eq!(
+            file(".config/gtk-4.0/gtk.css"),
+            "@import url(\"tessos.css\");\nwindow {}\n"
+        );
+        assert_eq!(
+            file(".config/ghostty/config"),
+            "font-size = 12\ntheme = tessos\n"
+        );
+        assert!(!home.join(".config/ghostty/config.ghostty").exists());
+        let gtk3 = file(&format!(".local/share/themes/{second}/gtk-3.0/gtk.css"));
+        assert!(gtk3.contains("themes/adw-gtk3/gtk-3.0"));
+        let gtk4 = file(&format!(".local/share/themes/{second}/gtk-4.0/gtk.css"));
+        assert!(gtk4.contains("themes/adw-gtk3/gtk-4.0"));
+
+        // A theme the owner named themselves stays.
+        write(&home.join(".config/ghostty/config"), "theme = Nord\n").expect("own theme");
+        dark.write_desktop(&home, second).expect("third");
+        assert_eq!(file(".config/ghostty/config"), "theme = Nord\n");
+        std::fs::remove_dir_all(home).expect("remove scratch home");
+    }
+}
