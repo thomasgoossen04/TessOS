@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "tess-setup"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "g1",
  "tess-agent",
