@@ -1,7 +1,8 @@
 # Desktop setup
 
-`tess-setup` opens at the owner’s first Hyprland login. It helps them choose a desktop and
-applications, then records those choices in the system notes.
+`tess-setup` opens full screen at the owner’s first Hyprland login and comes back until it is
+finished. It helps them choose a desktop and applications, then records those choices in the system
+notes.
 
 ## Try it
 
@@ -36,13 +37,20 @@ build tools and codecs for the wallpaper previews.
    its default answers. The root snapshot excludes your home folder.
 
 Setup passes the password to sudo through a pipe for the snapshot and package commands.
-The field clears on submission or cancellation. The wizard reports progress and errors in the
-window. If a step fails, earlier changes may remain. Return to review to try again.
+The field clears on submission or cancellation.
+
+An install page then shows a progress bar, which follows pacman's downloads and installations, and
+the console output behind **Console output**. The output is also in
+`~/.local/state/tessos/setup.log`. If a step fails, the page keeps the output and earlier changes
+may remain. **Back to review** tries again.
 
 ## Resume or revisit
 
 The wizard saves choices and conversation history to `~/.local/state/tessos/setup.json`.
-Closing before completion resumes setup at the next login. After completion the startup hook
+Closing before completion opens setup again where it was. The login's `tess-setup --startup` waits
+for the window and starts another until setup is complete. It gives up after three failures in a
+row, each within seconds, so a broken setup does not loop; the next login tries again. A package
+transaction that is running when the window closes runs to its end. After completion the startup hook
 uses `completed.json` to restore the background with swaybg. Run `tess-setup` to revisit your
 choices. Unchecking a package leaves installed software in place.
 

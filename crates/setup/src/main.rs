@@ -2,6 +2,7 @@
 
 mod chat;
 mod choices;
+mod reopen;
 mod system;
 mod view;
 
@@ -49,10 +50,14 @@ fn main() -> Result<(), String> {
                 }
             }
         }
-        if cli.startup
-            && let Some(done) = home.load("completed.json")?
-        {
-            return home.wallpaper(&done);
+        if cli.startup {
+            if let Some(done) = home.load("completed.json")? {
+                return home.wallpaper(&done);
+            }
+            let program = std::env::current_exe().map_err(|e| e.to_string())?;
+            return reopen::until_done(&mut std::process::Command::new(program), || {
+                Ok(home.load("completed.json")?.is_some())
+            });
         }
         let choices = home
             .load("setup.json")?

@@ -10,6 +10,8 @@ each app, so it has no package.
 - **The rest of the desktop.** `Appearance::apply_desktop` writes the theme for other programs into
   the owner's home and has running ones pick it up. See
   [the desktop theme](#the-desktop-theme).
+- **Package progress.** `Packages` reads pacman's lines and says how far a transaction is, for the
+  progress bars of the installer and desktop setup.
 - **Password input.** `Secret` shows dots. It keeps the password in a text input drawn in no colour
   and draws dots, cursor and selection over it, because g1 has no password input.
 - **OpenGL where Vulkan can't start.** `avoid_broken_vulkan` starts the program again with the Vulkan

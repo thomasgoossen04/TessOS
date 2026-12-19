@@ -1,7 +1,6 @@
 //! The setup wizard: the owner's choices page by page, then the installation. This file holds the
 //! choices and how the pages follow each other; `pages.rs` draws them.
 
-mod packages;
 mod pages;
 
 #[cfg(test)]
@@ -16,12 +15,12 @@ use g1::ui::{
 };
 use g1::uic::{apply_theme, ornate};
 
-use self::packages::Packages;
 use crate::config::{Config, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user};
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
+use crate::plan::{PACKAGES_FROM, PACKAGES_TO};
 use tess_agent::Strata;
-use tess_ui::{Appearance, Secret};
+use tess_ui::{Appearance, Packages, Secret};
 
 const BACK: Action = Action::new(1);
 const CLOSE_MENU: Action = Action::new(2);
@@ -472,7 +471,8 @@ impl Wizard {
                     }
                     let shown = line.chars().filter(|c| !c.is_control()).collect();
                     self.install.packages.read(&line);
-                    if let Some(percent) = self.install.packages.percent() {
+                    if let Some(percent) = self.install.packages.percent(PACKAGES_FROM, PACKAGES_TO)
+                    {
                         self.install.percent = percent;
                     }
                     self.install.log.push_back(shown);

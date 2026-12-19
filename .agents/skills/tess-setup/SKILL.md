@@ -9,13 +9,22 @@ See [desktop setup](../../../docs/setup/index.md) for the pages, installed files
 behavior and simulation. The installer’s `files/hyprland.lua` starts the app as the owner.
 
 - `src/main.rs` chooses simulation, startup or the interactive window.
+- `src/reopen.rs` starts the window again at login until setup is complete.
 - `src/choices.rs` validates the checkpoint and generates the layout and transaction summary.
-- `src/view.rs` draws the pages, saves edits and polls chat, preview and apply jobs.
+- `src/view.rs` draws the pages and the install page, saves edits and polls chat, preview and apply
+  jobs.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
 - `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
   the Arch package and theme presets.
+
+Privileged commands write their output to `~/.local/state/tessos/setup.log`, which the app follows.
+Keep it a file: with a pipe, closing the window would kill pacman mid-transaction. Only sudo's
+prompt comes through the pipe on stderr.
+
+The installer's `files/hyprland.lua` makes the window full screen by its title, so a change of
+title changes that rule too.
 
 Simulation has no Home and uses sample answers. Keep network and system work off the UI
 thread. Validate persisted values before indexing lists or building commands. Give pacman

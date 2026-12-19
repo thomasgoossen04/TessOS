@@ -20,7 +20,7 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   keyboard layout, testing Strata, installing, restarting.
 - `src/main.rs`: command line, confirmation and password prompts.
 - `src/wizard/`: the graphical wizard on g1-uic. `mod.rs` holds the choices, page order, what blocks
-  Next and the background threads; `packages.rs` reads pacman's lines for the progress bar; `pages.rs` draws; `tests.rs` drives it without a window.
+  Next and the background threads; `pages.rs` draws, with `tess-ui`'s `Packages` behind the progress bar; `tests.rs` drives it without a window.
 - `files/`: files copied into the installed system. The desktop `hyprland.lua` starts
   `tess-setup --startup` as the owner and loads the per-user desktop rules.
 

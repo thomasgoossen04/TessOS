@@ -3,28 +3,42 @@
 use crate::{
     chat,
     choices::{BROWSERS, Choices, LAYOUTS, PAGES, Turn, package, slug},
-    system::Home,
+    system::{Home, PACKAGES_FROM, PACKAGES_TO},
 };
 use g1::ui::{
     Align, Cx, Element, ElementId, Image, Justify, TextField, View, Visual, column, div, image,
     label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    Mode, Seed, ThemePreset, Tone, apply_theme, badge, btn_outline, btn_primary, callout, card,
-    card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate, sidebar_item,
-    text_field, theme_backdrop,
+    Mode, Seed, ThemePreset, Tone, accordion, apply_theme, badge, btn_outline, btn_primary,
+    callout, card, card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate,
+    progress_bar, sidebar_item, text_field, theme_backdrop,
 };
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
-use tess_ui::{Appearance, Secret, Titlebar, custom_seed};
+use tess_ui::{Appearance, Packages, Secret, Titlebar, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
 
 enum Event {
     Reply(Turn),
     Preview(String),
-    Progress(&'static str),
+    Progress(&'static str, u8),
+    Line(String),
     Applied,
+}
+
+/// The newest lines of the log that are kept.
+const LOG: usize = 500;
+
+/// How far applying the choices is.
+#[derive(Default)]
+struct Install {
+    percent: u8,
+    packages: Packages,
+    log: VecDeque<String>,
+    show_log: bool,
 }
 
 pub(crate) struct Wizard {
@@ -44,6 +58,7 @@ pub(crate) struct Wizard {
     preview: Option<String>,
     password: Secret,
     focus_password: bool,
+    install: Option<Install>,
 }
 
 impl Wizard {
@@ -81,6 +96,7 @@ impl Wizard {
             preview: None,
             password: Secret::new("Account password"),
             focus_password: false,
+            install: None,
         }
     }
 
@@ -192,10 +208,15 @@ impl Wizard {
         self.password.set("");
         if let Some(home) = self.home.clone() {
             let choices = self.choices.clone();
+            self.install = Some(Install::default());
             self.work("Checking your choices…", move |events| {
-                home.apply(&choices, &preview, password, |stage| {
-                    let _ = events.send(Ok(Event::Progress(stage)));
-                })?;
+                home.apply(
+                    &choices,
+                    &preview,
+                    password,
+                    |stage, percent| drop(events.send(Ok(Event::Progress(stage, percent)))),
+                    &|line| drop(events.send(Ok(Event::Line(line)))),
+                )?;
                 home.wallpaper(&choices)?;
                 Ok(Event::Applied)
             });
@@ -203,36 +224,63 @@ impl Wizard {
             self.confirm(preview);
             self.error = "Simulated authentication failed. Try another sample password.".into();
         } else {
-            self.error.clear();
-            self.done = true;
+            self.install = Some(Install::default());
+            self.work("Checking your choices…", |events| {
+                simulate(events);
+                Ok(Event::Applied)
+            });
+        }
+    }
+
+    /// Takes in one line a command printed.
+    fn line(&mut self, line: String) {
+        let Some(install) = &mut self.install else {
+            return;
+        };
+        install.packages.read(&line);
+        if let Some(percent) = install.packages.percent(PACKAGES_FROM, PACKAGES_TO) {
+            install.percent = install.percent.max(percent);
+        }
+        install.log.push_back(line);
+        if install.log.len() > LOG {
+            install.log.pop_front();
         }
     }
 
     fn poll(&mut self, cx: &mut Cx) {
-        let Some(job) = &self.job else { return };
-        let result = match job.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => {
-                cx.request_redraw_after(Duration::from_millis(80));
-                return;
+        while let Some(job) = &self.job {
+            let result = match job.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => {
+                    cx.request_redraw_after(Duration::from_millis(80));
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => Err("The background task stopped.".into()),
+            };
+            if !matches!(result, Ok(Event::Progress(..) | Event::Line(_))) {
+                self.job = None;
             }
-            Err(TryRecvError::Disconnected) => Err("The background task stopped.".into()),
-        };
-        if !matches!(result, Ok(Event::Progress(_))) {
-            self.job = None;
-        }
-        match result {
-            Ok(Event::Progress(stage)) => {
-                self.status = stage;
-                cx.request_redraw_after(Duration::from_millis(80));
+            match result {
+                Ok(Event::Progress(stage, percent)) => {
+                    self.status = stage;
+                    if let Some(install) = &mut self.install {
+                        install.percent = install.percent.max(percent);
+                    }
+                }
+                Ok(Event::Line(line)) => self.line(line),
+                Ok(Event::Reply(turn)) => {
+                    self.reply(turn);
+                    self.save();
+                }
+                Ok(Event::Preview(packages)) => self.confirm(packages),
+                Ok(Event::Applied) => {
+                    self.done = true;
+                    if let Some(install) = &mut self.install {
+                        install.percent = 100;
+                    }
+                }
+                Err(error) => self.error = error,
             }
-            Ok(Event::Reply(turn)) => {
-                self.reply(turn);
-                self.save();
-            }
-            Ok(Event::Preview(packages)) => self.confirm(packages),
-            Ok(Event::Applied) => self.done = true,
-            Err(error) => self.error = error,
         }
     }
 
@@ -552,6 +600,34 @@ impl Wizard {
     }
 }
 
+/// Plays an installation without touching the system.
+fn simulate(events: &mpsc::Sender<Result<Event, String>>) {
+    let send = |event| drop(events.send(Ok(event)));
+    let pause = || {
+        if !cfg!(test) {
+            std::thread::sleep(Duration::from_millis(600));
+        }
+    };
+    send(Event::Progress(
+        "Installing packages and dependencies…",
+        PACKAGES_FROM,
+    ));
+    for line in [
+        "Packages (2) sample-app-1.0-1  sample-library-2.0-1",
+        " sample-library-2.0-1-x86_64 downloading...",
+        " sample-app-1.0-1-x86_64 downloading...",
+        "checking keyring...",
+        "installing sample-library...",
+        "installing sample-app...",
+    ] {
+        pause();
+        send(Event::Line(line.into()));
+    }
+    pause();
+    send(Event::Progress("Saving desktop settings…", PACKAGES_TO));
+    pause();
+}
+
 fn pick(key: &str, active: bool, content: Element) -> Element {
     let theme = current_theme();
     let p = theme.palette;
@@ -614,6 +690,64 @@ fn layout_preview(index: usize) -> Element {
 }
 
 impl Wizard {
+    /// The log, closed until the owner opens it.
+    fn console(&mut self) -> Option<Element> {
+        let install = self.install.as_mut()?;
+        // The newest lines while it runs, so they stay in view; all of them once it has stopped.
+        let shown = if self.job.is_some() {
+            14
+        } else {
+            install.log.len()
+        };
+        let skip = install.log.len().saturating_sub(shown);
+        let mut lines = column().gap(2.);
+        for line in install.log.iter().skip(skip) {
+            lines = lines.child(label(line).text_size(12.).truncate());
+        }
+        if install.log.is_empty() {
+            lines = lines.child(muted("Nothing has been printed."));
+        }
+        let lines = scroll_y("console").height(250.).child(lines);
+        Some(accordion(
+            "log",
+            "Console output",
+            &mut install.show_log,
+            lines,
+        ))
+    }
+
+    fn installing(&mut self) -> (&'static str, &'static str, Element) {
+        let Some(install) = &self.install else {
+            return ("", "", column());
+        };
+        let (percent, doing) = (install.percent, install.packages.doing());
+        let failed = self.job.is_none();
+        let mut body = column()
+            .gap(12.)
+            .child(label(format!("{} {percent}%", self.status)).medium())
+            .child(progress_bar(
+                f32::from(percent) / 100.,
+                if failed { Tone::Danger } else { Tone::Accent },
+            ));
+        if let Some(doing) = doing {
+            body = body.child(muted(&doing));
+        }
+        body = body.children(self.console());
+        if failed {
+            (
+                "Setup stopped",
+                "Earlier changes may remain. Go back to review to try again.",
+                body,
+            )
+        } else {
+            (
+                "Setting up your desktop",
+                "Keep this window open until setup is finished.",
+                body,
+            )
+        }
+    }
+
     fn confirmation(&mut self, cx: &mut Cx) -> Element {
         let simulation = self.home.is_none();
         if self.focus_password {
@@ -709,7 +843,7 @@ impl Wizard {
         let mut rail = column().width(184.).shrink(0.).gap(10.).padding(8.);
         for (i, title) in PAGES.iter().enumerate() {
             let item = sidebar_item(title, title, i == page, &(i + 1).to_string())
-                .disabled(busy || self.done);
+                .disabled(busy || self.done || self.install.is_some());
             if item.clicked() {
                 self.go(i);
             }
@@ -743,7 +877,10 @@ impl Wizard {
             },
             "Go back to change any choice before finishing.",
         ];
-        let (title, subtitle, content) = if self.done {
+        let installing = self.install.is_some() && !self.done;
+        let (title, subtitle, content) = if installing {
+            self.installing()
+        } else if self.done {
             (
                 if simulation {
                     "Preview complete"
@@ -755,15 +892,17 @@ impl Wizard {
                 } else {
                     "Open a terminal with Super + Enter. Run tess-setup to revisit these choices."
                 },
-                if self.choices.picture.is_empty() {
-                    let index = ThemePreset::ALL
-                        .iter()
-                        .position(|&p| slug(p) == self.choices.wallpaper)
-                        .expect("wallpaper");
-                    image(&self.images[index]).size(480., 270.).rounded(12.)
-                } else {
-                    muted(&self.choices.picture)
-                },
+                column().gap(14.).children(self.console()).child(
+                    if self.choices.picture.is_empty() {
+                        let index = ThemePreset::ALL
+                            .iter()
+                            .position(|&p| slug(p) == self.choices.wallpaper)
+                            .expect("wallpaper");
+                        image(&self.images[index]).size(480., 270.).rounded(12.)
+                    } else {
+                        muted(&self.choices.picture)
+                    },
+                ),
             )
         } else {
             let body = match page {
@@ -790,6 +929,15 @@ impl Wizard {
                 cx.close();
             }
             footer = footer.child(spacer()).child(close);
+        } else if installing {
+            if !busy {
+                let back = btn_outline("Back to review").id("footer-back");
+                if back.clicked() {
+                    self.install = None;
+                    self.error.clear();
+                }
+                footer = footer.child(back);
+            }
         } else {
             if page > 0 {
                 let back = btn_outline("Back").disabled(busy);
@@ -1004,8 +1152,45 @@ mod tests {
         assert!(!wizard.error.is_empty() && wizard.password.value().is_empty());
         wizard.password.set("sample");
         click(&mut ui, &mut wizard, "Finish preview");
-        frame(&mut ui, &mut wizard);
+        for _ in 0..1000 {
+            if wizard.done {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+            frame(&mut ui, &mut wizard);
+        }
         assert!(wizard.done && wizard.home.is_none() && wizard.job.is_none());
+        let install = wizard.install.as_ref().expect("install page");
+        assert_eq!(install.percent, 100);
+        assert!(
+            install
+                .log
+                .iter()
+                .any(|line| line.starts_with("installing"))
+        );
+    }
+
+    #[test]
+    fn a_failed_installation_keeps_its_log_until_review() {
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+        let mut ui = Ui::new(Theme::dark());
+        wizard.install = Some(Install::default());
+        wizard.work("Installing…", |events| {
+            drop(events.send(Ok(Event::Line("error: no network".into()))));
+            Err("Package installation failed.".into())
+        });
+        for _ in 0..1000 {
+            frame(&mut ui, &mut wizard);
+            if wizard.job.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!wizard.done && !wizard.error.is_empty());
+        click(&mut ui, &mut wizard, "log");
+        assert!(wizard.install.as_ref().is_some_and(|i| i.show_log));
+        click(&mut ui, &mut wizard, "footer-back");
+        assert!(wizard.install.is_none() && wizard.error.is_empty());
     }
 
     #[test]

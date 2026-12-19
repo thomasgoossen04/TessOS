@@ -2,18 +2,25 @@
 
 use crate::choices::{BROWSERS, Choices};
 use g1::llm::{DeJson, SerJson};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 use tess_ui::Appearance;
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
     g1::fs::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
 }
 
-fn run(command: &mut Command) -> Result<(), String> {
-    let status = command.status().map_err(|e| e.to_string())?;
+fn run(command: &mut Command, log: &dyn Fn(String)) -> Result<(), String> {
+    let output = command.output().map_err(|e| e.to_string())?;
+    for text in [&output.stdout, &output.stderr] {
+        String::from_utf8_lossy(text)
+            .lines()
+            .for_each(|line| log(line.to_owned()));
+    }
+    let status = output.status;
     if status.success() {
         Ok(())
     } else {
@@ -26,8 +33,28 @@ fn run(command: &mut Command) -> Result<(), String> {
 
 const PROMPT: &str = "tess-setup-password";
 
+/// Where each part of applying starts on the progress bar, in percent.
+const SNAPSHOT: u8 = 5;
+pub(crate) const PACKAGES_FROM: u8 = 15;
+pub(crate) const PACKAGES_TO: u8 = 85;
+const THEMING: u8 = 92;
+
+/// Passes on the complete lines added to `output` since the last call.
+fn follow(output: &mut impl BufRead, line: &mut Vec<u8>, log: &dyn Fn(String)) -> io::Result<()> {
+    while output.read_until(b'\n', line)? != 0 && line.ends_with(b"\n") {
+        log(String::from_utf8_lossy(line).trim_end().to_owned());
+        line.clear();
+    }
+    Ok(())
+}
+
 /// Answer sudo's prompt once. Close the pipe before the program runs or sudo retries.
-fn authenticate(mut input: impl BufRead, output: impl Write, password: &str) -> io::Result<bool> {
+fn authenticate(
+    mut input: impl BufRead,
+    output: impl Write,
+    password: &str,
+    log: &dyn Fn(String),
+) -> io::Result<bool> {
     let mut pipe = Some(output);
     let mut line = Vec::new();
     let mut retry = false;
@@ -39,34 +66,73 @@ fn authenticate(mut input: impl BufRead, output: impl Write, password: &str) -> 
             } else {
                 retry = true;
             }
+        } else {
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end();
+            if !text.is_empty() {
+                log(text.to_owned());
+            }
         }
         line.clear();
     }
     Ok(retry)
 }
 
-fn privileged(args: &[&str], password: &str, failure: &str) -> Result<(), String> {
+/// Runs `args` as root, logging what it prints. The command writes to a file rather than a pipe,
+/// so it is not cut off in the middle of a transaction when this program is closed.
+fn privileged(
+    args: &[&str],
+    password: &str,
+    failure: &str,
+    output: &Path,
+    log: &(dyn Fn(String) + Sync),
+) -> Result<(), String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
         return Err("Enter your account password.".into());
     }
+    let fail = |e: io::Error| e.to_string();
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(output)
+        .map_err(fail)?;
+    let mut read = std::fs::File::open(output).map_err(fail)?;
+    read.seek(io::SeekFrom::End(0)).map_err(fail)?;
+    let mut read = BufReader::new(read);
     let mut child = Command::new("/usr/bin/sudo")
         .args(["-k", "-S", "-p", &format!("\n{PROMPT}\n"), "--"])
+        .args(["/usr/bin/sh", "-c", "exec \"$@\" 2>&1", "sh"])
         .args(args)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(written)
         .spawn()
-        .map_err(|e| e.to_string())?;
-    let retry = authenticate(
-        BufReader::new(child.stderr.take().expect("piped stderr")),
-        child.stdin.take().expect("piped stdin"),
-        password,
-    );
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if retry.map_err(|e| e.to_string())? {
+        .map_err(fail)?;
+    let stderr = BufReader::new(child.stderr.take().expect("piped stderr"));
+    let stdin = child.stdin.take().expect("piped stdin");
+    let (retry, status) = std::thread::scope(|scope| {
+        let prompt = scope.spawn(move || authenticate(stderr, stdin, password, log));
+        let mut line = Vec::new();
+        let status = loop {
+            let status = child.try_wait();
+            if let Err(e) = follow(&mut read, &mut line, log) {
+                break Err(e);
+            }
+            match status {
+                Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                Ok(Some(status)) => break Ok(status),
+                Err(e) => break Err(e),
+            }
+        };
+        (prompt.join(), status)
+    });
+    if retry
+        .map_err(|_| "Could not read from sudo.")?
+        .map_err(fail)?
+    {
         return Err("Authentication failed. Check your account password and try again.".into());
     }
-    if !status.success() {
+    if !status.map_err(fail)?.success() {
         return Err(format!(
             "{failure} Check your password and sudo permissions."
         ));
@@ -169,13 +235,16 @@ impl Home {
         choices: &Choices,
         preview: &str,
         password: String,
-        progress: impl Fn(&'static str),
+        progress: impl Fn(&'static str, u8),
+        log: &(dyn Fn(String) + Sync),
     ) -> Result<(), String> {
         if self.preview(choices)? != preview {
             return Err("The package list changed. Review it again before applying.".into());
         }
         self.save(choices)?;
-        progress("Authenticating and creating a snapshot…");
+        let output = self.state("setup.log");
+        std::fs::write(&output, "").map_err(|e| e.to_string())?;
+        progress("Authenticating and creating a snapshot…", SNAPSHOT);
         privileged(
             &[
                 "/usr/bin/snapper",
@@ -189,20 +258,24 @@ impl Home {
             ],
             &password,
             "Could not create the root snapshot.",
+            &output,
+            log,
         )?;
         let packages = choices.packages();
         if !packages.is_empty() && !preview.is_empty() {
-            progress("Installing packages and dependencies…");
+            progress("Installing packages and dependencies…", PACKAGES_FROM);
             let mut args = vec!["/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--"];
             args.extend(packages.iter().map(String::as_str));
             privileged(
                 &args,
                 &password,
                 "Package installation failed. Check your connection and package choices.",
+                &output,
+                log,
             )?;
         }
         drop(password);
-        progress("Saving desktop settings and notes…");
+        progress("Saving desktop settings and notes…", PACKAGES_TO);
         let browser = BROWSERS[choices.browser].2;
         if !browser.is_empty() {
             for mime in [
@@ -210,14 +283,18 @@ impl Home {
                 "x-scheme-handler/http",
                 "x-scheme-handler/https",
             ] {
-                run(Command::new("/usr/bin/xdg-mime").args(["default", browser, mime]))?;
+                run(
+                    Command::new("/usr/bin/xdg-mime").args(["default", browser, mime]),
+                    log,
+                )?;
             }
         }
         self.personalize(choices)?;
+        progress("Applying the theme…", THEMING);
         Appearance::parse(&choices.theme)
             .apply_desktop(&self.0)
             .map_err(|e| format!("Could not apply the desktop theme: {e}"))?;
-        run(Command::new("/usr/bin/hyprctl").arg("reload"))?;
+        run(Command::new("/usr/bin/hyprctl").arg("reload"), log)?;
         write(&self.state("completed.json"), &choices.serialize_json())
     }
 
@@ -275,12 +352,25 @@ mod tests {
             ),
         ] {
             let mut sent = Vec::new();
+            let lines = std::cell::RefCell::new(Vec::new());
+            let log = |line| lines.borrow_mut().push(line);
             assert_eq!(
-                authenticate(stderr.as_bytes(), &mut sent, "sample").expect("pipe"),
+                authenticate(stderr.as_bytes(), &mut sent, "sample", &log).expect("pipe"),
                 retry
             );
+            assert!(!lines.borrow().iter().any(|line| line.contains(PROMPT)));
             assert_eq!(sent, expected.as_bytes());
         }
+    }
+
+    #[test]
+    fn only_whole_lines_of_output_are_passed_on() {
+        let lines = std::cell::RefCell::new(Vec::new());
+        let log = |line| lines.borrow_mut().push(line);
+        let mut rest = Vec::new();
+        follow(&mut &b"one\ntw"[..], &mut rest, &log).expect("read");
+        follow(&mut &b"o\n"[..], &mut rest, &log).expect("read");
+        assert_eq!(*lines.borrow(), ["one", "two"]);
     }
 
     #[test]

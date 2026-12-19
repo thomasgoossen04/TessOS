@@ -18,6 +18,8 @@ for _, direction in ipairs({ "left", "right", "up", "down" }) do
 end
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
+-- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
+hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
 end)
