@@ -80,6 +80,7 @@ the bar. It shares its controls with the settings app.
 ### File browser
 Browse, copy, move, trash, search, thumbnails, open with, removable drives and network shares. It
 also serves as the file picker other apps open.
+It should also have an option to install a small embedded model to make searching AI powered (preferably CPU run and stored in RAM)
 - **Done when:** the human manages files and a USB drive with it in the VM.
 
 ### Snapshots and updates app
