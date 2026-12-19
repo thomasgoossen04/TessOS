@@ -41,4 +41,6 @@ The terminal is the guest's serial console, with a root shell on the live system
 the window, and it must support OpenGL: `cargo xtask vm -display egl-headless`
 keeps the acceleration without one.
 
-The graphics are `virtio-vga-gl`, so the guest renders on the host's GPU through virgl.
+The graphics are `virtio-vga-gl`, so the guest renders on the host's GPU through virgl. The pointer is a virtio tablet, so it moves in and out of the window without being captured.
+Press `Ctrl+Alt+G` in the window to send keys such as `Super` to the guest when the host's compositor
+takes them.

@@ -85,6 +85,9 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "virtio-blk-pci,drive=disk,bootindex=0".into(),
         "-device".into(),
         "virtio-vga-gl".into(),
+        // An absolute pointer, so the window needs no mouse grab.
+        "-device".into(),
+        "virtio-tablet-pci".into(),
         "-nic".into(),
         "user,model=virtio-net-pci".into(),
         "-device".into(),

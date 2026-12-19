@@ -6,6 +6,14 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Title bars in the floating layout
+Hyprland draws no window decorations, so floating windows have nothing to drag or close them by.
+Floating needs title bars with close and maximize in the theme's colors. Either build the `hyprbars`
+plugin, which Arch doesn't package and which must match the Hyprland version, or draw them from
+TessOS.
+- **Done when:** in the floating layout, windows are moved, maximized and closed with the mouse
+  alone, and the other layouts have no title bars.
+
 ### Central model store
 Every model is downloaded once, whichever app asks for it.
 - `/var/lib/tessos/models` on the system drive, on its own btrfs subvolume so snapshots and
