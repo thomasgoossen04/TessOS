@@ -4,12 +4,13 @@ use g1::llm::{DeJson, SerJson};
 use g1::uic::ThemePreset;
 use tess_ui::{Appearance, Titlebar};
 
-pub(crate) const PAGES: [&str; 6] = [
+pub(crate) const PAGES: [&str; 7] = [
     "Appearance",
     "Wallpaper",
     "Windows",
     "Browser",
     "More apps",
+    "Bash",
     "Review",
 ];
 pub(crate) const LAYOUTS: [&str; 3] = ["Floating", "Tiled", "Scrolling"];
@@ -42,6 +43,10 @@ pub struct Choices {
     pub browser: usize,
     pub apps: Vec<String>,
     pub turns: Vec<Turn>,
+    #[nserde(default)]
+    pub bash: String,
+    #[nserde(default)]
+    pub bash_colors: bool,
 }
 
 pub(crate) fn slug(preset: ThemePreset) -> String {
@@ -80,6 +85,13 @@ impl Choices {
     }
 
     pub(crate) fn check(&self) -> Result<(), String> {
+        if !self.bash.is_empty()
+            && !crate::bash::THEMES
+                .iter()
+                .any(|(name, _)| *name == self.bash)
+        {
+            return Err("Choose an Oh My Bash theme.".into());
+        }
         if !self.picture_valid()
             || self.page >= PAGES.len()
             || self.browser >= BROWSERS.len()
@@ -109,6 +121,9 @@ impl Choices {
         let browser = BROWSERS[self.browser].1;
         if !browser.is_empty() {
             packages.push(browser.into());
+        }
+        if !self.bash.is_empty() {
+            packages.push("oh-my-bash".into());
         }
         packages.sort();
         packages.dedup();
@@ -153,10 +168,18 @@ impl Choices {
         lua
     }
 
+    pub(crate) fn prompt(&self) -> String {
+        if self.bash.is_empty() {
+            return "Off".into();
+        }
+        let colors = if self.bash_colors { "system" } else { "theme" };
+        format!("{} ({colors} colors)", self.bash)
+    }
+
     pub(crate) fn summary(&self) -> String {
         let packages = self.packages();
         format!(
-            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBrowser: {}\nPackages: {}",
+            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBrowser: {}\nOh My Bash: {}\nPackages: {}",
             self.title(),
             self.theme,
             if self.picture.is_empty() {
@@ -166,6 +189,7 @@ impl Choices {
             },
             LAYOUTS[self.layout],
             BROWSERS[self.browser].0,
+            self.prompt(),
             if packages.is_empty() {
                 "none".into()
             } else {

@@ -15,6 +15,9 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   step before the pages. That step is outside `PAGES`, whose indices the checkpoint holds.
 - `src/view.rs` draws the pages and the install page, saves edits and polls chat, preview and apply
   jobs.
+- `src/bash.rs` owns the Oh My Bash theme list, prompt colors and guarded startup line.
+  Check the prompt variables against the source pinned in `pkg/oh-my-bash/PKGBUILD` when
+  changing themes. Only allow listed names into the generated shell file.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
 - `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
 - `src/bin/tess-boot-theme.rs` renders the Plymouth theme in `files/` with the SVG logo and

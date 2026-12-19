@@ -36,7 +36,11 @@ setup or **Continue while it downloads** leaves it running. The step stays first
 5. **More apps** sends questions and up to eight previous exchanges to the configured
    [Strata server](../agent/index.md#connection-settings). Avoid sharing secrets. Select the
    suggestions you want. Adding Arch package names directly also works without a server.
-6. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
+6. **Bash** starts with Oh My Bash off. Choose **font** for a clock and user name,
+   **minimal** for a short directory prompt or **robbyrussell** for an arrow and Git branch.
+   **Use system theme colors** takes the prompt colors from Appearance when you apply setup.
+   Leave it unchecked for the prompt’s own color choices.
+7. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
    packages and versions pacman resolves, including dependencies. Cancel to change your choices.
    Enter your account password in the masked field and choose **Authenticate and apply**.
    Setup checks the package list again, takes a Snapper root snapshot and runs pacman using
@@ -49,6 +53,14 @@ An install page then shows a progress bar, which follows pacman's downloads and 
 the console output behind **Console output**. The output is also in
 `~/.local/state/tessos/setup.log`. If a step fails, the page keeps the output and earlier changes
 may remain. **Back to review** tries again.
+
+## Bash prompt
+
+Selecting a prompt adds `oh-my-bash` to the pacman transaction. Setup adds one line to
+`~/.bashrc` to load `~/.config/tessos/prompt.bash` in interactive shells. Open a new
+terminal with Super + Enter to see the result. Reapplying setup updates the colors for
+the chosen desktop theme. Selecting **Off** removes the generated prompt file. The
+startup line stays inactive and the package remains installed.
 
 ## Disk unlock
 

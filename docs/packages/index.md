@@ -16,6 +16,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-models` | [The model store](../models/index.md) |
 | `tess-aur` | [The AUR check](../aur/index.md) |
+| `oh-my-bash` | Optional [Bash prompts](../setup/index.md#bash-prompt) from a pinned upstream commit |
 | `yay` | The AUR helper, from a pinned release |
 | `tess-strata` | [The model on this computer](../strata/index.md) |
 | `tess-installer` | [The installer](../installer/index.md) |
@@ -23,7 +24,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 
-A `PKGBUILD` builds from the checkout it is in, not from a downloaded source. An app's `pkgver` is
+TessOS apps build from the local checkout. The third-party packages use pinned downloads. An app's `pkgver` is
 read from its crate's `Cargo.toml`, so the crate holds the only copy of the version. No package has an epoch, which
 [marks a fork](../cli/index.md). `tess-source`'s version counts the commits of TessOS and g1.
 

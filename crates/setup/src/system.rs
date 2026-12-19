@@ -307,6 +307,7 @@ impl Home {
     }
 
     fn personalize(&self, choices: &Choices) -> Result<(), String> {
+        crate::bash::apply(&self.0, choices)?;
         let config = self.0.join(".config/tessos");
         write(&config.join("theme.conf"), &choices.theme)?;
         if !choices.name.trim().is_empty() {

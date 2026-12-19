@@ -59,7 +59,8 @@ enough. Audience: the owner first, shareable later.
 
 2. **Setup session** runs [tess-setup](setup/index.md) at the owner’s first Hyprland login.
    The owner chooses appearance, wallpaper, layout and a browser. Strata advises on additional
-   apps. The owner reviews the resolved packages and enters the account password in the
+   apps. The optional [Oh My Bash prompt](setup/index.md#bash-prompt) uses the selected
+   prompt theme’s colors or the desktop palette. The owner reviews the resolved packages and enters the account password in the
    setup window. Setup sends it to sudo through a pipe for each privileged command.
    Setup takes a root snapshot before applying the choices. Its checkpoint, desktop files and
    notes live in the separate home subvolume and persist across reboots and root rollbacks.

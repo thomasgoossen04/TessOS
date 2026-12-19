@@ -1,5 +1,6 @@
 //! First-login setup for the owner's TessOS desktop.
 
+mod bash;
 mod chat;
 mod choices;
 mod model;

@@ -1,0 +1,18 @@
+pkgname=oh-my-bash
+pkgver=1.0.0.r20261028
+pkgrel=1
+_commit=94c2977eda06f230aafa9628fcd869123f01896b
+pkgdesc="Bash framework with prompt themes, plugins and completions"
+arch=('any')
+url="https://github.com/ohmybash/oh-my-bash"
+license=('MIT')
+depends=('bash' 'git')
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/ohmybash/oh-my-bash/tar.gz/$_commit")
+sha256sums=('2d50a7eb5573d3611e9fe46e4c56b27e230cb6941c8fe88f695d71bfefaffff9')
+
+package() {
+    cd "$srcdir/$pkgname-$_commit"
+    install -Dm644 LICENSE.md -t "$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 oh-my-bash.sh -t "$pkgdir/usr/share/$pkgname"
+    cp -R aliases completions lib plugins themes tools "$pkgdir/usr/share/$pkgname/"
+}

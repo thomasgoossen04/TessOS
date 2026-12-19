@@ -1,4 +1,4 @@
-//! A themed six-step walkthrough. Without a Home, all choices and replies stay in memory.
+//! A themed walkthrough. Without a Home, all choices and replies stay in memory.
 
 use crate::{
     chat,
@@ -584,6 +584,39 @@ impl Wizard {
         body
     }
 
+    fn bash(&mut self) -> Element {
+        let mut list = column().gap(10.);
+        for (name, sample) in [("", "Keep your usual Bash prompt")]
+            .into_iter()
+            .chain(crate::bash::THEMES)
+        {
+            let title = if name.is_empty() { "Off" } else { name };
+            let item = pick(
+                title,
+                self.choices.bash == name,
+                column()
+                    .gap(4.)
+                    .child(heading(title, 3))
+                    .child(label(sample).font(current_theme().style.mono_font)),
+            );
+            if item.clicked() {
+                self.choices.bash = name.into();
+            }
+            list = list.child(item);
+        }
+        if !self.choices.bash.is_empty() {
+            list = list
+                .child(checkbox(
+                    "Use system theme colors",
+                    &mut self.choices.bash_colors,
+                ))
+                .child(muted(
+                    "Setup adds a line to ~/.bashrc. Open a new terminal after applying.",
+                ));
+        }
+        list
+    }
+
     fn review(&self) -> Element {
         let selected = ThemePreset::ALL
             .iter()
@@ -608,7 +641,8 @@ impl Wizard {
                 &self.look.theme().colors().accent.to_hex(),
             ))
             .child(kv_text("Windows", LAYOUTS[self.choices.layout]))
-            .child(kv_text("Browser", BROWSERS[self.choices.browser].0));
+            .child(kv_text("Browser", BROWSERS[self.choices.browser].0))
+            .child(kv_text("Oh My Bash", &self.choices.prompt()));
         let preview = if self.choices.picture.is_empty() {
             column()
                 .gap(6.0)
@@ -917,6 +951,7 @@ impl Wizard {
             "How should windows open?",
             "Pick your default browser",
             "What do you use your computer for?",
+            "Choose a Bash prompt",
             "Review your desktop",
         ];
         let detail = [
@@ -929,6 +964,7 @@ impl Wizard {
             } else {
                 "Your model sees this conversation. Check the apps you want or add a package by name."
             },
+            "Select a theme to install Oh My Bash, or leave it off.",
             "Go back to change any choice before finishing.",
         ];
         let installing = self.install.is_some() && !self.done;
@@ -971,6 +1007,7 @@ impl Wizard {
                 2 => self.windows(cx),
                 3 => self.browser(),
                 4 => self.apps(),
+                5 => self.bash(),
                 _ => self.review(),
             };
             (titles[page], detail[page], body)
@@ -1264,6 +1301,14 @@ mod tests {
         assert_eq!(wizard.choices.packages(), ["firefox"]);
         click(&mut ui, &mut wizard, "krita");
         assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
+        click(&mut ui, &mut wizard, "Bash");
+        click(&mut ui, &mut wizard, "font");
+        click(&mut ui, &mut wizard, "Use system theme colors");
+        assert_eq!(wizard.choices.prompt(), "font (system colors)");
+        assert_eq!(
+            wizard.choices.packages(),
+            ["firefox", "krita", "oh-my-bash"]
+        );
         click(&mut ui, &mut wizard, "Review");
         assert_eq!(wizard.choices.title(), "Evening");
         assert!(wizard.choices.theme.contains("#456789"));
