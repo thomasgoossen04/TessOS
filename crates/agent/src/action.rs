@@ -1,0 +1,352 @@
+//! Each action owns the values shown for approval. Only fixed system operations use sudo.
+
+use crate::Error;
+use g1::proc::{self, Access, Linux, Options};
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+pub(crate) const MAX_BYTES: usize = 16384;
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Action {
+    Snapshot,
+    Install(String),
+    Shell(String),
+    Read(String),
+    Write(String, String),
+}
+
+impl Action {
+    fn root_args(&self) -> Option<Vec<&str>> {
+        match self {
+            Self::Snapshot => Some(vec![
+                "/usr/bin/snapper",
+                "-c",
+                "root",
+                "create",
+                "--cleanup-algorithm",
+                "number",
+                "--description",
+                "tess-agent",
+            ]),
+            Self::Install(package) => {
+                Some(vec!["/usr/bin/pacman", "-S", "--needed", "--", package])
+            }
+            Self::Shell(_) | Self::Read(_) | Self::Write(..) => None,
+        }
+    }
+
+    pub(crate) fn preview(&self) -> String {
+        match self {
+            Self::Snapshot | Self::Install(_) => format!(
+                "Run as root: {}",
+                self.root_args().expect("system action").join(" ")
+            ),
+            Self::Shell(command) => format!("Run as owner and send output to model: {command:?}"),
+            Self::Read(path) => format!("Send file to model: {path:?}"),
+            Self::Write(path, text) => format!(
+                "Create or replace entire file {path:?} with {} bytes:\n{text:?}",
+                text.len()
+            ),
+        }
+    }
+
+    pub(crate) fn perform(
+        self,
+        base: &Path,
+        simulate: bool,
+        approve: impl FnOnce(&str) -> Result<(), Error>,
+    ) -> Result<String, Error> {
+        let preview = self.preview();
+        if simulate {
+            eprintln!("Simulation: {preview}");
+            return Ok("Simulated only. No changes made or data read.".into());
+        }
+        if matches!(self, Self::Snapshot | Self::Install(_)) {
+            approve(&preview)?;
+        } else {
+            approve(&format!("Working directory {base:?}\n{preview}"))?;
+        }
+        if let Some(args) = self.root_args() {
+            let status = Command::new("/usr/bin/sudo")
+                .args(["-k", "--"])
+                .args(&args)
+                .stdin(fs::File::open("/dev/tty")?)
+                .status()?;
+            if !status.success() {
+                return Err(Error::Failed {
+                    program: args[0].into(),
+                });
+            }
+            return Ok("Command succeeded.".into());
+        }
+        let result = match self {
+            Self::Shell(command) => shell(base, &command),
+            Self::Read(path) => read_file(base, &path),
+            Self::Write(path, text) => write_file(base, &path, &text),
+            Self::Snapshot | Self::Install(_) => unreachable!("handled as system actions"),
+        };
+        Ok(result.unwrap_or_else(|error| format!("Tool failed: {error}")))
+    }
+}
+
+fn file_path(base: &Path, name: &str) -> Result<PathBuf, Error> {
+    let path = Path::new(name);
+    if name.is_empty()
+        || !path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        || path.file_name().is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    let mut target = base.to_owned();
+    for part in path.components() {
+        target.push(part);
+        match target.symlink_metadata() {
+            Ok(meta) if meta.is_symlink() || !(meta.is_dir() || meta.is_file()) => {
+                return Err(Error::Invalid);
+            }
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    Ok(target)
+}
+
+fn read_file(base: &Path, name: &str) -> Result<String, Error> {
+    let mut text = String::new();
+    fs::File::open(file_path(base, name)?)?
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_string(&mut text)?;
+    if text.len() > MAX_BYTES {
+        return Err(Error::Invalid);
+    }
+    Ok(format!("File contents:\n{text}"))
+}
+
+fn write_file(base: &Path, name: &str, text: &str) -> Result<String, Error> {
+    let path = file_path(base, name)?;
+    g1::fs::write_atomic(path, text.as_bytes())?;
+    Ok(format!("Wrote {} bytes.", text.len()))
+}
+
+fn shell(base: &Path, script: &str) -> Result<String, Error> {
+    let (reader, writer) = io::pipe()?;
+    let mut command = Command::new("/usr/bin/bash");
+    command
+        .current_dir(base)
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .args(["--noprofile", "--norc", "-c", "--", script])
+        .stdin(Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer);
+    let mut child = proc::spawn(
+        command,
+        Options {
+            timeout: Some(Duration::from_secs(30)),
+            linux: Some(Linux {
+                filesystem: Some(vec![Access::ReadExecute("/".into())]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )?;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new().spawn(move || {
+        let mut bytes = Vec::new();
+        let result = reader
+            .take(MAX_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = send.send(result);
+    })?;
+    let status = child.wait()?;
+    let bytes = receive
+        .recv_timeout(Duration::from_secs(1))
+        .map_err(|_| proc::Error::Timeout)??;
+    let end = bytes.len().min(MAX_BYTES);
+    let suffix = if bytes.len() > end {
+        "\n[output truncated]"
+    } else {
+        ""
+    };
+    Ok(format!(
+        "{status}\n{}{suffix}",
+        String::from_utf8_lossy(&bytes[..end])
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "tess-agent-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            fs::create_dir(&path).expect("scratch directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).expect("remove scratch directory");
+        }
+    }
+
+    #[test]
+    fn only_system_actions_reach_sudo() {
+        assert!(Action::Snapshot.root_args().is_some());
+        assert_eq!(
+            Action::Install("htop".into()).root_args(),
+            Some(vec!["/usr/bin/pacman", "-S", "--needed", "--", "htop"])
+        );
+        let dir = Scratch::new();
+        for action in [
+            Action::Shell("sudo id".into()),
+            Action::Read("notes".into()),
+            Action::Write("notes".into(), "data".into()),
+        ] {
+            assert!(action.root_args().is_none());
+            assert!(matches!(
+                action.perform(&dir.0, false, |_| Err(Error::Declined)),
+                Err(Error::Declined)
+            ));
+        }
+        assert!(!dir.0.join("notes").exists());
+    }
+
+    #[test]
+    fn simulation_skips_approval_and_io() {
+        let dir = Scratch::new();
+        for action in [
+            Action::Write("notes".into(), "data".into()),
+            Action::Read("notes".into()),
+            Action::Shell("exit 7".into()),
+        ] {
+            let result = action
+                .perform(&dir.0, true, |_| panic!("unexpected approval"))
+                .expect("simulation");
+            assert!(result.starts_with("Simulated"));
+        }
+        assert!(!dir.0.join("notes").exists());
+    }
+
+    #[test]
+    fn reads_and_replaces_exactly_the_approved_text() {
+        let dir = Scratch::new();
+        let name = "config/notes";
+        for text in ["original", "updated\n\x1b[2J"] {
+            let result = Action::Write(name.into(), text.into())
+                .perform(&dir.0, false, |preview| {
+                    assert!(preview.contains(name));
+                    assert!(preview.ends_with(&format!("{text:?}")));
+                    assert!(!preview.contains('\x1b'));
+                    Ok(())
+                })
+                .expect("write");
+            assert!(result.starts_with("Wrote"));
+            let read = Action::Read(name.into())
+                .perform(&dir.0, false, |_| Ok(()))
+                .expect("read");
+            assert_eq!(read, format!("File contents:\n{text}"));
+        }
+    }
+
+    #[test]
+    fn rejects_escape_paths_links_and_oversized_reads() {
+        let dir = Scratch::new();
+        symlink(&dir.0, dir.0.join("link")).expect("link");
+        for name in [
+            "",
+            ".",
+            "/etc/passwd",
+            "../notes",
+            "a/../b",
+            "link",
+            "link/file",
+        ] {
+            assert!(file_path(&dir.0, name).is_err());
+        }
+        fs::write(dir.0.join("big"), vec![b'x'; MAX_BYTES + 1]).expect("test data");
+        assert!(read_file(&dir.0, "big").is_err());
+    }
+
+    #[test]
+    fn shell_reports_status_stderr_and_enforces_landlock() {
+        let dir = Scratch::new();
+        let status = shell(
+            &dir.0,
+            "grep NoNewPrivs /proc/self/status; printf diagnostic >&2; exit 7",
+        )
+        .expect("shell");
+        assert!(status.contains("exit status: 7"), "{status}");
+        assert!(status.contains("NoNewPrivs:\t1"));
+        assert!(status.contains("diagnostic"));
+        let denied = shell(&dir.0, "echo blocked > notes").expect("shell");
+        assert!(!denied.starts_with("exit status: 0"));
+        assert!(!dir.0.join("notes").exists());
+        let long = shell(&dir.0, "printf '%20000s' x").expect("long output");
+        assert!(long.ends_with("[output truncated]"));
+    }
+
+    #[test]
+    fn tool_results_include_shell_output_and_file_contents() {
+        use g1::llm::{Client, FakeReply, FakeServer, JsonValue};
+
+        let dir = Scratch::new();
+        let server = FakeServer::start(vec![
+            FakeReply::tool_call("shell", r#"{"command":"printf hello"}"#),
+            FakeReply::tool_call("write_file", r#"{"path":"demo","content":"hello"}"#),
+            FakeReply::tool_call("read_file", r#"{"path":"demo"}"#),
+            FakeReply::text("Verified."),
+        ])
+        .expect("server");
+        let mut approvals = Vec::new();
+        let answer = crate::session::ask(
+            &Client::new(server.options()),
+            "create a greeting".into(),
+            |action| {
+                if action == Action::Snapshot {
+                    return Ok("snapshot".into());
+                }
+                action.perform(&dir.0, false, |preview| {
+                    approvals.push(preview.to_owned());
+                    Ok(())
+                })
+            },
+        )
+        .expect("tool loop");
+        assert_eq!(answer, "Verified.");
+        assert_eq!(approvals.len(), 3);
+        let requests = server.requests();
+        let Some(JsonValue::Array(messages)) = requests[3].get("messages") else {
+            panic!("missing history")
+        };
+        let results: Vec<_> = messages
+            .iter()
+            .filter(|m| m.get("role").and_then(JsonValue::as_str) == Some("tool"))
+            .map(|m| m.get("content").and_then(JsonValue::as_str))
+            .collect();
+        assert_eq!(
+            results,
+            [
+                Some("exit status: 0\nhello"),
+                Some("Wrote 5 bytes."),
+                Some("File contents:\nhello")
+            ]
+        );
+    }
+}

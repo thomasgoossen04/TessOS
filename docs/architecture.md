@@ -60,7 +60,9 @@ own tools; for a plain model endpoint (Strata or OpenAI-compatible) TessOS runs 
 confirmation, not through unrestricted sudo. Every session starts with a snapshot.
 The [package tool](agent/index.md) accepts one repository package name. TessOS builds the
 Snapper and pacman commands, asks on the controlling terminal and ends the session on refusal
-or command failure.
+or a failed privileged command. Strata is the v0 provider. Each shell command, file read and
+complete file replacement needs separate approval. These actions run as the owner and send
+their results to Strata. The inspection shell uses Landlock and no-new-privileges.
 
 ### The system's notes
 

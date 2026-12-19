@@ -11,14 +11,10 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
 - **Done when:** in the VM, booting an earlier snapshot and running the command keeps that state
   after a normal restart.
 
-### Shell and file tools for plain endpoints
-Let the owner review shell commands and file edits and return their results to the model.
-- **Done when:** tests exercise approved and declined actions and enforce the privilege boundary.
-
-### `tess-agent` v0
-- Bring `claude -p`, `agy -p`, Strata and hosted OpenAI-compatible endpoints under the same
-  session and owner confirmation rules.
-- **Done when:** in the VM, the same request ("install htop") succeeds through two providers.
+### Verify `tess-agent` v0 with Strata in the VM
+- **Done when:** "install htop" succeeds through Strata, the root snapshot appears in Snapper,
+  and the owner can approve a shell inspection and a file edit and decline another without changes.
+  See the [VM test](docs/agent/index.md#test-in-the-installed-vm).
 
 ### AI sign-in in the wizard
 The wizard records which provider the owner chose; signing in, an API key and the local model's
@@ -45,6 +41,8 @@ download belong to it too.
 
 ## Later
 
+- Add `claude -p`, `agy -p` and hosted OpenAI-compatible endpoints to `tess-agent`
+  with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
 - Desktop pieces: bar, launcher, notifications, lock screen, idle, screenshots, clipboard, polkit
   agent, portals, network/Bluetooth/display settings. Decide per piece: a TessOS app or an existing
   tool.

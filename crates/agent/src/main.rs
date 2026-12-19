@@ -1,16 +1,18 @@
-//! One TessOS request, a root snapshot and an owner-reviewed package tool.
+//! One TessOS request, a root snapshot and owner-reviewed tools.
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod action;
 mod session;
 
 use g1::cli::Args;
 use g1::llm::{Client, Options};
 use std::io::{self, BufRead, Write};
-use std::process::{Command, ExitCode};
+use std::os::unix::fs::MetadataExt;
+use std::process::ExitCode;
 use std::time::Duration;
 
-/// Ask a local OpenAI-compatible model to manage TessOS packages.
+/// Ask a local OpenAI-compatible model to manage TessOS.
 #[derive(Args)]
 struct Cli {
     /// Model server IP address. Requests use plain HTTP.
@@ -21,7 +23,7 @@ struct Cli {
     port: u16,
     /// Name of the model on the server.
     model: String,
-    /// Show system commands without executing them. The model still receives the request.
+    /// Preview actions without running them. The model still receives the request.
     simulate: bool,
     /// What to do, for example "install htop".
     #[arg(positional)]
@@ -30,19 +32,22 @@ struct Cli {
 
 g1::error! {
     enum Error {
-        Io { source: io::Error } => "terminal or command failed: {source}",
+        Io { source: io::Error } => "I/O failed: {source}",
+        File { source: g1::fs::Error } => "file write failed: {source}",
+        Shell { source: g1::proc::Error } => "shell failed: {source}",
+        Root => "run tess-agent as the owner, without sudo",
         Model { source: g1::llm::Error } => "model request failed: {source}",
         Input => "supply a model and a request",
-        Declined => "owner declined the command",
+        Declined => "owner declined the action",
         Failed { program: String } => "{program} failed",
         Incomplete => "model returned an incomplete answer",
         Limit => "model exceeded the session tool limit",
-        Invalid => "model requested an unsupported tool or invalid package",
+        Invalid => "unsupported tool, invalid argument or file outside tool limits",
     }
 }
 
-fn confirm(mut input: impl BufRead, mut output: impl Write, args: &[&str]) -> Result<(), Error> {
-    write!(output, "Run as root: {}? [y/N] ", args.join(" "))?;
+fn confirm(mut input: impl BufRead, mut output: impl Write, preview: &str) -> Result<(), Error> {
+    write!(output, "{preview}? [y/N] ")?;
     output.flush()?;
     let mut answer = String::new();
     input.read_line(&mut answer)?;
@@ -66,28 +71,19 @@ fn run(cli: Cli) -> Result<String, Error> {
         timeout: Some(Duration::from_secs(300)),
         ..Default::default()
     });
-    session::ask(&client, cli.request, |args| {
-        if cli.simulate {
-            eprintln!("Simulation: would run as root: {}", args.join(" "));
-            return Ok("Simulated only. No changes made.");
-        }
-        let tty = io::BufReader::new(std::fs::File::open("/dev/tty")?);
-        confirm(
-            tty,
-            std::fs::File::options().write(true).open("/dev/tty")?,
-            args,
-        )?;
-        let status = Command::new("/usr/bin/sudo")
-            .args(["-k", "--"])
-            .args(args)
-            .stdin(std::fs::File::open("/dev/tty")?)
-            .status()?;
-        if !status.success() {
-            return Err(Error::Failed {
-                program: args[0].into(),
-            });
-        }
-        Ok("Command succeeded.")
+    if !cli.simulate && std::fs::metadata("/proc/self")?.uid() == 0 {
+        return Err(Error::Root);
+    }
+    let base = std::env::current_dir()?;
+    session::ask(&client, cli.request, |action| {
+        action.perform(&base, cli.simulate, |preview| {
+            let tty = io::BufReader::new(std::fs::File::open("/dev/tty")?);
+            confirm(
+                tty,
+                std::fs::File::options().write(true).open("/dev/tty")?,
+                preview,
+            )
+        })
     })
 }
 
@@ -114,7 +110,7 @@ mod tests {
     fn only_explicit_approval_allows_the_displayed_command() {
         for answer in ["", "\n", "no\n", "yes please\n", "Y\n", "yes\n"] {
             let mut shown = Vec::new();
-            let result = confirm(answer.as_bytes(), &mut shown, &["pacman", "-S", "htop"]);
+            let result = confirm(answer.as_bytes(), &mut shown, "Run as root: pacman -S htop");
             assert_eq!(shown, b"Run as root: pacman -S htop? [y/N] ");
             assert_eq!(result.is_ok(), matches!(answer, "Y\n" | "yes\n"));
         }

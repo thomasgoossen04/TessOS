@@ -9,8 +9,10 @@ dependencies = [
  "g1-app",
  "g1-cli",
  "g1-core",
+ "g1-fs",
  "g1-gpu",
  "g1-llm",
+ "g1-proc",
  "g1-ui",
  "g1-uic",
 ]
@@ -92,6 +94,13 @@ dependencies = [
 [[package]]
 name = "g1-llm-macros"
 version = "0.1.0"
+
+[[package]]
+name = "g1-proc"
+version = "0.1.0"
+dependencies = [
+ "g1-core",
+]
 
 [[package]]
 name = "g1-store"
