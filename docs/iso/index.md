@@ -32,7 +32,8 @@ system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the 
 ## The VM
 
 `cargo xtask vm` starts QEMU with KVM, UEFI (OVMF) and virtio devices. Every run starts with an empty
-40 GB disk and fresh firmware variables in `work/vm/`, so the machine boots the newest ISO in `out/`.
+200 GB disk and fresh firmware variables in `work/vm/`, so the machine boots the newest ISO in `out/`.
+The image grows only as the guest writes, and has room for a model that Strata downloads.
 The disk comes first in the boot order: once something is installed, a restart boots it.
 `cargo xtask vm --keep` keeps the disk and firmware variables of the last run.
 

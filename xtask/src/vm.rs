@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const OVMF_CODE: &str = "/usr/share/edk2/x64/OVMF_CODE.4m.fd";
 const OVMF_VARS: &str = "/usr/share/edk2/x64/OVMF_VARS.4m.fd";
-const DISK_SIZE: &str = "40G";
+const DISK_SIZE: &str = "200G";
 
 /// Makes the disk and firmware variables of `dir`, unless `keep` is set and both are there.
 pub(crate) fn prepare(dir: &Path, keep: bool) -> Result<(), String> {
