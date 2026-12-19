@@ -60,6 +60,7 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
 | Packages | Arch's and the [TessOS repository](../packages/index.md), copied to `/var/lib/tessos/repo` |
+| AI | [tess-agent](../agent/index.md) runs from the owner’s terminal |
 | Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
 | User | one user in `wheel` with sudo; root is locked |
 | Session | greetd shows [the login screen](../greeter/index.md), then starts Hyprland |

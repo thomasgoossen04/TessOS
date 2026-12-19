@@ -42,6 +42,7 @@ const PACKAGES: &[&str] = &[
     "snap-pac",
     "snapper",
     "sudo",
+    "tess-agent",
     "tess-greeter",
     "tess-hello",
     "ttf-dejavu",
@@ -453,6 +454,11 @@ mod tests {
         config.ai = Some(Ai::Local);
         let steps = steps(&config, &ids());
         assert!(argvs(&steps).iter().any(|a| a.ends_with(" vulkan-radeon")));
+        assert!(
+            argvs(&steps)
+                .iter()
+                .any(|a| a.starts_with("pacstrap ") && a.contains(" tess-agent "))
+        );
         let wrote = |end: &str, part: &str| {
             steps.iter().any(|step| {
                 matches!(step, Step::Write { path, contents }

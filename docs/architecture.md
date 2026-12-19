@@ -58,6 +58,9 @@ enough. Audience: the owner first, shareable later.
 own tools; for a plain model endpoint (Strata or OpenAI-compatible) TessOS runs its own tool loop
 (shell, file edits, privileged actions). Privileged actions go through TessOS with the owner's
 confirmation, not through unrestricted sudo. Every session starts with a snapshot.
+The [package tool](agent/index.md) accepts one repository package name. TessOS builds the
+Snapper and pacman commands, asks on the controlling terminal and ends the session on refusal
+or command failure.
 
 ### The system's notes
 

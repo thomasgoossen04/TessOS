@@ -10,6 +10,7 @@ dependencies = [
  "g1-cli",
  "g1-core",
  "g1-gpu",
+ "g1-llm",
  "g1-ui",
  "g1-uic",
 ]
@@ -66,6 +67,33 @@ name = "g1-gpu-macros"
 version = "0.1.4"
 
 [[package]]
+name = "g1-http"
+version = "0.1.1"
+dependencies = [
+ "g1-core",
+ "g1-http-macros",
+ "nanoserde",
+]
+
+[[package]]
+name = "g1-http-macros"
+version = "0.1.0"
+
+[[package]]
+name = "g1-llm"
+version = "0.1.0"
+dependencies = [
+ "g1-core",
+ "g1-http",
+ "g1-llm-macros",
+ "nanoserde",
+]
+
+[[package]]
+name = "g1-llm-macros"
+version = "0.1.0"
+
+[[package]]
 name = "g1-store"
 version = "0.1.1"
 dependencies = [
@@ -110,6 +138,13 @@ name = "nanoserde-derive"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a846cbc04412cf509efcd8f3694b114fc700a035fb5a37f21517f9fb019f1ebc"
+
+[[package]]
+name = "tess-agent"
+version = "0.1.0"
+dependencies = [
+ "g1",
+]
 
 [[package]]
 name = "tess-greeter"

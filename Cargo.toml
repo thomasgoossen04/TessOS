@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # Every app is listed here by path (see .agents/skills/new-app).
-members = ["crates/greeter", "crates/installer", "crates/ui", "xtask"]
+members = ["crates/agent", "crates/greeter", "crates/installer", "crates/ui", "xtask"]
 # g1 is its own workspace, reached through a symlink inside this folder.
 exclude = ["vendor"]
 

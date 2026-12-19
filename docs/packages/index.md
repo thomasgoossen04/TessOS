@@ -8,6 +8,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 
 | Package | What it is |
 |---------|------------|
+| `tess-agent` | [AI sessions and package installs](../agent/index.md) |
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-installer` | [The installer](../installer/index.md) |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |

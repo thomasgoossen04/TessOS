@@ -11,7 +11,7 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 
 - `src/config.rs`: the owner's choices and the checks on them.
 - `src/plan.rs`: the installation as a list of `Step`s (command, file write, symlink), with the
-  package, subvolume and service lists. Touches nothing, so it is what the tests check.
+  package (including tess-agent), subvolume and service lists. Touches nothing, so it is what the tests check.
 - `src/boot.rs`: the boot screen's Plymouth theme, the kernel copy on the EFI partition and the GRUB
   menu; `src/png.rs` draws its pictures.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a

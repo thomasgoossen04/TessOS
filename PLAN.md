@@ -11,12 +11,6 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
 - **Done when:** in the VM, booting an earlier snapshot and running the command keeps that state
   after a normal restart.
 
-### Package installs through a local model
-Start `tess-agent` with a Snapper snapshot per request and a confirmed package tool for a local
-OpenAI-compatible endpoint.
-- **Done when:** a scripted server drives "install htop" through the tool loop, tests cover refusal
-  and snapshot failure, and the installer includes the agent package.
-
 ### Shell and file tools for plain endpoints
 Let the owner review shell commands and file edits and return their results to the model.
 - **Done when:** tests exercise approved and declined actions and enforce the privilege boundary.
