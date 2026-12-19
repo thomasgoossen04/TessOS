@@ -22,6 +22,7 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   as one argument. Keep all output paths fixed and render only the parsed theme. Test real boots in the VM.
 - In Windows, use `Appearance::titlebar_preview` for the floating sample. Keep the sample terminal in the desktop theme when the bar has its own preset.
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
+- Apply writes the title bar images before `desktop.lua`, which loads the plugin that reads them.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
   the Arch package and theme presets.
 
