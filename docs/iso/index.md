@@ -56,10 +56,15 @@ Binding the card to VFIO needs root, so libvirt runs this VM, named `tessos-gpu`
 back when it stops. The command refuses to start while the hook does not name the domain, or while
 another VM has the card. Nothing on the host may be using the card either.
 
+- The live system boots with nouveau blacklisted, so only the installed system drives the card.
+- A card that stops answering after the VM ends shows as "fallen off the bus" in the host's kernel
+  log, and only a reboot of the host brings it back.
 - The guest has 16 GB of memory and also a virtual display, shown by virt-viewer.
 - The disk, firmware variables and a copy of the ISO are in `/var/tmp/tessos-vm`, or in
   `$TESSOS_VM_DIR`, because libvirt's user can't read a private home folder.
-- The terminal is the serial console. `Ctrl-]` leaves it and stops the VM.
+- The terminal is the serial console. `Ctrl-]` leaves it and shuts the guest down, powering it off
+  only if it has not stopped after 90 seconds. Shut it down this way or from inside: powering off a
+  guest that is using the card (`virsh destroy`) can leave the card dead until the host reboots.
 - The guest caps the card at 270 W and 2800 MHz at each boot, before Strata starts. Host limits do
   not reach a passed-through card. The units come from the VM's definition, as systemd
   credentials, so the installed system holds nothing of this.

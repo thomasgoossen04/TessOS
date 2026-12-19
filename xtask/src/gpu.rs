@@ -138,7 +138,11 @@ fn domain(card: &Card, dir: &Path) -> Result<String, String> {
         );
     }
     let entries: String = credentials()
-        .iter()
+        .into_iter()
+        // Read by the live ISO's systemd-boot. There the card is left without a driver: nouveau
+        // has apps render on it for a screen it does not drive, and may leave it unable to reset.
+        // The installed system boots with GRUB, which ignores this.
+        .chain(["io.systemd.boot.kernel-cmdline-extra=module_blacklist=nouveau".to_string()])
         .map(|c| format!("      <entry>{c}</entry>\n"))
         .collect();
     let (gl, accel) = match &card.render {
@@ -237,22 +241,46 @@ pub(crate) fn boot(iso: &Path, keep: bool) -> Result<(), String> {
         .args(["-c", "qemu:///system", "--attach", "--wait", NAME])
         .spawn()
         .map_err(|e| format!("can't run virt-viewer: {e}"))?;
-    println!("booting {} with the card (Ctrl-] stops it)", iso.display());
+    println!(
+        "booting {} with the card (Ctrl-] shuts it down)",
+        iso.display()
+    );
     let xml = xml.display().to_string();
-    let args = [
-        "virsh",
-        "-c",
-        "qemu:///system",
-        "create",
-        &xml,
-        "--console",
-        // Leaving the console stops the VM, which gives the card back.
-        "--autodestroy",
-    ];
+    let args = ["virsh", "-c", "qemu:///system", "create", &xml, "--console"];
     let result = crate::run(&args.map(String::from));
+    stop();
     let _ = window.kill();
     let _ = window.wait();
     result
+}
+
+fn virsh(command: &str) -> bool {
+    Command::new("virsh")
+        .args(["-c", "qemu:///system", command, NAME])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// Shuts the guest down, so that its driver lets go of the card: a card cut off while in use may
+/// not answer its reset, and then only a reboot of the host brings it back. The domain is gone once
+/// it is off.
+fn stop() {
+    if !virsh("domstate") {
+        return;
+    }
+    println!("shutting the VM down");
+    for second in 0..90 {
+        // Asked again now and then: a guest that is still booting misses the first request.
+        if second % 15 == 0 {
+            virsh("shutdown");
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if !virsh("domstate") {
+            return;
+        }
+    }
+    println!("the guest ignored the request, so it is powered off");
+    virsh("destroy");
 }
 
 #[cfg(test)]
@@ -293,6 +321,9 @@ mod tests {
         assert!(xml.contains("/var/tmp/a&amp;b/disk.qcow2"));
         assert!(
             xml.contains("credential.binary:systemd.unit-dropin.tess-strata@.service~gpu-cap=")
+        );
+        assert!(
+            xml.contains("<entry>io.systemd.boot.kernel-cmdline-extra=module_blacklist=nouveau<")
         );
     }
 }
