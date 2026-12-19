@@ -59,8 +59,11 @@ struct SStyle {
     CHyprColor  inactive = CHyprColor{0xffc4c0d4};
     std::string font     = "Sans";
     int         textSize = 11;
+    int         weight   = 400;
+    bool        italic   = false;
     bool        center   = false;
     bool        buttonsLeft = false;
+    SImage      background{"background"};
     SImage      close{"close"}, closeHover{"close-hover"}, maximize{"maximize"}, maximizeHover{"maximize-hover"}, ornament{"ornament"};
 };
 
@@ -101,6 +104,10 @@ void loadStyle() {
             parseNumber(value, next.height, 16, 96);
         else if (key == "text_size")
             parseNumber(value, next.textSize, 6, 48);
+        else if (key == "weight")
+            parseNumber(value, next.weight, 100, 1000);
+        else if (key == "italic")
+            next.italic = value == "true";
         else if (key == "fill")
             parseColor(value, next.fill);
         else if (key == "text")
@@ -405,9 +412,13 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     if (bar.w < 1 || bar.h < 1)
         return;
 
-    auto fill = style.fill;
-    fill.a *= a;
-    g_pHyprOpenGL->renderRect(ctx, bar, fill, {});
+    if (const auto tex = texture(style.background))
+        g_pHyprOpenGL->renderTexture(ctx, tex, bar, {.a = a});
+    else {
+        auto fill = style.fill;
+        fill.a *= a;
+        g_pHyprOpenGL->renderRect(ctx, bar, fill, {});
+    }
 
     const auto draw = [&](SImage& image, double x, double y) {
         if (const auto tex = texture(image)) {
@@ -428,7 +439,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     const double buttons = PADDING + 2 * (BUTTON + GAP);
     double       left    = style.buttonsLeft ? buttons : PADDING;
     const double right   = style.buttonsLeft ? PADDING : buttons;
-    if (texture(style.ornament)) {
+    if (texture(style.ornament) && left + style.ornament.size.x + GAP + right < global.w && style.ornament.size.y <= global.h) {
         draw(style.ornament, left, (global.h - style.ornament.size.y) / 2.0);
         left += style.ornament.size.x + GAP;
     }
@@ -442,7 +453,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
         m_titleWidth   = width;
         m_titlePoints  = points;
         m_titleColor   = color;
-        m_titleTexture = title.empty() || width < 1 ? nullptr : g_pHyprRenderer->renderText(title, color, points, false, style.font, width);
+        m_titleTexture = title.empty() || width < 1 ? nullptr : g_pHyprRenderer->renderText(title, color, points, style.italic, style.font, width, style.weight);
     }
     if (m_titleTexture) {
         const auto size = m_titleTexture->m_size;
@@ -493,7 +504,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
             addBar(window);
     }
 
-    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.0"};
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.1"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

@@ -398,7 +398,7 @@ impl Wizard {
         body
     }
 
-    fn windows(&mut self) -> Element {
+    fn windows(&mut self, cx: &mut Cx) -> Element {
         let mut line = row().gap(10.0);
         for (i, name) in LAYOUTS.iter().enumerate() {
             let diagram = layout_preview(i);
@@ -424,13 +424,13 @@ impl Wizard {
         }
         let mut body = column().gap(20.0).child(line);
         if self.choices.layout == 0 {
-            body = body.child(self.titlebars());
+            body = body.child(self.titlebars(cx));
         }
         body.child(callout("Desktop shortcuts", "Super + Enter opens a terminal. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
     }
 
     /// Which theme floating windows take their title bars from, or none.
-    fn titlebars(&mut self) -> Element {
+    fn titlebars(&mut self, cx: &mut Cx) -> Element {
         let choices: Vec<(&str, Titlebar)> =
             [("As theme", Titlebar::Theme), ("Off", Titlebar::Off)]
                 .into_iter()
@@ -455,7 +455,30 @@ impl Wizard {
             body = body.child(line);
         }
         self.choices.theme = self.look.file();
-        body
+        let desktop = self.look.theme();
+        let mut window = column().border(1., desktop.palette.accent);
+        if let Some(bar) = self.look.titlebar_preview(cx, "Terminal") {
+            window = window.child(bar);
+        }
+        body.child(
+            window.child(
+                row()
+                    .padding_xy(12., 8.)
+                    .gap(8.)
+                    .background(desktop.palette.canvas)
+                    .child(
+                        label("~")
+                            .font(desktop.style.mono_font)
+                            .text_color(desktop.palette.muted),
+                    )
+                    .child(
+                        label("$")
+                            .font(desktop.style.mono_font)
+                            .text_color(desktop.palette.text),
+                    )
+                    .child(div().size(8., 14.).background(desktop.palette.accent)),
+            ),
+        )
     }
 
     fn browser(&mut self) -> Element {
@@ -908,7 +931,7 @@ impl Wizard {
             let body = match page {
                 0 => self.appearance(),
                 1 => self.wallpaper(),
-                2 => self.windows(),
+                2 => self.windows(cx),
                 3 => self.browser(),
                 4 => self.apps(),
                 _ => self.review(),
@@ -1098,6 +1121,41 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(typed("abcdefgh"), typed("12345678"));
+    }
+
+    #[test]
+    fn titlebar_preview_tracks_the_saved_choice() {
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut wizard, "Windows");
+        click(&mut ui, &mut wizard, "Floating");
+        for preset in ThemePreset::ALL {
+            click(&mut ui, &mut wizard, &format!("titlebar {}", preset.name()));
+            let saved = Appearance::parse(&wizard.choices.theme);
+            assert_eq!(saved.titlebar, Titlebar::Preset(preset));
+            let bar = ui.rect_of("titlebar-preview").expect("preview");
+            let close = ui.rect_of("preview-close").expect("close");
+            assert_eq!(
+                bar.height,
+                saved.titlebar_theme().expect("selected theme").style.height
+            );
+            assert!(
+                bar.width > 400. && bar.y + bar.height <= ui.rect_of("footer").expect("footer").y,
+                "{preset:?} {bar:?}"
+            );
+            assert_eq!(
+                close.x < bar.x + bar.width / 2.,
+                preset == ThemePreset::Glass,
+                "{preset:?} {close:?} {bar:?}"
+            );
+            assert_eq!(current_theme(), wizard.look.theme());
+        }
+        click(&mut ui, &mut wizard, "titlebar Off");
+        assert!(ui.rect_of("titlebar-preview").is_none());
+        click(&mut ui, &mut wizard, "titlebar As theme");
+        assert!(ui.rect_of("titlebar-preview").is_some());
+        click(&mut ui, &mut wizard, "Scrolling");
+        assert!(ui.rect_of("titlebar-preview").is_none());
     }
 
     #[test]

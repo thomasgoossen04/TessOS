@@ -10,6 +10,7 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - `plugins/titlebars/titlebars.cpp` is the whole plugin. It only draws and handles the bar; looks
   and choices belong in `crates/ui/src/titlebar.rs`.
 - Keep the two in step: the style keys, the image format, the button size (18) and 2x scale.
+  The background stretches horizontally. Keep ornaments and controls at their logical sizes and match the preview padding (10) and gap (8).
 - It runs inside the compositor, so a fault ends the session. Don't throw from callbacks, and treat
   the files it reads as untrusted.
 - Keep the BSD notice in `LICENSE`; the code is adapted from `hyprbars`.

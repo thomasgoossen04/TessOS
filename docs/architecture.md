@@ -31,7 +31,7 @@ enough. Audience: the owner first, shareable later.
 | Updating forks | The shipped source is a git repository, local edits are commits on a local branch and updates rebase it. The AI resolves conflicts if the owner has that turned on; otherwise the owner resolves them, keeps the old fork or returns to the shipped version. A forked app is a local package that pacman updates leave alone until the rebase has built. Configs follow the same rules. |
 | Package hosting | The TessOS pacman repository is hosted on GitHub releases, so installed systems update with pacman. |
 | g1 | Each TessOS release holds a snapshot of g1 at a pinned commit. |
-| Title bars | Floating windows have title bars in the style of a g1-uic theme, which the owner can change or turn off. A small Hyprland plugin in C++ draws and handles them, from images uic renders. It is the only code outside Rust. |
+| Title bars | Floating windows have title bars in the style of a g1-uic theme, which the owner can change or turn off. Desktop setup previews the same decoration that tess-ui renders for the Hyprland plugin. The plugin draws the window title and handles the mouse. It is the only code outside Rust. |
 | Models | AI model files live once, in a [central store](models/index.md) on the system drive by default, on its own subvolume. Apps that need their own folder get symlinks into it. |
 | AI providers | The owner can run [Strata on the computer](strata/index.md), connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |

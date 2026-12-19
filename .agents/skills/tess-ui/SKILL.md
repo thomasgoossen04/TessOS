@@ -11,7 +11,7 @@ What it offers and why: `docs/ui/index.md`.
 
 - `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds.
 - `src/desktop.rs`: the theme of GTK, Qt and Ghostty.
-- `src/titlebar.rs`: the files of the [title bar plugin](../tess-titlebars/SKILL.md).
+- `src/titlebar.rs`: the setup preview and files of the [title bar plugin](../tess-titlebars/SKILL.md).
 - `src/secret.rs`: `Secret`, the password input.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
 - `src/gpu.rs`: `avoid_broken_vulkan`.

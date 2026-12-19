@@ -1,11 +1,13 @@
-//! The files the title bar plugin draws from: a style file and the images of the buttons and the
-//! theme's ornament, rendered with g1-uic.
+//! Floating window decorations shared by desktop setup and the Hyprland plugin.
 
 use std::io;
 use std::path::Path;
 
-use g1::ui::{Align, Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, div, label, row};
-use g1::uic::{Material, TitleStyle, UicTheme, apply_theme, card_header, ornate};
+use g1::ui::{Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, column, div, label, row};
+use g1::uic::{
+    LucideIcon, Material, ThemePreset, TitleStyle, Tone, UicTheme, apply_theme, card_header,
+    current_theme, icon_styled, ornate, tone_text,
+};
 
 use crate::{Appearance, Titlebar};
 
@@ -20,147 +22,314 @@ enum Kind {
     Maximize,
 }
 
-struct Button {
+#[derive(Clone, Copy)]
+struct Bar {
     theme: UicTheme,
-    kind: Kind,
-    hover: bool,
+    family: &'static str,
 }
 
-impl View for Button {
-    fn render(&mut self, cx: &mut Cx) -> Element {
-        apply_theme(cx, self.theme);
-        cx.set_zoom(1.);
+impl Bar {
+    fn height(self) -> f32 {
+        self.theme.style.height
+    }
+
+    fn centered(self) -> bool {
+        self.theme.style.title_style == TitleStyle::Center
+            || matches!(
+                self.theme.style.material,
+                Material::Glass | Material::Adwaita
+            )
+    }
+
+    fn italic(self) -> bool {
+        self.theme.style.title_style == TitleStyle::Double
+            || self.theme.style.material == Material::Game
+    }
+
+    fn colors(self) -> (Color, Color, Color) {
+        let p = self.theme.palette;
+        if self.theme.style.title_style == TitleStyle::Bar {
+            return (p.accent, p.on_accent, p.on_accent.lerp(p.accent, 0.2));
+        }
+        let text = if self.theme.style.material == Material::Game {
+            tone_text(&self.theme, Tone::Accent)
+        } else {
+            p.text
+        };
+        (p.surface.with_alpha(1.), text, p.muted)
+    }
+
+    fn style(self) -> String {
+        let (fill, text, inactive) = self.colors();
+        let hex = |color: Color| color.with_alpha(1.).to_hex();
+        let align = if self.centered() { "center" } else { "left" };
+        let buttons = if self.theme.style.material == Material::Glass {
+            "left"
+        } else {
+            "right"
+        };
+        let style = self.theme.style;
+        format!(
+            "height={}\nfill={}\ntext={}\ninactive_text={}\nfont={}\ntext_size={}\nweight={}\nitalic={}\nalign={align}\nbuttons={buttons}\n",
+            self.height(),
+            hex(fill),
+            hex(text),
+            hex(inactive),
+            self.family,
+            (style.size * 0.75).round(),
+            style.weight,
+            self.italic()
+        )
+    }
+
+    fn background(self) -> Element {
         let p = self.theme.palette;
         let style = self.theme.style;
-        let close = self.kind == Kind::Close;
+        let base = column()
+            .height(self.height())
+            .justify(Justify::End)
+            .background(self.colors().0);
+        let rule = |height, color| div().height(height).background(color);
+        match style.material {
+            Material::Pixel => base.child(rule(2., p.secondary)).child(rule(3., p.border)),
+            Material::Terminal => base.child(rule(2., p.border)),
+            Material::Game => base.child(rule(3., p.accent)),
+            Material::Blueprint => base.child(rule(1., p.border)),
+            Material::Zen | Material::Clay | Material::Android => base,
+            _ if style.title_style == TitleStyle::Double => {
+                base.gap(2.).child(rule(1., p.text)).child(rule(1., p.text))
+            }
+            _ if style.title_style == TitleStyle::Bar => base,
+            _ => base.child(rule(style.border_width.max(1.), p.line)),
+        }
+    }
+
+    fn button(self, kind: Kind, hover: bool) -> Element {
+        let t = self.theme;
+        let p = t.palette;
+        let close = kind == Kind::Close;
         let face = || {
             row()
                 .size(BUTTON, BUTTON)
-                .align(Align::Center)
+                .align_center()
                 .justify(Justify::Center)
         };
-        // Traffic lights show their sign only under the pointer.
-        if style.material == Material::Glass {
+        if t.style.material == Material::Glass {
             let color = Color::hex(if close { 0xff5f57 } else { 0x28c840 });
             let mut dot = face().size(12., 12.).rounded(6.).background(color);
-            if self.hover {
-                dot = dot.child(
-                    label(if close { "×" } else { "+" })
-                        .text_size(10.)
-                        .text_color(Color::hex(0x3a1010)),
-                );
+            if hover {
+                dot = dot.child(icon_styled(
+                    if close {
+                        LucideIcon::X
+                    } else {
+                        LucideIcon::Plus
+                    },
+                    10.,
+                    Color::hex(0x301818),
+                    3.,
+                ));
             }
             return face().child(dot);
         }
-        let (fill, sign) = match (style.title_style == TitleStyle::Bar, self.hover) {
-            (_, true) if close => (Some(p.danger), p.on_danger),
-            (true, false) => (Some(p.secondary), p.on_secondary),
-            (_, true) => (Some(p.secondary), p.on_secondary),
-            (false, false) => (None, p.text),
+        let mut button = face().rounded(t.button_radius().min(BUTTON / 2.));
+        let (fill, ink) = match t.style.material {
+            _ if hover && close => (p.danger.lerp(p.on_danger, 0.12), p.on_danger),
+            _ if hover => (p.accent.lerp(p.on_accent, 0.12), p.on_accent),
+            Material::Terminal | Material::Blueprint => {
+                button = button.border(1., p.text);
+                (p.surface, p.text)
+            }
+            Material::Pixel => {
+                button = button.border(2., p.border).stepped(2.);
+                (p.secondary, p.on_secondary)
+            }
+            Material::Bauhaus | Material::Game if close => (p.danger, p.on_danger),
+            Material::Bauhaus | Material::Game => (p.accent, p.on_accent),
+            Material::Adwaita | Material::Android | Material::Clay => (p.secondary, p.on_secondary),
+            _ if t.style.title_style == TitleStyle::Bar => {
+                button = button.border(1., p.border);
+                (p.secondary, p.on_secondary)
+            }
+            _ if t.style.title_style == TitleStyle::Center => (p.secondary, p.on_secondary),
+            _ => (p.surface, p.text),
         };
-        let mut button = face().rounded(style.radius.min(BUTTON / 2.));
-        if let Some(fill) = fill {
-            button = button.background(fill);
-        }
-        button.child(if close {
-            label("×").text_size(14.).text_color(sign)
+        let icon = if close {
+            LucideIcon::X
         } else {
-            div().size(8., 8.).border(1.5, sign)
-        })
+            LucideIcon::Square
+        };
+        button.background(fill).child(icon_styled(
+            icon,
+            if close { 15. } else { 12. },
+            ink,
+            t.style.weight as f32 / 270.,
+        ))
     }
-}
 
-/// The card header without its title, which leaves the theme's ornament.
-struct Ornament(UicTheme);
-
-impl View for Ornament {
-    fn render(&mut self, cx: &mut Cx) -> Element {
-        apply_theme(cx, self.0);
-        cx.set_zoom(1.);
-        ornate(|| card_header("", ""))
+    fn ornament_size(self) -> Option<Size> {
+        let (w, h) = match self.theme.style.material {
+            Material::Fluent | Material::Zen => (14., 14.),
+            Material::Bauhaus => (66., 18.),
+            Material::Pixel => (21., 18.),
+            Material::Terminal | Material::Blueprint | Material::Game => (18., 18.),
+            _ if self.theme.style.title_style == TitleStyle::Stripe => (14., 18.),
+            _ => return None,
+        };
+        Some(Size::new(w, h))
     }
-}
 
-/// Whether the theme's card header has an ornament that fits beside a window title.
-fn has_ornament(theme: UicTheme) -> bool {
-    match theme.style.material {
-        Material::Fluent | Material::Bauhaus | Material::Zen | Material::Pixel => true,
-        Material::Default => theme.style.title_style == TitleStyle::Stripe,
-        _ => false,
+    fn ornament(self) -> Element {
+        let icon = match self.theme.style.material {
+            Material::Terminal => LucideIcon::Terminal,
+            Material::Blueprint => LucideIcon::Crosshair,
+            Material::Game => LucideIcon::ChevronsRight,
+            _ => {
+                return div()
+                    .full_size()
+                    .clip()
+                    .child(ornate(|| card_header("", "")).absolute(0., 0.).width(96.));
+            }
+        };
+        icon_styled(icon, 18., tone_text(&self.theme, Tone::Accent), 2.)
     }
-}
 
-/// An image file as the plugin reads it: the size, then premultiplied BGRA rows of the part of
-/// `rgba` inside `area` (left, top, width, height).
-fn encode(rgba: &[u8], stride: usize, area: (usize, usize, usize, usize)) -> Vec<u8> {
-    let (left, top, width, height) = area;
-    let mut file = format!("{width} {height}\n").into_bytes();
-    for y in top..top + height {
-        let row = &rgba[(y * stride + left) * 4..][..width * 4];
-        for pixel in row.as_chunks::<4>().0 {
-            let a = u16::from(pixel[3]);
-            let pre = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
-            file.extend([pre(pixel[2]), pre(pixel[1]), pre(pixel[0]), pixel[3]]);
+    fn preview(self, title: &str) -> Element {
+        let style = self.theme.style;
+        let glass = style.material == Material::Glass;
+        let mut line = row().full_size().align_center().padding_xy(10., 0.).gap(8.);
+        let control = |kind, id: &'static str| {
+            let hit = div().id(id).size(BUTTON, BUTTON).interactive();
+            let hover = hit.hovered();
+            hit.child(self.button(kind, hover))
+        };
+        let close = || control(Kind::Close, "preview-close");
+        let maximize = || control(Kind::Maximize, "preview-maximize");
+        if glass {
+            line = line.child(close()).child(maximize());
         }
+        if let Some(size) = self.ornament_size() {
+            line = line.child(
+                div()
+                    .size(size.width, size.height)
+                    .clip()
+                    .child(self.ornament()),
+            );
+        }
+        let font = if self.italic() {
+            style.heading_italic
+        } else {
+            style.heading_font
+        };
+        let text = || {
+            label(title)
+                .font(font)
+                .text_color(self.colors().1)
+                .text_size(style.size)
+                .nowrap()
+        };
+        if self.centered() {
+            line = line.child(div().grow(1.));
+        } else {
+            line = line.child(text().grow(1.));
+        }
+        if !glass {
+            line = line.child(maximize()).child(close());
+        }
+        let mut bar = self
+            .background()
+            .id("titlebar-preview")
+            .child(line.absolute(0., 0.));
+        if self.centered() {
+            bar = bar.child(
+                row()
+                    .full_size()
+                    .absolute(0., 0.)
+                    .align_center()
+                    .justify(Justify::Center)
+                    .child(text()),
+            );
+        }
+        bar
+    }
+}
+
+enum Artwork {
+    Background,
+    Button(Kind, bool),
+    Ornament,
+}
+
+struct Part(Bar, Artwork);
+
+impl View for Part {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        apply_theme(cx, self.0.theme);
+        cx.set_zoom(1.);
+        match self.1 {
+            Artwork::Background => self.0.background(),
+            Artwork::Button(kind, hover) => self.0.button(kind, hover),
+            Artwork::Ornament => self.0.ornament(),
+        }
+    }
+}
+
+/// The plugin reads a size line and premultiplied BGRA rows.
+fn encode(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let mut file = format!("{width} {height}\n").into_bytes();
+    for pixel in rgba.as_chunks::<4>().0 {
+        let a = u16::from(pixel[3]);
+        let pre = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
+        file.extend([pre(pixel[2]), pre(pixel[1]), pre(pixel[0]), pixel[3]]);
     }
     file
-}
-
-/// The smallest area holding every pixel of `rgba` that shows.
-fn visible(rgba: &[u8], stride: usize) -> Option<(usize, usize, usize, usize)> {
-    let mut bounds: Option<(usize, usize, usize, usize)> = None;
-    for (i, pixel) in rgba.as_chunks::<4>().0.iter().enumerate() {
-        if pixel[3] > 8 {
-            let (x, y) = (i % stride, i / stride);
-            let (l, t, r, b) = bounds.unwrap_or((x, y, x, y));
-            bounds = Some((l.min(x), t.min(y), r.max(x), b.max(y)));
-        }
-    }
-    bounds.map(|(l, t, r, b)| (l, t, r - l + 1, b - t + 1))
-}
-
-/// The plugin's style file.
-fn style(theme: UicTheme) -> String {
-    let p = theme.palette;
-    let bar = theme.style.title_style == TitleStyle::Bar;
-    let (fill, text, inactive) = if bar {
-        (p.accent, p.on_accent, p.on_accent)
-    } else {
-        (p.surface, p.text, p.muted)
-    };
-    let hex = |color: Color| color.with_alpha(1.).to_hex();
-    let align = if theme.style.title_style == TitleStyle::Center {
-        "center"
-    } else {
-        "left"
-    };
-    let buttons = if theme.style.material == Material::Glass {
-        "left"
-    } else {
-        "right"
-    };
-    format!(
-        "height=30\nfill={}\ntext={}\ninactive_text={}\nfont=Sans\ntext_size=11\nalign={align}\nbuttons={buttons}\n",
-        hex(fill),
-        hex(text),
-        hex(inactive),
-    )
 }
 
 impl Appearance {
     /// The theme the title bars are drawn in; `None` when the owner turned them off.
     pub fn titlebar_theme(self) -> Option<UicTheme> {
+        Some(self.bar()?.theme)
+    }
+
+    fn bar(self) -> Option<Bar> {
+        use ThemePreset::*;
         let preset = match self.titlebar {
             Titlebar::Theme => self.preset,
             Titlebar::Preset(preset) => preset,
             Titlebar::Off => return None,
         };
-        Some(UicTheme::preset(preset, self.mode, self.seed))
+        let family = match preset {
+            Dusk => "GeistMono Nerd Font,monospace",
+            Office | Glass => "Inter,Adwaita Sans,sans-serif",
+            Press | Folio | Zen => "Crimson,serif",
+            Bonbon | Clay => "Cantarell,sans-serif",
+            Signal | Game => "Nimbus Sans Narrow,sans-serif",
+            Classic | Bauhaus => "Liberation Sans,sans-serif",
+            Material3 => "Roboto,Noto Sans,sans-serif",
+            Fluent => "Segoe UI Variable,Segoe UI,Noto Sans,sans-serif",
+            Adwaita => "Adwaita Sans,Cantarell,sans-serif",
+            Terminal | Pixel => "Liberation Mono,monospace",
+            Blueprint => "Inconsolata,monospace",
+        };
+        Some(Bar {
+            theme: UicTheme::preset(preset, self.mode, self.seed),
+            family,
+        })
+    }
+
+    /// Builds the selected decoration without changing the enclosing window's theme or scale.
+    pub fn titlebar_preview(self, cx: &mut Cx, title: &str) -> Option<Element> {
+        let bar = self.bar()?;
+        let (outer, zoom) = (current_theme(), cx.zoom());
+        apply_theme(cx, bar.theme);
+        let preview = bar.preview(title);
+        apply_theme(cx, outer);
+        cx.set_zoom(zoom);
+        Some(preview)
     }
 
     /// Writes the title bar files into `~/.config/tessos/titlebar`. Needs a GPU to render with.
     pub fn write_titlebar(self, home: &Path) -> io::Result<()> {
-        let Some(theme) = self.titlebar_theme() else {
+        let Some(bar) = self.bar() else {
             return Ok(());
         };
         let dir = home.join(".config/tessos/titlebar");
@@ -170,37 +339,36 @@ impl Appearance {
         };
 
         let mut renderer = ImageRenderer::new().map_err(io::Error::other)?;
-        let mut draw = |view: &mut dyn View, size: Size| {
-            let mut ui = Ui::new(theme.to_ui_theme());
-            renderer
-                .render(&mut ui, view, size, SCALE)
-                .map_err(io::Error::other)
+        let mut draw = |name: &str, artwork, size| {
+            let mut ui = Ui::new(bar.theme.to_ui_theme());
+            let image = renderer
+                .render(&mut ui, &mut Part(bar, artwork), size, SCALE)
+                .map_err(io::Error::other)?;
+            let (width, height) = (image.width() as usize, image.height() as usize);
+            write(name, &encode(image.pixels(), width, height))
         };
+        draw(
+            "background",
+            Artwork::Background,
+            Size::new(4., bar.height()),
+        )?;
         for (name, kind) in [("close", Kind::Close), ("maximize", Kind::Maximize)] {
             for (suffix, hover) in [("", false), ("-hover", true)] {
-                let mut view = Button { theme, kind, hover };
-                let image = draw(&mut view, Size::new(BUTTON, BUTTON))?;
-                let (width, height) = (image.width() as usize, image.height() as usize);
-                let file = encode(image.pixels(), width, (0, 0, width, height));
-                write(&format!("{name}{suffix}"), &file)?;
+                draw(
+                    &format!("{name}{suffix}"),
+                    Artwork::Button(kind, hover),
+                    Size::new(BUTTON, BUTTON),
+                )?;
             }
         }
-
-        let mut ornament = None;
-        if has_ornament(theme) {
-            let image = draw(&mut Ornament(theme), Size::new(56., 48.))?;
-            let width = image.width() as usize;
-            ornament =
-                visible(image.pixels(), width).map(|area| encode(image.pixels(), width, area));
+        if let Some(size) = bar.ornament_size() {
+            draw("ornament", Artwork::Ornament, size)?;
+        } else if let Err(e) = std::fs::remove_file(dir.join("ornament"))
+            && e.kind() != io::ErrorKind::NotFound
+        {
+            return Err(e);
         }
-        match ornament {
-            Some(file) => write("ornament", &file)?,
-            None => match std::fs::remove_file(dir.join("ornament")) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
-            },
-        }
-        write("style", style(theme).as_bytes())
+        write("style", bar.style().as_bytes())
     }
 }
 
@@ -210,14 +378,8 @@ mod tests {
     use g1::uic::{Mode, ThemePreset};
 
     #[test]
-    fn images_are_trimmed_and_premultiplied() {
-        // Two by two, only the bottom right pixel shows: half transparent white-red.
-        let mut rgba = vec![0; 16];
-        rgba[12..].copy_from_slice(&[255, 100, 0, 128]);
-        let area = visible(&rgba, 2).expect("a pixel");
-        assert_eq!(area, (1, 1, 1, 1));
-        assert_eq!(encode(&rgba, 2, area), b"1 1\n\x00\x32\x80\x80");
-        assert_eq!(visible(&[0; 16], 2), None);
+    fn images_are_premultiplied() {
+        assert_eq!(encode(&[255, 100, 0, 128], 1, 1), b"1 1\n\x00\x32\x80\x80");
     }
 
     #[test]
@@ -226,7 +388,7 @@ mod tests {
             titlebar: Titlebar::Preset(ThemePreset::Glass),
             ..Default::default()
         };
-        assert!(style(look.titlebar_theme().expect("on")).contains("buttons=left"));
+        assert!(look.bar().expect("on").style().contains("buttons=left"));
         let off = Appearance {
             titlebar: Titlebar::Off,
             ..look
@@ -260,10 +422,41 @@ mod tests {
                     .iter()
                     .any(|pixel| pixel[3] > 0)
             );
-            let theme = look.titlebar_theme().expect("on");
+            let bar = look.bar().expect("on");
+            let background = std::fs::read(dir.join("background")).expect("background");
+            let header = format!("8 {}\n", bar.height() * SCALE);
+            assert!(background.starts_with(header.as_bytes()));
+            assert!(
+                background[header.len()..]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| p[3] == 255),
+                "{preset:?}"
+            );
+            assert_ne!(
+                close,
+                std::fs::read(dir.join("close-hover")).expect("hover"),
+                "{preset:?}"
+            );
+            if let Some(size) = bar.ornament_size() {
+                let file = std::fs::read(dir.join("ornament")).expect("ornament");
+                let header = format!("{} {}\n", size.width * SCALE, size.height * SCALE);
+                assert!(file.starts_with(header.as_bytes()));
+                let pixels = &file[header.len()..];
+                assert!(
+                    pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 128),
+                    "{preset:?}"
+                );
+                if preset == ThemePreset::Bauhaus {
+                    for x in [9, 33, 57] {
+                        assert_eq!(pixels[(18 * 132 + x * 2) * 4 + 3], 255, "shape at {x}");
+                    }
+                }
+            }
             assert_eq!(
                 dir.join("ornament").exists(),
-                has_ornament(theme),
+                bar.ornament_size().is_some(),
                 "{preset:?}"
             );
         }
