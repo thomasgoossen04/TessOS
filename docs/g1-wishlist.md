@@ -4,13 +4,7 @@ Building blocks TessOS needs that g1 doesn't have, ordered by when TessOS needs 
 specific to TessOS. Many overlap with TiaraOS's list (`~/Dev/TiaraOS/docs/g1-wishlist.md`), which has
 more detail on them. g1 is developed separately; this list is input for that work, not a spec.
 
-## P0: needed for the first milestones
-
-### `g1-app`: running as a program or service
-XDG and system paths, a settings file (plain struct, atomic write, reload on change), logging to
-stderr and the journal, signal handling, `sd_notify`.
-
-## P1: needed soon after
+## P1: needed for the desktop
 
 ### `g1-gpu` falling back when Vulkan fails to start
 `BackendKind::Auto` tries OpenGL only on `NoBackend`. A loader whose drivers all fail returns
@@ -23,16 +17,19 @@ A text input that draws a mark for each character, with copying off. The install
 the disk passphrase, the user password and Wi-Fi passwords, with its own wrapper that draws
 dots over a plain input whose text has no colour.
 
-### `g1-ui` on Wayland layer-shell
-The TessOS desktop pieces (bar, launcher, notifications, the AI panel) are layer-shell surfaces:
-layers, anchors, exclusive zones, keyboard interactivity.
+### Layer surfaces on a chosen monitor
+Listing the monitors, opening a layer-shell surface on a given one and hearing when monitors come
+and go, so each has its bar and wallpaper widgets.
 
-### `g1-fs`
-Watching files (inotify), atomic writes, directory walking, file locks.
+### Session lock
+`ext-session-lock-v1` surfaces for the lock screen. A layer-shell surface leaves the session
+unlocked if the program dies.
+
+### `g1-dbus`
+A minimal D-Bus client and service. Notifications and the tray require TessOS to serve D-Bus names,
+which command-line tools can't do. NetworkManager, BlueZ, logind and UPower use it too.
 
 ## P2: useful later
 
-- **`g1-dbus`**: a minimal D-Bus client (NetworkManager, BlueZ, logind, UPower, notifications).
-  Until then TessOS uses the command-line tools.
 - **`g1-tui`**: a terminal chat view for `tess fix` so the owner can talk to the AI from a TTY
   when the graphical session is broken.

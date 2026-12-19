@@ -26,7 +26,8 @@ enough. Audience: the owner first, shareable later.
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
-| Source on the system | The apps' source, g1's source and their skills ship with the system, so the AI can change an app and rebuild it there. |
+| Source on the system | Apps and widgets ship as prebuilt binaries together with their source, g1's source and their skills, so the owner or the AI can fork one and rebuild it there. An app that isn't forked takes the normal updates. |
+| Models | AI model files live once, in a central store on the system drive by default. Apps that need their own folder get symlinks into it. |
 | AI providers | The owner can connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
 
@@ -53,6 +54,15 @@ enough. Audience: the owner first, shareable later.
    setup window. Setup sends it to sudo through a pipe for each privileged command.
    Setup takes a root snapshot before applying the choices. Its checkpoint, desktop files and
    notes live in the separate home subvolume and persist across reboots and root rollbacks.
+
+### Apps and widgets
+
+Apps are normal windows, such as system settings and the file browser. Widgets are parts of the
+desktop itself, such as the bar, the task bar, a clock on the wallpaper, the spotlight search
+(`Alt+Space`) and Tess. Widgets are modular and fully customizable, and `tess-shell` manages them.
+
+Tess is the name of the AI agent that configures, customizes and fixes the system. Its widget opens
+with `Super+T` as a spotlight-like input and becomes a chat window after the first prompt.
 
 ### The agent layer
 
