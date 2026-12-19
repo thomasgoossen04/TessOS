@@ -47,10 +47,11 @@ enough. Audience: the owner first, shareable later.
    subvolumes for snapper, installs the base packages and sets up the boot loader.
    The last screen offers to restart and explains what happens on first boot.
 
-2. **Setup session** (first boot of the installed system): a minimal Hyprland session where the
-   owner talks with the AI. It installs and configures what they ask for, picks the theme and
-   layouts, and writes the system's notes. It runs on the installed disk, so everything it does is
-   snapshotted and survives reboots, and it can be resumed.
+2. **Setup session** runs [tess-setup](setup/index.md) at the owner’s first Hyprland login.
+   The owner chooses appearance, wallpaper, layout and a browser. Strata advises on additional
+   apps. The owner selects package names and confirms the transaction in a terminal.
+   Setup takes a root snapshot before applying the choices. Its checkpoint, desktop files and
+   notes live in the separate home subvolume and persist across reboots and root rollbacks.
 
 ### The agent layer
 

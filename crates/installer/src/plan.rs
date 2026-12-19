@@ -45,6 +45,7 @@ const PACKAGES: &[&str] = &[
     "tess-agent",
     "tess-greeter",
     "tess-hello",
+    "tess-setup",
     "ttf-dejavu",
     "vulkan-icd-loader",
 ];

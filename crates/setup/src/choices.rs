@@ -1,0 +1,173 @@
+//! Saved wizard state and the desktop changes reviewed before installation.
+
+use g1::llm::{DeJson, SerJson};
+use g1::uic::ThemePreset;
+use tess_ui::Appearance;
+
+pub(crate) const PAGES: [&str; 6] = [
+    "Appearance",
+    "Wallpaper",
+    "Windows",
+    "Browser",
+    "More apps",
+    "Review",
+];
+pub(crate) const LAYOUTS: [&str; 3] = ["Floating", "Tiled", "Scrolling"];
+pub(crate) const BROWSERS: [(&str, &str, &str); 4] = [
+    ("Decide later", "", ""),
+    ("Firefox", "firefox", "firefox.desktop"),
+    ("Chromium", "chromium", "chromium.desktop"),
+    ("Falkon", "falkon", "org.kde.falkon.desktop"),
+];
+
+#[derive(Default, Debug, Clone, PartialEq, DeJson, SerJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+#[allow(unreachable_pub)]
+pub struct Turn {
+    pub question: String,
+    pub answer: String,
+    pub packages: Vec<String>,
+}
+
+#[derive(Default, Debug, Clone, PartialEq, DeJson, SerJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+#[allow(unreachable_pub)]
+pub struct Choices {
+    pub page: usize,
+    pub theme: String,
+    pub name: String,
+    pub wallpaper: String,
+    pub picture: String,
+    pub layout: usize,
+    pub browser: usize,
+    pub apps: Vec<String>,
+    pub turns: Vec<Turn>,
+}
+
+pub(crate) fn slug(preset: ThemePreset) -> String {
+    preset.name().to_ascii_lowercase().replace(' ', "-")
+}
+
+pub(crate) fn package(name: &str) -> bool {
+    name.len() <= 128
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.+@".contains(&c))
+}
+
+impl Choices {
+    pub(crate) fn new(look: Appearance) -> Self {
+        Self {
+            theme: look.file(),
+            wallpaper: slug(look.preset),
+            layout: 1,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn picture_valid(&self) -> bool {
+        let path = std::path::Path::new(&self.picture);
+        self.picture.is_empty()
+            || (path.is_absolute()
+                && !self.picture.chars().any(char::is_control)
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|ext| {
+                        matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png")
+                    }))
+    }
+
+    pub(crate) fn check(&self) -> Result<(), String> {
+        if !self.picture_valid()
+            || self.page >= PAGES.len()
+            || self.browser >= BROWSERS.len()
+            || self.layout >= LAYOUTS.len()
+            || !ThemePreset::ALL
+                .into_iter()
+                .any(|preset| slug(preset) == self.wallpaper)
+            || self
+                .apps
+                .iter()
+                .chain(self.turns.iter().flat_map(|t| &t.packages))
+                .any(|p| !package(p))
+            || self
+                .name
+                .chars()
+                .any(|c| !(c.is_alphanumeric() || " _-".contains(c)))
+            || self.name.len() > 64
+            || Appearance::parse(&self.theme).file() != self.theme
+        {
+            return Err("Check the theme name, wallpaper, layout and package names.".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn packages(&self) -> Vec<String> {
+        let mut packages = self.apps.clone();
+        let browser = BROWSERS[self.browser].1;
+        if !browser.is_empty() {
+            packages.push(browser.into());
+        }
+        packages.sort();
+        packages.dedup();
+        packages
+    }
+
+    pub(crate) fn title(&self) -> String {
+        if self.name.trim().is_empty() {
+            Appearance::parse(&self.theme).preset.name().into()
+        } else {
+            self.name.trim().into()
+        }
+    }
+
+    pub(crate) fn desktop(&self) -> String {
+        let layout = if self.layout == 2 {
+            "scrolling"
+        } else {
+            "dwindle"
+        };
+        let colors = Appearance::parse(&self.theme).theme().colors();
+        let accent = colors.accent.with_alpha(1.).to_hex();
+        let border = colors.border.with_alpha(1.).to_hex();
+        let mut lua = format!(
+            r#"hl.config({{
+    general = {{
+        layout = "{layout}",
+        resize_on_border = true,
+        col = {{ active_border = "rgba({}ff)", inactive_border = "rgba({}ff)" }},
+    }},
+}})
+"#,
+            &accent[1..],
+            &border[1..]
+        );
+        if self.layout == 0 {
+            lua.push_str("hl.window_rule({ match = { class = \".*\" }, float = true })\n");
+        }
+        lua
+    }
+
+    pub(crate) fn summary(&self) -> String {
+        let packages = self.packages();
+        format!(
+            "Theme: {}\n{}Wallpaper: {}\nWindows: {}\nBrowser: {}\nPackages: {}",
+            self.title(),
+            self.theme,
+            if self.picture.is_empty() {
+                &self.wallpaper
+            } else {
+                &self.picture
+            },
+            LAYOUTS[self.layout],
+            BROWSERS[self.browser].0,
+            if packages.is_empty() {
+                "none".into()
+            } else {
+                packages.join(", ")
+            }
+        )
+    }
+}

@@ -21,7 +21,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 - `src/main.rs`: command line, confirmation and password prompts.
 - `src/wizard/`: the graphical wizard on g1-uic. `mod.rs` holds the choices, page order, what blocks
   Next and the background threads; `packages.rs` reads pacman's lines for the progress bar; `pages.rs` draws; `tests.rs` drives it without a window.
-- `files/`: files copied into the installed system.
+- `files/`: files copied into the installed system. The desktop `hyprland.lua` starts
+  `tess-setup --startup` as the owner and loads the per-user desktop rules.
 
 The live system's session that opens the wizard is `iso/airootfs/etc/tessos/setup-session.lua`,
 started by `iso/airootfs/etc/profile.d/zz-tessos-setup.sh`. Its terminal, for the wizard's menu and

@@ -9,7 +9,7 @@ What it offers and why: `docs/ui/index.md`.
 
 ## Modules
 
-- `src/theme.rs`: `Appearance`, the format of `/etc/tessos/theme.conf`.
+- `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds.
 - `src/secret.rs`: `Secret`, the password input.
 - `src/gpu.rs`: `avoid_broken_vulkan`.
 
@@ -21,5 +21,5 @@ What it offers and why: `docs/ui/index.md`.
 ## Changing it
 
 `cargo test -p tess-ui`; the password input is tested through the installer's wizard
-(`cargo test -p tess-installer`) and the greeter. Both apps are rebuilt when it changes, so bump
-their versions too.
+(`cargo test -p tess-installer`) and the greeter. The installer, greeter and desktop setup link this library.
+Bump their versions when it changes.

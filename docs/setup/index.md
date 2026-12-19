@@ -1,0 +1,46 @@
+# Desktop setup
+
+`tess-setup` opens at the owner’s first Hyprland login. It helps them choose a desktop and
+applications, then records those choices in the system notes.
+
+## Try it
+
+Run `cargo run -p tess-setup -- --simulate` on a development machine. Simulation keeps its state
+in memory, uses local sample replies and finishes without starting a terminal. Try asking about
+photos and music and checking one suggestion. ImageMagick, libwebp and librsvg supply the
+build tools and codecs for the wallpaper previews.
+
+## Choose a desktop
+
+1. **Appearance** starts with the installation theme. Pick a base, light or dark mode and a seed
+   color. Enter a hex seed like `#607ccb` for a custom palette and give it a name to save a copy.
+   The wizard previews the result as you edit.
+2. **Wallpaper** offers the [18 backgrounds](../wallpapers.md). Selecting a preset updates its
+   matching wallpaper. Choose independently here or enter the absolute path to your own PNG or
+   JPEG. Personal pictures are referenced by path. Keep the file in place. If it disappears,
+   the gallery selection supplies the background at login.
+3. **Windows** offers overlapping floating windows, automatic tiling and horizontal scrolling.
+   Use Super and the arrow keys to move focus. Super with a left or right drag moves or resizes.
+4. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
+   Decide later leaves browser settings alone.
+5. **More apps** sends questions and up to eight previous exchanges to the configured
+   [Strata server](../agent/index.md#connection-settings). Avoid sharing secrets. Select the
+   suggestions you want. Adding Arch package names directly also works without a server.
+6. **Review** shows the desktop and deduplicated package list. Confirm in Ghostty to take a
+   Snapper root snapshot, install packages with pacman and apply the desktop. Read pacman's
+   transaction summary before accepting. A failure can leave earlier steps applied. Retry from
+   the review screen. The root snapshot excludes your home folder.
+
+## Resume or revisit
+
+The wizard saves choices and conversation history to `~/.local/state/tessos/setup.json`.
+Closing before completion resumes setup at the next login. After completion the startup hook
+uses `completed.json` to restore the background with swaybg. Run `tess-setup` to revisit your
+choices. Unchecking a package leaves installed software in place.
+
+The owner’s theme and Hyprland settings live in `~/.config/tessos/theme.conf` and
+`~/.config/tessos/desktop.lua`. Named copies go under `~/.config/tessos/themes/`.
+The theme supplies the TessOS interface colors and window borders. Layout rules apply to
+new windows. The [system notes](../architecture.md#the-systems-notes) live in
+`~/.local/share/tessos/system/`. Setup maintains `customization/setup.md` and
+`software/setup.md` and keeps chat history out of the notes.

@@ -6,4 +6,4 @@ mod theme;
 
 pub use gpu::avoid_broken_vulkan;
 pub use secret::Secret;
-pub use theme::{Appearance, THEME_FILE};
+pub use theme::{Appearance, THEME_FILE, custom_seed};

@@ -1,0 +1,28 @@
+---
+name: tess-setup
+description: First-login desktop choices, application advice and installation. Use when using or changing anything in crates/setup.
+---
+
+# tess-setup
+
+See [desktop setup](../../../docs/setup/index.md) for the pages, installed files, resume
+behavior and simulation. The installer’s `files/hyprland.lua` starts the app as the owner.
+
+- `src/main.rs` chooses simulation, startup, the terminal helper or the interactive window.
+- `src/choices.rs` validates the checkpoint and generates the layout and transaction summary.
+- `src/view.rs` draws the pages, saves edits and polls the chat and terminal jobs.
+- `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
+- `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
+- `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
+  the Arch package and theme presets.
+
+Simulation has no Home and uses sample answers. Keep network and system work off the UI
+thread. Validate persisted values before indexing lists or building commands. Give pacman
+individual package names after `--` and keep sudo and passwords inside the terminal.
+The terminal helper reads the saved choices, displays them and requires confirmation.
+Write completion only after a successful transaction. Preserve previous setup files when
+changing the checkpoint schema and keep the layout and browser index order stable.
+
+Run `cargo test -p tess-setup` and `cargo run -p tess-setup -- --simulate` on the host. Build
+with `cargo xtask iso`. Test real application and resume in the installed VM. For an app
+update install the matching `out/repo/tess-setup-*.pkg.tar.zst` with pacman there.

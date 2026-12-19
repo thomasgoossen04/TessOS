@@ -1,0 +1,30 @@
+pkgname=tess-setup
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/setup/Cargo.toml")
+pkgrel=1
+pkgdesc="Personalize TessOS and choose applications at first login"
+arch=('x86_64')
+license=('MIT' 'CC0-1.0')
+depends=('gcc-libs' 'ghostty' 'glibc' 'hyprland' 'libglvnd' 'libxkbcommon' 'pacman' 'snapper'
+    'sudo' 'swaybg' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
+makedepends=('imagemagick' 'librsvg' 'libwebp')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-setup \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-setup" -t "$pkgdir/usr/bin"
+    local dir="$pkgdir/usr/share/tessos/wallpapers" file name
+    install -d "$dir"
+    for file in "$_root"/assets/wallpapers/*.{svg,webp}; do
+        name=${file##*/}
+        if [[ $file == *.svg ]]; then
+            rsvg-convert -w 3840 "$file" -o "$dir/${name%.*}.png"
+        else
+            magick "$file" -auto-orient -resize '3840x2160>' -quality 92 "$dir/${name%.*}.jpg"
+        fi
+    done
+}

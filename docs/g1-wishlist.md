@@ -27,11 +27,6 @@ dots over a plain input whose text has no colour.
 The TessOS desktop pieces (bar, launcher, notifications, the AI panel) are layer-shell surfaces:
 layers, anchors, exclusive zones, keyboard interactivity.
 
-### `g1-uic` theme export
-TessOS themes the whole desktop from g1-uic's themes. It needs the resolved palette of a theme, mode
-and seed color as data (the same OKLCH adjustment the gallery does), so it can write config for
-Hyprland, GTK, Qt and the terminal.
-
 ### `g1-fs`
 Watching files (inotify), atomic writes, directory walking, file locks.
 

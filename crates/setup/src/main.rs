@@ -1,0 +1,66 @@
+//! First-login setup for the owner's TessOS desktop.
+
+mod chat;
+mod choices;
+mod system;
+mod view;
+
+use choices::Choices;
+use g1::cli::Args;
+use g1::ui::{AppOptions, WindowOptions};
+use std::os::unix::fs::MetadataExt;
+use system::Home;
+use tess_ui::Appearance;
+
+/// Personalize the desktop and choose apps.
+#[derive(Args)]
+struct Cli {
+    /// Preview setup with sample conversations and no persistent changes.
+    simulate: bool,
+    /// Resume unfinished setup at login or restore the wallpaper.
+    startup: bool,
+    /// Review and apply saved choices in the confirmation terminal.
+    apply: bool,
+}
+
+fn main() -> Result<(), String> {
+    let cli = Cli::parse();
+    let (home, choices) = if cli.simulate {
+        (None, Choices::new(Appearance::default()))
+    } else {
+        if !std::path::Path::new(tess_ui::THEME_FILE).is_file() {
+            return Err("Use --simulate outside an installed TessOS system.".into());
+        }
+        if std::fs::metadata("/proc/self")
+            .map_err(|e| e.to_string())?
+            .uid()
+            == 0
+        {
+            return Err("Start setup as the desktop owner.".into());
+        }
+        let home = Home(std::env::var_os("HOME").ok_or("HOME is unset")?.into());
+        if cli.apply {
+            return home.terminal();
+        }
+        if cli.startup
+            && let Some(done) = home.load("completed.json")?
+        {
+            return home.wallpaper(&done);
+        }
+        let choices = home
+            .load("setup.json")?
+            .unwrap_or_else(|| Choices::new(Appearance::load()));
+        (Some(home), choices)
+    };
+    tess_ui::avoid_broken_vulkan()?;
+    let mut wizard = view::Wizard::new(home, choices);
+    let options = AppOptions {
+        window: WindowOptions {
+            title: "Make TessOS yours".into(),
+            size: (1120, 780),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    g1::ui::run(&mut wizard, options).map_err(|e| e.to_string())
+}

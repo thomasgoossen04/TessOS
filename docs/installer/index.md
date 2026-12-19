@@ -90,5 +90,8 @@ snapshot entries beside it (`grub-btrfs.cfg`) are kept by grub-btrfs.
 
 ## The session
 
+At login Hyprland starts [desktop setup](../setup/index.md) with `tess-setup --startup`.
+It loads the owner’s layout and window colors from `~/.config/tessos/desktop.lua` when present.
+
 `/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout. `SUPER+Return` opens a terminal (Ghostty, the default; in a virtual machine
 with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.

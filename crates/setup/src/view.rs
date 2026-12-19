@@ -1,0 +1,809 @@
+//! A themed six-step walkthrough. Without a Home, all choices and replies stay in memory.
+
+use crate::{
+    chat,
+    choices::{BROWSERS, Choices, LAYOUTS, PAGES, Turn, package, slug},
+    system::Home,
+};
+use g1::ui::{
+    Align, Cx, Element, ElementId, Image, Justify, TextField, View, Visual, column, div, image,
+    label, row, scroll_y, spacer,
+};
+use g1::uic::{
+    Mode, Seed, ThemePreset, Tone, apply_theme, badge, btn_outline, btn_primary, callout, card,
+    card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate, sidebar_item,
+    text_field, theme_backdrop,
+};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
+use tess_ui::{Appearance, custom_seed};
+
+const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
+
+enum Event {
+    Reply(Turn),
+    Applied,
+}
+
+pub(crate) struct Wizard {
+    home: Option<Home>,
+    choices: Choices,
+    look: Appearance,
+    name: TextField,
+    picture: TextField,
+    accent: TextField,
+    message: TextField,
+    manual: TextField,
+    images: Vec<Image>,
+    job: Option<Receiver<Result<Event, String>>>,
+    error: String,
+    done: bool,
+}
+
+impl Wizard {
+    pub(crate) fn new(home: Option<Home>, choices: Choices) -> Self {
+        let look = Appearance::parse(&choices.theme);
+        let accent = match look.seed {
+            Seed::Custom(color) => color.to_hex(),
+            _ => String::new(),
+        };
+        Self {
+            home,
+            look,
+            picture: TextField::new(&choices.picture)
+                .with_placeholder("/home/alex/Pictures/mountains.jpg"),
+            name: TextField::new(&choices.name).with_placeholder("My theme"),
+            accent: TextField::new(accent).with_placeholder("#6c65ed"),
+            choices,
+            message: TextField::default().with_placeholder("I edit photos and make music…"),
+            manual: TextField::default().with_placeholder("Arch package name"),
+            images: ThemePreset::ALL
+                .into_iter()
+                .map(|preset| {
+                    let key = slug(preset);
+                    let (_, bytes) = PREVIEWS
+                        .iter()
+                        .find(|(name, _)| *name == key)
+                        .expect("preset wallpaper");
+                    Image::from_rgba(320, 180, bytes.to_vec())
+                })
+                .collect(),
+            job: None,
+            error: String::new(),
+            done: false,
+        }
+    }
+
+    fn problem(&self) -> Option<&'static str> {
+        if !self.accent.text.is_empty() && custom_seed(&self.accent.text).is_none() {
+            return Some("Use a six-digit accent such as #6c65ed.");
+        }
+        if !self.choices.picture_valid() {
+            return Some("Enter an absolute PNG or JPEG path, or select a wallpaper.");
+        }
+        if self.choices.check().is_err() {
+            return Some("Use letters, numbers, spaces, - or _ in a short theme name.");
+        }
+        None
+    }
+
+    fn save(&mut self) -> bool {
+        if let Some(home) = &self.home
+            && let Err(error) = home.save(&self.choices)
+        {
+            self.error = error;
+            return false;
+        }
+        true
+    }
+
+    fn go(&mut self, page: usize) {
+        if self.problem().is_some() || self.job.is_some() {
+            return;
+        }
+        self.error.clear();
+        let previous = self.choices.page;
+        self.choices.page = page;
+        if !self.save() {
+            self.choices.page = previous;
+        }
+    }
+
+    fn work(&mut self, task: impl FnOnce() -> Result<Event, String> + Send + 'static) {
+        let (send, receive) = mpsc::channel();
+        self.error.clear();
+        self.job = Some(receive);
+        std::thread::spawn(move || drop(send.send(task())));
+    }
+
+    fn send(&mut self) {
+        let question = self.message.text.trim().to_owned();
+        if self.job.is_some() || question.is_empty() {
+            return;
+        }
+        self.error.clear();
+        if self.home.is_some() {
+            let history = self.choices.turns.clone();
+            self.work(move || chat::ask(&history, question).map(Event::Reply));
+        } else {
+            self.reply(chat::simulate(question));
+        }
+    }
+
+    fn reply(&mut self, turn: Turn) {
+        self.message.set_text("");
+        self.choices.turns.push(turn);
+    }
+
+    fn finish(&mut self) {
+        if self.problem().is_some() || self.job.is_some() {
+            return;
+        }
+        if let Some(home) = self.home.clone() {
+            let choices = self.choices.clone();
+            self.work(move || {
+                home.open_terminal(&choices)?;
+                home.wallpaper(&choices)?;
+                Ok(Event::Applied)
+            });
+        } else {
+            self.done = true;
+        }
+    }
+
+    fn poll(&mut self, cx: &mut Cx) {
+        let Some(job) = &self.job else { return };
+        let result = match job.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                cx.request_redraw_after(Duration::from_millis(80));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err("The background task stopped.".into()),
+        };
+        self.job = None;
+        match result {
+            Ok(Event::Reply(turn)) => {
+                self.reply(turn);
+                self.save();
+            }
+            Ok(Event::Applied) => self.done = true,
+            Err(error) => self.error = error,
+        }
+    }
+
+    fn appearance(&mut self) -> Element {
+        let mut modes = row().gap(8.0);
+        for (mode, title) in [(Mode::Light, "Light"), (Mode::Dark, "Dark")] {
+            let button = pick(title, mode == self.look.mode, label(title)).grow(1.0);
+            if button.clicked() {
+                self.look.mode = mode;
+            }
+            modes = modes.child(button);
+        }
+        let mut body = column().gap(10.0).child(modes);
+        for group in ThemePreset::ALL.chunks(6) {
+            let mut line = row().gap(8.0);
+            for &preset in group {
+                let colors = Appearance {
+                    preset,
+                    ..self.look
+                }
+                .theme()
+                .colors();
+                let mut bars = row().gap(3.0);
+                for color in [colors.accent, colors.secondary, colors.muted] {
+                    bars = bars.child(div().height(8.0).grow(1.0).rounded(3.0).background(color));
+                }
+                let content = column()
+                    .gap(8.0)
+                    .child(label(preset.name()).text_size(13.0).text_color(colors.text))
+                    .child(bars);
+                let item = pick(preset.name(), self.look.preset == preset, content)
+                    .width(106.0)
+                    .background(colors.canvas);
+                if item.clicked() {
+                    if self.choices.wallpaper == slug(self.look.preset) {
+                        self.choices.wallpaper = slug(preset);
+                    }
+                    self.look.preset = preset;
+                }
+                line = line.child(item);
+            }
+            body = body.child(line);
+        }
+        let mut swatches = row().gap(9.0);
+        for seed in Seed::ALL {
+            let fill = Appearance { seed, ..self.look }.theme().colors().accent;
+            let button = div()
+                .id(ElementId::new(seed.name()))
+                .size(28.0, 28.0)
+                .rounded(14.0)
+                .background(fill)
+                .focusable()
+                .border(
+                    if self.look.seed == seed { 3.0 } else { 0.0 },
+                    current_theme().palette.text,
+                )
+                .focus_visual(Visual::default().with_border(current_theme().palette.text));
+            if button.clicked() {
+                self.look.seed = seed;
+                self.accent.set_text("");
+            }
+            swatches = swatches.child(button);
+        }
+        let custom = row()
+            .gap(18.0)
+            .child(field("Theme name", "Optional", text_field(&mut self.name)).grow(1.0))
+            .child(field("Custom accent", "Hex color", text_field(&mut self.accent)).grow(1.0));
+        if let Some(seed) = custom_seed(&self.accent.text) {
+            self.look.seed = seed;
+        } else if self.accent.text.is_empty() && matches!(self.look.seed, Seed::Custom(_)) {
+            self.look.seed = Seed::Original;
+        }
+        self.choices.name = self.name.text.clone();
+        self.choices.theme = self.look.file();
+        body.child(heading(&format!("Accent · {}", self.look.seed.name()), 3))
+            .child(swatches)
+            .child(custom)
+    }
+
+    fn wallpaper(&mut self) -> Element {
+        let custom = text_field(&mut self.picture);
+        self.choices.picture = self.picture.text.clone();
+        let mut body = column().gap(10.0).child(field(
+            "Your own picture",
+            "Optional PNG or JPEG path",
+            custom,
+        ));
+        for (i, group) in ThemePreset::ALL.chunks(3).enumerate() {
+            let mut line = row().gap(10.0);
+            for (j, &preset) in group.iter().enumerate() {
+                let key = slug(preset);
+                let inner = column()
+                    .gap(6.0)
+                    .child(
+                        image(&self.images[i * 3 + j])
+                            .size(192.0, 108.0)
+                            .rounded(6.0),
+                    )
+                    .child(label(preset.name()));
+                let item = pick(
+                    &format!("wall-{key}"),
+                    self.choices.picture.is_empty() && self.choices.wallpaper == key,
+                    inner,
+                )
+                .width(218.0);
+                if item.clicked() {
+                    self.picture.set_text("");
+                    self.choices.picture.clear();
+                    self.choices.wallpaper = key;
+                }
+                line = line.child(item);
+            }
+            body = body.child(line);
+        }
+        body
+    }
+
+    fn windows(&mut self) -> Element {
+        let mut line = row().gap(10.0);
+        for (i, name) in LAYOUTS.iter().enumerate() {
+            let diagram = layout_preview(i);
+            let detail = [
+                "Move and resize overlapping windows freely.",
+                "New windows divide the space automatically.",
+                "Move across a horizontal strip of windows.",
+            ][i];
+            let item = pick(
+                name,
+                self.choices.layout == i,
+                column()
+                    .gap(10.0)
+                    .child(diagram)
+                    .child(heading(name, 3))
+                    .child(muted(detail)),
+            )
+            .width(218.0);
+            if item.clicked() {
+                self.choices.layout = i;
+            }
+            line = line.child(item);
+        }
+        column().gap(20.0).child(line).child(callout("Desktop shortcuts", "Super + Enter opens a terminal. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
+    }
+
+    fn browser(&mut self) -> Element {
+        let mut list = column().gap(10.0);
+        for (i, (name, _, _)) in BROWSERS.iter().enumerate() {
+            let detail = [
+                "Leave browser settings alone.",
+                "Mozilla’s browser with tracking protection.",
+                "Open-source browser based on the Chromium engine.",
+                "A Qt browser from KDE.",
+            ][i];
+            let item = pick(
+                name,
+                self.choices.browser == i,
+                column()
+                    .gap(4.0)
+                    .child(heading(name, 3))
+                    .child(muted(detail)),
+            );
+            if item.clicked() {
+                self.choices.browser = i;
+            }
+            list = list.child(item);
+        }
+        list
+    }
+
+    fn apps(&mut self) -> Element {
+        let input = text_field(&mut self.message).grow(1.0);
+        let send =
+            btn_primary("Ask").disabled(self.job.is_some() || self.message.text.trim().is_empty());
+        if input.submitted() || send.clicked() {
+            self.send();
+        }
+        let manual = text_field(&mut self.manual).grow(1.0);
+        let add = btn_outline("Add package");
+        if add.clicked() || manual.submitted() {
+            let name = self.manual.text.trim();
+            if package(name) {
+                if !self.choices.apps.iter().any(|p| p == name) {
+                    self.choices.apps.push(name.into());
+                }
+                self.manual.set_text("");
+                self.error.clear();
+            } else {
+                self.error = "Enter one package name, for example vlc.".into();
+            }
+        }
+        let mut body = column()
+            .gap(12.0)
+            .child(row().gap(10.0).child(input).child(send))
+            .child(row().gap(10.0).child(manual).child(add));
+        let mut options = self.choices.apps.clone();
+        for turn in self.choices.turns.iter().rev() {
+            for name in &turn.packages {
+                if !options.contains(name) {
+                    options.push(name.clone());
+                }
+            }
+        }
+        let mut items = column().gap(6.0);
+        for group in options.chunks(3) {
+            let mut line = row().gap(8.0);
+            for name in group {
+                let mut selected = self.choices.apps.contains(name);
+                let item = checkbox(name, &mut selected).width(215.0);
+                if selected && !self.choices.apps.contains(name) {
+                    self.choices.apps.push(name.clone());
+                }
+                if !selected {
+                    self.choices.apps.retain(|p| p != name);
+                }
+                line = line.child(item);
+            }
+            items = items.child(line);
+        }
+        body = body.child(items);
+        for turn in self.choices.turns.iter().rev() {
+            body = body
+                .child(label(&turn.question).medium())
+                .child(muted(&turn.answer));
+        }
+        body
+    }
+
+    fn review(&self) -> Element {
+        let selected = ThemePreset::ALL
+            .iter()
+            .position(|&p| slug(p) == self.choices.wallpaper)
+            .expect("wallpaper");
+        let packages = self.choices.packages();
+        let details = column()
+            .grow(1.0)
+            .gap(10.0)
+            .child(kv_text("Theme", &self.choices.title()))
+            .child(kv_text("Base", self.look.preset.name()))
+            .child(kv_text(
+                "Mode",
+                if self.look.mode == Mode::Dark {
+                    "Dark"
+                } else {
+                    "Light"
+                },
+            ))
+            .child(kv_text(
+                "Accent",
+                &self.look.theme().colors().accent.to_hex(),
+            ))
+            .child(kv_text("Windows", LAYOUTS[self.choices.layout]))
+            .child(kv_text("Browser", BROWSERS[self.choices.browser].0));
+        let preview = if self.choices.picture.is_empty() {
+            column()
+                .gap(6.0)
+                .child(
+                    image(&self.images[selected])
+                        .size(272.0, 153.0)
+                        .rounded(10.0),
+                )
+                .child(muted(ThemePreset::ALL[selected].name()))
+        } else {
+            column()
+                .width(272.)
+                .gap(8.)
+                .child(heading("Your picture", 3))
+                .child(muted(&self.choices.picture))
+        };
+        let explain = if self.home.is_none() {
+            "Simulation ends here. No files or packages will change."
+        } else {
+            "Confirm in the terminal to take a root snapshot, install packages and save your desktop and system notes. The snapshot excludes your home folder."
+        };
+        column()
+            .gap(14.0)
+            .child(row().gap(18.0).child(preview).child(details))
+            .child(heading("Packages to install", 3))
+            .child(label(if packages.is_empty() {
+                "None".into()
+            } else {
+                packages.join(", ")
+            }))
+            .child(callout("What happens next", explain, Tone::Accent))
+    }
+}
+
+fn pick(key: &str, active: bool, content: Element) -> Element {
+    let theme = current_theme();
+    let p = theme.palette;
+    column()
+        .id(ElementId::new(key))
+        .padding(10.0)
+        .rounded(theme.style.radius.min(12.0))
+        .background(if active {
+            p.accent.with_alpha(0.13)
+        } else {
+            theme.surface_fill()
+        })
+        .border(
+            if active { 2.0 } else { 1.0 },
+            if active { p.accent } else { p.line },
+        )
+        .focusable()
+        .focus_visual(Visual::default().with_border(p.text))
+        .hover(Visual::default().with_border(p.accent))
+        .child(content)
+}
+
+fn layout_preview(index: usize) -> Element {
+    let p = current_theme().palette;
+    let windows = [
+        [
+            (14., 16., 100., 71.),
+            (78., 48., 104., 64.),
+            (45., 29., 100., 72.),
+        ],
+        [
+            (8., 8., 88., 110.),
+            (101., 8., 83., 52.),
+            (101., 65., 83., 53.),
+        ],
+        [
+            (-47., 8., 76., 110.),
+            (35., 8., 112., 110.),
+            (153., 8., 76., 110.),
+        ],
+    ];
+    let mut preview = div()
+        .size(192., 126.)
+        .background(p.canvas)
+        .rounded(6.)
+        .clip();
+    for (i, (x, y, w, h)) in windows[index].into_iter().enumerate() {
+        let fill = if i == 1 { p.accent } else { p.muted };
+        preview = preview.child(
+            column()
+                .absolute(x, y)
+                .size(w, h)
+                .rounded(5.)
+                .border(1., fill)
+                .background(p.surface)
+                .child(div().height(10.).background(fill)),
+        );
+    }
+    preview
+}
+
+impl Wizard {
+    fn draw(&mut self, cx: &mut Cx) -> Element {
+        let theme = current_theme();
+        let page = self.choices.page;
+        let busy = self.job.is_some();
+        let simulation = self.home.is_none();
+        let mut rail = column().width(184.).shrink(0.).gap(10.).padding(8.);
+        for (i, title) in PAGES.iter().enumerate() {
+            let item = sidebar_item(title, title, i == page, &(i + 1).to_string())
+                .disabled(busy || self.done);
+            if item.clicked() {
+                self.go(i);
+            }
+            rail = rail.child(item);
+        }
+        rail = rail.child(spacer()).child(badge(
+            if simulation {
+                "Simulation"
+            } else {
+                "First login"
+            },
+            Tone::Accent,
+        ));
+        let titles = [
+            "Make TessOS yours",
+            "Choose a background",
+            "How should windows open?",
+            "Pick your default browser",
+            "What do you use your computer for?",
+            "Review your desktop",
+        ];
+        let detail = [
+            "Start with a preset. Give it a name and a custom accent to save your own version.",
+            "Choose a wallpaper independently of your theme.",
+            "Try a familiar floating desktop or let Hyprland arrange windows for you.",
+            "Your selection opens web links and HTML files.",
+            if simulation {
+                "Try the sample assistant or add a package by name. Check suggestions to include them."
+            } else {
+                "Strata sees this conversation. Check the apps you want or add a package by name."
+            },
+            "Go back to change any choice before finishing.",
+        ];
+        let (title, subtitle, content) = if self.done {
+            (
+                if simulation {
+                    "Preview complete"
+                } else {
+                    "Your desktop is ready"
+                },
+                if simulation {
+                    "No system changes were made."
+                } else {
+                    "Open a terminal with Super + Enter. Run tess-setup to revisit these choices."
+                },
+                if self.choices.picture.is_empty() {
+                    let index = ThemePreset::ALL
+                        .iter()
+                        .position(|&p| slug(p) == self.choices.wallpaper)
+                        .expect("wallpaper");
+                    image(&self.images[index]).size(480., 270.).rounded(12.)
+                } else {
+                    muted(&self.choices.picture)
+                },
+            )
+        } else {
+            let body = match page {
+                0 => self.appearance(),
+                1 => self.wallpaper(),
+                2 => self.windows(),
+                3 => self.browser(),
+                4 => self.apps(),
+                _ => self.review(),
+            };
+            (titles[page], detail[page], body)
+        };
+        let body = column()
+            .width(682.)
+            .gap(14.)
+            .padding(2.)
+            .child(heading(title, 1))
+            .child(muted(subtitle))
+            .child(content);
+        let mut footer = row().id("footer").gap(12.).align_center().shrink(0.);
+        if self.done {
+            let close = btn_primary("Close");
+            if close.clicked() {
+                cx.close();
+            }
+            footer = footer.child(spacer()).child(close);
+        } else {
+            if page > 0 {
+                let back = btn_outline("Back").disabled(busy);
+                if back.clicked() {
+                    self.go(page - 1);
+                }
+                footer = footer.child(back);
+            }
+            let last = page + 1 == PAGES.len();
+            footer = footer.child(spacer());
+            if let Some(problem) = self.problem() {
+                footer = footer.child(muted(problem));
+            } else if busy {
+                footer = footer.child(muted(if last {
+                    "Confirm in the terminal…"
+                } else {
+                    "Waiting for Strata…"
+                }));
+            }
+            let next = btn_primary(if !last {
+                "Continue"
+            } else if simulation {
+                "Finish preview"
+            } else {
+                "Apply in terminal"
+            })
+            .disabled(busy || self.problem().is_some());
+            if next.clicked() {
+                if last {
+                    self.finish();
+                } else {
+                    self.go(page + 1);
+                }
+            }
+            footer = footer.child(next);
+        }
+        let line = || div().height(1.).shrink(0.).background(theme.palette.line);
+        let mut panel = card()
+            .id("panel")
+            .full_width()
+            .max_width(1000.)
+            .height(692.)
+            .gap(14.)
+            .child(card_header("TessOS • Desktop setup", "").shrink(0.))
+            .child(line())
+            .child(
+                row()
+                    .grow(1.)
+                    .gap(26.)
+                    .child(rail)
+                    .child(div().width(1.).background(theme.palette.line))
+                    .child(
+                        scroll_y(ElementId::new(PAGES[page]).child(700))
+                            .grow(1.)
+                            .child(body),
+                    ),
+            );
+        if !self.error.is_empty() {
+            panel = panel.child(callout("Setup", &self.error, Tone::Danger));
+        }
+        let panel = panel.child(line()).child(footer);
+        let mut root = column().full_size().background(theme.palette.canvas);
+        if let Some(backdrop) = theme_backdrop(&theme) {
+            root = root.child(backdrop);
+        }
+        root.child(
+            column()
+                .full_size()
+                .padding(16.)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .child(panel),
+        )
+    }
+}
+
+impl View for Wizard {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        let viewport = cx.viewport();
+        let fit = (viewport.width / 1032.).min(viewport.height / 724.) * cx.zoom();
+        if (cx.zoom() - fit.clamp(0.5, 1.)).abs() > 0.001 {
+            cx.set_zoom(fit.min(1.));
+        }
+        self.poll(cx);
+        let theme = self.look.theme();
+        if cx.theme() != theme.to_ui_theme() {
+            apply_theme(cx, theme);
+        }
+        let before = self.choices.clone();
+        let done = self.done;
+        let busy = self.job.is_some();
+        let root = ornate(|| self.draw(cx));
+        if self.choices != before || self.done != done || busy != self.job.is_some() {
+            if self.choices.page == before.page
+                && self.choices != before
+                && self.problem().is_none()
+                && self.job.is_none()
+            {
+                self.save();
+            }
+            cx.request_redraw();
+        }
+        root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use g1::ui::{InputEvent, MouseButton, Point, Size, Theme, Ui};
+
+    fn frame(ui: &mut Ui, wizard: &mut Wizard) {
+        ui.frame(wizard, Size::new(1120., 780.), 1., 1. / 60.);
+    }
+
+    fn click(ui: &mut Ui, wizard: &mut Wizard, key: &str) {
+        for _ in 0..3 {
+            frame(ui, wizard);
+        }
+        let r = ui
+            .rect_of(ElementId::new(key))
+            .or_else(|| ui.rect_of(ElementId::new(key).child(1)))
+            .unwrap_or_else(|| panic!("missing {key} on page {}", wizard.choices.page));
+        assert!(
+            r.x >= 0. && r.x + r.width <= 1120. && r.y + r.height <= 780.,
+            "{key} {r:?}"
+        );
+        let at = Point::new(r.x + r.width / 2., r.y + r.height / 2.);
+        ui.push_event(InputEvent::MouseMoved(at));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        frame(ui, wizard);
+        frame(ui, wizard);
+    }
+
+    #[test]
+    fn simulated_walkthrough_with_independent_choices() {
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut wizard, "Dusk");
+        assert_eq!(wizard.look.preset, ThemePreset::Dusk);
+        wizard.name.set_text("Evening");
+        wizard.accent.set_text("#abcd");
+        frame(&mut ui, &mut wizard);
+        wizard.go(1);
+        assert_eq!(wizard.choices.page, 0);
+        wizard.accent.set_text("#456789");
+        frame(&mut ui, &mut wizard);
+        click(&mut ui, &mut wizard, "Wallpaper");
+        assert_eq!(wizard.choices.page, 1);
+        wizard.picture.set_text("/home/alex/Pictures/demo.png");
+        frame(&mut ui, &mut wizard);
+        assert!(wizard.problem().is_none());
+        click(&mut ui, &mut wizard, "wall-office");
+        assert!(wizard.choices.picture.is_empty());
+        assert_eq!(wizard.choices.wallpaper, "office");
+        click(&mut ui, &mut wizard, "Windows");
+        click(&mut ui, &mut wizard, "Scrolling");
+        assert!(wizard.choices.desktop().contains("scrolling"));
+        click(&mut ui, &mut wizard, "Browser");
+        click(&mut ui, &mut wizard, "Firefox");
+        click(&mut ui, &mut wizard, "More apps");
+        wizard.message.set_text("I edit photos and documents");
+        wizard.send();
+        assert_eq!(
+            wizard.choices.turns[0].packages,
+            ["krita", "libreoffice-fresh"]
+        );
+        assert_eq!(wizard.choices.packages(), ["firefox"]);
+        click(&mut ui, &mut wizard, "krita");
+        assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
+        click(&mut ui, &mut wizard, "Review");
+        assert_eq!(wizard.choices.title(), "Evening");
+        assert!(wizard.choices.theme.contains("#456789"));
+        click(&mut ui, &mut wizard, "Finish preview");
+        frame(&mut ui, &mut wizard);
+        assert!(wizard.done && wizard.home.is_none() && wizard.job.is_none());
+    }
+
+    #[test]
+    fn all_themes_and_pages_fit_a_vm_display() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+        assert_eq!(wizard.images.len(), 18);
+        for preset in ThemePreset::ALL {
+            wizard.look.preset = preset;
+            for page in 0..PAGES.len() {
+                wizard.go(page);
+                for _ in 0..3 {
+                    ui.frame(&mut wizard, Size::new(800., 600.), 1., 1. / 60.);
+                }
+                let panel = ui.rect_of("panel").expect("panel");
+                let footer = ui.rect_of("footer").expect("footer");
+                assert!(
+                    footer.y + footer.height <= panel.y + panel.height,
+                    "{preset:?} {page} {footer:?} {panel:?}"
+                );
+            }
+        }
+    }
+}

@@ -20,19 +20,15 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
 - **Done when:** after installing with the [Strata settings](docs/installer/index.md#the-wizard),
   `tess-agent 'Hello'` answers without connection flags.
 
-### Setup session v0
-- First boot starts the AI session in Hyprland; it writes the system's notes folder and can be
-  resumed after a reboot.
-- **Done when:** in the VM, a session installs and configures something the human asks for, and
-  the notes describe it.
+### Verify desktop setup in the VM
+- **Done when:** on a fresh install, `tess-setup` resumes after reboot, applies a named theme,
+  wallpaper and layout, installs the chosen browser and an app suggested by Strata, records both
+  in the notes and restores the desktop at the next login.
 
 ### Theme engine
-- Apply one of the 18 g1-uic themes (mode and seed color) to Hyprland, GTK, Qt, the terminal and
-  the TessOS apps.
-- The installer records the owner's choice in `/etc/tessos/theme.conf`.
-- Package the [wallpapers](docs/wallpapers.md) and switch the desktop background with the preset.
-- **Needs:** g1 wishlist `g1-uic` theme export.
-- **Done when:** switching theme in the VM changes all of them; the human checks it visually.
+- Extend the [desktop theme](docs/setup/index.md) to GTK, Qt and the terminal. Refresh running
+  applications when the owner switches a preset.
+- **Done when:** switching a preset in the VM changes all of them. The human checks it visually.
 
 ## Blocked
 

@@ -8,3 +8,19 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd(
 ))
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit())
+
+-- The owner’s layout and the first-login setup session.
+for _, direction in ipairs({ "left", "right", "up", "down" }) do
+    hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))
+end
+hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
+hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
+hl.on("hyprland.start", function()
+    hl.exec_cmd("tess-setup --startup")
+end)
+local desktop = os.getenv("HOME") .. "/.config/tessos/desktop.lua"
+local file = io.open(desktop, "r")
+if file then
+    file:close()
+    dofile(desktop)
+end
