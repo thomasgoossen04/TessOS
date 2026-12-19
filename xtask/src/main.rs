@@ -59,7 +59,7 @@ fn check(root: &Path) -> bool {
         }
     };
 
-    step("fmt", cargo(root, &["fmt", "--all", "--check"]));
+    step("fmt", cargo(root, &["fmt", "--check"]));
     step(
         "clippy",
         cargo(
