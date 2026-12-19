@@ -14,7 +14,6 @@ lights of Glass, the filled bar with a close button, the shapes of Bauhaus.
   renders each theme's buttons and ornaments to images for it.
 - The owner can turn them off or pick a different style from the desktop theme's.
 - The plugin is built against one Hyprland version, so updates of the two ship together.
-- **Needs:** g1 drawing a view to an image.
 - **Done when:** in the floating layout, windows are moved, maximized and closed with the mouse
   alone, the bars follow a theme switch, and the other layouts have none.
 
