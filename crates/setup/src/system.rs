@@ -1,11 +1,11 @@
-//! Per-owner checkpoints, the reviewed terminal transaction and first-login startup.
+//! Per-owner checkpoints, the reviewed desktop transaction and first-login startup.
 
 use crate::choices::{BROWSERS, Choices};
 use g1::llm::{DeJson, SerJson};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
     g1::fs::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
@@ -21,6 +21,56 @@ fn run(command: &mut Command) -> Result<(), String> {
             command.get_program().to_string_lossy()
         ))
     }
+}
+
+const PROMPT: &str = "tess-setup-password";
+
+/// Answer sudo's prompt once. Close the pipe before the program runs or sudo retries.
+fn authenticate(mut input: impl BufRead, output: impl Write, password: &str) -> io::Result<bool> {
+    let mut pipe = Some(output);
+    let mut line = Vec::new();
+    let mut retry = false;
+    while input.read_until(b'\n', &mut line)? != 0 {
+        if line.strip_suffix(b"\n") == Some(PROMPT.as_bytes()) {
+            if let Some(mut writer) = pipe.take() {
+                writer.write_all(password.as_bytes())?;
+                writer.write_all(b"\n")?;
+            } else {
+                retry = true;
+            }
+        }
+        line.clear();
+    }
+    Ok(retry)
+}
+
+fn privileged(args: &[&str], password: &str, failure: &str) -> Result<(), String> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err("Enter your account password.".into());
+    }
+    let mut child = Command::new("/usr/bin/sudo")
+        .args(["-k", "-S", "-p", &format!("\n{PROMPT}\n"), "--"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let retry = authenticate(
+        BufReader::new(child.stderr.take().expect("piped stderr")),
+        child.stdin.take().expect("piped stdin"),
+        password,
+    );
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if retry.map_err(|e| e.to_string())? {
+        return Err("Authentication failed. Check your account password and try again.".into());
+    }
+    if !status.success() {
+        return Err(format!(
+            "{failure} Check your password and sudo permissions."
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -70,86 +120,80 @@ impl Home {
         Ok(())
     }
 
-    pub(crate) fn open_terminal(&self, choices: &Choices) -> Result<(), String> {
+    pub(crate) fn preview(&self, choices: &Choices) -> Result<String, String> {
         choices.check()?;
         if !choices.picture.is_empty() && !Path::new(&choices.picture).is_file() {
             return Err("The wallpaper file is missing. Check its path.".into());
         }
-        self.save(choices)?;
-        write(&self.state("result"), "pending")?;
-        let mut terminal = Command::new("/usr/bin/ghostty");
-        if std::fs::read_dir("/sys/class/drm")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|entry| {
-                std::fs::read_to_string(entry.path().join("device/vendor"))
-                    .is_ok_and(|v| v.trim() == "0x1af4")
-            })
-        {
-            terminal.env("LIBGL_ALWAYS_SOFTWARE", "1");
-        }
-        run(terminal.args([
-            "--gtk-single-instance=false",
-            "-e",
-            "/usr/bin/tess-setup",
-            "--apply",
-        ]))?;
-        match std::fs::read_to_string(self.state("result")).as_deref() {
-            Ok("done") => Ok(()),
-            Ok("pending") | Err(_) => {
-                Err("The terminal closed before setup finished. You can try again.".into())
-            }
-            Ok(error) => Err(error.into()),
-        }
-    }
-
-    pub(crate) fn terminal(&self) -> Result<(), String> {
-        let choices = self
-            .load("setup.json")?
-            .ok_or("Open tess-setup to choose your settings first.")?;
-        let result = self.apply(&choices);
-        write(
-            &self.state("result"),
-            result.as_ref().map_or_else(|e| e.as_str(), |_| "done"),
-        )?;
-        result
-    }
-
-    fn apply(&self, choices: &Choices) -> Result<(), String> {
-        let mut out = io::stdout().lock();
-        writeln!(
-            out,
-            "{}\n\nTake a root snapshot and apply these choices? [y/N]",
-            choices.summary()
-        )
-        .map_err(|e| e.to_string())?;
-        out.flush().map_err(|e| e.to_string())?;
-        let mut answer = String::new();
-        io::stdin()
-            .read_line(&mut answer)
-            .map_err(|e| e.to_string())?;
-        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "yes" | "y") {
-            return Err("Setup cancelled. Your choices are saved.".into());
-        }
-        run(Command::new("/usr/bin/sudo").args([
-            "-k",
-            "--",
-            "/usr/bin/snapper",
-            "-c",
-            "root",
-            "create",
-            "--cleanup-algorithm",
-            "number",
-            "--description",
-            "tess-setup",
-        ]))?;
         let packages = choices.packages();
-        if !packages.is_empty() {
-            run(Command::new("/usr/bin/sudo")
-                .args(["-k", "--", "/usr/bin/pacman", "-S", "--needed", "--"])
-                .args(&packages))?;
+        if packages.is_empty() {
+            return Ok(String::new());
         }
+        let output = Command::new("/usr/bin/pacman")
+            .args([
+                "-S",
+                "--needed",
+                "--print",
+                "--print-format",
+                "%n %v",
+                "--noconfirm",
+                "--",
+            ])
+            .args(packages)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(format!(
+                "Check the selected packages. {}",
+                String::from_utf8_lossy(&output.stderr)
+                    .trim()
+                    .chars()
+                    .take(240)
+                    .collect::<String>()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    pub(crate) fn apply(
+        &self,
+        choices: &Choices,
+        preview: &str,
+        password: String,
+        progress: impl Fn(&'static str),
+    ) -> Result<(), String> {
+        if self.preview(choices)? != preview {
+            return Err("The package list changed. Review it again before applying.".into());
+        }
+        self.save(choices)?;
+        progress("Authenticating and creating a snapshot…");
+        privileged(
+            &[
+                "/usr/bin/snapper",
+                "-c",
+                "root",
+                "create",
+                "--cleanup-algorithm",
+                "number",
+                "--description",
+                "tess-setup",
+            ],
+            &password,
+            "Could not create the root snapshot.",
+        )?;
+        let packages = choices.packages();
+        if !packages.is_empty() && !preview.is_empty() {
+            progress("Installing packages and dependencies…");
+            let mut args = vec!["/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--"];
+            args.extend(packages.iter().map(String::as_str));
+            privileged(
+                &args,
+                &password,
+                "Package installation failed. Check your connection and package choices.",
+            )?;
+        }
+        drop(password);
+        progress("Saving desktop settings and notes…");
         let browser = BROWSERS[choices.browser].2;
         if !browser.is_empty() {
             for mime in [
@@ -206,6 +250,27 @@ impl Home {
 mod tests {
     use super::*;
     use tess_ui::Appearance;
+
+    #[test]
+    fn only_a_sudo_prompt_gets_one_line_of_input() {
+        let prompt = format!("\n{PROMPT}\n");
+        for (stderr, expected, retry) in [
+            ("no password needed\n".to_string(), "", false),
+            (prompt.clone(), "sample\n", false),
+            (
+                format!("{prompt}incorrect password{prompt}"),
+                "sample\n",
+                true,
+            ),
+        ] {
+            let mut sent = Vec::new();
+            assert_eq!(
+                authenticate(stderr.as_bytes(), &mut sent, "sample").expect("pipe"),
+                retry
+            );
+            assert_eq!(sent, expected.as_bytes());
+        }
+    }
 
     #[test]
     fn checkpoint_and_notes_are_separate_from_completion() {

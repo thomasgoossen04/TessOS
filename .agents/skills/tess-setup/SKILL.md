@@ -8,9 +8,9 @@ description: First-login desktop choices, application advice and installation. U
 See [desktop setup](../../../docs/setup/index.md) for the pages, installed files, resume
 behavior and simulation. The installer’s `files/hyprland.lua` starts the app as the owner.
 
-- `src/main.rs` chooses simulation, startup, the terminal helper or the interactive window.
+- `src/main.rs` chooses simulation, startup or the interactive window.
 - `src/choices.rs` validates the checkpoint and generates the layout and transaction summary.
-- `src/view.rs` draws the pages, saves edits and polls the chat and terminal jobs.
+- `src/view.rs` draws the pages, saves edits and polls chat, preview and apply jobs.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
 - `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
@@ -18,8 +18,11 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 
 Simulation has no Home and uses sample answers. Keep network and system work off the UI
 thread. Validate persisted values before indexing lists or building commands. Give pacman
-individual package names after `--` and keep sudo and passwords inside the terminal.
-The terminal helper reads the saved choices, displays them and requires confirmation.
+individual package names after `--`. Preview the transaction with pacman and recheck the
+resolved list before applying it with default answers. The masked `Secret` belongs to the
+view alone. Clear it on cancellation or submission. Pass its value only through sudo’s stdin
+pipe on the first password prompt for each command. Keep it out of arguments, environment,
+saved choices, notes, errors and model input.
 Write completion only after a successful transaction. Preserve previous setup files when
 changing the checkpoint schema and keep the layout and browser index order stable.
 

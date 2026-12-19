@@ -16,12 +16,14 @@ use g1::uic::{
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
-use tess_ui::{Appearance, custom_seed};
+use tess_ui::{Appearance, Secret, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
 
 enum Event {
     Reply(Turn),
+    Preview(String),
+    Progress(&'static str),
     Applied,
 }
 
@@ -36,8 +38,12 @@ pub(crate) struct Wizard {
     manual: TextField,
     images: Vec<Image>,
     job: Option<Receiver<Result<Event, String>>>,
+    status: &'static str,
     error: String,
     done: bool,
+    preview: Option<String>,
+    password: Secret,
+    focus_password: bool,
 }
 
 impl Wizard {
@@ -69,8 +75,12 @@ impl Wizard {
                 })
                 .collect(),
             job: None,
+            status: "",
             error: String::new(),
             done: false,
+            preview: None,
+            password: Secret::new("Account password"),
+            focus_password: false,
         }
     }
 
@@ -98,7 +108,7 @@ impl Wizard {
     }
 
     fn go(&mut self, page: usize) {
-        if self.problem().is_some() || self.job.is_some() {
+        if self.problem().is_some() || self.job.is_some() || self.preview.is_some() {
             return;
         }
         self.error.clear();
@@ -109,11 +119,18 @@ impl Wizard {
         }
     }
 
-    fn work(&mut self, task: impl FnOnce() -> Result<Event, String> + Send + 'static) {
+    fn work(
+        &mut self,
+        status: &'static str,
+        task: impl FnOnce(&mpsc::Sender<Result<Event, String>>) -> Result<Event, String>
+        + Send
+        + 'static,
+    ) {
+        self.status = status;
         let (send, receive) = mpsc::channel();
         self.error.clear();
         self.job = Some(receive);
-        std::thread::spawn(move || drop(send.send(task())));
+        std::thread::spawn(move || drop(send.send(task(&send))));
     }
 
     fn send(&mut self) {
@@ -124,7 +141,9 @@ impl Wizard {
         self.error.clear();
         if self.home.is_some() {
             let history = self.choices.turns.clone();
-            self.work(move || chat::ask(&history, question).map(Event::Reply));
+            self.work("Waiting for Strata…", move |_| {
+                chat::ask(&history, question).map(Event::Reply)
+            });
         } else {
             self.reply(chat::simulate(question));
         }
@@ -135,18 +154,56 @@ impl Wizard {
         self.choices.turns.push(turn);
     }
 
-    fn finish(&mut self) {
+    fn confirm(&mut self, packages: String) {
+        self.preview = Some(packages);
+        self.focus_password = true;
+        self.error.clear();
+    }
+
+    fn prepare(&mut self) {
         if self.problem().is_some() || self.job.is_some() {
             return;
         }
         if let Some(home) = self.home.clone() {
             let choices = self.choices.clone();
-            self.work(move || {
-                home.open_terminal(&choices)?;
+            self.work("Checking packages…", move |_| {
+                home.preview(&choices).map(Event::Preview)
+            });
+        } else {
+            self.confirm(self.choices.packages().join(", "));
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.preview = None;
+        self.password.set("");
+        self.error.clear();
+        self.focus_password = false;
+    }
+
+    fn finish(&mut self) {
+        if self.job.is_some() || self.password.value().is_empty() {
+            return;
+        }
+        let Some(preview) = self.preview.take() else {
+            return;
+        };
+        let password = self.password.value().to_owned();
+        self.password.set("");
+        if let Some(home) = self.home.clone() {
+            let choices = self.choices.clone();
+            self.work("Checking your choices…", move |events| {
+                home.apply(&choices, &preview, password, |stage| {
+                    let _ = events.send(Ok(Event::Progress(stage)));
+                })?;
                 home.wallpaper(&choices)?;
                 Ok(Event::Applied)
             });
+        } else if password == "wrong" {
+            self.confirm(preview);
+            self.error = "Simulated authentication failed. Try another sample password.".into();
         } else {
+            self.error.clear();
             self.done = true;
         }
     }
@@ -161,12 +218,19 @@ impl Wizard {
             }
             Err(TryRecvError::Disconnected) => Err("The background task stopped.".into()),
         };
-        self.job = None;
+        if !matches!(result, Ok(Event::Progress(_))) {
+            self.job = None;
+        }
         match result {
+            Ok(Event::Progress(stage)) => {
+                self.status = stage;
+                cx.request_redraw_after(Duration::from_millis(80));
+            }
             Ok(Event::Reply(turn)) => {
                 self.reply(turn);
                 self.save();
             }
+            Ok(Event::Preview(packages)) => self.confirm(packages),
             Ok(Event::Applied) => self.done = true,
             Err(error) => self.error = error,
         }
@@ -438,9 +502,9 @@ impl Wizard {
                 .child(muted(&self.choices.picture))
         };
         let explain = if self.home.is_none() {
-            "Simulation ends here. No files or packages will change."
+            "Use a made-up password on the next screen. No files or packages will change."
         } else {
-            "Confirm in the terminal to take a root snapshot, install packages and save your desktop and system notes. The snapshot excludes your home folder."
+            "Your account password authorizes a root snapshot, package installation and desktop setup. The snapshot excludes your home folder."
         };
         column()
             .gap(14.0)
@@ -517,7 +581,94 @@ fn layout_preview(index: usize) -> Element {
 }
 
 impl Wizard {
+    fn confirmation(&mut self, cx: &mut Cx) -> Element {
+        let simulation = self.home.is_none();
+        if self.focus_password {
+            cx.focus(self.password.field().id());
+            self.focus_password = false;
+        }
+        let input = self.password.input(false);
+        let submitted = input.submitted();
+        let packages = self.preview.as_deref().unwrap_or_default();
+        let explanation = if simulation {
+            "Use a made-up password. Enter wrong to simulate a failed attempt. No system changes will be made."
+        } else {
+            "Authorize a root snapshot and apply your desktop settings. Pacman will install the listed packages and dependencies using its default answers."
+        };
+        let cancel = btn_outline("Cancel");
+        let apply = btn_primary(if simulation {
+            "Finish preview"
+        } else {
+            "Authenticate and apply"
+        })
+        .disabled(self.password.value().is_empty());
+        let mut panel = card()
+            .id("confirmation")
+            .full_width()
+            .max_width(640.)
+            .height(530.)
+            .gap(14.)
+            .child(
+                card_header(
+                    if simulation {
+                        "Preview authentication"
+                    } else {
+                        "Confirm desktop setup"
+                    },
+                    "",
+                )
+                .shrink(0.),
+            )
+            .child(muted(explanation))
+            .child(heading("Packages to install", 3))
+            .child(
+                scroll_y("transaction")
+                    .grow(1.)
+                    .child(label(if packages.is_empty() {
+                        "No packages need installing."
+                    } else {
+                        packages
+                    })),
+            )
+            .child(field(
+                if simulation {
+                    "Sample password"
+                } else {
+                    "Account password"
+                },
+                "",
+                input,
+            ));
+        if !self.error.is_empty() {
+            panel = panel.child(callout("Setup", &self.error, Tone::Danger));
+        }
+        let accepted = apply.clicked() || submitted;
+        let cancelled = cancel.clicked();
+        panel = panel.child(
+            row()
+                .align_center()
+                .shrink(0.)
+                .child(cancel)
+                .child(spacer())
+                .child(apply),
+        );
+        if cancelled {
+            self.cancel();
+        } else if accepted {
+            self.finish();
+        }
+        column()
+            .full_size()
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .background(current_theme().palette.canvas)
+            .child(panel)
+    }
+
     fn draw(&mut self, cx: &mut Cx) -> Element {
+        if self.preview.is_some() {
+            return self.confirmation(cx);
+        }
         let theme = current_theme();
         let page = self.choices.page;
         let busy = self.job.is_some();
@@ -619,23 +770,17 @@ impl Wizard {
             if let Some(problem) = self.problem() {
                 footer = footer.child(muted(problem));
             } else if busy {
-                footer = footer.child(muted(if last {
-                    "Confirm in the terminal…"
-                } else {
-                    "Waiting for Strata…"
-                }));
+                footer = footer.child(muted(self.status));
             }
             let next = btn_primary(if !last {
                 "Continue"
-            } else if simulation {
-                "Finish preview"
             } else {
-                "Apply in terminal"
+                "Review and apply"
             })
             .disabled(busy || self.problem().is_some());
             if next.clicked() {
                 if last {
-                    self.finish();
+                    self.prepare();
                 } else {
                     self.go(page + 1);
                 }
@@ -696,9 +841,14 @@ impl View for Wizard {
         }
         let before = self.choices.clone();
         let done = self.done;
+        let confirming = self.preview.is_some();
         let busy = self.job.is_some();
         let root = ornate(|| self.draw(cx));
-        if self.choices != before || self.done != done || busy != self.job.is_some() {
+        if self.choices != before
+            || self.done != done
+            || busy != self.job.is_some()
+            || confirming != self.preview.is_some()
+        {
             if self.choices.page == before.page
                 && self.choices != before
                 && self.problem().is_none()
@@ -742,6 +892,34 @@ mod tests {
     }
 
     #[test]
+    fn password_is_masked_and_outside_the_checkpoint() {
+        use g1::llm::SerJson;
+        use g1::ui::DrawCommand;
+        let typed = |text: &str| {
+            let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+            let saved = wizard.choices.serialize_json();
+            wizard.confirm("firefox".into());
+            let mut ui = Ui::new(Theme::dark());
+            for _ in 0..3 {
+                frame(&mut ui, &mut wizard);
+            }
+            ui.push_event(InputEvent::Text(text.into()));
+            frame(&mut ui, &mut wizard);
+            assert_eq!(wizard.password.value(), text);
+            assert_eq!(wizard.choices.serialize_json(), saved);
+            ui.frame(&mut wizard, Size::new(1120., 780.), 1., 1. / 60.)
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    DrawCommand::Glyph { glyph, color, .. } if color.a > 0. => Some(*glyph),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(typed("abcdefgh"), typed("12345678"));
+    }
+
+    #[test]
     fn simulated_walkthrough_with_independent_choices() {
         let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
         let mut ui = Ui::new(Theme::dark());
@@ -780,6 +958,18 @@ mod tests {
         click(&mut ui, &mut wizard, "Review");
         assert_eq!(wizard.choices.title(), "Evening");
         assert!(wizard.choices.theme.contains("#456789"));
+        click(&mut ui, &mut wizard, "Review and apply");
+        assert!(wizard.preview.is_some());
+        wizard.password.set("sample");
+        click(&mut ui, &mut wizard, "Cancel");
+        assert!(wizard.password.value().is_empty() && wizard.preview.is_none());
+        click(&mut ui, &mut wizard, "Review and apply");
+        click(&mut ui, &mut wizard, "Finish preview");
+        assert!(!wizard.done);
+        wizard.password.set("wrong");
+        click(&mut ui, &mut wizard, "Finish preview");
+        assert!(!wizard.error.is_empty() && wizard.password.value().is_empty());
+        wizard.password.set("sample");
         click(&mut ui, &mut wizard, "Finish preview");
         frame(&mut ui, &mut wizard);
         assert!(wizard.done && wizard.home.is_none() && wizard.job.is_none());

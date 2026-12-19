@@ -6,8 +6,9 @@ applications, then records those choices in the system notes.
 ## Try it
 
 Run `cargo run -p tess-setup -- --simulate` on a development machine. Simulation keeps its state
-in memory, uses local sample replies and finishes without starting a terminal. Try asking about
-photos and music and checking one suggestion. ImageMagick, libwebp and librsvg supply the
+in memory and uses local sample replies. Try asking about photos and music and checking one
+suggestion. On the confirmation screen, enter `wrong` to try a failed password, then any other
+nonempty sample password to finish. Use a made-up password. ImageMagick, libwebp and librsvg supply the
 build tools and codecs for the wallpaper previews.
 
 ## Choose a desktop
@@ -26,10 +27,15 @@ build tools and codecs for the wallpaper previews.
 5. **More apps** sends questions and up to eight previous exchanges to the configured
    [Strata server](../agent/index.md#connection-settings). Avoid sharing secrets. Select the
    suggestions you want. Adding Arch package names directly also works without a server.
-6. **Review** shows the desktop and deduplicated package list. Confirm in Ghostty to take a
-   Snapper root snapshot, install packages with pacman and apply the desktop. Read pacman's
-   transaction summary before accepting. A failure can leave earlier steps applied. Retry from
-   the review screen. The root snapshot excludes your home folder.
+6. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
+   packages and versions pacman resolves, including dependencies. Cancel to change your choices.
+   Enter your account password in the masked field and choose **Authenticate and apply**.
+   Setup checks the package list again, takes a Snapper root snapshot and runs pacman using
+   its default answers. The root snapshot excludes your home folder.
+
+Setup passes the password to sudo through a pipe for the snapshot and package commands.
+The field clears on submission or cancellation. The wizard reports progress and errors in the
+window. If a step fails, earlier changes may remain. Return to review to try again.
 
 ## Resume or revisit
 

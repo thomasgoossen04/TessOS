@@ -19,8 +19,6 @@ struct Cli {
     simulate: bool,
     /// Resume unfinished setup at login or restore the wallpaper.
     startup: bool,
-    /// Review and apply saved choices in the confirmation terminal.
-    apply: bool,
 }
 
 fn main() -> Result<(), String> {
@@ -39,9 +37,6 @@ fn main() -> Result<(), String> {
             return Err("Start setup as the desktop owner.".into());
         }
         let home = Home(std::env::var_os("HOME").ok_or("HOME is unset")?.into());
-        if cli.apply {
-            return home.terminal();
-        }
         if cli.startup
             && let Some(done) = home.load("completed.json")?
         {

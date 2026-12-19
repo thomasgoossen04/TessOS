@@ -22,8 +22,9 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
 
 ### Verify desktop setup in the VM
 - **Done when:** on a fresh install, `tess-setup` resumes after reboot, applies a named theme,
-  wallpaper and layout, installs the chosen browser and an app suggested by Strata, records both
-  in the notes and restores the desktop at the next login.
+  wallpaper and layout, and handles cancellation and a wrong password in the setup window.
+  One in-app password entry authorizes a snapshot and the chosen browser and app installation.
+  Check the notes and desktop at the next login.
 
 ### Theme engine
 - Extend the [desktop theme](docs/setup/index.md) to GTK, Qt and the terminal. Refresh running
