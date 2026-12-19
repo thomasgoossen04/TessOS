@@ -11,6 +11,7 @@ dependencies = [
  "g1-core",
  "g1-fs",
  "g1-gpu",
+ "g1-ipc",
  "g1-llm",
  "g1-proc",
  "g1-ui",
@@ -79,6 +80,18 @@ dependencies = [
 
 [[package]]
 name = "g1-http-macros"
+version = "0.1.0"
+
+[[package]]
+name = "g1-ipc"
+version = "0.1.0"
+dependencies = [
+ "g1-core",
+ "g1-ipc-macros",
+]
+
+[[package]]
+name = "g1-ipc-macros"
 version = "0.1.0"
 
 [[package]]
@@ -170,6 +183,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-clock"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-shell",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-greeter"
 version = "0.1.5"
 dependencies = [
@@ -201,6 +223,14 @@ dependencies = [
  "g1",
  "tess-agent",
  "tess-strata",
+ "tess-ui",
+]
+
+[[package]]
+name = "tess-shell"
+version = "0.1.0"
+dependencies = [
+ "g1",
  "tess-ui",
 ]
 

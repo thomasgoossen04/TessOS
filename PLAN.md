@@ -6,13 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### `tess-shell`, the widget host
-The base for every widget: it starts them, restarts one that crashes, places them per monitor from a
-config that reloads on change, and passes on keybinds and theme changes.
-- **Needs:** g1 choosing a layer surface's monitor.
-- **Done when:** a clock on the wallpaper is added, moved and removed by editing the config, on
-  two monitors.
-
 ### Bar and task bar
 Workspaces, open windows, clock, tray, audio, network and battery, as modules the owner can add,
 remove and reorder. It includes the layout mode toggle and the local model on/off button.
@@ -30,6 +23,8 @@ chat window with streamed answers, past conversations and action approvals.
 - The agent loop of `tess-agent` becomes a library shared by the command and the widget, with
   approval shown by whichever interface is in front. The sudo password goes into a masked field.
 - Closing the window keeps the session running and Super+T returns to it.
+- `tess-shell` passes the key to the running widget instead of closing it.
+- **Needs:** g1 waking a view from another thread.
 - **Done when:** in the VM, Tess installs a package and changes a config from the widget, and a
   declined action changes nothing.
 
@@ -40,7 +35,6 @@ Notification popups with a history and do-not-disturb, and popups for volume, br
 
 ### Lock screen, idle and power menu
 Lock on idle and before suspend, screen off, and lock, log out, suspend, restart and shut down.
-- **Needs:** g1 session lock.
 - **Done when:** the VM locks on idle and unlocks only with the password.
 
 ### System settings app

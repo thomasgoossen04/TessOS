@@ -1,0 +1,58 @@
+# The widget host
+
+`tess-shell` runs the widgets of the desktop: it starts them, starts one that ends again, places
+them on the monitors and follows the config. The session starts it at login.
+
+## The config
+
+`~/.config/tessos/shell.conf` has a section for each widget, and is read again whenever it is saved.
+
+```ini
+[clock]
+monitor = all
+anchor = top-right
+margin = 48 48
+```
+
+| Key | Values | Default |
+|-----|--------|---------|
+| `monitor` | `all` for one on each, `any` for one where the compositor chooses, or a name such as `DP-1` | `all` |
+| `anchor` | `center`, `top`, `bottom`, `left`, `right`, `top-left`, `top-right`, `bottom-left`, `bottom-right` | `center` |
+| `margin` | Pixels across and down from the anchored edges | `0 0` |
+| `layer` | `background`, `bottom`, `top`, `overlay`; windows are between `bottom` and `top` | `bottom` |
+| `hidden` | `true` keeps the widget closed until it is toggled | `false` |
+| `widget` | The widget to show, which lets two sections show the same one | the section's name |
+
+Any other key is a setting of the widget. A line that is wrong is left out, and the shell says which
+on its standard error. `hyprctl monitors` lists the monitors' names.
+
+## Keys
+
+`tess-shell toggle <section>` shows a closed widget and closes a shown one. Bind it in Hyprland:
+
+```lua
+hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
+```
+
+## Behaviour
+
+- A change to a section, or to the theme, starts its widgets again.
+- A widget that ends is started again after 1, 2, 4 and 8 seconds. After a fifth end in a row it stays
+  closed until its section changes. A run of a minute starts the count again. A toggled widget that
+  closes itself stays closed.
+- A monitor that is plugged in gets its widgets, and they end with it.
+- Widgets end with the shell.
+
+## Widgets
+
+A widget is a program `tess-<name>` with its own layer-shell surface, so one is forked, rebuilt or
+crashes alone. The shell passes it its place and settings in the environment, and holds its
+standard input open: end of input means the shell is gone. A widget in Rust calls
+`tess_shell::run`, which does both, and reads its settings with `tess_shell::option`.
+
+The [clock](../clock/index.md) is a widget.
+
+## Testing in the VM
+
+`cargo xtask vm --two-monitors` gives the machine a second monitor, which QEMU shows through
+**View → virtio-vga.1**.

@@ -10,6 +10,8 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 |---------|------------|
 | `tess-agent` | [AI sessions and package installs](../agent/index.md) |
 | `tess-cli` | [`tess`, which forks the apps](../cli/index.md) |
+| `tess-shell` | [The widget host](../shell/index.md) |
+| `tess-clock` | [The clock widget](../clock/index.md) |
 | `tess-source` | The source of TessOS and g1, in `/usr/share/tessos/source` |
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-models` | [The model store](../models/index.md) |

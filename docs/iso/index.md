@@ -36,6 +36,7 @@ system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the 
 The image grows only as the guest writes, and has room for a model that Strata downloads.
 The disk comes first in the boot order: once something is installed, a restart boots it.
 `cargo xtask vm --keep` keeps the disk and firmware variables of the last run.
+`--two-monitors` gives the machine a second monitor, under **View** in QEMU's window.
 
 The terminal is the guest's serial console, with a root shell on the live system; `Ctrl-A X` quits and
 `Ctrl-A C` switches to QEMU's monitor. Other arguments go to QEMU; a `-display` of your own replaces

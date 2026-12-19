@@ -15,6 +15,8 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [strata/](strata/index.md): `tess-strata`, the model this computer serves, with llama.cpp or Strata.
 - [agent/](agent/index.md) explains model sessions and package approvals.
 - [cli/](cli/index.md): `tess`, which forks the apps and keeps the forks updated.
+- [shell/](shell/index.md): `tess-shell`, the widget host.
+- [clock/](clock/index.md): `tess-clock`, the clock widget.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.
 - [g1-wishlist.md](g1-wishlist.md): the building blocks TessOS needs from goosestack-1.

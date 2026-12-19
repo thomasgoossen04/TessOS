@@ -1,0 +1,35 @@
+---
+name: tess-shell
+description: The widget host - starts the widgets, restarts them and places them per monitor from shell.conf. Use when using or changing anything in crates/shell, or when writing a new widget.
+---
+
+# tess-shell
+
+The config, the toggle command and what a widget is: [the docs](../../../docs/shell/index.md).
+
+## Modules
+
+- `src/lib.rs`: what widgets use: `Placement`, `option` and `run`. The environment variables are
+  the interface between the shell and a widget, whatever it is written in.
+- `src/config.rs`: `shell.conf` and the template written when there is none.
+- `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.
+- `src/main.rs`: the loop over monitors, file changes and `toggle` requests, which arrive on
+  `$XDG_RUNTIME_DIR/tess-shell-$WAYLAND_DISPLAY.sock`.
+
+## Invariants
+
+- The shell draws nothing and runs no widget's code, so a widget can't take it down.
+- `lib.rs` is built into each widget: a change to the environment must keep widgets built earlier
+  working, as a forked one is.
+- A widget's stdin is only held open; nothing is written to it.
+
+## Writing a widget
+
+A crate `crates/<name>`, package `tess-<name>`, that calls `tess_shell::run` with its view, name and
+size (see `crates/clock`), made as the `new-app` skill says. Surfaces are opaque, so the view fills
+its whole size.
+
+## Changing it
+
+`cargo test -p tess-shell -p tess-clock`. On a development host that runs Hyprland, don't start the
+shell; try it in the VM. On an installed system, `tess fork shell` builds a changed one.

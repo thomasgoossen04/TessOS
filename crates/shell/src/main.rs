@@ -1,0 +1,147 @@
+//! `tess-shell`, the widget host: runs the widgets `shell.conf` names, on the monitors it names,
+//! and follows changes of the config, the theme and the monitors.
+
+#![allow(clippy::print_stderr)]
+
+mod config;
+mod supervisor;
+
+use g1::gpu::Monitors;
+use g1::ipc::{Call, Conn, Listener};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+use supervisor::Supervisor;
+use tess_ui::Appearance;
+
+/// How long a change of the config or a widget's end may wait to be seen.
+const TICK: Duration = Duration::from_millis(200);
+
+const USAGE: &str = "usage: tess-shell [toggle <widget>]";
+
+/// A request to the running shell, and the call its answer goes to.
+type Request = (String, Call);
+
+fn socket() -> Result<PathBuf, String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    Ok(Path::new(&runtime).join(format!("tess-shell-{display}.sock")))
+}
+
+/// Asks the running shell to show or hide a widget.
+fn toggle(name: &str) -> Result<(), String> {
+    let conn = Conn::connect(socket()?).map_err(|e| format!("tess-shell is not running: {e}"))?;
+    let answer: String = conn
+        .request(&name.to_string())
+        .map_err(|e| format!("tess-shell gave no answer: {e}"))?;
+    if answer.is_empty() {
+        Ok(())
+    } else {
+        Err(answer)
+    }
+}
+
+/// Takes requests from `tess-shell toggle` in the background.
+fn listen() -> Result<Receiver<Request>, String> {
+    let listener =
+        Listener::bind(socket()?).map_err(|e| format!("can't take requests (running?): {e}"))?;
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        while let Ok(conn) = listener.accept() {
+            let send = send.clone();
+            std::thread::spawn(move || {
+                while let Some(call) = conn.next_call() {
+                    if let Ok(Some(name)) = call.recv::<String>()
+                        && send.send((name, call)).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    Ok(receive)
+}
+
+fn serve() -> Result<(), String> {
+    let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
+    let folder = Path::new(&home).join(".config/tessos");
+    let file = folder.join("shell.conf");
+    let requests = listen()?;
+    if !file.exists() {
+        g1::fs::write_atomic(&file, config::TEMPLATE.as_bytes())
+            .map_err(|e| format!("can't write {}: {e}", file.display()))?;
+    }
+    // Watches the folder, which holds the owner's theme too.
+    let mut watcher = g1::fs::Watcher::new(&folder)
+        .map_err(|e| format!("can't watch {}: {e}", folder.display()))?;
+    let mut monitors = Monitors::open().map_err(|e| format!("can't list the monitors: {e}"))?;
+
+    let mut supervisor = Supervisor::default();
+    let mut toggled = BTreeSet::new();
+    let mut widgets = Vec::new();
+    let mut theme = String::new();
+    let mut events = Vec::new();
+    let mut text = None;
+    let mut changed = true;
+    loop {
+        if changed {
+            let new = std::fs::read_to_string(&file).unwrap_or_default();
+            if text.as_ref() != Some(&new) {
+                let (parsed, problems) = config::parse(&new);
+                for problem in problems {
+                    eprintln!("tess-shell: {}: {problem}", file.display());
+                }
+                widgets = parsed;
+                toggled.clear();
+                text = Some(new);
+            }
+            theme = Appearance::load().file();
+        }
+        let names: Vec<String> = monitors.list().iter().map(|m| m.name.clone()).collect();
+        supervisor.want(supervisor::wanted(&widgets, &names, &toggled, &theme));
+        for name in supervisor.tend(&toggled) {
+            toggled.remove(&name);
+        }
+
+        monitors
+            .wait_events(&mut events, TICK)
+            .map_err(|e| format!("lost the compositor: {e}"))?;
+        events.clear();
+        changed = false;
+        while let Ok(Some(_)) = watcher.try_next() {
+            changed = true;
+        }
+        while let Ok((name, call)) = requests.try_recv() {
+            let answer = if widgets.iter().any(|w| w.name == name) {
+                if !toggled.remove(&name) {
+                    toggled.insert(name);
+                }
+                String::new()
+            } else {
+                format!("there is no widget `{name}` in {}", file.display())
+            };
+            // Fails only if the one asking has gone.
+            let _ = call.reply(&answer);
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match args.as_slice() {
+        [] => serve(),
+        ["toggle", name] => toggle(name),
+        _ => Err(USAGE.into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("tess-shell: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

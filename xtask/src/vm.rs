@@ -27,10 +27,13 @@ pub(crate) fn prepare(dir: &Path, keep: bool) -> Result<(), String> {
     crate::run(&create)
 }
 
-/// Boots the VM; `args` other than `--keep` are appended to the QEMU command line.
+/// Boots the VM; `args` other than `--keep` and `--two-monitors` are appended to the QEMU command line.
 pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     let keep = args.contains(&"--keep");
-    let extra = args.iter().filter(|arg| **arg != "--keep");
+    let two = args.contains(&"--two-monitors");
+    let extra = args
+        .iter()
+        .filter(|arg| !["--keep", "--two-monitors"].contains(arg));
     let iso = newest_iso(&root.join("out"))?;
     if args.contains(&"--gpu") {
         if args.iter().any(|arg| !["--gpu", "--keep"].contains(arg)) {
@@ -45,12 +48,21 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     let vars = dir.join("OVMF_VARS.4m.fd");
 
     let mut qemu = qemu(&iso, &disk, &vars);
+    if two {
+        second_monitor(&mut qemu);
+    }
     qemu.extend(extra.map(|s| s.to_string()));
     if !args.contains(&"-display") {
         qemu.extend(["-display".to_string(), "gtk,gl=on".to_string()]);
     }
     println!("booting {} (Ctrl-A X quits)", iso.display());
     crate::run(&qemu)
+}
+
+fn second_monitor(qemu: &mut [String]) {
+    for arg in qemu.iter_mut().filter(|arg| *arg == "virtio-vga-gl") {
+        arg.push_str(",max_outputs=2");
+    }
 }
 
 /// The ISO with the highest name in `out`; the names carry the build date.
@@ -119,6 +131,14 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_second_monitor_is_on_the_graphics_device() {
+        let path = Path::new("x");
+        let mut args = qemu(path, path, path);
+        second_monitor(&mut args);
+        assert!(args.contains(&"virtio-vga-gl,max_outputs=2".to_string()));
+    }
 
     #[test]
     fn picks_the_latest_iso() {

@@ -22,6 +22,7 @@ hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
+    hl.exec_cmd("tess-shell")
 end)
 local desktop = os.getenv("HOME") .. "/.config/tessos/desktop.lua"
 local file = io.open(desktop, "r")

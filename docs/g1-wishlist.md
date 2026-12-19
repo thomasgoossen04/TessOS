@@ -29,6 +29,15 @@ unlocked if the program dies.
 A minimal D-Bus client and service. Notifications and the tray require TessOS to serve D-Bus names,
 which command-line tools can't do. NetworkManager, BlueZ, logind and UPower use it too.
 
+### Waking a `g1-ui` view from another thread
+A handle that any thread can use to have `run` draw a frame or deliver an action. Without it a widget
+learns of a message only by redrawing on a timer. The Tess widget needs it to be shown and hidden by
+a key while keeping its session, and to stream answers.
+
+### Transparent surfaces
+A window or layer surface whose background shows what is under it. Desktop widgets need it to sit on
+the wallpaper with rounded corners or no card at all.
+
 ## P2: useful later
 
 - **`g1-tui`**: a terminal chat view for `tess fix` so the owner can talk to the AI from a TTY
