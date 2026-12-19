@@ -6,6 +6,7 @@ use g1::ui::{DrawCommand, DrawList, InputEvent, Key, MouseButton, Point, Size, T
 use g1::uic::ThemePreset;
 
 use super::*;
+use g1::ui::ElementId;
 
 fn wizard(fail: bool) -> Wizard {
     let mut machine = Machine::simulated(fail);
@@ -383,22 +384,27 @@ fn failed_strata_test_allows_retry_or_skip() {
 }
 
 #[test]
-fn a_local_model_is_read_from_strata_and_must_fit() {
+fn a_local_model_is_offered_at_once_and_must_fit() {
     let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
     w.disks = w.machine.disks().expect("disks");
     w.disk = Some("/dev/nvme0n1".into());
     w.enter(Page::Ai);
     w.ai = LOCAL;
     frame(&mut ui, &mut w);
-    assert_eq!(w.problem(), Some("Reading Strata's models…"));
+    assert_eq!(w.problem(), None, "a small model needs no list");
+    assert_eq!(w.config().local.expect("choice").model, "Qwen3.5-4B");
     wait(&mut ui, &mut w, |w| w.catalog.is_some());
+    let at = |w: &Wizard, name: &str| w.models.iter().position(|m| m.model == name);
+    assert!(!w.fits(&w.models[at(&w, "Q8_0").expect("big")], 32.0));
+    assert!(w.fits(&w.models[at(&w, "IQ2_XS").expect("swift")], 32.0));
+    w.picked = at(&w, "IQ2_XS");
     assert_eq!(w.problem(), None);
     let config = w.config();
     assert_eq!(config.local.expect("choice").model, "IQ2_XS");
     let ai = config.ai.expect("settings");
     assert_eq!(ai.server.to_string(), "127.0.0.1:8080");
     assert_eq!(ai.model, "swift-iq2_xs");
-    w.picked = Some(2);
+    w.picked = at(&w, "Q8_0");
     assert!(w.problem().is_some(), "4 TB does not fit");
     w.ai = AI_CHOICES.len() - 1;
     assert!(w.config().local.is_none() && w.config().ai.is_none());
@@ -407,11 +413,38 @@ fn a_local_model_is_read_from_strata_and_must_fit() {
 #[test]
 fn an_unreadable_model_list_leaves_the_other_choices() {
     let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(true));
+    w.disks = w.machine.disks().expect("disks");
+    w.disk = Some("/dev/nvme0n1".into());
     w.enter(Page::Ai);
     w.ai = LOCAL;
     frame(&mut ui, &mut w);
     wait(&mut ui, &mut w, |w| w.catalog.is_some());
-    assert_eq!(w.problem(), Some("Try again, or choose another option."));
+    assert_eq!(w.problem(), None, "the small models are still offered");
     w.ai = AI_CHOICES.len() - 1;
     assert_eq!(w.problem(), None);
+}
+
+#[test]
+fn the_model_list_is_searched_and_leaves_out_what_does_not_fit() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    w.disks = w.machine.disks().expect("disks");
+    w.disk = Some("/dev/nvme0n1".into());
+    w.enter(Page::Ai);
+    w.ai = LOCAL;
+    frame(&mut ui, &mut w);
+    wait(&mut ui, &mut w, |w| w.catalog.is_some());
+    let shown = |ui: &mut Ui, w: &mut Wizard, key: &str| {
+        frame(ui, w);
+        frame(ui, w);
+        ui.rect_of(ElementId::new(key)).is_some()
+    };
+    let big = "model unsloth Q8_0";
+    let small = "model llama Qwen3.5-2B";
+    assert!(shown(&mut ui, &mut w, small));
+    assert!(!shown(&mut ui, &mut w, big));
+    w.only_fitting = false;
+    assert!(shown(&mut ui, &mut w, big));
+    w.model_search.set_text("qwen 3.8");
+    assert!(shown(&mut ui, &mut w, big));
+    assert!(!shown(&mut ui, &mut w, small));
 }

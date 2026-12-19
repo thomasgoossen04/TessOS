@@ -165,7 +165,12 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         .flat_map(|gpu| gpu.packages())
         .copied()
         .collect();
-    plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, &drivers].concat());
+    // Vulkan runs llama.cpp on every maker's cards.
+    let server: &[&str] = match &config.local {
+        Some(choice) if choice.small() => &["llama-cpp", "ggml-vulkan"],
+        _ => &[],
+    };
+    plan.run(&[&["pacstrap", "-K", TARGET], PACKAGES, server, &drivers].concat());
     plan.stage("Setting up the system", PACKAGES_TO);
     repository(&mut plan);
     extra_software(&mut plan);

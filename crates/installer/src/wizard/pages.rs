@@ -707,42 +707,38 @@ impl Wizard {
         if self.catalog.is_none() {
             self.read_catalog();
         }
-        let catalog = match &self.catalog {
-            None => {
-                return body.child(muted(
-                    "Downloading Strata and reading its model list. This takes a minute.",
-                ));
-            }
-            Some(Err(error)) => {
-                let retry = btn_secondary("Try again");
-                let again = retry.clicked();
-                body = body
-                    .child(callout("Strata", error, Tone::Danger))
-                    .child(row().child(retry));
-                if again {
-                    self.read_catalog();
-                }
-                return body;
-            }
-            Some(Ok(catalog)) => catalog.clone(),
-        };
-        let ram = self.machine.ram_gb();
-        body = body.child(muted(
-            "The model is downloaded after the first start, and continues if it is interrupted.",
-        ));
-        if !catalog.gpu {
-            body = body.child(callout(
-                "Graphics memory unknown",
-                "Strata can read the card only with its driver running, which the new system has. \
-                 What fits below does not count the card.",
-                Tone::Accent,
-            ));
+        let search = text_field(&mut self.model_search);
+        let mut only_fitting = self.only_fitting;
+        let filter = checkbox("Only models that fit this computer", &mut only_fitting);
+        self.only_fitting = only_fitting;
+        body = body
+            .child(muted(
+                "The model is downloaded after the first start, and continues if it is interrupted.",
+            ))
+            .child(search)
+            .child(filter);
+        if let Some(model) = self.local() {
+            body = body.child(label(format!("Chosen: {}", model.model)).medium());
         }
+        let ram = self.machine.ram_gb();
+        let wanted = self.model_search.text.to_lowercase();
+        let mut hidden = 0;
+        let mut shown = 0;
         let mut family = "";
-        for (i, model) in catalog.models.iter().enumerate() {
+        let mut list = column().gap(6.0);
+        for (i, model) in self.models.iter().enumerate() {
+            let text = format!("{} {} {}", model.title, model.model, model.about).to_lowercase();
+            if !wanted.split_whitespace().all(|word| text.contains(word)) {
+                continue;
+            }
+            if only_fitting && !self.fits(model, ram) {
+                hidden += 1;
+                continue;
+            }
+            shown += 1;
             if model.title != family {
                 family = &model.title;
-                body = body.child(heading(family, 3));
+                list = list.child(heading(family, 3));
             }
             let room = self.disk_holds(model);
             let fit = if !room {
@@ -757,18 +753,50 @@ impl Wizard {
             } else {
                 ""
             };
-            let detail = format!(
-                "{:.0} GB · {fit}{recommended}. {}",
-                model.download_gb, model.about
-            );
+            let selected = self.picked == Some(i);
+            let mut detail = format!("{:.1} GB · {fit}{recommended}", model.download_gb);
+            if selected {
+                detail = format!("{detail}. {}", model.about);
+            }
             let key = format!("model {} {}", model.family, model.model);
-            let item = choice(&key, &model.model, &detail, self.picked == Some(i), room);
+            let item = choice(&key, &model.model, &detail, selected, room);
             if item.clicked() && room {
                 self.picked = Some(i);
             }
-            body = body.child(item);
+            list = list.child(item);
         }
-        body
+        if shown == 0 {
+            list = list.child(muted("No models match."));
+        }
+        if hidden > 0 {
+            list = list.child(muted(&format!(
+                "{hidden} more hidden: too big or slow for this computer."
+            )));
+        }
+        body = body.child(list);
+        match &self.catalog {
+            None => body.child(muted(
+                "Reading Strata's larger models. This takes a minute.",
+            )),
+            Some(Err(error)) => {
+                let retry = btn_secondary("Try again");
+                let again = retry.clicked();
+                body = body
+                    .child(callout("Strata's larger models", error, Tone::Danger))
+                    .child(row().child(retry));
+                if again {
+                    self.read_catalog();
+                }
+                body
+            }
+            Some(Ok(catalog)) if !catalog.gpu => body.child(callout(
+                "Graphics memory unknown",
+                "Strata can read the card only with its driver running, which the new system has. \
+                 What fits above does not count the card.",
+                Tone::Accent,
+            )),
+            Some(Ok(_)) => body,
+        }
     }
 
     fn review(&mut self) -> Element {
@@ -785,8 +813,8 @@ impl Wizard {
         };
         let ai = match (&config.ai, self.local().filter(|_| config.local.is_some())) {
             (_, Some(model)) => format!(
-                "Strata here · {} {} · {:.0} GB at first start",
-                model.title, model.model, model.download_gb
+                "On this computer · {} · {:.1} GB at first start",
+                model.model, model.download_gb
             ),
             (Some(settings), None) => {
                 format!("Strata · {} · {}", settings.model, settings.server)

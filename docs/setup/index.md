@@ -14,7 +14,7 @@ build tools and codecs for the wallpaper previews.
 
 ## Choose a desktop
 
-Where [Strata runs on this computer](../strata/index.md), setup opens on **Your model**: how much of
+Where [a model runs on this computer](../strata/index.md), setup opens on **Your model**: how much of
 the model is downloaded, and the service's console output. The service downloads it, so closing
 setup or **Continue while it downloads** leaves it running. The step stays first in the list, and
 **More apps** says when the model is not ready to answer.

@@ -37,10 +37,15 @@ impl Download {
         let choice = tess_strata::Choice::parse(&text).ok()?;
         let marker = home.join(".local/state/tessos/strata-ready");
         let unit = format!("tess-strata@{}.service", std::env::var("USER").ok()?);
-        let name = format!("{} {}", choice.family, choice.model);
+        let name = if choice.small() {
+            choice.model.clone()
+        } else {
+            format!("{} {}", choice.family, choice.model)
+        };
+        let data = PathBuf::from(choice.data());
         let ready = started(&marker, &text);
         let mut download = Self::watch(name, choice.download_gb, move || {
-            look(&marker, &text, &unit)
+            look(&marker, &text, &unit, data.clone())
         });
         download.status.ready = ready;
         Some(download)
@@ -91,7 +96,7 @@ impl Download {
         }
     }
 
-    /// Short of 100 until Strata has started the model.
+    /// Short of 100 until the model has started.
     fn percent(&self) -> Option<u8> {
         if self.status.ready {
             return Some(100);
@@ -127,8 +132,7 @@ impl Download {
             ));
         } else if !self.status.ready {
             body = body.child(muted(
-                "Strata fetches its engine first, then the model, and then starts it. This can take \
-                 a long time.",
+                "The model is downloaded and then started. A large one can take a long time.",
             ));
         }
         let mut lines = column().gap(2.);
@@ -144,12 +148,12 @@ impl Download {
     }
 }
 
-/// Whether Strata has started the chosen model, which the service then writes down.
+/// Whether the chosen model has started, which the service then writes down.
 fn started(marker: &Path, choice: &str) -> bool {
     std::fs::read_to_string(marker).is_ok_and(|seen| seen == choice)
 }
 
-fn look(marker: &Path, choice: &str, unit: &str) -> Status {
+fn look(marker: &Path, choice: &str, unit: &str, data: PathBuf) -> Status {
     let said = |program: &str, args: &[&str]| {
         Command::new(program)
             .args(args)
@@ -158,7 +162,7 @@ fn look(marker: &Path, choice: &str, unit: &str) -> Status {
             .unwrap_or_default()
     };
     Status {
-        bytes: size(PathBuf::from(tess_strata::DATA)),
+        bytes: size(data),
         ready: started(marker, choice),
         retrying: said("systemctl", &["show", "-p", "SubState", "--value", unit]).trim()
             == "auto-restart",
@@ -196,7 +200,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn is_only_complete_once_strata_has_started_the_model() {
+    fn is_only_complete_once_the_model_has_started() {
         let mut download = Download::watch("m".into(), 10, Status::default);
         download.status.bytes = 5_000_000_000;
         assert_eq!(download.percent(), Some(50));

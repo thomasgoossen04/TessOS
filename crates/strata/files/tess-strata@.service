@@ -1,5 +1,5 @@
 [Unit]
-Description=Strata with the chosen model, for %i
+Description=The chosen model, for %i
 ConditionPathExists=/etc/tessos/strata.conf
 Wants=network-online.target
 After=network-online.target tess-models.service

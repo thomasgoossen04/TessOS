@@ -1,14 +1,24 @@
-# Strata on this computer
+# The model on this computer
 
-The installer can set the new system up to run a model itself with
-[Strata](https://github.com/Niko1221/Strata). `tess-strata` (`crates/strata`) reads Strata's model
-list for the installer and serves the chosen model on the installed system.
+The installer can set the new system up to run a model itself. `tess-strata` (`crates/strata`) holds
+the list of small models, reads Strata's list for the larger ones and serves the chosen model on the
+installed system.
+
+| Models | Served by | Download | Why |
+|--------|-----------|----------|-----|
+| Qwen3.5 2B, **4B** (the default), 9B | `llama-server` of [llama.cpp](https://github.com/ggml-org/llama.cpp) | 1.3 to 5.7 GB | Enough for everyday questions; Strata runs no model this small |
+| Strata's catalog | [Strata](https://github.com/Niko1221/Strata) | about 12 GB and up | Far more capable, on a computer that can hold them |
+
+The small models are light enough to chat and suggest apps. Diagnosing and repairing a system asks
+more of a model than they give.
 
 ## At installation
 
-Choosing **Strata on this computer** installs Strata's Terminal into memory on the live system, with
-Strata's own installer, which checks the release's checksum and signature. It runs as `nobody`. The
-list is what Strata's catalog offers, with each download's size and whether it fits:
+Choosing **A model on this computer** offers the small models at once. Meanwhile it installs Strata's
+Terminal into memory on the live system, with Strata's own installer, which checks the release's
+checksum and signature and runs as `nobody`, and adds Strata's catalog to the list. The list can be
+searched. By default it leaves out what the computer can't run well, which a checkbox turns off.
+Each model is shown with its download's size and whether it fits:
 
 - **Disk:** the model and about 30 GB for the system must fit on the chosen disk. A model that does
   not can't be chosen. Strata's own disk verdict is left out, since it counts the live system's
@@ -29,7 +39,11 @@ failed download cannot stop it.
 
 [Desktop setup](../setup/index.md) shows the download as its first step.
 
-The service runs as the owner. The first time it installs Strata in `~/.local/share/strata` and runs
+The service runs as the owner. For a small model it runs `llama-server`, which downloads the model
+from Hugging Face into `/var/lib/tessos/models/llama.cpp` and serves it on this computer only. The
+installer adds `llama-cpp` and `ggml-vulkan` for it, so that any maker's graphics card is used.
+
+For a Strata model, the first time it installs Strata in `~/.local/share/strata` and runs
 `strata launch`, which fetches the engine for the card and the model into
 `/var/lib/tessos/models/strata` in [the model store](../models/index.md), and serves it on this
 computer only, without an API key. The settings are saved as the Strata preset `tessos`, which later

@@ -1,5 +1,5 @@
-//! Strata on this computer: installing its Terminal, reading its model list and the model the
-//! owner chose.
+//! The model this computer serves: the small ones llama.cpp runs, installing Strata's Terminal,
+//! reading its model list, and the model the owner chose.
 
 use g1::llm::DeJson;
 use std::os::unix::fs::chown;
@@ -11,6 +11,10 @@ pub const CHOICE: &str = "/etc/tessos/strata.conf";
 /// Where Strata keeps the model files, in the store of `tess-models`.
 pub const DATA: &str = "/var/lib/tessos/models/strata";
 pub const PORT: u16 = 8080;
+/// The family of the models `llama-server` runs; every other family is Strata's.
+pub const SMALL: &str = "llama";
+/// Where llama.cpp keeps the model files, in the store of `tess-models`.
+const SMALL_DATA: &str = "/var/lib/tessos/models/llama.cpp";
 const INSTALLER: &str = "https://github.com/Niko1221/Strata/releases/latest/download/install.sh";
 /// The user the live system runs the downloaded installer as.
 const NOBODY: u32 = 65534;
@@ -37,6 +41,15 @@ impl Choice {
         } else {
             Err("Strata's model names hold letters, digits, dots, dashes and underscores.")
         }
+    }
+
+    pub fn small(&self) -> bool {
+        self.family == SMALL
+    }
+
+    /// The folder its files are downloaded to.
+    pub fn data(&self) -> &'static str {
+        if self.small() { SMALL_DATA } else { DATA }
     }
 
     pub fn file(&self) -> String {
@@ -68,7 +81,48 @@ impl Choice {
     }
 }
 
-/// A model Strata offers, with what it needs.
+/// The small models, each with what it is for, its download in GB and the memory it needs.
+const SMALL_MODELS: [(&str, &str, f64, f64); 3] = [
+    (
+        "Qwen3.5-2B",
+        "Simple questions and app suggestions.",
+        1.3,
+        4.0,
+    ),
+    (
+        "Qwen3.5-4B",
+        "Everyday questions. Light for most computers.",
+        2.7,
+        6.0,
+    ),
+    (
+        "Qwen3.5-9B",
+        "Better answers, on a stronger computer.",
+        5.7,
+        10.0,
+    ),
+];
+/// The one chosen unless the owner picks another.
+pub const SMALL_DEFAULT: &str = "Qwen3.5-4B";
+
+pub fn small_models() -> Vec<Model> {
+    SMALL_MODELS
+        .iter()
+        .map(|&(model, about, download_gb, ram_gb)| Model {
+            family: SMALL.into(),
+            title: "Small models".into(),
+            model: model.into(),
+            name: model.to_ascii_lowercase(),
+            about: about.into(),
+            download_gb,
+            ram_gb,
+            words: "fits".into(),
+            recommended: model == SMALL_DEFAULT,
+        })
+        .collect()
+}
+
+/// A model that can be served, with what it needs.
 #[derive(Debug, Clone, Default, PartialEq, DeJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
 pub struct Model {

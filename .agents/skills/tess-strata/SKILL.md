@@ -1,6 +1,6 @@
 ---
 name: tess-strata
-description: Strata on this computer - its model list for the installer, the chosen model and the service that downloads and serves it. Use when using or changing anything in crates/strata.
+description: The model on this computer - the small llama.cpp models, Strata's model list for the installer, the chosen model and the service that downloads and serves it. Use when using or changing anything in crates/strata.
 ---
 
 # tess-strata
@@ -9,10 +9,12 @@ What it does and the files and service it uses: `docs/strata/index.md`.
 
 ## Modules
 
-- `src/lib.rs`: the chosen model, the model list and running Strata's installer. `tess-installer`
+- `src/lib.rs`: the small models (family `llama`), the chosen model, Strata's list and running its
+  installer. `tess-installer`
   uses it.
 - `src/catalog.py`: run with Strata's Python to print the list.
-- `src/main.rs`: what the service runs.
+- `src/main.rs`: what the service runs: `llama-server` for a small model, otherwise Strata. Either
+  way it writes `strata-ready` once the model answers, which setup waits for.
 - `files/tess-strata@.service`: the service, per owner.
 
 The installer writes `/etc/tessos/strata.conf` and `/etc/tessos/ai.conf` and enables the service
@@ -20,8 +22,8 @@ The installer writes `/etc/tessos/strata.conf` and `/etc/tessos/ai.conf` and ena
 
 ## Invariants
 
-- The name in `ai.conf` is the one Strata serves (`Catalog.model_name_of`): the server refuses
-  others.
+- The name in `ai.conf` is the one the server serves: `Catalog.model_name_of` for Strata, the
+  `--alias` for a small model.
 - The choice's parts are single arguments: `Choice::check` rejects anything that reads as an option.
 - On the live system nothing downloaded runs as root.
 - The server listens on this computer only, since it has no API key.

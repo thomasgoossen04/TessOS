@@ -544,7 +544,7 @@ impl Wizard {
         if let Some(model) = self.model.as_ref().filter(|m| !m.status.ready) {
             body = body.child(callout(
                 "Your model is still downloading",
-                &format!("{}. Strata answers once it is ready.", model.summary()),
+                &format!("{}. It answers once it is ready.", model.summary()),
                 Tone::Accent,
             ));
         }
@@ -927,7 +927,7 @@ impl Wizard {
             if simulation {
                 "Try the sample assistant or add a package by name. Check suggestions to include them."
             } else {
-                "Strata sees this conversation. Check the apps you want or add a package by name."
+                "Your model sees this conversation. Check the apps you want or add a package by name."
             },
             "Go back to change any choice before finishing.",
         ];
@@ -961,7 +961,7 @@ impl Wizard {
         } else if let Some(model) = self.model.as_mut().filter(|_| at_model) {
             (
                 "Getting your model",
-                "The model you chose for Strata is downloaded to this computer.",
+                "The model you chose is downloaded to this computer.",
                 model.page(),
             )
         } else {

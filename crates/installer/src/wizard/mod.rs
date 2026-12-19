@@ -50,8 +50,8 @@ pub(crate) const LOCALES: &[(&str, &str)] = &[
 
 const AI_CHOICES: [(&str, &str); 3] = [
     (
-        "Strata on this computer",
-        "Download a model when the new system first starts.",
+        "A model on this computer",
+        "Download it when the new system first starts.",
     ),
     (
         "Strata on another computer",
@@ -153,8 +153,13 @@ pub(crate) struct Wizard {
     model: TextField,
     catalog: Option<Models>,
     catalog_job: Option<Receiver<Models>>,
-    /// The chosen entry of the catalog.
+    /// The models on offer: the small ones, then what Strata's catalog adds.
+    models: Vec<tess_strata::Model>,
+    /// The chosen entry of `models`.
     picked: Option<usize>,
+    model_search: TextField,
+    /// Leaves out the models this computer can't run well.
+    only_fitting: bool,
     probe: Option<Receiver<(Strata, Probe)>>,
     tested: Option<(Strata, Probe)>,
     confirming: bool,
@@ -221,7 +226,10 @@ impl Wizard {
             model: TextField::default().with_placeholder("Qwen4"),
             catalog: None,
             catalog_job: None,
-            picked: None,
+            models: tess_strata::small_models(),
+            picked: default_model(&tess_strata::small_models()),
+            model_search: TextField::default().with_placeholder("Search models"),
+            only_fitting: true,
             probe: None,
             tested: None,
             confirming: false,
@@ -275,11 +283,9 @@ impl Wizard {
             }
             Page::Account if self.one_password => None,
             Page::Account => secret(&self.password, &self.password_again),
-            Page::Ai if self.ai == LOCAL => match (&self.catalog, self.local()) {
-                (None, _) => Some("Reading Strata's models…"),
-                (Some(Err(_)), _) => Some("Try again, or choose another option."),
-                (Some(Ok(_)), None) => Some("Choose a model."),
-                (Some(Ok(_)), Some(model)) if !self.disk_holds(model) => {
+            Page::Ai if self.ai == LOCAL => match self.local() {
+                None => Some("Choose a model."),
+                Some(model) if !self.disk_holds(model) => {
                     Some("That model does not fit on the chosen disk.")
                 }
                 _ => None,
@@ -418,10 +424,18 @@ impl Wizard {
         }
     }
 
-    /// The chosen model of the catalog.
+    /// The chosen model.
     fn local(&self) -> Option<&tess_strata::Model> {
-        let catalog = self.catalog.as_ref()?.as_ref().ok()?;
-        catalog.models.get(self.picked?)
+        self.models.get(self.picked?)
+    }
+
+    /// Whether this computer can run `model` well. Strata's verdict counts only where it could
+    /// read a graphics card.
+    fn fits(&self, model: &tess_strata::Model, ram_gb: f64) -> bool {
+        let card = matches!(&self.catalog, Some(Ok(catalog)) if catalog.gpu);
+        self.disk_holds(model)
+            && model.ram_gb <= ram_gb
+            && !(card && model.words == "may run slower")
     }
 
     fn disk_holds(&self, model: &tess_strata::Model) -> bool {
@@ -437,7 +451,6 @@ impl Wizard {
         let machine = self.machine.clone();
         std::thread::spawn(move || drop(send.send(machine.catalog())));
         self.catalog = None;
-        self.picked = None;
         self.catalog_job = Some(receive);
     }
 
@@ -498,13 +511,9 @@ impl Wizard {
         match self.catalog_job.as_ref().map(Receiver::try_recv) {
             Some(Ok(result)) => {
                 self.catalog_job = None;
-                // Strata's recommendation, when the disk has room for it.
-                self.picked = result.as_ref().ok().and_then(|catalog| {
-                    let models = &catalog.models;
-                    models
-                        .iter()
-                        .position(|m| m.recommended && self.disk_holds(m))
-                });
+                if let Ok(catalog) = &result {
+                    self.models.extend(catalog.models.iter().cloned());
+                }
                 self.catalog = Some(result);
             }
             Some(Err(TryRecvError::Disconnected)) => {
@@ -647,4 +656,10 @@ fn timezones() -> Vec<String> {
     zones.sort();
     zones.insert(0, "UTC".into());
     zones
+}
+
+fn default_model(models: &[tess_strata::Model]) -> Option<usize> {
+    models
+        .iter()
+        .position(|m| m.model == tess_strata::SMALL_DEFAULT)
 }
