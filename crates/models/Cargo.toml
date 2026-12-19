@@ -1,0 +1,14 @@
+[package]
+name = "tess-models"
+description = "Keeps one copy of every AI model in a shared store."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true }
+
+[lints]
+workspace = true

@@ -15,6 +15,9 @@ const REPO: &str = "/var/lib/tessos/repo";
 pub(crate) const PACKAGES_FROM: u8 = 8;
 pub(crate) const PACKAGES_TO: u8 = 75;
 
+/// The model store of `tess-models`.
+const MODELS: &str = "/var/lib/tessos/models";
+
 /// Every package of an installed system.
 const PACKAGES: &[&str] = &[
     "amd-ucode",
@@ -45,19 +48,21 @@ const PACKAGES: &[&str] = &[
     "tess-agent",
     "tess-greeter",
     "tess-hello",
+    "tess-models",
     "tess-setup",
     "ttf-dejavu",
     "vulkan-icd-loader",
 ];
 
 /// Subvolumes of the btrfs volume and where they are mounted. Only `@` is in a root snapshot, so
-/// rolling it back keeps home folders, logs and the package cache.
-const SUBVOLUMES: [(&str, &str); 5] = [
+/// rolling it back keeps home folders, logs, the package cache and the AI models.
+const SUBVOLUMES: [(&str, &str); 6] = [
     ("@", "/"),
     ("@home", "/home"),
     ("@snapshots", "/.snapshots"),
     ("@log", "/var/log"),
     ("@cache", "/var/cache"),
+    ("@models", MODELS),
 ];
 
 const SERVICES: &[&str] = &[
@@ -68,6 +73,7 @@ const SERVICES: &[&str] = &[
     "systemd-networkd.service",
     "systemd-resolved.service",
     "systemd-timesyncd.service",
+    "tess-models.service",
 ];
 
 /// The identifiers of the new filesystems, chosen before they are made.
@@ -159,6 +165,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     repository(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
+    models(&mut plan);
     snapshots(&mut plan);
     plan.stage("Installing the boot loader", 85);
     boot::steps(&mut plan, config, ids);
@@ -331,6 +338,20 @@ fn accounts(plan: &mut Plan, config: &Config) {
     plan.chroot(&["passwd", "--lock", "root"]);
     plan.write("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n");
     plan.run(&["chmod", "440", "/mnt/etc/sudoers.d/10-wheel"]);
+}
+
+/// Lets the owner put models in the store, and points the programs that have a setting for their
+/// download folder at it.
+fn models(plan: &mut Plan) {
+    let cache = format!("{MODELS}/huggingface");
+    let llama = format!("{MODELS}/llama.cpp");
+    plan.chroot(&[
+        "install", "-d", "-m", "2775", "-o", "root", "-g", "wheel", MODELS, &cache, &llama,
+    ]);
+    plan.write(
+        "/etc/environment",
+        format!("HF_HUB_CACHE={cache}\nLLAMA_CACHE={llama}\n"),
+    );
 }
 
 /// The snapper config of the root subvolume. `create-config` insists on making `/.snapshots`
@@ -506,6 +527,7 @@ mod tests {
     fn fstab_names_every_mount() {
         let fstab = fstab(&ids());
         assert!(fstab.contains("UUID=btrfs-id /.snapshots btrfs subvol=@snapshots,"));
+        assert!(fstab.contains(" /var/lib/tessos/models btrfs subvol=@models,"));
         assert!(fstab.ends_with("UUID=0123-ABCD /efi vfat umask=0077 0 2\n"));
     }
 

@@ -60,7 +60,7 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 | Part | Choice |
 |------|--------|
 | Partitions | GPT: a 1 GiB EFI partition at `/efi`, the rest LUKS2 |
-| Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`) and `@cache` (`/var/cache`) |
+| Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`), `@cache` (`/var/cache`) and `@models` (`/var/lib/tessos/models`, the [model store](../models/index.md)) |
 | Boot | GRUB with its menu on the EFI partition, also at the firmware's fallback path. The current system starts from a copy of its kernel there, snapshots from inside the encrypted root |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |

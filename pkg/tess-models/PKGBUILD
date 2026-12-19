@@ -1,0 +1,20 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-models
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/models/Cargo.toml")
+pkgrel=1
+pkgdesc="Keeps one copy of every AI model in a shared store"
+arch=('x86_64')
+license=('MIT')
+depends=('coreutils' 'gcc-libs' 'glibc' 'util-linux')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-models \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-models" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/models/files/tess-models.service" -t "$pkgdir/usr/lib/systemd/system"
+}

@@ -32,7 +32,7 @@ enough. Audience: the owner first, shareable later.
 | Package hosting | The TessOS pacman repository is hosted on GitHub releases, so installed systems update with pacman. |
 | g1 | Each TessOS release holds a snapshot of g1 at a pinned commit. |
 | Title bars | Floating windows have title bars in the style of a g1-uic theme, which the owner can change or turn off. A small Hyprland plugin in C++ draws and handles them, from images uic renders. It is the only code outside Rust. |
-| Models | AI model files live once, in a central store on the system drive by default. Apps that need their own folder get symlinks into it. |
+| Models | AI model files live once, in a [central store](models/index.md) on the system drive by default, on its own subvolume. Apps that need their own folder get symlinks into it. |
 | AI providers | The owner can connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
 
