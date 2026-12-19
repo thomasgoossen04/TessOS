@@ -134,7 +134,7 @@ pub(crate) struct Wizard {
     password_again: Secret,
     show_secrets: bool,
     one_password: bool,
-    gpus: [bool; 4],
+    gpus: [bool; 5],
     ai: usize,
     endpoint: TextField,
     model: TextField,

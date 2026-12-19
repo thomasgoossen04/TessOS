@@ -511,6 +511,33 @@ mod tests {
     }
 
     #[test]
+    fn nvidias_driver_is_built_and_keeps_nouveau_out_of_the_initramfs() {
+        let hooks = |gpu| {
+            let mut config = example();
+            config.gpus = vec![gpu];
+            let steps = steps(&config, &ids());
+            let pacstrap = argvs(&steps)
+                .into_iter()
+                .find(|a| a.starts_with("pacstrap "))
+                .expect("pacstrap");
+            let hooks = steps
+                .iter()
+                .find_map(|step| match step {
+                    Step::Write { path, contents } if path.ends_with("tessos.conf") => {
+                        Some(contents.clone())
+                    }
+                    _ => None,
+                })
+                .expect("hooks");
+            (pacstrap, hooks)
+        };
+        let (packages, hooks_of_nvidia) = hooks(Gpu::Nvidia);
+        assert!(packages.ends_with(" linux-headers nvidia-open-dkms nvidia-utils"));
+        assert!(!hooks_of_nvidia.contains(" kms "));
+        assert!(hooks(Gpu::Amd).1.contains(" kms "));
+    }
+
+    #[test]
     fn only_one_password_logs_in_by_itself() {
         let logs_in = |autologin| {
             let mut config = example();

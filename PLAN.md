@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### GPU drivers in the installer
-NVIDIA cards need NVIDIA's driver to run models.
-- `nvidia-open-dkms` with NVIDIA's userspace for Turing and newer, nouveau for older cards.
-- **Done when:** a fresh install on an NVIDIA machine shows the card in `nvidia-smi`.
-
 ### Extra repositories and yay
 Software outside Arch's main repositories is easy to get, with a warning about known bad packages.
 - The multilib repository is on, and `yay` comes from the TessOS repository, built from a pinned
@@ -25,7 +20,6 @@ A new system can have a working local model without a second machine.
   size and whether it fits the GPU, RAM and disk.
 - The installer records the choice. The installed system downloads at boot into
   `/var/lib/tessos/models/strata` (`--data-dir`) and resumes a download that stopped.
-- **Needs:** GPU drivers in the installer.
 - **Done when:** on a fresh install the chosen model answers `tess-agent 'Hello'` after reboot.
 
 ### Forking and updating the apps

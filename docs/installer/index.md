@@ -21,6 +21,10 @@ review with the choices kept.
 - The network page lists Wi-Fi networks that are open or take a password. A cable needs nothing.
 - On the account page "Use my disk passphrase and sign me in at startup" makes the passphrase the
   user's password and logs in by itself after a start (`--one-password` on the command line).
+- Graphics drivers are ticked for the cards found. An NVIDIA card from the GTX 16 or RTX 20 series
+  on gets NVIDIA's driver (`nvidia-open-dkms` with `nvidia-utils`, rebuilt for each new kernel),
+  and nouveau stays out of the initramfs. Arch ships no NVIDIA driver for older cards, which use
+  nouveau.
 - Choose **Strata** to use an existing server on a trusted network. Enter its IP and port
   (in the VM, `10.0.2.2:8080` for Strata on the host) and the model name, for example `Qwen4`.
   **Test connection** asks the model for a short reply without tools. The wizard waits up to

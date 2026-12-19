@@ -49,23 +49,27 @@ const fn keyboard(
     }
 }
 
-/// A kind of graphics hardware and the Vulkan driver it needs beside Mesa.
+/// A kind of graphics hardware and the driver it needs beside Mesa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Gpu {
     Amd,
     Intel,
+    /// NVIDIA's driver: its open kernel module and its userspace, which CUDA needs.
     Nvidia,
+    /// NVIDIA cards older than that driver supports.
+    Nouveau,
     Virtio,
 }
 
 impl Gpu {
-    pub(crate) const ALL: [Gpu; 4] = [Gpu::Amd, Gpu::Intel, Gpu::Nvidia, Gpu::Virtio];
+    pub(crate) const ALL: [Gpu; 5] = [Gpu::Amd, Gpu::Intel, Gpu::Nvidia, Gpu::Nouveau, Gpu::Virtio];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Gpu::Amd => "AMD",
             Gpu::Intel => "Intel",
-            Gpu::Nvidia => "NVIDIA (open driver)",
+            Gpu::Nvidia => "NVIDIA, GTX 16 and RTX 20 or newer",
+            Gpu::Nouveau => "NVIDIA, older (nouveau)",
             Gpu::Virtio => "Virtual machine (virtio)",
         }
     }
@@ -74,17 +78,25 @@ impl Gpu {
         match self {
             Gpu::Amd => &["vulkan-radeon"],
             Gpu::Intel => &["vulkan-intel"],
-            Gpu::Nvidia => &["vulkan-nouveau"],
+            Gpu::Nvidia => &["linux-headers", "nvidia-open-dkms", "nvidia-utils"],
+            Gpu::Nouveau => &["vulkan-nouveau"],
             Gpu::Virtio => &["vulkan-virtio"],
         }
     }
 
-    /// The kind of the PCI vendor `id`, written as in sysfs.
-    pub(crate) fn from_vendor(id: &str) -> Option<Gpu> {
-        match id.trim() {
+    /// The kind of a PCI card, its ids written as in sysfs. NVIDIA numbers its cards by age, and
+    /// Turing, the oldest its driver supports, starts at 0x1e00.
+    pub(crate) fn from_pci(vendor: &str, device: &str) -> Option<Gpu> {
+        let turing = device
+            .trim()
+            .strip_prefix("0x")
+            .and_then(|id| u16::from_str_radix(id, 16).ok())
+            .is_some_and(|id| id >= 0x1e00);
+        match vendor.trim() {
             "0x1002" => Some(Gpu::Amd),
             "0x8086" => Some(Gpu::Intel),
-            "0x10de" => Some(Gpu::Nvidia),
+            "0x10de" if turing => Some(Gpu::Nvidia),
+            "0x10de" => Some(Gpu::Nouveau),
             "0x1af4" => Some(Gpu::Virtio),
             _ => None,
         }
@@ -231,6 +243,14 @@ mod tests {
             change(&mut config);
             assert!(config.check().is_err(), "{config:?}");
         }
+    }
+
+    #[test]
+    fn nvidia_cards_get_the_driver_that_knows_them() {
+        let kind = |device| Gpu::from_pci("0x10de\n", device);
+        assert_eq!(kind("0x2684\n"), Some(Gpu::Nvidia));
+        assert_eq!(kind("0x1e04"), Some(Gpu::Nvidia));
+        assert_eq!(kind("0x1b80"), Some(Gpu::Nouveau));
     }
 
     #[test]

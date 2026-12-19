@@ -284,11 +284,17 @@ pub(crate) fn gpus() -> Vec<Gpu> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|card| std::fs::read_to_string(card.path().join("device/vendor")).ok())
-        .filter_map(|id| Gpu::from_vendor(&id))
+        .filter_map(|card| {
+            let id = |file| std::fs::read_to_string(card.path().join("device").join(file)).ok();
+            Gpu::from_pci(&id("vendor")?, &id("device")?)
+        })
         .collect();
     found.sort_by_key(|gpu| gpu.name());
     found.dedup();
+    // NVIDIA's driver keeps nouveau out, so an older card beside a newer one goes without.
+    if found.contains(&Gpu::Nvidia) {
+        found.retain(|gpu| *gpu != Gpu::Nouveau);
+    }
     found
 }
 

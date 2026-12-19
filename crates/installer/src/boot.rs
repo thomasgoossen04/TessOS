@@ -5,7 +5,7 @@
 
 use g1::ui::Color;
 
-use crate::config::Config;
+use crate::config::{Config, Gpu};
 use crate::plan::{Ids, MAPPING, Plan, TARGET};
 use crate::png;
 
@@ -17,10 +17,19 @@ pub(crate) fn steps(plan: &mut Plan, config: &Config, ids: &Ids) {
     plan.run(&["mkdir", "-p", &format!("{TARGET}/etc/initcpio/post")]);
     plan.write(ESP_HOOK, include_str!("../files/tessos-esp"));
     plan.run(&["chmod", "755", &format!("{TARGET}{ESP_HOOK}")]);
+    // `kms` puts nouveau into the initramfs, where it would take the card before NVIDIA's driver
+    // can. Plymouth then draws on the firmware's framebuffer.
+    let kms = if config.gpus.contains(&Gpu::Nvidia) {
+        ""
+    } else {
+        "kms "
+    };
     plan.write(
         "/etc/mkinitcpio.conf.d/tessos.conf",
-        "HOOKS=(base udev autodetect microcode modconf kms keyboard consolefont block plymouth \
-         encrypt filesystems fsck grub-btrfs-overlayfs)\n",
+        format!(
+            "HOOKS=(base udev autodetect microcode modconf {kms}keyboard consolefont block \
+             plymouth encrypt filesystems fsck grub-btrfs-overlayfs)\n"
+        ),
     );
     plan.chroot(&["mkinitcpio", "-P"]);
     grub(plan, config, ids);

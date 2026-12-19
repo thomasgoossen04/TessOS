@@ -645,6 +645,7 @@ impl Wizard {
     fn drivers(&mut self) -> Element {
         let detected = self.machine.gpus();
         let mut body = page();
+        let before = self.gpus;
         for (gpu, on) in Gpu::ALL.into_iter().zip(&mut self.gpus) {
             let found = if detected.contains(&gpu) {
                 " (found)"
@@ -652,6 +653,15 @@ impl Wizard {
                 ""
             };
             body = body.child(checkbox(&format!("{}{found}", gpu.name()), on));
+        }
+        // NVIDIA's driver keeps nouveau out: choosing one drops the other.
+        let index = |wanted| Gpu::ALL.iter().position(|gpu| *gpu == wanted);
+        if let (Some(a), Some(b)) = (index(Gpu::Nvidia), index(Gpu::Nouveau)) {
+            for (chosen, other) in [(a, b), (b, a)] {
+                if self.gpus[chosen] && !before[chosen] {
+                    self.gpus[other] = false;
+                }
+            }
         }
         body
     }
