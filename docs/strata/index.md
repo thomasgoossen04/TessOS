@@ -11,7 +11,8 @@ Strata's own installer, which checks the release's checksum and signature. It ru
 list is what Strata's catalog offers, with each download's size and whether it fits:
 
 - **Disk:** the model and about 30 GB for the system must fit on the chosen disk. A model that does
-  not can't be chosen.
+  not can't be chosen. Strata's own disk verdict is left out, since it counts the live system's
+  temporary folder.
 - **Memory:** what Strata says the model needs, against the machine's.
 - **Graphics card:** Strata's verdict. A card it can't read in the live system, such as an NVIDIA
   card before its driver runs, is left out, and the page says so.

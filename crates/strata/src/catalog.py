@@ -8,6 +8,9 @@ from strata_cli.launch.catalog import Catalog
 
 catalog = Catalog()
 hardware = catalog.hardware()
+# Strata marks models against the free space where it runs, on the live system a folder in memory.
+# The installer checks the chosen disk itself.
+hardware["disk_free_gb"] = None
 models = [
     {
         "family": row.family,
