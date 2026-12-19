@@ -17,11 +17,10 @@ use g1::ui::{
 use g1::uic::{apply_theme, ornate};
 
 use self::packages::Packages;
-use crate::config::{
-    Ai, Config, Gpu, KEYBOARDS, Keyboard, valid_endpoint, valid_hostname, valid_user,
-};
+use crate::config::{Config, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user};
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
+use tess_agent::Strata;
 use tess_ui::{Appearance, Secret};
 
 const BACK: Action = Action::new(1);
@@ -49,17 +48,13 @@ pub(crate) const LOCALES: &[(&str, &str)] = &[
     ("Svenska", "sv_SE.UTF-8"),
 ];
 
-const AI_CHOICES: [(&str, &str); 5] = [
-    ("Claude Code", "Anthropic's agent, with your subscription."),
-    ("Antigravity", "Google's agent, with your subscription."),
-    ("Local model", "Runs on this computer through Strata."),
-    (
-        "OpenAI-compatible server",
-        "Any endpoint, on your network or on the internet.",
-    ),
-    ("Decide later", "Set TessOS up without choosing now."),
+const AI_CHOICES: [(&str, &str); 2] = [
+    ("Strata", "Connect to an existing model server."),
+    ("Decide later", "Install without an AI connection."),
 ];
-const AI_ENDPOINT: usize = 3;
+const STRATA: usize = 0;
+
+type Probe = Result<(), &'static str>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -143,6 +138,9 @@ pub(crate) struct Wizard {
     gpus: [bool; 4],
     ai: usize,
     endpoint: TextField,
+    model: TextField,
+    probe: Option<Receiver<(Strata, Probe)>>,
+    tested: Option<(Strata, Probe)>,
     confirming: bool,
     menu_open: bool,
     /// What the last choice in the menu came to, shown on the page it was made on.
@@ -203,7 +201,10 @@ impl Wizard {
             one_password: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
             ai: AI_CHOICES.len() - 1,
-            endpoint: TextField::default().with_placeholder("http://192.168.1.10:8080/v1"),
+            endpoint: TextField::default().with_placeholder("192.168.1.10:8080"),
+            model: TextField::default().with_placeholder("Qwen4"),
+            probe: None,
+            tested: None,
             confirming: false,
             menu_open: false,
             notice: String::new(),
@@ -255,9 +256,14 @@ impl Wizard {
             }
             Page::Account if self.one_password => None,
             Page::Account => secret(&self.password, &self.password_again),
-            Page::Ai if self.ai == AI_ENDPOINT && !valid_endpoint(&self.endpoint.text) => {
-                Some("Enter the server's http or https address.")
-            }
+            Page::Ai if self.ai == STRATA => match self.strata() {
+                Err(message) => Some(message),
+                Ok(_) if self.probe.is_some() => Some("Waiting for Strata…"),
+                Ok(settings) => match &self.tested {
+                    Some((tested, result)) if tested == &settings => result.err(),
+                    _ => Some("Test the connection to continue."),
+                },
+            },
             _ => None,
         }
     }
@@ -361,7 +367,11 @@ impl Wizard {
             keymap: self.keyboard().keymap.into(),
             gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
             appearance: self.appearance,
-            ai: self.chosen_ai(),
+            ai: if self.ai == STRATA {
+                self.strata().ok()
+            } else {
+                None
+            },
             kernel_params: String::new(),
             passphrase: self.passphrase.value().to_string(),
             password: if self.one_password {
@@ -373,14 +383,33 @@ impl Wizard {
         }
     }
 
-    fn chosen_ai(&self) -> Option<Ai> {
-        match self.ai {
-            0 => Some(Ai::Claude),
-            1 => Some(Ai::Antigravity),
-            2 => Some(Ai::Local),
-            AI_ENDPOINT => Some(Ai::Endpoint(self.endpoint.text.clone())),
-            _ => None,
+    fn strata(&self) -> Result<Strata, &'static str> {
+        let settings = Strata {
+            server: self
+                .endpoint
+                .text
+                .trim()
+                .parse()
+                .map_err(|_| "Enter an IP address and port, like 10.0.2.2:8080.")?,
+            model: self.model.text.trim().into(),
+        };
+        settings.check()?;
+        Ok(settings)
+    }
+
+    fn test_strata(&mut self) {
+        if self.ai != STRATA || self.probe.is_some() {
+            return;
         }
+        let Ok(settings) = self.strata() else { return };
+        let machine = self.machine.clone();
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let result = machine.test_strata(&settings);
+            drop(send.send((settings, result)));
+        });
+        self.probe = Some(receive);
+        self.tested = None;
     }
 
     fn start_install(&mut self) {
@@ -400,6 +429,14 @@ impl Wizard {
 
     /// Takes in what the background threads have to say.
     fn poll(&mut self) {
+        match self.probe.as_ref().map(Receiver::try_recv) {
+            Some(Ok(result)) => {
+                self.probe = None;
+                self.tested = Some(result);
+            }
+            Some(Err(TryRecvError::Disconnected)) => self.probe = None,
+            Some(Err(TryRecvError::Empty)) | None => {}
+        }
         match self.network_job.as_ref().map(Receiver::try_recv) {
             Some(Ok(NetworkEvent::Scanned(result))) => {
                 self.network_job = None;
@@ -494,7 +531,7 @@ impl View for Wizard {
         }
         self.poll();
         self.apply_keyboard();
-        if self.network_job.is_some() || self.install.events.is_some() {
+        if self.network_job.is_some() || self.install.events.is_some() || self.probe.is_some() {
             cx.request_redraw_after(Duration::from_millis(50));
         }
         // A cable may be plugged in at any time.

@@ -88,6 +88,14 @@ impl Machine {
         matches!(self, Machine::Simulated(_))
     }
 
+    pub(crate) fn test_strata(&self, settings: &tess_agent::Strata) -> Result<(), &'static str> {
+        match self {
+            Machine::Real => settings.test_connection(),
+            Machine::Simulated(sim) if sim.fail => Err("The simulated server did not answer."),
+            Machine::Simulated(_) => Ok(()),
+        }
+    }
+
     pub(crate) fn disks(&self) -> Result<Vec<Disk>, String> {
         match self {
             Machine::Real => real_disks(),

@@ -16,12 +16,9 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
   and the owner can approve a shell inspection and a file edit and decline another without changes.
   See the [VM test](docs/agent/index.md#test-in-the-installed-vm).
 
-### AI sign-in in the wizard
-The wizard records which provider the owner chose; signing in, an API key and the local model's
-download belong to it too.
-- **Needs:** `tess-agent` v0.
-- **Done when:** in the VM, the chosen provider answers in the installed system without further
-  setup, and the key is readable by the owner only.
+### Verify the wizard's Strata connection in the VM
+- **Done when:** after installing with the [Strata settings](docs/installer/index.md#the-wizard),
+  `tess-agent 'Hello'` answers without connection flags.
 
 ### Setup session v0
 - First boot starts the AI session in Hyprland; it writes the system's notes folder and can be
@@ -41,6 +38,9 @@ download belong to it too.
 
 ## Later
 
+- Offer installation of Strata and a local model download in the wizard.
+- Add provider sign-in and API key setup to the wizard alongside the corresponding providers.
+  Keep keys readable by the owner only and verify the configured provider answers after reboot.
 - Add `claude -p`, `agy -p` and hosted OpenAI-compatible endpoints to `tess-agent`
   with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
 - Desktop pieces: bar, launcher, notifications, lock screen, idle, screenshots, clipboard, polkit

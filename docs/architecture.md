@@ -27,7 +27,7 @@ enough. Audience: the owner first, shareable later.
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
 | Source on the system | The apps' source, g1's source and their skills ship with the system, so the AI can change an app and rebuild it there. |
-| AI providers | Several, chosen during install: Claude Code (`claude -p`) and Antigravity (`agy -p`) with the owner's subscriptions, a local model through Strata (downloaded and set up during install), or any OpenAI-compatible endpoint with an API key. |
+| AI providers | The owner can connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
 
 ## Shape of the system (intended)
@@ -40,7 +40,7 @@ enough. Audience: the owner first, shareable later.
    with a keyboard or mouse. Going back preserves earlier choices.
 
    The wizard covers appearance, keyboard, locale, network, disk encryption (LUKS), the user account, GPU drivers
-   and AI provider selection and authentication, including a model download for local AI. It can be
+   and a tool-free connection test for the chosen Strata model. It can be
    run simulated on any desktop, so its interface is worked on without a VM.
    Before writing to disk, it shows the selected drive's model and capacity, explains what
    will be erased and asks for explicit confirmation. It shows progress as it prepares the btrfs

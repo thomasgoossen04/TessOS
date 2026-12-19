@@ -3,6 +3,22 @@
 Run one request from a terminal as the owner. The agent talks to a tool-capable model through
 Strata’s OpenAI-compatible Chat Completions API at `http://127.0.0.1:8080/v1` by default.
 
+## Connection settings
+
+The [wizard](../installer/index.md#the-wizard) writes the tested connection to
+`/etc/tessos/ai.conf`. For example, a VM using Strata on the host has
+
+```ini
+provider=strata
+server=10.0.2.2:8080
+model=Qwen4
+```
+
+With those settings, run `tess-agent 'Hello'`. The server must accept requests without a key.
+The agent uses plain HTTP and sends its requests to `/v1/chat/completions`.
+Each of `--host`, `--port` and `--model` overrides the corresponding setting for one session.
+With no settings file, supply `--model` and optionally override the loopback address and port.
+
 ## Try a request
 
 With Strata serving Qwen4 on the development machine, preview the actions with
@@ -40,10 +56,12 @@ Shell and file errors go back to the model so it can propose a correction.
 
 ## Test in the installed VM
 
-With the model on the host, use QEMU's user network gateway from the guest.
+With the model on the host, select Strata in the wizard and use the settings above.
+After booting the installed system, verify the saved connection without flags.
 
 ```sh
-tess-agent --host 10.0.2.2 --model Qwen4 'install htop'
+tess-agent 'Hello'
+tess-agent 'install htop'
 pacman -Q htop
 sudo snapper -c root list
 ```

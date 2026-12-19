@@ -328,3 +328,56 @@ fn one_password_asks_for_no_other() {
     let config = w.config();
     assert!(config.autologin && config.password == "disk secret");
 }
+
+#[test]
+fn strata_requires_an_answer_for_the_exact_server_and_model() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    w.enter(Page::Ai);
+    assert!(w.config().ai.is_none());
+    w.ai = STRATA;
+    for invalid in ["", "http://host:8080/v1", "127.0.0.1:0", "0.0.0.0:8080"] {
+        w.endpoint.set_text(invalid);
+        assert!(w.strata().is_err());
+    }
+    w.endpoint.set_text("10.0.2.2:8080");
+    assert!(w.strata().is_err());
+    w.model.set_text("Qwen4");
+    w.next();
+    assert_eq!(w.page, Page::Ai);
+    w.test_strata();
+    w.model.set_text("Other");
+    wait(&mut ui, &mut w, |w| w.probe.is_none());
+    assert!(w.problem().is_some());
+    w.model.set_text("Qwen4");
+    w.endpoint.set_text("10.0.2.2:9090");
+    assert!(w.problem().is_some());
+    w.endpoint.set_text("10.0.2.2:8080");
+    w.next();
+    assert_eq!(w.page, Page::Review);
+    assert_eq!(
+        w.config().ai.expect("settings").file(),
+        "provider=strata\nserver=10.0.2.2:8080\nmodel=Qwen4\n"
+    );
+    w.back();
+    assert_eq!(w.model.text, "Qwen4");
+    w.ai = 1;
+    assert!(w.config().ai.is_none());
+}
+
+#[test]
+fn failed_strata_test_allows_retry_or_skip() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(true));
+    w.enter(Page::Ai);
+    w.ai = STRATA;
+    w.endpoint.set_text("10.0.2.2:8080");
+    w.model.set_text("Qwen4");
+    w.test_strata();
+    wait(&mut ui, &mut w, |w| w.probe.is_none());
+    assert_eq!(w.problem(), Some("The simulated server did not answer."));
+    w.test_strata();
+    assert!(w.probe.is_some());
+    w.ai = 1;
+    w.next();
+    assert_eq!(w.page, Page::Review);
+    assert!(w.config().ai.is_none());
+}

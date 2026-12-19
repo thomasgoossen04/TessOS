@@ -309,7 +309,7 @@ fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
     plan.run(&["mkdir", "-p", "/mnt/etc/tessos"]);
     plan.write("/etc/tessos/theme.conf", config.appearance.file());
     if let Some(ai) = &config.ai {
-        plan.write("/etc/tessos/ai.conf", ai.file());
+        plan.write(tess_agent::CONFIG, ai.file());
     }
     plan.chroot(&[&["systemctl", "enable"], SERVICES].concat());
 }
@@ -395,7 +395,7 @@ fn session(plan: &mut Plan, config: &Config) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Ai, Gpu, example};
+    use crate::config::{Gpu, example};
 
     fn ids() -> Ids {
         Ids {
@@ -451,7 +451,10 @@ mod tests {
         let mut config = example();
         config.keymap = "de-latin1".into();
         config.gpus = vec![Gpu::Amd];
-        config.ai = Some(Ai::Local);
+        config.ai = Some(tess_agent::Strata {
+            server: ([10, 0, 2, 2], 8080).into(),
+            model: "Qwen4".into(),
+        });
         let steps = steps(&config, &ids());
         assert!(argvs(&steps).iter().any(|a| a.ends_with(" vulkan-radeon")));
         assert!(
@@ -466,7 +469,19 @@ mod tests {
             })
         };
         assert!(wrote("hyprland.lua", "kb_layout = \"de\""));
-        assert!(wrote("ai.conf", "provider=local"));
+        let contents = steps
+            .iter()
+            .find_map(|step| match step {
+                Step::Write { path, contents } if path == "/mnt/etc/tessos/ai.conf" => {
+                    Some(contents)
+                }
+                _ => None,
+            })
+            .expect("installed settings");
+        assert_eq!(
+            Some(tess_agent::Strata::parse(contents).expect("agent settings")),
+            config.ai
+        );
         assert!(wrote(
             "theme.conf",
             "theme=Office\nmode=dark\nseed=Original\n"

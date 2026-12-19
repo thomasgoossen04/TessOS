@@ -91,36 +91,6 @@ impl Gpu {
     }
 }
 
-/// Who runs the AI on the installed system.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Ai {
-    Claude,
-    Antigravity,
-    Local,
-    /// An OpenAI-compatible server at this URL.
-    Endpoint(String),
-}
-
-impl Ai {
-    /// The contents of the installed system's `/etc/tessos/ai.conf`.
-    pub(crate) fn file(&self) -> String {
-        match self {
-            Ai::Claude => "provider=claude\n".into(),
-            Ai::Antigravity => "provider=antigravity\n".into(),
-            Ai::Local => "provider=local\n".into(),
-            Ai::Endpoint(url) => format!("provider=openai\nendpoint={url}\n"),
-        }
-    }
-}
-
-pub(crate) fn valid_endpoint(url: &str) -> bool {
-    let rest = url
-        .strip_prefix("http://")
-        .or_else(|| url.strip_prefix("https://"));
-    rest.is_some_and(|r| !r.is_empty() && !r.starts_with('/'))
-        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
-}
-
 fn word(s: &str, extra: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('-')
@@ -152,7 +122,7 @@ pub(crate) struct Config {
     pub appearance: Appearance,
     /// Graphics drivers to install.
     pub gpus: Vec<Gpu>,
-    pub ai: Option<Ai>,
+    pub ai: Option<tess_agent::Strata>,
     /// The user's password is the disk passphrase, and the first session after a start needs no
     /// login.
     pub autologin: bool,
@@ -165,6 +135,9 @@ pub(crate) struct Config {
 impl Config {
     /// Rejects values that would break the files and commands they are written into.
     pub(crate) fn check(&self) -> Result<(), String> {
+        if let Some(ai) = &self.ai {
+            ai.check()?;
+        }
         let checks = [
             (
                 self.disk.starts_with("/dev/"),
@@ -190,10 +163,6 @@ impl Config {
             (
                 !self.kernel_params.contains(['"', '\\', '$', '`', '\n']),
                 "kernel parameters may not hold quotes, `$` or `\\`",
-            ),
-            (
-                !matches!(&self.ai, Some(Ai::Endpoint(url)) if !valid_endpoint(url)),
-                "the AI endpoint must be an http or https URL",
             ),
             (!self.passphrase.is_empty(), "the disk passphrase is empty"),
             (!self.password.is_empty(), "the user password is empty"),
@@ -261,20 +230,6 @@ mod tests {
             let mut config = example();
             change(&mut config);
             assert!(config.check().is_err(), "{config:?}");
-        }
-    }
-
-    #[test]
-    fn endpoints_are_web_addresses() {
-        assert!(valid_endpoint("http://localhost:8080/v1"));
-        for bad in [
-            "",
-            "https://",
-            "ftp://x",
-            "http://a b",
-            "http://a\nprovider=x",
-        ] {
-            assert!(!valid_endpoint(bad), "{bad}");
         }
     }
 

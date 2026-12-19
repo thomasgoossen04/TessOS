@@ -16,6 +16,7 @@ publish = false
 # entry in deps.allow: see .agents/skills/adding-a-dependency.
 [workspace.dependencies]
 g1 = { path = "vendor/g1/crates/g1", features = ["cli"] }
+tess-agent = { path = "crates/agent" }
 tess-ui = { path = "crates/ui" }
 
 [workspace.lints.rust]

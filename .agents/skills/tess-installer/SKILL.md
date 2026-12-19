@@ -17,7 +17,7 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
   failure.
 - `src/machine.rs`: `Machine`, the live system or made-up hardware (`--simulate`): disks, GPUs, Wi-Fi,
-  keyboard layout, installing, restarting.
+  keyboard layout, testing Strata, installing, restarting.
 - `src/main.rs`: command line, confirmation and password prompts.
 - `src/wizard/`: the graphical wizard on g1-uic. `mod.rs` holds the choices, page order, what blocks
   Next and the background threads; `packages.rs` reads pacman's lines for the progress bar; `pages.rs` draws; `tests.rs` drives it without a window.
@@ -33,6 +33,9 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 ## Invariants
 
 - It installs only on the live system (`/run/archiso`); it erases disks.
+- `tess_agent::Strata` owns the installed `/etc/tessos/ai.conf` format and the connection test.
+  Keep server calls off the UI thread, bind results to the tested address and model, and skip
+  the settings file when the owner chooses Decide later.
 - The wizard reads and changes hardware only through `Machine`, so `--simulate` changes nothing.
 - Passwords reach commands on stdin only, never in arguments or files.
 - UUIDs are chosen before the filesystems are made, so the plan is complete before anything runs.

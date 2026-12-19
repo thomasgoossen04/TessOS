@@ -12,7 +12,7 @@ use g1::uic::{
     popover_menu, progress_bar, search_input, text_field, theme_backdrop,
 };
 
-use super::{AI_CHOICES, AI_ENDPOINT, BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
+use super::{AI_CHOICES, BACK, CLOSE_MENU, LOCALES, LOG, Page, STRATA, Wizard};
 use crate::config::{Gpu, KEYBOARDS};
 use crate::machine::Security;
 use tess_ui::Appearance;
@@ -231,8 +231,7 @@ impl Wizard {
             Page::Ai => (
                 LucideIcon::Bot,
                 "AI assistant",
-                "TessOS is set up and changed with an AI. Which one should it use? You sign in \
-                 after installing.",
+                "Choose a server you trust. TessOS sends requests and approved tool results over plain HTTP. Testing sends a short greeting.",
             ),
             Page::Review => (
                 LucideIcon::ClipboardCheck,
@@ -666,13 +665,27 @@ impl Wizard {
             }
             body = body.child(item);
         }
-        if self.ai == AI_ENDPOINT {
-            let input = text_field(&mut self.endpoint);
-            let submit = input.submitted();
-            body = body.child(field("Server address", "", input));
-            if submit {
-                self.next();
+        if self.ai == STRATA {
+            let address = text_field(&mut self.endpoint);
+            let model = text_field(&mut self.model);
+            let submit = model.submitted();
+            let test = btn_secondary("Test connection")
+                .disabled(self.probe.is_some() || self.strata().is_err());
+            if test.clicked() || submit {
+                self.test_strata();
             }
+            let mut controls = row().gap(12.0).align(Align::Center).child(test);
+            if self.problem().is_none() {
+                controls = controls.child(muted(if self.machine.is_simulated() {
+                    "Simulated connection succeeded."
+                } else {
+                    "The model answered."
+                }));
+            }
+            body = body
+                .child(field("Server IP and port", "", address))
+                .child(field("Model name", "", model))
+                .child(controls);
         }
         body
     }
@@ -689,10 +702,9 @@ impl Wizard {
         } else {
             drivers.join(", ")
         };
-        let ai = AI_CHOICES.get(self.ai).map_or("", |(name, _)| name);
-        let ai = match self.ai {
-            AI_ENDPOINT => format!("{ai}: {}", self.endpoint.text),
-            _ => ai.into(),
+        let ai = match &config.ai {
+            Some(settings) => format!("Strata · {} · {}", settings.model, settings.server),
+            None => "Decide later".into(),
         };
         let look = self.appearance;
         let look = format!(

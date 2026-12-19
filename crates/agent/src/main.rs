@@ -6,23 +6,21 @@ mod action;
 mod session;
 
 use g1::cli::Args;
-use g1::llm::{Client, Options};
 use std::io::{self, BufRead, Write};
 use std::os::unix::fs::MetadataExt;
 use std::process::ExitCode;
 use std::time::Duration;
+use tess_agent::{CONFIG, Strata};
 
 /// Ask a local OpenAI-compatible model to manage TessOS.
 #[derive(Args)]
 struct Cli {
     /// Model server IP address. Requests use plain HTTP.
-    #[arg(default = "127.0.0.1")]
-    host: std::net::IpAddr,
+    host: Option<std::net::IpAddr>,
     /// Local server port for /v1/chat/completions.
-    #[arg(default = 8080)]
-    port: u16,
+    port: Option<u16>,
     /// Name of the model on the server.
-    model: String,
+    model: Option<String>,
     /// Preview actions without running them. The model still receives the request.
     simulate: bool,
     /// What to do, for example "install htop".
@@ -37,7 +35,8 @@ g1::error! {
         Shell { source: g1::proc::Error } => "shell failed: {source}",
         Root => "run tess-agent as the owner, without sudo",
         Model { source: g1::llm::Error } => "model request failed: {source}",
-        Input => "supply a model and a request",
+        Input => "supply a model with --model or configure Strata in /etc/tessos/ai.conf, and give a request",
+        Settings { reason: &'static str } => "{reason}",
         Declined => "owner declined the action",
         Failed { program: String } => "{program} failed",
         Incomplete => "model returned an incomplete answer",
@@ -58,19 +57,43 @@ fn confirm(mut input: impl BufRead, mut output: impl Write, preview: &str) -> Re
     }
 }
 
+fn settings(cli: &Cli, saved: Option<&str>) -> Result<Strata, Error> {
+    let saved = saved
+        .map(Strata::parse)
+        .transpose()
+        .map_err(|reason| Error::Settings { reason })?;
+    let mut server = saved
+        .as_ref()
+        .map(|s| s.server)
+        .unwrap_or_else(|| ([127, 0, 0, 1], 8080).into());
+    if let Some(host) = cli.host {
+        server.set_ip(host);
+    }
+    if let Some(port) = cli.port {
+        server.set_port(port);
+    }
+    let model = cli
+        .model
+        .clone()
+        .or_else(|| saved.map(|s| s.model))
+        .ok_or(Error::Input)?;
+    let settings = Strata { server, model };
+    settings
+        .check()
+        .map_err(|reason| Error::Settings { reason })?;
+    Ok(settings)
+}
+
 fn run(cli: Cli) -> Result<String, Error> {
-    if cli.model.trim().is_empty() || cli.request.trim().is_empty() {
+    if cli.request.trim().is_empty() {
         return Err(Error::Input);
     }
-    let client = Client::new(Options {
-        base_url: format!(
-            "http://{}/v1",
-            std::net::SocketAddr::new(cli.host, cli.port)
-        ),
-        model: cli.model,
-        timeout: Some(Duration::from_secs(300)),
-        ..Default::default()
-    });
+    let saved = match std::fs::read_to_string(CONFIG) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let client = settings(&cli, saved.as_deref())?.client(Duration::from_secs(300));
     if !cli.simulate && std::fs::metadata("/proc/self")?.uid() == 0 {
         return Err(Error::Root);
     }
@@ -105,6 +128,26 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wizard_defaults_and_independent_overrides() {
+        let saved = "provider=strata\nserver=10.0.2.2:8080\nmodel=Qwen4\n";
+        let cli = Cli::try_parse(["hello"]).expect("no flags");
+        assert!(settings(&cli, None).is_err());
+        assert_eq!(settings(&cli, Some(saved)).expect("settings").file(), saved);
+        let cli = Cli::try_parse(["--port", "9090", "hello"]).expect("port");
+        assert_eq!(
+            settings(&cli, Some(saved)).expect("settings").file(),
+            saved.replace("8080", "9090")
+        );
+        let cli =
+            Cli::try_parse(["--host", "127.0.0.1", "--model", "test", "hello"]).expect("manual");
+        assert_eq!(
+            settings(&cli, Some(saved)).expect("override"),
+            settings(&cli, None).expect("manual")
+        );
+        assert!(settings(&cli, Some("provider=claude")).is_err());
+    }
 
     #[test]
     fn only_explicit_approval_allows_the_displayed_command() {
