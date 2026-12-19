@@ -11,9 +11,19 @@ A snapshot boots read-only under an overlay; the owner needs one command that ma
 - **Done when:** in the VM, booting an earlier snapshot and running the command keeps that state
   after a normal restart.
 
+### Package installs through a local model
+Start `tess-agent` with a Snapper snapshot per request and a confirmed package tool for a local
+OpenAI-compatible endpoint.
+- **Done when:** a scripted server drives "install htop" through the tool loop, tests cover refusal
+  and snapshot failure, and the installer includes the agent package.
+
+### Shell and file tools for plain endpoints
+Let the owner review shell commands and file edits and return their results to the model.
+- **Done when:** tests exercise approved and declined actions and enforce the privilege boundary.
+
 ### `tess-agent` v0
-- One interface over `claude -p`, `agy -p`, Strata and OpenAI-compatible endpoints; TessOS's own
-  tool loop for plain endpoints; privileged actions confirmed by the owner; a snapshot per session.
+- Bring `claude -p`, `agy -p`, Strata and hosted OpenAI-compatible endpoints under the same
+  session and owner confirmation rules.
 - **Done when:** in the VM, the same request ("install htop") succeeds through two providers.
 
 ### AI sign-in in the wizard
