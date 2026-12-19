@@ -2,6 +2,7 @@
 
 mod chat;
 mod choices;
+mod model;
 mod reopen;
 mod system;
 mod view;
@@ -64,7 +65,11 @@ fn main() -> Result<(), String> {
             .unwrap_or_else(|| Choices::new(Appearance::load()));
         (Some(home), choices)
     };
-    let mut wizard = view::Wizard::new(home, choices);
+    let model = match &home {
+        Some(home) => model::Download::follow(&home.0),
+        None => Some(model::Download::simulated()),
+    };
+    let mut wizard = view::Wizard::new(home, choices).with_model(model);
     let options = AppOptions {
         window: WindowOptions {
             title: "Make TessOS yours".into(),

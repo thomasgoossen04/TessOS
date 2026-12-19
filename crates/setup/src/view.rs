@@ -3,6 +3,7 @@
 use crate::{
     chat,
     choices::{BROWSERS, Choices, LAYOUTS, PAGES, Turn, package, slug},
+    model::Download,
     system::{Home, PACKAGES_FROM, PACKAGES_TO},
 };
 use g1::ui::{
@@ -59,6 +60,9 @@ pub(crate) struct Wizard {
     password: Secret,
     focus_password: bool,
     install: Option<Install>,
+    /// The download of the local model, and whether its step is the one shown.
+    model: Option<Download>,
+    at_model: bool,
 }
 
 impl Wizard {
@@ -97,7 +101,16 @@ impl Wizard {
             password: Secret::new("Account password"),
             focus_password: false,
             install: None,
+            model: None,
+            at_model: false,
         }
+    }
+
+    /// Adds the download of the local model as the first step, shown first until it is done.
+    pub(crate) fn with_model(mut self, model: Option<Download>) -> Self {
+        self.at_model = model.as_ref().is_some_and(|m| !m.status.ready);
+        self.model = model;
+        self
     }
 
     fn problem(&self) -> Option<&'static str> {
@@ -527,8 +540,15 @@ impl Wizard {
                 self.error = "Enter one package name, for example vlc.".into();
             }
         }
-        let mut body = column()
-            .gap(12.0)
+        let mut body = column().gap(12.0);
+        if let Some(model) = self.model.as_ref().filter(|m| !m.status.ready) {
+            body = body.child(callout(
+                "Your model is still downloading",
+                &format!("{}. Strata answers once it is ready.", model.summary()),
+                Tone::Accent,
+            ));
+        }
+        body = body
             .child(row().gap(10.0).child(input).child(send))
             .child(row().gap(10.0).child(manual).child(add));
         let mut options = self.choices.apps.clone();
@@ -864,10 +884,21 @@ impl Wizard {
         let busy = self.job.is_some();
         let simulation = self.home.is_none();
         let mut rail = column().width(184.).shrink(0.).gap(10.).padding(8.);
-        for (i, title) in PAGES.iter().enumerate() {
-            let item = sidebar_item(title, title, i == page, &(i + 1).to_string())
-                .disabled(busy || self.done || self.install.is_some());
+        let locked = busy || self.done || self.install.is_some();
+        let at_model = self.at_model && !locked;
+        let first = usize::from(self.model.is_some());
+        if self.model.is_some() {
+            let item = sidebar_item("Your model", "Your model", at_model, "1").disabled(locked);
             if item.clicked() {
+                self.at_model = true;
+            }
+            rail = rail.child(item);
+        }
+        for (i, title) in PAGES.iter().enumerate() {
+            let number = (i + 1 + first).to_string();
+            let item = sidebar_item(title, title, !at_model && i == page, &number).disabled(locked);
+            if item.clicked() {
+                self.at_model = false;
                 self.go(i);
             }
             rail = rail.child(item);
@@ -927,6 +958,12 @@ impl Wizard {
                     },
                 ),
             )
+        } else if let Some(model) = self.model.as_mut().filter(|_| at_model) {
+            (
+                "Getting your model",
+                "The model you chose for Strata is downloaded to this computer.",
+                model.page(),
+            )
         } else {
             let body = match page {
                 0 => self.appearance(),
@@ -961,6 +998,17 @@ impl Wizard {
                 }
                 footer = footer.child(back);
             }
+        } else if at_model {
+            let ready = self.model.as_ref().is_some_and(|m| m.status.ready);
+            let next = btn_primary(if ready {
+                "Continue"
+            } else {
+                "Continue while it downloads"
+            });
+            if next.clicked() {
+                self.at_model = false;
+            }
+            footer = footer.child(spacer()).child(next);
         } else {
             if page > 0 {
                 let back = btn_outline("Back").disabled(busy);
@@ -1039,6 +1087,12 @@ impl View for Wizard {
             cx.set_zoom(fit.min(1.));
         }
         self.poll(cx);
+        if let Some(model) = &mut self.model {
+            model.poll();
+            if !model.status.ready {
+                cx.request_redraw_after(Duration::from_millis(500));
+            }
+        }
         let theme = self.look.theme();
         if cx.theme() != theme.to_ui_theme() {
             apply_theme(cx, theme);
@@ -1046,12 +1100,14 @@ impl View for Wizard {
         let before = self.choices.clone();
         let done = self.done;
         let confirming = self.preview.is_some();
+        let at_model = self.at_model;
         let busy = self.job.is_some();
         let root = ornate(|| self.draw(cx));
         if self.choices != before
             || self.done != done
             || busy != self.job.is_some()
             || confirming != self.preview.is_some()
+            || at_model != self.at_model
         {
             if self.choices.page == before.page
                 && self.choices != before
@@ -1121,6 +1177,20 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(typed("abcdefgh"), typed("12345678"));
+    }
+
+    #[test]
+    fn the_model_download_is_a_step_that_can_be_left() {
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()))
+            .with_model(Some(Download::simulated()));
+        let mut ui = Ui::new(Theme::dark());
+        frame(&mut ui, &mut wizard);
+        assert!(wizard.at_model);
+        click(&mut ui, &mut wizard, "Wallpaper");
+        assert!(!wizard.at_model);
+        assert_eq!(wizard.choices.page, 1);
+        click(&mut ui, &mut wizard, "Your model");
+        assert!(wizard.at_model);
     }
 
     #[test]

@@ -20,6 +20,8 @@ const NOBODY: u32 = 65534;
 pub struct Choice {
     pub family: String,
     pub model: String,
+    /// The size of the download, or 0 where it is not known.
+    pub download_gb: u32,
 }
 
 impl Choice {
@@ -38,7 +40,10 @@ impl Choice {
     }
 
     pub fn file(&self) -> String {
-        format!("family={}\nmodel={}\n", self.family, self.model)
+        format!(
+            "family={}\nmodel={}\ndownload_gb={}\n",
+            self.family, self.model, self.download_gb
+        )
     }
 
     pub fn parse(text: &str) -> Result<Self, &'static str> {
@@ -53,6 +58,10 @@ impl Choice {
         let choice = Self {
             family: value("family=")?,
             model: value("model=")?,
+            download_gb: value("download_gb=")
+                .ok()
+                .and_then(|size| size.parse().ok())
+                .unwrap_or(0),
         };
         choice.check()?;
         Ok(choice)
@@ -82,6 +91,7 @@ impl Model {
         Choice {
             family: self.family.clone(),
             model: self.model.clone(),
+            download_gb: self.download_gb.ceil() as u32,
         }
     }
 }
@@ -201,6 +211,7 @@ mod tests {
         let choice = Choice {
             family: "qwen4-35b-a3b".into(),
             model: "UD-Q4_K_XL".into(),
+            download_gb: 23,
         };
         assert_eq!(Choice::parse(&choice.file()), Ok(choice));
         assert!(Choice::parse("family=--yes\nmodel=x\n").is_err());

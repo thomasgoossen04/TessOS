@@ -79,6 +79,7 @@ mod tests {
         let choice = Choice {
             family: "swift".into(),
             model: "IQ2_XS".into(),
+            download_gb: 68,
         };
         let first = launch(&choice, false).join(" ");
         assert!(first.contains("--family swift --model IQ2_XS --data-dir /var/lib/tessos/models/"));

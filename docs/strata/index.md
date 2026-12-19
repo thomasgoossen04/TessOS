@@ -27,6 +27,8 @@ failed download cannot stop it.
 
 ## On the installed system
 
+[Desktop setup](../setup/index.md) shows the download as its first step.
+
 The service runs as the owner. The first time it installs Strata in `~/.local/share/strata` and runs
 `strata launch`, which fetches the engine for the card and the model into
 `/var/lib/tessos/models/strata` in [the model store](../models/index.md), and serves it on this

@@ -14,6 +14,11 @@ build tools and codecs for the wallpaper previews.
 
 ## Choose a desktop
 
+Where [Strata runs on this computer](../strata/index.md), setup opens on **Your model**: how much of
+the model is downloaded, and the service's console output. The service downloads it, so closing
+setup or **Continue while it downloads** leaves it running. The step stays first in the list, and
+**More apps** says when the model is not ready to answer.
+
 1. **Appearance** starts with the installation theme. Pick a base, light or dark mode and a seed
    color. Enter a hex seed like `#607ccb` for a custom palette and give it a name to save a copy.
    The wizard previews the result as you edit.

@@ -584,10 +584,11 @@ mod tests {
         config.local = Some(tess_strata::Choice {
             family: "swift".into(),
             model: "IQ2_XS".into(),
+            download_gb: 68,
         });
         let steps = steps(&config, &ids());
         assert!(steps.iter().any(|step| matches!(step, Step::Write { path, contents }
-            if path == "/mnt/etc/tessos/strata.conf" && contents == "family=swift\nmodel=IQ2_XS\n")));
+            if path == "/mnt/etc/tessos/strata.conf" && contents == "family=swift\nmodel=IQ2_XS\ndownload_gb=68\n")));
         let enables = |steps: &[Step]| {
             argvs(steps)
                 .iter()

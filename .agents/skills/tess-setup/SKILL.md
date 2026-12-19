@@ -11,6 +11,8 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 - `src/main.rs` chooses simulation, startup or the interactive window.
 - `src/reopen.rs` starts the window again at login until setup is complete.
 - `src/choices.rs` validates the checkpoint and generates the layout and transaction summary.
+- `src/model.rs` follows the local model's download, which `tess-strata@<owner>` does, for the
+  step before the pages. That step is outside `PAGES`, whose indices the checkpoint holds.
 - `src/view.rs` draws the pages and the install page, saves edits and polls chat, preview and apply
   jobs.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
