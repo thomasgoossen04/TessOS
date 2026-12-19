@@ -40,7 +40,8 @@ Lock on idle and before suspend, screen off, and lock, log out, suspend, restart
 ### System settings app
 Displays, network, Bluetooth, audio, input, power, default apps, appearance, keybinds, widgets, AI
 providers and models.
-- Appearance changes also refresh Oh My Bash prompts that use system colors.
+- Appearance changes also refresh the selected Oh My Bash prompt when it uses system colors,
+  without changing the owner’s choice of theme.
 - **Done when:** each page changes the system and the change survives a reboot. Split it by page
   when it is taken up.
 

@@ -10,6 +10,17 @@ depends=('bash' 'git')
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/ohmybash/oh-my-bash/tar.gz/$_commit")
 sha256sums=('2d50a7eb5573d3611e9fe46e4c56b27e230cb6941c8fe88f695d71bfefaffff9')
 
+check() {
+    cd "$srcdir/$pkgname-$_commit/themes"
+    local file
+    for file in */*.theme.{sh,bash}; do
+        [[ -f $file ]] || continue
+        [[ ${file#*/} == "${file%%/*}".theme.* ]] && printf '%s\n' "${file%%/*}"
+    done | sort -u > "$srcdir/themes.txt"
+    cut -d' ' -f1 "$startdir/../../crates/setup/files/prompts.txt" | sort > "$srcdir/previews.txt"
+    diff -u "$srcdir/themes.txt" "$srcdir/previews.txt"
+}
+
 package() {
     cd "$srcdir/$pkgname-$_commit"
     install -Dm644 LICENSE.md -t "$pkgdir/usr/share/licenses/$pkgname"

@@ -15,9 +15,11 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   step before the pages. That step is outside `PAGES`, whose indices the checkpoint holds.
 - `src/view.rs` draws the pages and the install page, saves edits and polls chat, preview and apply
   jobs.
-- `src/bash.rs` owns the Oh My Bash theme list, prompt colors and guarded startup line.
-  Check the prompt variables against the source pinned in `pkg/oh-my-bash/PKGBUILD` when
-  changing themes. Only allow listed names into the generated shell file.
+- `src/bash.rs` reads the Oh My Bash allowlist from `files/prompts.txt` and generates the
+  prompt colors and guarded startup line. Each preview uses `§foreground:background text`
+  with optional terminal color indices and literal `\n` between rows. Keep previews static
+  so browsing never executes shell code. The package check compares names to upstream.
+  Check color variables and startup behavior when updating `pkg/oh-my-bash/PKGBUILD`.
 - `src/chat.rs` uses the agent’s Strata config for advice. Suggestions require selection.
 - `src/system.rs` owns the paths, desktop files, notes and confirmation transaction.
 - `src/bin/tess-boot-theme.rs` renders the Plymouth theme in `files/` with the SVG logo and

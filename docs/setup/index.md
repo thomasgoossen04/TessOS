@@ -36,10 +36,10 @@ setup or **Continue while it downloads** leaves it running. The step stays first
 5. **More apps** sends questions and up to eight previous exchanges to the configured
    [Strata server](../agent/index.md#connection-settings). Avoid sharing secrets. Select the
    suggestions you want. Adding Arch package names directly also works without a server.
-6. **Bash** starts with Oh My Bash off. Choose **font** for a clock and user name,
-   **minimal** for a short directory prompt or **robbyrussell** for an arrow and Git branch.
-   **Use system theme colors** takes the prompt colors from Appearance when you apply setup.
-   Leave it unchecked for the prompt’s own color choices.
+6. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
+   Choose **random** to pick a style at shell startup. **Use system theme colors**
+   updates the samples with the palette from Appearance and applies it to the prompt at setup.
+   Turn it off to keep the theme’s color choices.
 7. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
    packages and versions pacman resolves, including dependencies. Cancel to change your choices.
    Enter your account password in the masked field and choose **Authenticate and apply**.
@@ -55,6 +55,10 @@ the console output behind **Console output**. The output is also in
 may remain. **Back to review** tries again.
 
 ## Bash prompt
+
+The colored samples show example paths and shell information. The actual layout depends on terminal
+width, fonts, Git status and installed tools. Themes with fixed terminal colors use the
+terminal’s palette. Setup disables the public IP lookup in **hawaii50**.
 
 Selecting a prompt adds `oh-my-bash` to the pacman transaction. Setup adds one line to
 `~/.bashrc` to load `~/.config/tessos/prompt.bash` in interactive shells. Open a new

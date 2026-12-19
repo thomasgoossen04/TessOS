@@ -1,0 +1,83 @@
+font §4 12:45:08 §8 alex@tessos §6 project §2 ±|main|→
+minimal §6 (§2 main ✓§6 ) project
+robbyrussell §2 ➜§   §6 project§4  git:(§1 main§4 )
+90210 §8 [§4 10:12 PM§8 ]-§8 [§2 alex§3 @§2 tessos§8 ]-§8 [§5 ~/project§8 ]-\n§ $
+absimple § 12:45:08 §:0  42 §0:4 ▶§0:4  project §4 ▶
+agnoster §:0  alex@tessos §0:4 ▶§0:4  ~/project §4 ▶
+axin §1 alex §7 @ §3 tessos §7 in §2 ~/project§7  |§7 12:45:08 \n§5 $
+bakke §6 tessos: §  §3 ~/project \n§ →
+binaryanomaly §8 12:45:08\n§6 alex§8 @§172 tessos§  §3 ~/project
+bobby §6 2026-12-19 12:45:08 §1 ⌚ §3  §5 tessos § in §2 ~/project\n§6 ○ §2 →
+bobby-python §3  |py-3.14.10| §5 tessos § in §2 ~/project\n§6 ○§2  §2 →
+brainy §4 alex@tessos §7 [§3 ~/project§7 ] §7 ○ §2   §5 [§7 12:45:08§5 ]\n§7 >
+brunton §7:4  alex§:4 @§1:4 tessos §4:7  12:45:08 \n§0:7  ~/project \n§7 >
+candy §2 alex@tessos §4 12:45:08 §7 ~/project§4  →
+clean §7 alex§ :§4 project/§  $
+cooperkid §2 tessos @ ~/project§  §  \n§5 >_
+copied-duru §2 # §5 alex@§7 tessos§2  12:45:08>§  §5 <~/project§5 >\n§2 $
+cupcake § ┌💁  §1 alex§  @ 💻  §6 tessos§  in 📁  §5 project\n§ └❯
+demula § §5 alex §7 at §6 tessos §7 in §2 ~/project \n§7 $
+developer §6 2026-12-19 12:45 §1 ⌚ § py 3.14 §6 16° §6 % §5 tessos § in §2 ~/project\n§6 ○ §2 →
+dos § ~/project>>
+doubletime § 12:45:08 ○ [§4 alex@tessos§ ] ~/project\n§  $
+doubletime_multiline § 12:45:08 ○ [§4 alex@tessos§ ] \n§ ~/project\n§  $
+doubletime_multiline_pyonly § 12:45:08 ○ [§4 alex@tessos§ ] \n§ ~/project\n§  $
+dulcie § [§2 alex§ @§230 tessos§  §117 project§ ]§2 $
+duru §3 # § home/project\n§6 >
+edsonarios § ⚡ 12:45:08 §6 ~/project/\n§2 ❯_
+emperor §7 22 §5 tessos § in ~/project\n§6 ○§2  §2 →
+envy §3  §5 tessos § in §2 ~/project\n§6 ○§2  §2 →
+gallifrey §2 tessos§  § ~/project § $
+garo §8 alex §6 ~/project §2 →
+half-life §5 alex§  in §2 ~/project§  §1 λ
+hawaii50 § ○ §5 alex §7 at §3 tessos §7 in §2 ~/project§  $
+ht §2 ●§  § [§4 alex§ @§6 tessos§ ] in §5 project\n§2 ➜
+iterate §2 ~/project §2 →
+kitsune §6 ┌─§7 [alex@tessos]§6 ─§3 (~/project)\n§6 └─§2 [12:45]§6 -§2 (§2 ^_^§2 )§6 -§6 [§2 $§6 ]
+lambda § ╭─ 💁 §1 alex§  at 💻 §6 tessos§  in 📁 §5 ~/project\n§ ╰λ
+luan §3 12:45:08 §2 alex@§6 tessos§ :§4 ~/project\n§       §7 ▶§   §2 $
+lucky §6 alex §7 @ §2 tessos §7 in §3 ~/project§7  [§ 12:45:08§7 ]\n§1 $
+mairan §172 ┌─§ [§190 alex§ ][§172 tessos§ ]§ [§2 ~/project§ ]\n§172 └─▪
+mbriggs § 42 §2 tessos§  λ §  (~/project)\n§  $
+minimal-gh §8 12:45:08pm §2 alex@127.0.0.1 §8 tessos §3 ~/project \n§8 $
+modern § ┌─§ [§6 project§ ][]\n§ └─▪
+modern-t § ┌─§ [§6 project§ ]\n§ └─▪
+morris § [alex@tessos project §2 main§ ]$
+n0qorg §4 [tessos]§  ~/project§  §7 []§ »
+nekolight §4 ~/project\n§ ❯
+nekonight § ╭─ 🐱 §3 alex§  at 🐱 §6 tessos§  in 🐱 §5 ~/project§  in \n§ ╰─§7 λ
+nekonight_moon § ╭─ 🌙 §3 alex§  at 🌙 §6 tessos§  in 🌙 §5 ~/project§  in \n§ ╰─§7 λ
+nwinkler § (§ 12:45:08) ○ [§4 alex§ @§2 tessos§ ] §3 ~/project\n§2 →
+nwinkler_random_colors § (§8 12:45:08§ ) ○ [§7 alex§ @§7 tessos§ ] §1 ~/project\n§2 →
+pete § (§ 12:45:08) ○ [§4 alex§ @§2 tessos§ ] §3 ~/project
+powerbash10k §4 ▤  ~/project §8 ······ §3 alex@tessos §7 ◷ 12:45:08\n§2 ❯
+powerline §:32  alex §32:240 ▶§:240  ~/project §240 ▶
+powerline-icon §:0  🐧 alex 12:45:08 12/19/26 §0:30 ▶§:30  🏠/project §30:42 ▶§:42  ✅ §42 ▶
+powerline-light §:45  alex §45:7 ▶§:7  ~/project §7 ▶
+powerline-multiline §:240  ~/project §240 ▶§240 ◀§:240  12:45:08 §32:240 ◀§:32  alex \n§ ❯
+powerline-naked §240  alex § ›§254  ~/project § ›
+powerline-plain §:32  alex §:240  ~/project
+powerline-wizard §:0  🧙 alex 12:45:08 12/19/26 §0:236 ▶§:236  🔮/project §236:238 ▶§:238  🌀 §238 ▶
+primer §4 12:45:08 §7 ~/project§4  →
+pro § tessos: project §2 main§  $
+pure §2 alex§ @§4 tessos§ :§3 ~/project§2  $
+purity §4 ~/project \n§2 ❯
+pzq §4 # §6 alex §7 @ §2 tessos §7 in §3 ~/project §7 [§ 12:45:08 26-12-19]\n§1 $
+rainbowbrite §1 · §4 ~/project§3  §8 $
+rana §3 alex §7 at §3 tessos §7 in §2 ~/project \n§7 $
+random §6 Different theme §2 each session
+rjorgenson §4 ┌─[§2 alex§4 ][§2 tessos§4 ]§4 [§2 ~/project§4 ]\n§4 └─§4 ➞
+roderik § [§ 12:45:08]§3 [§6 alex@tessos §2 ~/project§3 ]§ $
+rr §5 ➜§   §7 alex§  §4 project
+sexy §1 alex §7 at §3 tessos §7 in §2 ~/project\n§7 $
+simple §2 ~/project
+sirup §4 project/§2  § $
+slick § [§2 alex§ ][§2 tessos§ ][§6 ~/project§ ]\n§ $
+standard §2 alex@tessos§ :§4 ~/project§ $
+tonka §3 -§4 -(§3 alex§4 @§3 tessos§4 )-(§3 ~/project§4 )-§3 -\n§3 -§4 -(§3 2212§4 :§3 Sat,19 Dec 26§4 :§7 $ §4 )-§3 -
+tonotdo §3 alex§6 @tessos§5  §2 ~/project§ >
+tylenol §1  § tessos §1 in § ~/project\n§3 ○ §3 →
+vscode §2 alex § ➜ §4 ~/project § $
+wanelo §3  §5 tessos § in §2 ~/project ❤️ \n§6  §4 |§4 12:45:08|§2  §2 →
+zitron § alex:tessos§ :§3 project/§  § $
+zork § ┌─[§2 alex§ ][§2 tessos§ ][§6 ~/project§ ]\n§ └─▪

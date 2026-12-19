@@ -1,7 +1,7 @@
 //! A themed walkthrough. Without a Home, all choices and replies stay in memory.
 
 use crate::{
-    chat,
+    bash, chat,
     choices::{BROWSERS, Choices, LAYOUTS, PAGES, Turn, package, slug},
     model::Download,
     system::{Home, PACKAGES_FROM, PACKAGES_TO},
@@ -51,6 +51,8 @@ pub(crate) struct Wizard {
     accent: TextField,
     message: TextField,
     manual: TextField,
+    bash_search: TextField,
+    bash_page: usize,
     images: Vec<Image>,
     job: Option<Receiver<Result<Event, String>>>,
     status: &'static str,
@@ -79,6 +81,11 @@ impl Wizard {
                 .with_placeholder("/home/alex/Pictures/mountains.jpg"),
             name: TextField::new(&choices.name).with_placeholder("My theme"),
             accent: TextField::new(accent).with_placeholder("#6c65ed"),
+            bash_search: TextField::default().with_placeholder("Search Bash themes"),
+            bash_page: bash::themes()
+                .position(|(name, _)| name == choices.bash)
+                .unwrap_or_default()
+                / PROMPTS_PER_PAGE,
             choices,
             message: TextField::default().with_placeholder("I edit photos and make music…"),
             manual: TextField::default().with_placeholder("Arch package name"),
@@ -585,34 +592,75 @@ impl Wizard {
     }
 
     fn bash(&mut self) -> Element {
-        let mut list = column().gap(10.);
-        for (name, sample) in [("", "Keep your usual Bash prompt")]
+        let off = btn_outline("Off").disabled(self.choices.bash.is_empty());
+        if off.clicked() {
+            self.choices.bash.clear();
+        }
+        let settings = row()
+            .gap(12.)
+            .align_center()
+            .child(off)
+            .child(label(if self.choices.bash.is_empty() {
+                "Choose a theme"
+            } else {
+                &self.choices.bash
+            }))
+            .child(spacer())
+            .child(checkbox(
+                "Use system theme colors",
+                &mut self.choices.bash_colors,
+            ));
+        let input = text_field(&mut self.bash_search).grow(1.);
+        if input.changed() {
+            self.bash_page = 0;
+        }
+        let search = self.bash_search.text.trim().to_ascii_lowercase();
+        let matches: Vec<_> = bash::themes()
+            .filter(|(name, _)| name.contains(&search))
+            .collect();
+        let pages = matches.len().div_ceil(PROMPTS_PER_PAGE);
+        self.bash_page = self.bash_page.min(pages.saturating_sub(1));
+        let back = btn_outline("Previous themes").disabled(self.bash_page == 0);
+        let more = btn_outline("More themes").disabled(self.bash_page + 1 >= pages);
+        if back.clicked() {
+            self.bash_page -= 1;
+        }
+        if more.clicked() {
+            self.bash_page += 1;
+        }
+        let mut list = column().gap(8.).child(settings).child(
+            row()
+                .align_center()
+                .gap(8.)
+                .child(input)
+                .child(muted(&format!(
+                    "{} / {}",
+                    (self.bash_page + 1).min(pages),
+                    pages
+                )))
+                .child(back)
+                .child(more),
+        );
+        if matches.is_empty() {
+            return list.child(muted("No matching themes. Try a shorter name."));
+        }
+        for (name, sample) in matches
             .into_iter()
-            .chain(crate::bash::THEMES)
+            .skip(self.bash_page * PROMPTS_PER_PAGE)
+            .take(PROMPTS_PER_PAGE)
         {
-            let title = if name.is_empty() { "Off" } else { name };
             let item = pick(
-                title,
+                name,
                 self.choices.bash == name,
                 column()
                     .gap(4.)
-                    .child(heading(title, 3))
-                    .child(label(sample).font(current_theme().style.mono_font)),
+                    .child(heading(name, 3))
+                    .child(prompt_sample(name, sample, self.choices.bash_colors)),
             );
             if item.clicked() {
                 self.choices.bash = name.into();
             }
             list = list.child(item);
-        }
-        if !self.choices.bash.is_empty() {
-            list = list
-                .child(checkbox(
-                    "Use system theme colors",
-                    &mut self.choices.bash_colors,
-                ))
-                .child(muted(
-                    "Setup adds a line to ~/.bashrc. Open a new terminal after applying.",
-                ));
         }
         list
     }
@@ -703,6 +751,60 @@ fn simulate(events: &mpsc::Sender<Result<Event, String>>) {
     pause();
     send(Event::Progress("Saving desktop settings…", PACKAGES_TO));
     pause();
+}
+
+const PROMPTS_PER_PAGE: usize = 4;
+
+fn prompt_sample(name: &str, sample: &str, system: bool) -> Element {
+    let theme = current_theme();
+    let palette = system.then(|| theme.colors());
+    let palette = palette.as_ref();
+    let background = palette.map_or(g1::ui::Color::hex(0x161923), |c| c.canvas);
+    let text = palette.map_or(bash::color(7, None), |c| c.text);
+    let mut terminal = column().padding(8.).rounded(6.).background(background);
+    let mut lines = sample.split(r"\n").peekable();
+    while let Some(line) = lines.next() {
+        let mut prompt = row().align_center();
+        for run in line.split('§').skip(1) {
+            let (style, content) = run.split_once(' ').expect("prompt text");
+            let (fg, bg) = style.split_once(':').unwrap_or((style, ""));
+            let color = |index: &str| {
+                let mut index = index.parse().expect("terminal color");
+                if system && name.starts_with("powerline") {
+                    index = match (name, index) {
+                        ("powerline-naked", 240) => 8,
+                        ("powerline-naked", 254) => 6,
+                        (_, 0) => 32,
+                        (_, 7) => 240,
+                        _ => index,
+                    };
+                }
+                bash::color(index, palette)
+            };
+            let mut segment = label(content)
+                .font(theme.style.mono_font)
+                .text_size(13.)
+                .text_color(if fg.is_empty() { text } else { color(fg) });
+            if system && name == "dos" {
+                segment = segment.text_color(color("6"));
+            }
+            if !bg.is_empty() {
+                let fill = color(bg);
+                segment = segment.background(fill);
+                if fg.is_empty() && !system && fill.r + fill.g + fill.b > 1.5 {
+                    segment = segment.text_color(color("0"));
+                }
+            }
+            prompt = prompt.child(segment);
+        }
+        if lines.peek().is_none() {
+            prompt = prompt
+                .child(div().width(5.))
+                .child(div().size(7., 14.).background(theme.palette.accent));
+        }
+        terminal = terminal.child(prompt);
+    }
+    terminal
 }
 
 fn pick(key: &str, active: bool, content: Element) -> Element {
@@ -964,7 +1066,7 @@ impl Wizard {
             } else {
                 "Your model sees this conversation. Check the apps you want or add a package by name."
             },
-            "Select a theme to install Oh My Bash, or leave it off.",
+            "Select a theme to install Oh My Bash and add a line to ~/.bashrc, or leave it off.",
             "Go back to change any choice before finishing.",
         ];
         let installing = self.install.is_some() && !self.done;
@@ -1263,6 +1365,32 @@ mod tests {
         assert!(ui.rect_of("titlebar-preview").is_some());
         click(&mut ui, &mut wizard, "Scrolling");
         assert!(ui.rect_of("titlebar-preview").is_none());
+    }
+
+    #[test]
+    fn browse_and_filter_every_bash_preview() {
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut wizard, "Bash");
+        let names: std::collections::BTreeSet<_> = bash::themes().map(|(name, _)| name).collect();
+        assert_eq!(names.len(), 83);
+        assert_eq!(names.len(), bash::themes().count());
+        for page in 0..names.len().div_ceil(PROMPTS_PER_PAGE) {
+            if page != 0 {
+                click(&mut ui, &mut wizard, "More themes");
+            }
+            assert_eq!(wizard.bash_page, page);
+            for colors in [true, false] {
+                wizard.choices.bash_colors = colors;
+                frame(&mut ui, &mut wizard);
+            }
+        }
+        click(&mut ui, &mut wizard, "Previous themes");
+        wizard.bash_search.set_text("WIZARD");
+        click(&mut ui, &mut wizard, "powerline-wizard");
+        assert_eq!(wizard.choices.bash, "powerline-wizard");
+        click(&mut ui, &mut wizard, "Off");
+        assert!(wizard.choices.bash.is_empty());
     }
 
     #[test]

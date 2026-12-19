@@ -85,11 +85,7 @@ impl Choices {
     }
 
     pub(crate) fn check(&self) -> Result<(), String> {
-        if !self.bash.is_empty()
-            && !crate::bash::THEMES
-                .iter()
-                .any(|(name, _)| *name == self.bash)
-        {
+        if !self.bash.is_empty() && !crate::bash::themes().any(|(name, _)| name == self.bash) {
             return Err("Choose an Oh My Bash theme.".into());
         }
         if !self.picture_valid()
