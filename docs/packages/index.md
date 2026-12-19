@@ -37,9 +37,18 @@ so build tools such as Rust must already be present) and needs no root.
 
 `cargo xtask iso` builds the repository first and installs the ISO's own TessOS packages from it. The
 ISO carries a copy in `/usr/share/tessos/repo/`; `tess-installer` installs from it and copies it to
-`/var/lib/tessos/repo/` on the new system. The installed system lists two servers for `tessos`,
-ahead of Arch's repositories: the GitHub release that updates come from, then that copy, which serves
-while the release can't be reached. The packages are unsigned, so `SigLevel` is `Optional TrustAll`.
+`/var/lib/tessos/repo/` on the new system, which lists it for `tessos`, ahead of Arch's repositories.
+The packages are unsigned, so `SigLevel` is `Optional TrustAll`.
+
+Updates come from the GitHub release. The installer puts its server ahead of the copy if the release
+answers during installation; on a system installed before the first release, add it by hand:
+
+```ini
+Server = https://github.com/thomasgoossen04/TessOS/releases/download/repo
+```
+
+It is left out until then because pacman, after a server that answers with an error such as 404,
+fails on the next one too.
 
 ## Releasing
 

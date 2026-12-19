@@ -12,6 +12,11 @@ const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
 /// Where TessOS releases its packages (`cargo xtask release`).
 const RELEASES: &str = "https://github.com/thomasgoossen04/TessOS/releases/download/repo";
+/// Puts the server `$1` ahead of the copy in `$2` in the pacman configuration `$3`, if it has the
+/// database. pacman fails on the copy as well after a server that answers with an error.
+const ADD_RELEASES: &str = r#"if curl -sfL --max-time 20 -o /dev/null "$1/tessos.db"; then
+    sed -i "\|^Server = file://$2\$|i Server = $1" "$3"
+fi"#;
 
 /// The part of the progress bar, in percent, that installing the packages takes.
 pub(crate) const PACKAGES_FROM: u8 = 8;
@@ -274,16 +279,18 @@ fn fstab(ids: &Ids) -> String {
     fstab
 }
 
-/// Gives the installed system the TessOS repository: updates come from the releases, and the copy
-/// its packages came from serves while they can't be reached.
+/// Gives the installed system the TessOS repository: the copy its packages came from, and ahead of it
+/// the releases that updates come from, once there is one.
 fn repository(plan: &mut Plan) {
     let to = format!("{TARGET}{REPO}");
     plan.run(&["mkdir", "-p", &to]);
     plan.run(&["cp", "-a", &format!("{LIVE_REPO}/."), &to]);
     let section = format!(
-        "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = {RELEASES}\\nServer = file://{REPO}\\n"
+        "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = file://{REPO}\\n"
     );
-    plan.run(&["sed", "-i", &section, &format!("{TARGET}/etc/pacman.conf")]);
+    let conf = format!("{TARGET}/etc/pacman.conf");
+    plan.run(&["sed", "-i", &section, &conf]);
+    plan.run(&["sh", "-c", ADD_RELEASES, "sh", RELEASES, REPO, &conf]);
 }
 
 /// Arch's 32-bit repository, and yay going through the check of `tess-aur`.
@@ -606,6 +613,34 @@ mod tests {
             })
         };
         assert!(logs_in(true) && !logs_in(false));
+    }
+
+    #[test]
+    fn the_releases_are_listed_only_when_they_answer() {
+        let dir = std::env::temp_dir().join(format!("tess-installer-repo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        std::fs::write(dir.join("tessos.db"), "").expect("database");
+        let conf = dir.join("pacman.conf");
+        let listed = |server: String| {
+            std::fs::write(&conf, "[tessos]\nServer = file:///copy\n").expect("conf");
+            let status = std::process::Command::new("sh")
+                .args(["-c", ADD_RELEASES, "sh", &server, "/copy"])
+                .arg(&conf)
+                .status()
+                .expect("sh");
+            assert!(status.success());
+            std::fs::read_to_string(&conf).expect("conf")
+        };
+        let there = format!("file://{}", dir.display());
+        assert_eq!(
+            listed(there.clone()),
+            format!("[tessos]\nServer = {there}\nServer = file:///copy\n")
+        );
+        assert_eq!(
+            listed(format!("{there}/none")),
+            "[tessos]\nServer = file:///copy\n"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
     #[test]
