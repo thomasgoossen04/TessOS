@@ -16,6 +16,10 @@ Why it matters, in one or two sentences.
 - **Needs:** earlier items or g1 wishlist entries it waits on (leave out if none).
 ```
 
+Don't add items that only verify finished work, such as "check X in the VM". Verification belongs in
+the **Done when** of the item that builds it. When the work is finished but the human still has to
+check it, remove the item and tell them what to run and what they should see.
+
 Items are ordered: the top of **Queue** is next. **Blocked** holds items waiting on something outside
 this repo (g1 blocks, the human). **Later** holds ideas that aren't ordered yet. **Open questions**
 holds decisions for the human.

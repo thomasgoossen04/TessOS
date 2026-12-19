@@ -6,12 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Verify desktop setup in the VM
-- **Done when:** on a fresh install, `tess-setup` resumes after reboot, applies a named theme,
-  wallpaper and layout, and handles cancellation and a wrong password in the setup window.
-  One in-app password entry authorizes a snapshot and the chosen browser and app installation.
-  Check the notes and desktop at the next login.
-
 ### Theme engine
 - Extend the [desktop theme](docs/setup/index.md) to GTK, Qt and the terminal. Refresh running
   applications when the owner switches a preset.
@@ -40,14 +34,15 @@ one. This settles how they are packaged, so it comes before there are many of th
 - Unforked apps update through pacman from the TessOS repository.
 - A forked app is built on the system and keeps its local changes when upstream moves.
 - One command forks, rebuilds, updates and returns an app to the shipped version.
-- **Needs:** the open questions on updates, repository hosting and how g1 ships.
+- A setting chooses whether the AI resolves conflicts. Without it, the owner resolves them, keeps
+  the old fork or returns to the shipped version.
 - **Done when:** in the VM, a forked app and an unforked one both take an update, and the fork
-  keeps its change.
+  keeps its change, with AI turned off too.
 
 ### `tess-shell`, the widget host
 The base for every widget: it starts them, restarts one that crashes, places them per monitor from a
 config that reloads on change, and passes on keybinds and theme changes.
-- **Needs:** the open question on the widget process model; g1 choosing a layer surface's monitor.
+- **Needs:** g1 choosing a layer surface's monitor.
 - **Done when:** a clock on the wallpaper is added, moved and removed by editing the config, on
   two monitors.
 
@@ -132,15 +127,3 @@ default apps for common file types, using existing tools.
   `vendor/g1`.
 
 ## Open questions
-
-- **Widget process model:** proposed: each widget is its own program on its own layer-shell surface,
-  and `tess-shell` supervises them, so one widget is forked, rebuilt or crashes alone. The other way,
-  all widgets compiled into `tess-shell`, uses less memory but rebuilds the whole desktop for any
-  change.
-- **Updates vs. local AI edits:** proposed: the shipped source is a git repository, local edits are
-  commits on a local branch, and updates rebase it with the AI resolving conflicts. A forked app is
-  built as a local package that pacman updates leave alone until the rebase has built. The same
-  question applies to configs.
-- **Where the pacman repository is hosted:** proposed: GitHub releases, so installed systems update
-  with pacman and need no fetching from the source repository.
-- **How g1 ships:** proposed: a snapshot of g1 at a pinned commit inside each TessOS release.

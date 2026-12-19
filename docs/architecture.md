@@ -27,6 +27,10 @@ enough. Audience: the owner first, shareable later.
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
 | Source on the system | Apps and widgets ship as prebuilt binaries together with their source, g1's source and their skills, so the owner or the AI can fork one and rebuild it there. An app that isn't forked takes the normal updates. |
+| Without AI | The whole OS is usable without any AI. AI features are settings the owner can leave off, and everything they do can be done by hand. |
+| Updating forks | The shipped source is a git repository, local edits are commits on a local branch and updates rebase it. The AI resolves conflicts if the owner has that turned on; otherwise the owner resolves them, keeps the old fork or returns to the shipped version. A forked app is a local package that pacman updates leave alone until the rebase has built. Configs follow the same rules. |
+| Package hosting | The TessOS pacman repository is hosted on GitHub releases, so installed systems update with pacman. |
+| g1 | Each TessOS release holds a snapshot of g1 at a pinned commit. |
 | Models | AI model files live once, in a central store on the system drive by default. Apps that need their own folder get symlinks into it. |
 | AI providers | The owner can connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
@@ -60,6 +64,10 @@ enough. Audience: the owner first, shareable later.
 Apps are normal windows, such as system settings and the file browser. Widgets are parts of the
 desktop itself, such as the bar, the task bar, a clock on the wallpaper, the spotlight search
 (`Alt+Space`) and Tess. Widgets are modular and fully customizable, and `tess-shell` manages them.
+
+Each widget is its own program on its own layer-shell surface, and `tess-shell` supervises them, so
+one widget is forked, rebuilt or crashes alone. This costs more memory than one program holding
+every widget, which would rebuild the whole desktop for any change.
 
 Tess is the name of the AI agent that configures, customizes and fixes the system. Its widget opens
 with `Super+T` as a spotlight-like input and becomes a chat window after the first prompt.
