@@ -8,6 +8,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=exec
 User=%i
+# Strata refuses folders under /var/lib.
+BindPaths=-/var/lib/tessos/models/strata:/srv/tess-strata
 ExecStart=/usr/bin/tess-strata
 # The server Strata starts stays in the service after the command has ended.
 RemainAfterExit=yes

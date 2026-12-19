@@ -7,8 +7,11 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tess_strata::{CHOICE, Choice, DATA, PORT};
+use tess_strata::{CHOICE, Choice, PORT};
 
+/// Where the service sees `DATA`. Strata keeps no model files under `/var/lib`, and follows links
+/// back there, so the service mounts the folder here.
+const SERVED: &str = "/srv/tess-strata";
 /// The settings Strata saves once the chosen model has started.
 const PRESET: &str = "tessos";
 
@@ -29,7 +32,7 @@ fn launch(choice: &Choice, ready: bool) -> Vec<String> {
             "--model".into(),
             choice.model.clone(),
             "--data-dir".into(),
-            DATA.into(),
+            SERVED.into(),
             "--access".into(),
             "local".into(),
             "--port".into(),
@@ -140,6 +143,7 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tess_strata::DATA;
 
     #[test]
     fn a_small_model_is_served_under_its_own_name() {
@@ -167,7 +171,10 @@ mod tests {
             download_gb: 68,
         };
         let first = launch(&choice, false).join(" ");
-        assert!(first.contains("--family swift --model IQ2_XS --data-dir /var/lib/tessos/models/"));
+        assert!(first.contains("--family swift --model IQ2_XS --data-dir /srv/tess-strata "));
+        // The service is what makes that folder the one in the store.
+        let service = include_str!("../files/tess-strata@.service");
+        assert!(service.contains(&format!("BindPaths=-{DATA}:{SERVED}\n")));
         assert!(first.ends_with("--save-preset tessos --yes --no-tui"));
         assert_eq!(
             launch(&choice, true).join(" "),

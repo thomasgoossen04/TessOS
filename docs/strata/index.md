@@ -49,6 +49,10 @@ For a Strata model, the first time it installs Strata in `~/.local/share/strata`
 computer only, without an API key. The settings are saved as the Strata preset `tessos`, which later
 starts use, so changes made to that preset stay.
 
+Strata keeps no model files under `/var/lib`, and follows links back there. The service therefore
+mounts the store's `strata/` folder at `/srv/tess-strata`, for itself alone, and gives Strata that
+path. A `strata` command run by hand does not see the files there.
+
 | To | Run |
 |----|-----|
 | Follow the download | `journalctl -fu tess-strata@$USER` |
