@@ -465,87 +465,97 @@ impl Wizard {
         let mut panels = self.choices.panels();
         let active_preset = panels.matching_preset();
 
-        let mut presets = column().gap(8.0);
-        for chunk in Preset::ALL.chunks(2) {
-            let mut line = row().gap(10.0);
-            for &preset in chunk {
-                let item = pick(
-                    &format!("preset-{}", preset.label()),
-                    active_preset == Some(preset),
-                    column()
-                        .gap(4.0)
-                        .child(heading(preset.label(), 3))
-                        .child(muted(preset.summary())),
-                )
-                .width(332.0);
-                if item.clicked() {
-                    panels = tess_bar::SetupPanels::from_preset(preset);
-                }
-                line = line.child(item);
+        let mut presets = row().gap(10.0);
+        for preset in Preset::ALL {
+            let short = match preset {
+                Preset::Mac => "Top + dock",
+                Preset::Windows => "Bottom bar",
+                Preset::TopBar => "Top bar",
+                Preset::None => "Off",
+            };
+            let item = pick(
+                &format!("preset-{}", preset.label()),
+                active_preset == Some(preset),
+                column()
+                    .gap(6.0)
+                    .child(bars_mini_preview(tess_bar::SetupPanels::from_preset(
+                        preset,
+                    )))
+                    .child(label(short).text_size(12.5).medium()),
+            )
+            .width(162.0)
+            .padding(8.0);
+            if item.clicked() {
+                panels = tess_bar::SetupPanels::from_preset(preset);
             }
-            presets = presets.child(line);
+            presets = presets.child(item);
         }
 
-        let bar_toggle = checkbox("Enable bar", &mut panels.bar_enabled);
-        let mut bar_section = column().gap(8.0).child(bar_toggle);
-        if panels.bar_enabled {
-            let mut edges = row().gap(8.0).align_center().child(muted("Position:"));
+        let selected_wp = ThemePreset::ALL
+            .iter()
+            .position(|&p| slug(p) == self.choices.wallpaper)
+            .unwrap_or(0);
+        let live = bars_live_preview(&self.images[selected_wp], panels);
+
+        let bar_card = {
+            let mut body = column()
+                .gap(8.0)
+                .child(checkbox("Enable bar", &mut panels.bar_enabled));
+            let mut edges = row().gap(5.0);
             for edge in Edge::ALL {
                 let item = pick(
                     &format!("bar-edge-{}", edge.name()),
-                    panels.bar_edge == edge,
-                    label(edge.label()).text_size(12.5),
+                    panels.bar_enabled && panels.bar_edge == edge,
+                    label(edge.label()).text_size(11.5),
                 )
-                .padding_xy(12.0, 6.0);
+                .padding_xy(10.0, 5.0)
+                .disabled(!panels.bar_enabled);
                 if item.clicked() {
                     panels.bar_edge = edge;
                 }
                 edges = edges.child(item);
             }
-            let win_in_bar = checkbox(
-                "Show open windows inside the bar (Windows-style)",
-                &mut panels.windows_in_bar,
+            body = body.child(edges).child(
+                checkbox("Open windows in bar", &mut panels.windows_in_bar)
+                    .disabled(!panels.bar_enabled),
             );
-            bar_section = bar_section.child(edges).child(win_in_bar);
-        }
+            card().width(334.0).padding(12.0).child(body)
+        };
 
-        let task_toggle = checkbox(
-            "Enable separate taskbar / dock",
-            &mut panels.taskbar_enabled,
-        );
-        let mut task_section = column().gap(8.0).child(task_toggle);
-        if panels.taskbar_enabled {
-            let mut edges = row().gap(8.0).align_center().child(muted("Position:"));
+        let task_card = {
+            let mut body = column()
+                .gap(8.0)
+                .child(checkbox("Enable taskbar", &mut panels.taskbar_enabled));
+            let mut edges = row().gap(5.0);
             for edge in Edge::ALL {
                 let item = pick(
                     &format!("taskbar-edge-{}", edge.name()),
-                    panels.taskbar_edge == edge,
-                    label(edge.label()).text_size(12.5),
+                    panels.taskbar_enabled && panels.taskbar_edge == edge,
+                    label(edge.label()).text_size(11.5),
                 )
-                .padding_xy(12.0, 6.0);
+                .padding_xy(10.0, 5.0)
+                .disabled(!panels.taskbar_enabled);
                 if item.clicked() {
                     panels.taskbar_edge = edge;
                 }
                 edges = edges.child(item);
             }
-            let dock_toggle = checkbox(
-                "Floating centered dock (macOS-style)",
-                &mut panels.taskbar_dock,
+            body = body.child(edges).child(
+                checkbox("Floating dock style", &mut panels.taskbar_dock)
+                    .disabled(!panels.taskbar_enabled),
             );
-            task_section = task_section.child(edges).child(dock_toggle);
-        }
+            card().width(334.0).padding(12.0).child(body)
+        };
 
         self.choices.set_panels(panels);
 
         column()
-            .gap(16.0)
+            .gap(12.0)
             .child(presets)
-            .child(bar_section)
-            .child(task_section)
-            .child(callout(
-                "Fully configurable",
-                "Modules (menu, workspaces, windows, layout, strata, tray, audio, network, battery, clock) and custom script widgets can be added, removed or reordered anytime in ~/.config/tessos/bar.conf.",
-                Tone::Accent,
+            .child(live)
+            .child(row().gap(10.0).child(bar_card).child(task_card))
+            .child(muted(
+                "Add, reorder or write custom script modules anytime in ~/.config/tessos/bar.conf.",
             ))
     }
 
@@ -894,6 +904,380 @@ fn layout_preview(index: usize) -> Element {
         );
     }
     preview
+}
+
+fn bars_mini_preview(panels: tess_bar::SetupPanels) -> Element {
+    let p = current_theme().palette;
+    let w = 144.0_f32;
+    let h = 76.0_f32;
+    let mut box_el = div()
+        .size(w, h)
+        .background(p.canvas)
+        .rounded(6.0)
+        .border(1.0, p.line)
+        .clip();
+
+    // Two subtle sample desktop windows inside the mini preview.
+    box_el = box_el
+        .child(
+            div()
+                .absolute(18.0, 18.0)
+                .size(62.0, 38.0)
+                .rounded(4.0)
+                .background(p.surface)
+                .border(1.0, p.line),
+        )
+        .child(
+            div()
+                .absolute(60.0, 26.0)
+                .size(66.0, 34.0)
+                .rounded(4.0)
+                .background(p.surface)
+                .border(1.0, p.muted),
+        );
+
+    if panels.bar_enabled {
+        let thickness = if panels.windows_in_bar { 12.0 } else { 9.0 };
+        let (x, y, bw, bh) = match panels.bar_edge {
+            Edge::Top => (0.0, 0.0, w, thickness),
+            Edge::Bottom => (0.0, h - thickness, w, thickness),
+            Edge::Left => (0.0, 0.0, thickness, h),
+            Edge::Right => (w - thickness, 0.0, thickness, h),
+        };
+        let mut bar = div()
+            .absolute(x, y)
+            .size(bw, bh)
+            .background(p.surface)
+            .border(1.0, p.accent);
+        if !panels.bar_edge.is_vertical() {
+            bar = bar.child(
+                row()
+                    .full_size()
+                    .align_center()
+                    .padding_xy(4.0, 0.0)
+                    .gap(3.0)
+                    .child(div().size(12.0, 4.0).rounded(2.0).background(p.accent))
+                    .child(div().size(8.0, 4.0).rounded(2.0).background(p.muted))
+                    .child(spacer())
+                    .child(div().size(14.0, 4.0).rounded(2.0).background(p.muted)),
+            );
+        }
+        box_el = box_el.child(bar);
+    }
+
+    if panels.taskbar_enabled {
+        let (x, y, tw, th, rad) = if panels.taskbar_dock {
+            match panels.taskbar_edge {
+                Edge::Top => (w * 0.25, 4.0, w * 0.5, 11.0, 5.5),
+                Edge::Bottom => (w * 0.25, h - 15.0, w * 0.5, 11.0, 5.5),
+                Edge::Left => (4.0, h * 0.2, 11.0, h * 0.6, 5.5),
+                Edge::Right => (w - 15.0, h * 0.2, 11.0, h * 0.6, 5.5),
+            }
+        } else {
+            match panels.taskbar_edge {
+                Edge::Top => (0.0, 0.0, w, 11.0, 0.0),
+                Edge::Bottom => (0.0, h - 11.0, w, 11.0, 0.0),
+                Edge::Left => (0.0, 0.0, 11.0, h, 0.0),
+                Edge::Right => (w - 11.0, 0.0, 11.0, h, 0.0),
+            }
+        };
+        let dock = div()
+            .absolute(x, y)
+            .size(tw, th)
+            .rounded(rad)
+            .background(p.surface)
+            .border(1.0, p.accent)
+            .child(
+                row()
+                    .full_size()
+                    .align_center()
+                    .justify(Justify::Center)
+                    .gap(4.0)
+                    .child(div().size(10.0, 5.0).rounded(2.0).background(p.accent))
+                    .child(div().size(10.0, 5.0).rounded(2.0).background(p.muted))
+                    .child(div().size(10.0, 5.0).rounded(2.0).background(p.muted)),
+            );
+        box_el = box_el.child(dock);
+    }
+
+    box_el
+}
+
+fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Element {
+    let theme = current_theme();
+    let c = theme.colors();
+    let w = 678.0_f32;
+    let h = 216.0_f32;
+    let bar_h = if panels.windows_in_bar { 28.0 } else { 24.0 };
+    let bar_w = 34.0_f32;
+    let dock_h = 30.0_f32;
+    let dock_w = 36.0_f32;
+
+    // Reserve visual insets so sample windows sit cleanly inside the available desktop area.
+    let mut top_in = 0.0_f32;
+    let mut bottom_in = 0.0_f32;
+    let mut left_in = 0.0_f32;
+    let mut right_in = 0.0_f32;
+    if panels.bar_enabled {
+        match panels.bar_edge {
+            Edge::Top => top_in += bar_h,
+            Edge::Bottom => bottom_in += bar_h,
+            Edge::Left => left_in += bar_w,
+            Edge::Right => right_in += bar_w,
+        }
+    }
+    let taskbar_offset = if panels.bar_enabled && panels.bar_edge == panels.taskbar_edge {
+        if panels.bar_edge.is_vertical() {
+            bar_w
+        } else {
+            bar_h
+        }
+    } else {
+        0.0
+    };
+    if panels.taskbar_enabled {
+        let extra = if panels.taskbar_dock { 8.0 } else { 0.0 };
+        match panels.taskbar_edge {
+            Edge::Top => top_in += dock_h + extra,
+            Edge::Bottom => bottom_in += dock_h + extra,
+            Edge::Left => left_in += dock_w + extra,
+            Edge::Right => right_in += dock_w + extra,
+        }
+    }
+
+    let area_x = left_in;
+    let area_y = top_in;
+    let area_w = (w - left_in - right_in).max(160.0);
+    let area_h = (h - top_in - bottom_in).max(80.0);
+
+    let mut stage = div()
+        .size(w, h)
+        .rounded(theme.style.radius.min(10.0))
+        .border(1.0, c.border)
+        .clip()
+        .child(image(wallpaper).absolute(0.0, 0.0).size(w, h));
+
+    // Sample desktop windows sitting in the unobstructed desktop area.
+    let win1_w = (area_w * 0.42).min(240.0);
+    let win1_h = (area_h * 0.68).min(112.0);
+    let win1_x = area_x + 28.0;
+    let win1_y = area_y + ((area_h - win1_h) * 0.35).max(8.0);
+    let win2_w = (area_w * 0.40).min(230.0);
+    let win2_h = (area_h * 0.64).min(104.0);
+    let win2_x = (area_x + area_w - win2_w - 28.0).max(win1_x + 60.0);
+    let win2_y = area_y + ((area_h - win2_h) * 0.72).max(14.0);
+
+    let sample_window = |title: &str, active: bool, x: f32, y: f32, ww: f32, wh: f32| {
+        let header_bg = if active { c.accent } else { c.field };
+        let header_fg = if active { c.on_accent } else { c.muted };
+        column()
+            .absolute(x, y)
+            .size(ww, wh)
+            .rounded(6.0)
+            .background(c.surface.with_alpha(0.92))
+            .border(1.0, if active { c.accent } else { c.border })
+            .clip()
+            .child(
+                row()
+                    .full_width()
+                    .height(18.0)
+                    .padding_xy(8.0, 0.0)
+                    .align_center()
+                    .background(header_bg)
+                    .child(label(title).text_size(10.0).text_color(header_fg)),
+            )
+            .child(
+                column()
+                    .padding(8.0)
+                    .gap(5.0)
+                    .child(
+                        div()
+                            .size(ww * 0.55, 5.0)
+                            .rounded(2.5)
+                            .background(c.muted.with_alpha(0.35)),
+                    )
+                    .child(
+                        div()
+                            .size(ww * 0.38, 5.0)
+                            .rounded(2.5)
+                            .background(c.muted.with_alpha(0.22)),
+                    ),
+            )
+    };
+
+    stage = stage
+        .child(sample_window(
+            "Browser", false, win2_x, win2_y, win2_w, win2_h,
+        ))
+        .child(sample_window(
+            "Terminal", true, win1_x, win1_y, win1_w, win1_h,
+        ));
+
+    let mini_pill = |text: &str, fg: g1::ui::Color, bg: g1::ui::Color| {
+        div()
+            .padding_xy(6.0, 2.0)
+            .rounded(4.0)
+            .background(bg)
+            .child(label(text).text_size(9.5).text_color(fg))
+    };
+
+    if panels.bar_enabled {
+        let fill = theme.surface_fill();
+        if panels.bar_edge.is_vertical() {
+            let x = if panels.bar_edge == Edge::Left {
+                0.0
+            } else {
+                w - bar_w
+            };
+            let mut col_inner = column()
+                .full_size()
+                .align(Align::Center)
+                .padding_xy(4.0, 6.0)
+                .gap(5.0)
+                .child(mini_pill("T", c.on_accent, c.accent))
+                .child(mini_pill("1", c.on_accent, c.accent))
+                .child(mini_pill("2", c.text, c.field));
+            if panels.windows_in_bar {
+                col_inner = col_inner
+                    .child(div().size(18.0, 1.0).background(c.line))
+                    .child(mini_pill("Tm", c.on_accent, c.accent))
+                    .child(mini_pill("Br", c.text, c.field));
+            }
+            col_inner = col_inner
+                .child(spacer())
+                .child(mini_pill("AI", c.accent, c.field))
+                .child(label("16:42").text_size(8.5).text_color(c.text));
+            stage = stage.child(
+                div()
+                    .absolute(x, 0.0)
+                    .size(bar_w, h)
+                    .background(fill)
+                    .border(1.0, c.border)
+                    .child(col_inner),
+            );
+        } else {
+            let y = if panels.bar_edge == Edge::Top {
+                0.0
+            } else {
+                h - bar_h
+            };
+            let mut start = row()
+                .align_center()
+                .gap(4.0)
+                .child(mini_pill("Tess", c.on_accent, c.accent))
+                .child(mini_pill("1", c.on_accent, c.accent))
+                .child(mini_pill("2", c.text, c.field))
+                .child(mini_pill("3", c.muted, c.field));
+            if panels.windows_in_bar {
+                start = start
+                    .child(div().size(1.0, 12.0).background(c.line))
+                    .child(mini_pill("Terminal", c.on_accent, c.accent))
+                    .child(mini_pill("Browser", c.text, c.field));
+            }
+            let center = if panels.windows_in_bar {
+                row()
+            } else {
+                row().child(label("Sun 20 Dec  16:42").text_size(9.5).text_color(c.text))
+            };
+            let mut end = row()
+                .align_center()
+                .gap(4.0)
+                .child(mini_pill("Float", c.text, c.field))
+                .child(mini_pill("AI", c.on_accent, c.accent))
+                .child(mini_pill("68%", c.text, c.field))
+                .child(mini_pill("Wi-Fi", c.text, c.field));
+            if panels.windows_in_bar {
+                end = end.child(label("16:42").text_size(9.5).text_color(c.text));
+            }
+            stage = stage.child(
+                div()
+                    .absolute(0.0, y)
+                    .size(w, bar_h)
+                    .background(fill)
+                    .border(1.0, c.border)
+                    .child(
+                        row()
+                            .full_size()
+                            .align_center()
+                            .padding_xy(8.0, 0.0)
+                            .child(start)
+                            .child(spacer())
+                            .child(center)
+                            .child(spacer())
+                            .child(end),
+                    ),
+            );
+        }
+    }
+
+    if panels.taskbar_enabled {
+        let fill = theme.surface_fill();
+        let rad = if panels.taskbar_dock { 14.0 } else { 0.0 };
+        let gap_edge = if panels.taskbar_dock { 6.0 } else { 0.0 };
+        if panels.taskbar_edge.is_vertical() {
+            let th = if panels.taskbar_dock { 126.0 } else { h };
+            let y = if panels.taskbar_dock {
+                (h - th) * 0.5
+            } else {
+                0.0
+            };
+            let x = if panels.taskbar_edge == Edge::Left {
+                taskbar_offset + gap_edge
+            } else {
+                w - dock_w - taskbar_offset - gap_edge
+            };
+            stage = stage.child(
+                div()
+                    .absolute(x, y)
+                    .size(dock_w, th)
+                    .rounded(rad)
+                    .background(fill)
+                    .border(1.0, c.border)
+                    .child(
+                        column()
+                            .full_size()
+                            .align(Align::Center)
+                            .justify(Justify::Center)
+                            .gap(5.0)
+                            .child(mini_pill("Tm", c.on_accent, c.accent))
+                            .child(mini_pill("Br", c.text, c.field))
+                            .child(mini_pill("Fl", c.muted, c.field)),
+                    ),
+            );
+        } else {
+            let tw = if panels.taskbar_dock { 236.0 } else { w };
+            let x = if panels.taskbar_dock {
+                (w - tw) * 0.5
+            } else {
+                0.0
+            };
+            let y = if panels.taskbar_edge == Edge::Top {
+                taskbar_offset + gap_edge
+            } else {
+                h - dock_h - taskbar_offset - gap_edge
+            };
+            stage = stage.child(
+                div()
+                    .absolute(x, y)
+                    .size(tw, dock_h)
+                    .rounded(rad)
+                    .background(fill)
+                    .border(1.0, c.border)
+                    .child(
+                        row()
+                            .full_size()
+                            .align_center()
+                            .justify(Justify::Center)
+                            .gap(6.0)
+                            .child(mini_pill("Terminal", c.on_accent, c.accent))
+                            .child(mini_pill("Browser", c.text, c.field))
+                            .child(mini_pill("Files", c.muted, c.field)),
+                    ),
+            );
+        }
+    }
+
+    stage
 }
 
 impl Wizard {
