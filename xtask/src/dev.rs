@@ -1,5 +1,5 @@
-//! `cargo xtask dev`: builds TessOS packages into `out/repo/` and serves them over HTTP so a
-//! persistent QEMU VM (`cargo xtask vm --keep`) updates directly with `sudo pacman -Syu` without
+//! `cargo xtask dev`: builds TessOS packages into `out/repo/` and serves them over HTTP so the
+//! persistent QEMU VM (`cargo xtask vm`) updates directly with `sudo pacman -Syu` without
 //! rebuilding the ISO.
 
 use std::fs::File;

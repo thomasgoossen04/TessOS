@@ -48,7 +48,8 @@ the sync databases and uses the regular mirror list for Arch updates.
 200 GB disk and fresh firmware variables in `work/vm/`, so the machine boots the newest ISO in `out/`.
 The image grows only as the guest writes, and has room for a model that Strata downloads.
 The disk comes first in the boot order: once something is installed, a restart boots it.
-`cargo xtask vm --keep` keeps the disk and firmware variables of the last run.
+`cargo xtask vm` keeps the disk and firmware variables of the last run; pass `--fresh` to wipe
+them and start clean from the ISO.
 `--two-monitors` gives the machine a second monitor, under **View** in QEMU's window.
 
 The terminal is the guest's serial console, with a root shell on the live system; `Ctrl-A X` quits and
@@ -63,7 +64,7 @@ takes them.
 ## With the graphics card
 
 `cargo xtask vm --gpu` passes the host's NVIDIA card to the guest, to try the driver and a model on
-real hardware; `--keep` works as above. It needs another GPU for the host's screens, `virt-viewer`,
+real hardware; `--fresh` works as above. It needs another GPU for the host's screens, `virt-viewer`,
 and membership of the `libvirt` group.
 
 Binding the card to VFIO needs root, so libvirt runs this VM, named `tessos-gpu`, and the host's

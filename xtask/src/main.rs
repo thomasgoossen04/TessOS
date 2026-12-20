@@ -5,11 +5,11 @@
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
 //! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
-//! - `dev`       build packages into `out/repo` and serve them over HTTP for a `--keep` VM
+//! - `dev`       build packages into `out/repo` and serve them over HTTP for the VM
 //! - `iso`       build the live ISO into `out/` (needs no root)
 //! - `release`   build that repository and upload it to GitHub releases (for the human)
-//! - `vm`        boot that ISO in QEMU; `--keep` keeps the disk, `--gpu` passes the card through,
-//!   `--two-monitors` adds a monitor
+//! - `vm`        boot the VM in QEMU (keeps disk by default; `--fresh` wipes it, `--gpu` passes
+//!   the card through, `--two-monitors` adds a monitor)
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
@@ -43,7 +43,7 @@ fn main() -> ExitCode {
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo | dev [--pkg <name>...] [--port <port>] [--no-build] | iso | release | vm [--keep] [--gpu | --two-monitors | qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo | dev [--pkg <name>...] [--port <port>] [--no-build] | iso | release | vm [--fresh] [--gpu | --two-monitors | qemu args]"
             );
             false
         }

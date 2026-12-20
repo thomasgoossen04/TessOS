@@ -1,8 +1,8 @@
 //! `cargo xtask vm`: boots QEMU with KVM, UEFI and virtio devices, the graphics accelerated by the
 //! host's GPU, from the disk in `work/vm/`, or
 //! from the newest ISO in `out/` while that disk holds nothing bootable. The disk and the firmware
-//! variables start empty unless `--keep` is given. The guest's serial console is the terminal.
-//! `--gpu` instead passes the host's NVIDIA card through (see `gpu`).
+//! variables are kept across runs unless `--fresh` is given. The guest's serial console is the
+//! terminal. `--gpu` instead passes the host's NVIDIA card through (see `gpu`).
 
 use std::path::{Path, PathBuf};
 
@@ -27,17 +27,21 @@ pub(crate) fn prepare(dir: &Path, keep: bool) -> Result<(), String> {
     crate::run(&create)
 }
 
-/// Boots the VM; `args` other than `--keep` and `--two-monitors` are appended to the QEMU command line.
+/// Boots the VM; `args` other than `--fresh`, `--keep` and `--two-monitors` are appended to the
+/// QEMU command line.
 pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
-    let keep = args.contains(&"--keep");
+    let keep = !args.contains(&"--fresh");
     let two = args.contains(&"--two-monitors");
     let extra = args
         .iter()
-        .filter(|arg| !["--keep", "--two-monitors"].contains(arg));
+        .filter(|arg| !["--fresh", "--keep", "--two-monitors"].contains(arg));
     let iso = newest_iso(&root.join("out"))?;
     if args.contains(&"--gpu") {
-        if args.iter().any(|arg| !["--gpu", "--keep"].contains(arg)) {
-            return Err("--gpu takes only --keep beside it".into());
+        if args
+            .iter()
+            .any(|arg| !["--gpu", "--fresh", "--keep"].contains(arg))
+        {
+            return Err("--gpu takes only --fresh or --keep beside it".into());
         }
         return crate::gpu::boot(&iso, keep);
     }

@@ -64,7 +64,7 @@ printf 'passphrase\npassword\n' | tess-installer --disk /dev/vda --user tess --y
     --kernel-params 'console=ttyS0,115200 console=tty0'
 ```
 
-`cargo xtask vm --keep` then boots the installed disk, and the kernel parameters above give a login
+`cargo xtask vm` then boots the installed disk (pass `--fresh` to wipe it), and the kernel parameters above give a login
 on the serial console.
 
 Pitfalls:

@@ -15,8 +15,9 @@ goosestack-1 at `vendor/g1` (a symlink to a local checkout).
 
 ## Developing in a VM
 
-Install once from an ISO built with `cargo xtask iso`, then keep that VM disk (`cargo xtask vm --keep`)
-and update packages directly over HTTP without rebuilding the ISO:
+Install once from an ISO built with `cargo xtask iso`, then reuse that VM disk (`cargo xtask vm`,
+which keeps the disk by default; pass `--fresh` to wipe it) and update packages directly over HTTP
+without rebuilding the ISO:
 
 1. On the host, build and serve the local pacman repository (or rebuild only the packages you changed):
 
