@@ -200,7 +200,8 @@ impl View for ChatView {
         let ui = ornate(|| {
             let t = current_theme();
             let p = &t.palette;
-            let r = t.button_radius();
+            let btn_r = t.button_radius();
+            let box_r = t.style.radius;
 
             let mut root = card().full_size().gap(8.0);
 
@@ -212,7 +213,7 @@ impl View for ChatView {
                 let prev_btn = row()
                     .id(ElementId::new("chat-sim-prev"))
                     .padding_edges(Edges::xy(7.0, 2.0))
-                    .rounded(r)
+                    .rounded(btn_r)
                     .background(t.control_fill())
                     .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
                     .child(label("<").text_size(11.0).text_color(p.text).nowrap());
@@ -222,7 +223,7 @@ impl View for ChatView {
                 let next_btn = row()
                     .id(ElementId::new("chat-sim-next"))
                     .padding_edges(Edges::xy(7.0, 2.0))
-                    .rounded(r)
+                    .rounded(btn_r)
                     .background(t.control_fill())
                     .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
                     .child(label(">").text_size(11.0).text_color(p.text).nowrap());
@@ -232,7 +233,7 @@ impl View for ChatView {
                 let mode_btn = row()
                     .id(ElementId::new("chat-sim-mode"))
                     .padding_edges(Edges::xy(8.0, 2.0))
-                    .rounded(r)
+                    .rounded(btn_r)
                     .background(t.control_fill())
                     .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
                     .child(
@@ -281,10 +282,6 @@ impl View for ChatView {
                     .shrink(0.0)
                     .align(Align::Center)
                     .gap(8.0)
-                    .child(
-                        icon_styled(LucideIcon::Sparkles, 18.0, tone_text(&t, Tone::Accent), 2.0)
-                            .shrink(0.0),
-                    )
                     .child(
                         div()
                             .grow(1.0)
@@ -398,7 +395,7 @@ impl View for ChatView {
                             .id(HISTORY_ID.child(idx as u64 + 10))
                             .shrink(0.0)
                             .padding_edges(Edges::xy(8.0, 6.0))
-                            .rounded(r)
+                            .rounded(box_r)
                             .background(t.control_fill())
                             .hover(Visual::background(p.accent.lerp(p.surface, 0.25)))
                             .child(
@@ -443,7 +440,7 @@ impl View for ChatView {
                         div()
                             .max_width(560.0)
                             .padding_edges(Edges::xy(12.0, 8.0))
-                            .rounded(r)
+                            .rounded(box_r)
                             .background(p.accent)
                             .child(
                                 label(entry.text.clone())
@@ -454,7 +451,7 @@ impl View for ChatView {
                     "tool" => div()
                         .shrink(0.0)
                         .padding_edges(Edges::xy(10.0, 6.0))
-                        .rounded(r)
+                        .rounded(box_r)
                         .background(t.control_fill())
                         .border(1.0, p.border)
                         .child(
@@ -465,7 +462,7 @@ impl View for ChatView {
                     "error" => div()
                         .shrink(0.0)
                         .padding_edges(Edges::xy(10.0, 8.0))
-                        .rounded(r)
+                        .rounded(box_r)
                         .background(tone_surface(&t, Tone::Danger))
                         .border(1.0, tone_border(&t, Tone::Danger))
                         .child(
@@ -476,7 +473,7 @@ impl View for ChatView {
                     _ => div()
                         .shrink(0.0)
                         .padding_edges(Edges::xy(12.0, 8.0))
-                        .rounded(r)
+                        .rounded(box_r)
                         .background(t.control_fill())
                         .child(label(entry.text.clone()).text_size(13.0).text_color(p.text)),
                 };
@@ -489,7 +486,7 @@ impl View for ChatView {
                         div()
                             .shrink(0.0)
                             .padding_edges(Edges::xy(10.0, 6.0))
-                            .rounded(r)
+                            .rounded(box_r)
                             .background(t.control_fill())
                             .child(
                                 label(format!("Thinking: {}", streaming_reasoning.trim()))
@@ -507,7 +504,7 @@ impl View for ChatView {
                     div()
                         .shrink(0.0)
                         .padding_edges(Edges::xy(12.0, 8.0))
-                        .rounded(r)
+                        .rounded(box_r)
                         .background(t.control_fill())
                         .border(1.0, tone_border(&t, Tone::Accent))
                         .child(label(live).text_size(13.0).text_color(p.text)),
@@ -524,7 +521,7 @@ impl View for ChatView {
                     .shrink(0.0)
                     .gap(8.0)
                     .padding_edges(Edges::xy(12.0, 10.0))
-                    .rounded(r)
+                    .rounded(box_r)
                     .background(tone_surface(&t, Tone::Warning))
                     .border(1.0, tone_border(&t, Tone::Warning))
                     .child(
