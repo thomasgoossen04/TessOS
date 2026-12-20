@@ -25,7 +25,7 @@ hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
 hl.layer_rule({
     match = { namespace = "^tess-(search|chat|bar|taskbar)$" },
     blur = true,
-    ignore_alpha = 0.5,
+    ignore_alpha = 0.2,
 })
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")

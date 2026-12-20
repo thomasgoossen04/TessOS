@@ -207,6 +207,20 @@ impl Choices {
         resize_on_border = true,
         col = {{ active_border = "rgba({}ff)", inactive_border = "rgba({}ff)" }},
     }},
+    decoration = {{
+        blur = {{
+            enabled = true,
+            size = 8,
+            passes = 3,
+            noise = 0.02,
+            vibrancy = 0.2,
+        }},
+    }},
+}})
+hl.layer_rule({{
+    match = {{ namespace = "^tess-(search|chat|bar|taskbar)$" }},
+    blur = true,
+    ignore_alpha = 0.2,
 }})
 "#,
             &accent[1..],
