@@ -6,6 +6,8 @@ How the TessOS repository is laid out and worked in.
   a local goosestack-1 checkout).
 - `assets/logo/`: the TessOS logo as SVG, described in [branding](../branding.md).
 - `crates/installer/`: [`tess-installer`](../installer/index.md).
+- `crates/desktop-simulator/`: `cargo run -p desktop-simulator`, a host-side desktop window for
+  testing themes, bars, taskbars, windows and widgets live without a VM.
 - `pkg/`: the `PKGBUILD` of every TessOS package, described in [packages](../packages/index.md).
 - `iso/`: the archiso profile of the live ISO, described in [iso](../iso/index.md).
 - `xtask/`: `cargo xtask check`, the check every commit passes, and `repo`, `iso`, `release` and `vm`, which build

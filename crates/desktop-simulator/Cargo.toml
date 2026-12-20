@@ -1,0 +1,16 @@
+[package]
+name = "desktop-simulator"
+description = "Host-side TessOS desktop UI simulator with live theme, bar, taskbar and widget settings."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["ui", "uic"] }
+tess-bar = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true
