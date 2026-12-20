@@ -25,6 +25,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-installer` | [The installer](../installer/index.md) |
 | `tess-setup` | [Desktop setup](../setup/index.md), wallpapers, `tess-boot-theme` and the `tess-unlock` initramfs hooks and binary |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
+| `tess-dev` | Development tools meta-package (`nodejs`, `npm`, `neovim`, `ripgrep`, `fd`, `github-cli`, `wl-clipboard`, `tmux`, `jq`, `rust`, `git`, `openssh`, `base-devel`) |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 
 TessOS apps build from the local checkout. The third-party packages use pinned downloads. An app's `pkgver` is

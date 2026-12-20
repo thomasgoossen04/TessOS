@@ -119,7 +119,7 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "-device".into(),
         "virtio-tablet-pci".into(),
         "-nic".into(),
-        "user,model=virtio-net-pci".into(),
+        "user,model=virtio-net-pci,hostfwd=tcp::2222-:22".into(),
         "-device".into(),
         "virtio-rng-pci".into(),
         "-serial".into(),

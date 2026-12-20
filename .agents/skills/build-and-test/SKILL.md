@@ -16,6 +16,7 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 | `cargo xtask skills` | Only the skill check: every `tess-<app>` has `.agents/skills/tess-<app>/SKILL.md` and `docs/<app>/index.md` |
 
 | `cargo xtask repo` | Builds the packages in `pkg/` into `out/repo/` (see `docs/packages/index.md`) |
+| `cargo xtask dev [--pkg <name>...] [--port <port>] [--no-build]` | Builds all (or only the named) packages into `out/repo/` and serves them over HTTP for a `--keep` VM to update with `sudo pacman -Syu` |
 | `cargo xtask iso` | Builds that repository and the ISO into `out/`; no root needed |
 | `cargo xtask release` | Uploads that repository to GitHub releases; publishes, so only the human runs it |
 | `cargo xtask vm --gpu [--keep]` | The same with the host's NVIDIA card passed through (see `docs/iso/index.md`); for the human to run |

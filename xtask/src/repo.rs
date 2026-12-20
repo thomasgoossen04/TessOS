@@ -8,6 +8,7 @@ use std::process::Command;
 /// The name of the repository in `pacman.conf`.
 pub(crate) const NAME: &str = "tessos";
 
+/// Builds every package in `pkg/` into a fresh `out/repo/`.
 pub(crate) fn build(root: &Path) -> Result<(), String> {
     let out = root.join("out").join("repo");
     let work = root.join("work").join("makepkg");
@@ -22,14 +23,46 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     }
-    for package in subdirs(&root.join("pkg"))? {
+    let dirs = subdirs(&root.join("pkg"))?;
+    build_dirs(&dirs, &out, &work)
+}
+
+/// Incrementally builds only the named packages in `pkg/<name>` into `out/repo/` and refreshes
+/// `tessos.db.tar.gz`.
+pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
+    let out = root.join("out").join("repo");
+    let work = root.join("work").join("makepkg");
+    std::fs::create_dir_all(&out).map_err(|e| format!("can't create {}: {e}", out.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| format!("can't create {}: {e}", work.display()))?;
+    let mut dirs = Vec::new();
+    for name in names {
+        let pkg_dir = root.join("pkg").join(name);
+        if !pkg_dir.join("PKGBUILD").is_file() {
+            return Err(format!("no PKGBUILD found at {}", pkg_dir.display()));
+        }
+        // Remove older versions of the same package so repo-add picks only the new build.
+        let prefix = format!("{name}-");
+        for existing in packages(&out)? {
+            if let Some(fname) = existing.file_name().and_then(|n| n.to_str())
+                && fname.starts_with(&prefix)
+            {
+                let _ = std::fs::remove_file(&existing);
+            }
+        }
+        dirs.push(pkg_dir);
+    }
+    build_dirs(&dirs, &out, &work)
+}
+
+fn build_dirs(dirs: &[PathBuf], out: &Path, work: &Path) -> Result<(), String> {
+    for package in dirs {
         let status = Command::new("makepkg")
             // The dependencies belong to the system that installs the package.
             .args(["--force", "--nodeps"])
-            .current_dir(&package)
-            .env("PKGDEST", &out)
-            .env("SRCDEST", &work)
-            .env("BUILDDIR", &work)
+            .current_dir(package)
+            .env("PKGDEST", out)
+            .env("SRCDEST", work)
+            .env("BUILDDIR", work)
             .status()
             .map_err(|e| format!("can't run makepkg: {e}"))?;
         if !status.success() {
@@ -41,7 +74,7 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
         "--quiet".into(),
         out.join(format!("{NAME}.db.tar.gz")).display().to_string(),
     ];
-    add.extend(packages(&out)?.iter().map(|p| p.display().to_string()));
+    add.extend(packages(out)?.iter().map(|p| p.display().to_string()));
     crate::run(&add)?;
     println!("repository written to {}", out.display());
     Ok(())

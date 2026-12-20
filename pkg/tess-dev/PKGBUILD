@@ -1,0 +1,26 @@
+# Meta-package for developing TessOS and running AI coding CLIs on an installed system.
+pkgname=tess-dev
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Development tools meta-package for TessOS"
+arch=('any')
+license=('MIT')
+depends=(
+    'base-devel'
+    'fd'
+    'git'
+    'github-cli'
+    'jq'
+    'neovim'
+    'nodejs'
+    'npm'
+    'openssh'
+    'ripgrep'
+    'rust'
+    'tmux'
+    'wl-clipboard'
+)
+
+package() {
+    :
+}
