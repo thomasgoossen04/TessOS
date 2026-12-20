@@ -217,14 +217,22 @@ impl Choices {
         }},
     }},
 }})
+hl.curve("snappy", {{ type = "bezier", points = {{ {{0.2, 0.9}}, {{0.2, 1.0}} }} }})
+hl.animation({{ leaf = "global",        enabled = true, speed = 2.0, bezier = "snappy" }})
+hl.animation({{ leaf = "windows",       enabled = true, speed = 1.6, bezier = "snappy", style = "popin 90%" }})
+hl.animation({{ leaf = "windowsIn",     enabled = true, speed = 1.5, bezier = "snappy", style = "popin 90%" }})
+hl.animation({{ leaf = "windowsOut",    enabled = true, speed = 1.2, bezier = "snappy", style = "popin 90%" }})
+hl.animation({{ leaf = "fade",          enabled = true, speed = 1.4, bezier = "snappy" }})
+hl.animation({{ leaf = "layers",        enabled = true, speed = 1.2, bezier = "snappy", style = "fade" }})
+hl.animation({{ leaf = "layersIn",      enabled = true, speed = 1.2, bezier = "snappy", style = "fade" }})
+hl.animation({{ leaf = "layersOut",     enabled = true, speed = 1.0, bezier = "snappy", style = "fade" }})
+hl.animation({{ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "snappy" }})
+hl.animation({{ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" }})
+hl.animation({{ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" }})
 hl.layer_rule({{
     match = {{ namespace = "^tess-(search|chat|bar|taskbar)$" }},
     blur = true,
     ignore_alpha = 0.2,
-}})
-hl.layer_rule({{
-    match = {{ namespace = "^tess-(search|chat)$" }},
-    no_anim = true,
 }})
 "#,
             &accent[1..],

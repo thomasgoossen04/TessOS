@@ -22,14 +22,22 @@ hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
 hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
+hl.curve("snappy", { type = "bezier", points = { {0.2, 0.9}, {0.2, 1.0} } })
+hl.animation({ leaf = "global",        enabled = true, speed = 2.0, bezier = "snappy" })
+hl.animation({ leaf = "windows",       enabled = true, speed = 1.6, bezier = "snappy", style = "popin 90%" })
+hl.animation({ leaf = "windowsIn",     enabled = true, speed = 1.5, bezier = "snappy", style = "popin 90%" })
+hl.animation({ leaf = "windowsOut",    enabled = true, speed = 1.2, bezier = "snappy", style = "popin 90%" })
+hl.animation({ leaf = "fade",          enabled = true, speed = 1.4, bezier = "snappy" })
+hl.animation({ leaf = "layers",        enabled = true, speed = 1.2, bezier = "snappy", style = "fade" })
+hl.animation({ leaf = "layersIn",      enabled = true, speed = 1.2, bezier = "snappy", style = "fade" })
+hl.animation({ leaf = "layersOut",     enabled = true, speed = 1.0, bezier = "snappy", style = "fade" })
+hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "snappy" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" })
+hl.animation({ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" })
 hl.layer_rule({
     match = { namespace = "^tess-(search|chat|bar|taskbar)$" },
     blur = true,
     ignore_alpha = 0.2,
-})
-hl.layer_rule({
-    match = { namespace = "^tess-(search|chat)$" },
-    no_anim = true,
 })
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
