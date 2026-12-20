@@ -84,6 +84,20 @@ bar's default:
 - `battery`: battery level and charging status from `/sys/class/power_supply` (`always_show`).
 - `separator`, `spacer`: visual divider and flexible spacing.
 
+## Start menu
+
+Configure `[start_menu]` in `~/.config/tessos/bar.conf` to choose between a Windows-style start
+menu (search bar, pinned app grid and power footer) and a macOS-style system menu:
+
+```ini
+[start_menu]
+style = windows       # windows or mac
+title = TessOS
+pinned = terminal, browser, files, code, music, settings
+show_search = true
+show_power = true
+```
+
 ## Custom script modules
 
 Define any `[module.<name>]` and list `<name>` in `start`, `center` or `end`:

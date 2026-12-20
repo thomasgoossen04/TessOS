@@ -6,20 +6,35 @@
 
 use g1::gpu::WindowOptions;
 use g1::ui::{
-    Action, Align, AppOptions, Color, Cx, Element, ElementId, Justify, Size, View, column, div,
-    label, row, scroll_y, spacer,
+    Action, Align, AppOptions, Color, Cx, Element, ElementId, Justify, Key, Size, TextField, View,
+    column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, ThemeColors, ThemePreset, apply_theme, btn_outline, btn_primary, card,
-    checkbox, code_block, drawer, heading, icon_styled, muted, ornate, panel_frame, presence,
-    switch_toggle, theme_backdrop,
+    LucideIcon, Mode, Seed, ThemeColors, ThemePreset, Tone, apply_theme, badge, btn_outline,
+    btn_primary, card, checkbox, code_block, drawer, heading, icon_styled, muted, ornate,
+    panel_frame, presence, separator, slider, switch_toggle, text_field, theme_backdrop,
 };
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
-use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Preset, Radius, SetupPanels};
+use tess_bar::{
+    BarConfig, BarMode, Config, DisplayMode, Edge, Preset, Radius, SetupPanels, StartMenuConfig,
+    StartMenuStyle,
+};
 use tess_ui::{Appearance, Titlebar};
 
 const TOGGLE_SETTINGS: Action = Action::new(1);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum ActivePopover {
+    #[default]
+    None,
+    StartMenu,
+    Audio,
+    Network,
+    Battery,
+    Strata,
+    Clock,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LayoutMode {
@@ -114,6 +129,9 @@ struct SimApp {
 struct DesktopSimulator {
     look: Appearance,
     panels: SetupPanels,
+    start_menu: StartMenuConfig,
+    start_search: TextField,
+    popover: ActivePopover,
     bar_display: DisplayMode,
     taskbar_display: DisplayMode,
     bar_radius: Radius,
@@ -125,10 +143,15 @@ struct DesktopSimulator {
     strata: StrataStatus,
     audio_muted: bool,
     audio_percent: u32,
+    audio_output: usize,
+    mic_muted: bool,
     network: NetStatus,
+    wifi_enabled: bool,
+    wifi_ssid: String,
     battery_present: bool,
     battery_charging: bool,
     battery_percent: u32,
+    power_profile: usize,
     apps: Vec<SimApp>,
     settings_open: bool,
     clock_time: String,
@@ -141,6 +164,9 @@ impl Default for DesktopSimulator {
         let mut sim = DesktopSimulator {
             look: Appearance::load(),
             panels: SetupPanels::from_preset(Preset::Mac),
+            start_menu: StartMenuConfig::default(),
+            start_search: TextField::default().with_placeholder("Search apps, files, settings…"),
+            popover: ActivePopover::None,
             bar_display: DisplayMode::Icon,
             taskbar_display: DisplayMode::Icon,
             bar_radius: Radius::Theme,
@@ -152,10 +178,15 @@ impl Default for DesktopSimulator {
             strata: StrataStatus::Running,
             audio_muted: false,
             audio_percent: 68,
+            audio_output: 0,
+            mic_muted: false,
             network: NetStatus::Wifi,
+            wifi_enabled: true,
+            wifi_ssid: "TessNet".into(),
             battery_present: true,
             battery_charging: false,
             battery_percent: 84,
+            power_profile: 1,
             apps: vec![
                 SimApp {
                     id: "terminal",
@@ -280,7 +311,17 @@ impl DesktopSimulator {
             taskbar.display = self.taskbar_display;
             taskbar.border = self.bar_border;
         }
+        config.start_menu = self.start_menu.clone();
         config
+    }
+
+    fn toggle_popover(&mut self, target: ActivePopover) {
+        if self.popover == target {
+            self.popover = ActivePopover::None;
+        } else {
+            self.popover = target;
+            self.settings_open = false;
+        }
     }
 
     fn focus_or_open_app(&mut self, id: &str) {
@@ -452,7 +493,7 @@ impl DesktopSimulator {
                             },
                         );
                         if el.clicked() {
-                            self.settings_open = !self.settings_open;
+                            self.toggle_popover(ActivePopover::StartMenu);
                         }
                         box_el = box_el.child(el);
                     }
@@ -583,6 +624,8 @@ impl DesktopSimulator {
                             },
                         );
                         if el.clicked() {
+                            self.toggle_popover(ActivePopover::Strata);
+                        } else if el.right_clicked() {
                             self.strata = self.strata.next();
                         }
                         box_el = box_el.child(el);
@@ -605,6 +648,9 @@ impl DesktopSimulator {
                                 icon_size,
                             },
                         );
+                        if el.clicked() {
+                            self.toggle_popover(ActivePopover::Clock);
+                        }
                         box_el = box_el.child(el);
                     }
                     "audio" => {
@@ -637,6 +683,8 @@ impl DesktopSimulator {
                             },
                         );
                         if el.clicked() {
+                            self.toggle_popover(ActivePopover::Audio);
+                        } else if el.right_clicked() {
                             self.audio_muted = !self.audio_muted;
                         }
                         box_el = box_el.child(el);
@@ -667,6 +715,8 @@ impl DesktopSimulator {
                             },
                         );
                         if el.clicked() {
+                            self.toggle_popover(ActivePopover::Network);
+                        } else if el.right_clicked() {
                             self.network = self.network.next();
                         }
                         box_el = box_el.child(el);
@@ -698,6 +748,8 @@ impl DesktopSimulator {
                                 },
                             );
                             if el.clicked() {
+                                self.toggle_popover(ActivePopover::Battery);
+                            } else if el.right_clicked() {
                                 self.battery_charging = !self.battery_charging;
                             }
                             box_el = box_el.child(el);
@@ -940,6 +992,11 @@ impl DesktopSimulator {
             };
             if btn.clicked() {
                 self.panels = SetupPanels::from_preset(preset);
+                self.start_menu.style = if preset == Preset::Mac {
+                    StartMenuStyle::Mac
+                } else {
+                    StartMenuStyle::Windows
+                };
             }
             preset_row = preset_row.child(btn);
         }
@@ -1143,8 +1200,24 @@ impl DesktopSimulator {
 
         let bat_toggle = checkbox("Show battery module", &mut self.battery_present);
 
+        let mut sm_style_row = row().gap(6.0);
+        for style in [StartMenuStyle::Windows, StartMenuStyle::Mac] {
+            let btn = if self.start_menu.style == style {
+                btn_primary(style.label())
+            } else {
+                btn_outline(style.label())
+            }
+            .id(format!("sim-sm-style-{}", style.name()).as_str());
+            if btn.clicked() {
+                self.start_menu.style = style;
+            }
+            sm_style_row = sm_style_row.child(btn);
+        }
+        let sm_search = checkbox("Show search bar", &mut self.start_menu.show_search);
+        let sm_power = checkbox("Show power footer", &mut self.start_menu.show_power);
+
         let generated = tess_bar::format_config(&self.effective_config());
-        let lines: Vec<&str> = generated.lines().take(28).collect();
+        let lines: Vec<&str> = generated.lines().take(36).collect();
 
         scroll_y(ElementId::new("sim-settings-scroll"))
             .full_size()
@@ -1178,6 +1251,11 @@ impl DesktopSimulator {
                     .child(muted("Display mode"))
                     .child(task_disp)
                     .child(task_dock)
+                    .child(heading("Start menu", 3))
+                    .child(muted("Style"))
+                    .child(sm_style_row)
+                    .child(sm_search)
+                    .child(sm_power)
                     .child(heading("Desktop state", 3))
                     .child(clock_toggle)
                     .child(muted("Window layout"))
@@ -1188,6 +1266,520 @@ impl DesktopSimulator {
                     .child(heading("Generated bar.conf", 3))
                     .child(code_block(&lines)),
             )
+    }
+
+    fn popover_anchor(&self, viewport: Size, width: f32, height: f32) -> (f32, f32) {
+        let margin = 10.0;
+        let bt = if self.panels.bar_enabled {
+            self.bar_thickness as f32
+        } else {
+            0.0
+        };
+        let edge = if self.panels.bar_enabled {
+            self.panels.bar_edge
+        } else {
+            Edge::Bottom
+        };
+
+        let align_h = match self.popover {
+            ActivePopover::StartMenu => margin,
+            ActivePopover::Clock => ((viewport.width - width) * 0.5).max(margin),
+            _ => (viewport.width - width - margin).max(margin),
+        };
+        let align_v = match self.popover {
+            ActivePopover::StartMenu => margin,
+            ActivePopover::Clock => ((viewport.height - height) * 0.5).max(margin),
+            _ => (viewport.height - height - margin).max(margin),
+        };
+
+        match edge {
+            Edge::Top => (align_h, bt + margin),
+            Edge::Bottom => (
+                align_h,
+                (viewport.height - bt - height - margin).max(margin),
+            ),
+            Edge::Left => (bt.max(46.0) + margin, align_v),
+            Edge::Right => (
+                (viewport.width - bt.max(46.0) - width - margin).max(margin),
+                align_v,
+            ),
+        }
+    }
+
+    fn render_popover(&mut self, viewport: Size, colors: &ThemeColors) -> Option<Element> {
+        if self.popover == ActivePopover::None {
+            return None;
+        }
+        let theme = self.look.theme();
+        let fill = theme.surface_fill();
+        let blur = theme.surface_blur();
+        let rad = theme.style.radius.min(12.0);
+
+        let (pw, ph, content) = match self.popover {
+            ActivePopover::None => return None,
+            ActivePopover::StartMenu => self.render_start_menu(colors),
+            ActivePopover::Audio => self.render_audio_popover(colors),
+            ActivePopover::Network => self.render_network_popover(colors),
+            ActivePopover::Battery => self.render_battery_popover(colors),
+            ActivePopover::Strata => self.render_strata_popover(colors),
+            ActivePopover::Clock => self.render_clock_popover(colors),
+        };
+
+        let (x, y) = self.popover_anchor(viewport, pw, ph);
+        let backdrop = div()
+            .id("sim-popover-backdrop")
+            .interactive()
+            .absolute(0.0, 0.0)
+            .size(viewport.width, viewport.height);
+        if backdrop.clicked() {
+            self.popover = ActivePopover::None;
+        }
+
+        let panel = panel_frame(
+            div()
+                .id("sim-popover-panel")
+                .interactive()
+                .absolute(x, y)
+                .width(pw)
+                .rounded(rad)
+                .background(fill)
+                .backdrop_blur(blur)
+                .border(1.0, colors.border)
+                .padding(14.0)
+                .child(content),
+        );
+
+        Some(div().full_size().child(backdrop).child(panel))
+    }
+
+    fn render_start_menu(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
+        let query = self.start_search.text.trim().to_ascii_lowercase();
+        let app_meta = |id: &str| -> (&'static str, LucideIcon) {
+            match id {
+                "terminal" | "ghostty" => ("Terminal", LucideIcon::Terminal),
+                "browser" | "firefox" => ("Browser", LucideIcon::Globe),
+                "files" => ("Files", LucideIcon::Folder),
+                "code" => ("Code", LucideIcon::Code),
+                "music" => ("Music", LucideIcon::Music),
+                "settings" => ("Settings", LucideIcon::Settings),
+                _ => ("App", LucideIcon::AppWindow),
+            }
+        };
+
+        match self.start_menu.style {
+            StartMenuStyle::Windows => {
+                let mut body = column().gap(12.0);
+                if self.start_menu.show_search {
+                    body = body.child(text_field(&mut self.start_search));
+                }
+                body = body.child(
+                    row()
+                        .align_center()
+                        .child(heading("Pinned", 3))
+                        .child(spacer())
+                        .child(muted(&self.start_menu.title)),
+                );
+
+                let pinned: Vec<String> = self
+                    .start_menu
+                    .pinned
+                    .iter()
+                    .filter(|id| {
+                        query.is_empty()
+                            || id.to_ascii_lowercase().contains(&query)
+                            || app_meta(id).0.to_ascii_lowercase().contains(&query)
+                    })
+                    .cloned()
+                    .collect();
+
+                let mut grid = column().gap(8.0);
+                for chunk in pinned.chunks(3) {
+                    let mut line = row().gap(8.0);
+                    for app_id in chunk {
+                        let (title, glyph) = app_meta(app_id);
+                        let tile = div()
+                            .id(format!("sim-sm-pin-{app_id}").as_str())
+                            .interactive()
+                            .width(104.0)
+                            .padding_xy(8.0, 10.0)
+                            .rounded(8.0)
+                            .background(colors.field)
+                            .border(1.0, colors.border)
+                            .child(
+                                column()
+                                    .align(Align::Center)
+                                    .gap(6.0)
+                                    .child(icon_styled(glyph, 20.0, colors.text, 1.8))
+                                    .child(label(title).text_size(11.5).text_color(colors.text)),
+                            );
+                        if tile.clicked() {
+                            if app_id == "settings" {
+                                self.popover = ActivePopover::None;
+                                self.settings_open = true;
+                            } else {
+                                self.focus_or_open_app(app_id);
+                                self.popover = ActivePopover::None;
+                            }
+                        }
+                        line = line.child(tile);
+                    }
+                    grid = grid.child(line);
+                }
+                body = body.child(grid);
+
+                if self.start_menu.show_power {
+                    let sim_cfg = btn_outline("Simulator settings").id("sim-sm-settings");
+                    if sim_cfg.clicked() {
+                        self.popover = ActivePopover::None;
+                        self.settings_open = true;
+                    }
+                    let power_row = row()
+                        .align_center()
+                        .gap(6.0)
+                        .child(sim_cfg)
+                        .child(spacer())
+                        .child(Self::render_chip(
+                            "sim-sm-power",
+                            Some(LucideIcon::Power),
+                            None,
+                            ChipLook {
+                                fg: colors.danger,
+                                bg: colors.field,
+                                border: colors.border,
+                                radius: 6.0,
+                                icon_size: 14.0,
+                            },
+                        ));
+                    body = body.child(separator()).child(power_row);
+                }
+                (360.0, 310.0, body)
+            }
+            StartMenuStyle::Mac => {
+                let mut list = column().gap(4.0);
+                let menu_row = |id: &str, glyph: LucideIcon, text: &str, fg: Color| {
+                    div()
+                        .id(id)
+                        .interactive()
+                        .full_width()
+                        .padding_xy(10.0, 7.0)
+                        .rounded(6.0)
+                        .background(colors.field)
+                        .child(
+                            row()
+                                .align_center()
+                                .gap(8.0)
+                                .child(icon_styled(glyph, 14.0, fg, 1.8))
+                                .child(label(text).text_size(12.5).text_color(fg)),
+                        )
+                };
+                let about = menu_row(
+                    "sim-mac-about",
+                    LucideIcon::Info,
+                    &format!("About {}", self.start_menu.title),
+                    colors.text,
+                );
+                let settings = menu_row(
+                    "sim-mac-settings",
+                    LucideIcon::Settings,
+                    "System Settings…",
+                    colors.text,
+                );
+                if settings.clicked() {
+                    self.popover = ActivePopover::None;
+                    self.settings_open = true;
+                }
+                list = list.child(about).child(settings).child(separator());
+                let pinned = self.start_menu.pinned.clone();
+                for app_id in pinned.iter().take(4) {
+                    let (title, glyph) = app_meta(app_id);
+                    let item = menu_row(
+                        format!("sim-mac-app-{app_id}").as_str(),
+                        glyph,
+                        title,
+                        colors.text,
+                    );
+                    if item.clicked() {
+                        self.focus_or_open_app(app_id);
+                        self.popover = ActivePopover::None;
+                    }
+                    list = list.child(item);
+                }
+                if self.start_menu.show_power {
+                    list = list
+                        .child(separator())
+                        .child(menu_row(
+                            "sim-mac-sleep",
+                            LucideIcon::Moon,
+                            "Sleep",
+                            colors.text,
+                        ))
+                        .child(menu_row(
+                            "sim-mac-restart",
+                            LucideIcon::Refresh,
+                            "Restart…",
+                            colors.text,
+                        ))
+                        .child(menu_row(
+                            "sim-mac-shutdown",
+                            LucideIcon::Power,
+                            "Shut Down…",
+                            colors.danger,
+                        ));
+                }
+                (240.0, 320.0, list)
+            }
+        }
+    }
+
+    fn render_audio_popover(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
+        let mut vol = self.audio_percent as f32;
+        let vol_slider = slider("sim-audio-vol", &mut vol, 0.0, 100.0);
+        self.audio_percent = vol.round().clamp(0.0, 100.0) as u32;
+        let mute_toggle = switch_toggle("Mute output", &mut self.audio_muted);
+        let mic_toggle = switch_toggle("Mute microphone", &mut self.mic_muted);
+
+        let mut devices = column().gap(5.0);
+        for (i, name) in ["Built-in Speakers", "Headphones", "HDMI Output"]
+            .into_iter()
+            .enumerate()
+        {
+            let active = self.audio_output == i;
+            let item = div()
+                .id(format!("sim-audio-dev-{i}").as_str())
+                .interactive()
+                .full_width()
+                .padding_xy(10.0, 6.0)
+                .rounded(6.0)
+                .background(if active { colors.accent } else { colors.field })
+                .child(label(name).text_size(12.0).text_color(if active {
+                    colors.on_accent
+                } else {
+                    colors.text
+                }));
+            if item.clicked() {
+                self.audio_output = i;
+            }
+            devices = devices.child(item);
+        }
+
+        let body = column()
+            .gap(10.0)
+            .child(
+                row()
+                    .align_center()
+                    .child(heading("Sound", 3))
+                    .child(spacer())
+                    .child(muted(&format!("{}%", self.audio_percent))),
+            )
+            .child(vol_slider)
+            .child(mute_toggle)
+            .child(separator())
+            .child(muted("Output device"))
+            .child(devices)
+            .child(separator())
+            .child(mic_toggle)
+            .child(muted("Sound settings (preview)"));
+        (290.0, 310.0, body)
+    }
+
+    fn render_network_popover(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
+        let wifi_switch = switch_toggle("Wi-Fi", &mut self.wifi_enabled);
+        if !self.wifi_enabled && self.network == NetStatus::Wifi {
+            self.network = NetStatus::Offline;
+        } else if self.wifi_enabled && self.network == NetStatus::Offline {
+            self.network = NetStatus::Wifi;
+        }
+
+        let status_badge = match self.network {
+            NetStatus::Wifi => badge(&format!("Connected · {}", self.wifi_ssid), Tone::Success),
+            NetStatus::Ethernet => badge("Ethernet connected", Tone::Success),
+            NetStatus::Offline => badge("Offline", Tone::Neutral),
+        };
+
+        let mut nets = column().gap(5.0);
+        for name in ["TessNet", "Office-5G", "Guest"] {
+            let active = self.network == NetStatus::Wifi && self.wifi_ssid == name;
+            let item = div()
+                .id(format!("sim-wifi-{name}").as_str())
+                .interactive()
+                .full_width()
+                .padding_xy(10.0, 6.0)
+                .rounded(6.0)
+                .background(if active { colors.accent } else { colors.field })
+                .child(
+                    row()
+                        .align_center()
+                        .gap(8.0)
+                        .child(icon_styled(
+                            LucideIcon::Wifi,
+                            13.0,
+                            if active {
+                                colors.on_accent
+                            } else {
+                                colors.text
+                            },
+                            1.8,
+                        ))
+                        .child(label(name).text_size(12.0).text_color(if active {
+                            colors.on_accent
+                        } else {
+                            colors.text
+                        })),
+                );
+            if item.clicked() {
+                self.wifi_enabled = true;
+                self.network = NetStatus::Wifi;
+                self.wifi_ssid = name.into();
+            }
+            nets = nets.child(item);
+        }
+
+        let body = column()
+            .gap(10.0)
+            .child(
+                row()
+                    .align_center()
+                    .child(heading("Network", 3))
+                    .child(spacer())
+                    .child(status_badge),
+            )
+            .child(wifi_switch)
+            .child(separator())
+            .child(muted("Available networks"))
+            .child(nets)
+            .child(muted("Network settings (preview)"));
+        (290.0, 270.0, body)
+    }
+
+    fn render_battery_popover(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
+        let charge_toggle = switch_toggle("Charging (simulated)", &mut self.battery_charging);
+        let mut profiles = row().gap(6.0);
+        for (i, name) in ["Saver", "Balanced", "Perf"].into_iter().enumerate() {
+            let btn = if self.power_profile == i {
+                btn_primary(name)
+            } else {
+                btn_outline(name)
+            }
+            .id(format!("sim-pwr-{name}").as_str());
+            if btn.clicked() {
+                self.power_profile = i;
+            }
+            profiles = profiles.child(btn);
+        }
+
+        let status = if self.battery_charging {
+            "Charging"
+        } else {
+            "Discharging"
+        };
+        let body = column()
+            .gap(10.0)
+            .child(
+                row()
+                    .align_center()
+                    .child(heading("Power & Battery", 3))
+                    .child(spacer())
+                    .child(
+                        label(format!("{}%", self.battery_percent))
+                            .text_size(15.0)
+                            .text_color(if self.battery_charging {
+                                colors.success
+                            } else {
+                                colors.text
+                            })
+                            .medium(),
+                    ),
+            )
+            .child(muted(status))
+            .child(charge_toggle)
+            .child(separator())
+            .child(muted("Power profile"))
+            .child(profiles)
+            .child(muted("Power settings (preview)"));
+        (280.0, 220.0, body)
+    }
+
+    fn render_strata_popover(&mut self, _colors: &ThemeColors) -> (f32, f32, Element) {
+        let (label_text, tone) = match self.strata {
+            StrataStatus::Running => ("Running", Tone::Success),
+            StrataStatus::Starting => ("Starting…", Tone::Warning),
+            StrataStatus::Error => ("Error", Tone::Danger),
+            StrataStatus::Off => ("Off", Tone::Neutral),
+        };
+        let toggle = btn_primary(if self.strata == StrataStatus::Running {
+            "Stop local model"
+        } else {
+            "Start local model"
+        })
+        .id("sim-strata-toggle");
+        if toggle.clicked() {
+            self.strata = if self.strata == StrataStatus::Running {
+                StrataStatus::Off
+            } else {
+                StrataStatus::Running
+            };
+        }
+        let body = column()
+            .gap(10.0)
+            .child(
+                row()
+                    .align_center()
+                    .child(heading("Local AI (Strata)", 3))
+                    .child(spacer())
+                    .child(badge(label_text, tone)),
+            )
+            .child(muted("tess-strata@owner.service · localhost"))
+            .child(toggle)
+            .child(muted("Press Super + T to open Tess (preview)"));
+        (280.0, 170.0, body)
+    }
+
+    fn render_clock_popover(&self, colors: &ThemeColors) -> (f32, f32, Element) {
+        let mut grid = column().gap(4.0);
+        let mut header = row().gap(6.0);
+        for day in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+            header = header.child(
+                div()
+                    .width(28.0)
+                    .child(label(day).text_size(10.5).text_color(colors.muted)),
+            );
+        }
+        grid = grid.child(header);
+        let mut day = 1_u32;
+        for _week in 0..5 {
+            let mut r = row().gap(6.0);
+            for _col in 0..7 {
+                if day <= 31 {
+                    let today = day == 20;
+                    r =
+                        r.child(
+                            div()
+                                .width(28.0)
+                                .padding_xy(4.0, 3.0)
+                                .rounded(4.0)
+                                .background(if today {
+                                    colors.accent
+                                } else {
+                                    Color::TRANSPARENT
+                                })
+                                .child(label(day.to_string()).text_size(11.0).text_color(
+                                    if today { colors.on_accent } else { colors.text },
+                                )),
+                        );
+                    day += 1;
+                } else {
+                    r = r.child(div().width(28.0));
+                }
+            }
+            grid = grid.child(r);
+        }
+        let body = column()
+            .gap(10.0)
+            .child(label(&self.clock_time).text_size(28.0).medium())
+            .child(muted(&self.clock_date))
+            .child(separator())
+            .child(grid);
+        (265.0, 260.0, body)
     }
 }
 
@@ -1203,6 +1795,14 @@ impl View for DesktopSimulator {
             self.refresh_clock();
         }
         cx.request_redraw_after(self.next_clock.saturating_duration_since(Instant::now()));
+
+        for press in cx.key_presses() {
+            if press.key == Key::Meta {
+                self.toggle_popover(ActivePopover::StartMenu);
+            } else if press.key == Key::Escape && self.popover != ActivePopover::None {
+                self.popover = ActivePopover::None;
+            }
+        }
 
         let theme = self.look.theme();
         if cx.theme() != theme.to_ui_theme() {
@@ -1254,6 +1854,8 @@ impl View for DesktopSimulator {
                     .child(muted(&self.clock_date)),
             )
         });
+
+        let popover = self.render_popover(viewport, &colors);
 
         let settings_btn = Self::render_chip(
             "sim-open-settings",
@@ -1315,7 +1917,7 @@ impl View for DesktopSimulator {
             if let Some(tb) = taskbar_el {
                 root = root.child(tb);
             }
-            root.child(settings_btn).children(overlay)
+            root.child(settings_btn).children(popover).children(overlay)
         })
     }
 }

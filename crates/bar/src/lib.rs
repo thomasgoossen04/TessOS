@@ -255,11 +255,75 @@ pub struct ModuleConfig {
     pub extra: BTreeMap<String, String>,
 }
 
+/// Layout style of the start menu opened from the bar's `menu` button or Super key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartMenuStyle {
+    /// Search bar, pinned app grid and power footer (Windows-like).
+    #[default]
+    Windows,
+    /// Compact system menu list (macOS-like).
+    Mac,
+}
+
+impl StartMenuStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            StartMenuStyle::Windows => "windows",
+            StartMenuStyle::Mac => "mac",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            StartMenuStyle::Windows => "Windows",
+            StartMenuStyle::Mac => "macOS",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<StartMenuStyle> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "windows" | "grid" => Some(StartMenuStyle::Windows),
+            "mac" | "macos" | "list" => Some(StartMenuStyle::Mac),
+            _ => None,
+        }
+    }
+}
+
+/// Settings for `[start_menu]` in `bar.conf`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartMenuConfig {
+    pub style: StartMenuStyle,
+    pub title: String,
+    pub pinned: Vec<String>,
+    pub show_search: bool,
+    pub show_power: bool,
+}
+
+impl Default for StartMenuConfig {
+    fn default() -> StartMenuConfig {
+        StartMenuConfig {
+            style: StartMenuStyle::Windows,
+            title: "TessOS".into(),
+            pinned: vec![
+                "terminal".into(),
+                "browser".into(),
+                "files".into(),
+                "code".into(),
+                "music".into(),
+                "settings".into(),
+            ],
+            show_search: true,
+            show_power: true,
+        }
+    }
+}
+
 /// Parsed `~/.config/tessos/bar.conf`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Config {
     pub bars: BTreeMap<String, BarConfig>,
     pub modules: BTreeMap<String, ModuleConfig>,
+    pub start_menu: StartMenuConfig,
 }
 
 /// Setup presets for the bar and taskbar.
@@ -438,6 +502,14 @@ impl SetupPanels {
                 ..ModuleConfig::default()
             },
         );
+        config.start_menu = StartMenuConfig {
+            style: if self.matching_preset() == Some(Preset::Mac) {
+                StartMenuStyle::Mac
+            } else {
+                StartMenuStyle::Windows
+            },
+            ..StartMenuConfig::default()
+        };
         config
     }
 }
@@ -481,6 +553,7 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         None,
         Bar(String),
         Module(String),
+        StartMenu,
     }
 
     let mut config = Config::default();
@@ -495,7 +568,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         let mut wrong = |msg: String| problems.push(format!("line {}: {msg}", index + 1));
         if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             let name = header.trim();
-            if let Some(module) = name.strip_prefix("module.") {
+            if name == "start_menu" {
+                current = Section::StartMenu;
+            } else if let Some(module) = name.strip_prefix("module.") {
                 let module = module.trim();
                 if module.is_empty() {
                     wrong("empty module name".into());
@@ -624,6 +699,23 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                     }
                 }
             }
+            Section::StartMenu => match key {
+                "style" => match StartMenuStyle::parse(value) {
+                    Some(style) => config.start_menu.style = style,
+                    None => wrong(format!("`{value}` is no start_menu style (windows, mac)")),
+                },
+                "title" => config.start_menu.title = value.into(),
+                "pinned" => config.start_menu.pinned = parse_list(value),
+                "show_search" => match parse_bool(value) {
+                    Some(flag) => config.start_menu.show_search = flag,
+                    None => wrong(format!("`{value}` is no boolean")),
+                },
+                "show_power" => match parse_bool(value) {
+                    Some(flag) => config.start_menu.show_power = flag,
+                    None => wrong(format!("`{value}` is no boolean")),
+                },
+                _ => wrong(format!("unknown start_menu setting `{key}`")),
+            },
         }
     }
 
@@ -723,6 +815,20 @@ pub fn format_config(config: &Config) -> String {
             out.push_str(&format!("{k} = {v}\n"));
         }
     }
+
+    out.push('\n');
+    out.push_str("[start_menu]\n");
+    out.push_str(&format!("style = {}\n", config.start_menu.style.name()));
+    out.push_str(&format!("title = {}\n", config.start_menu.title));
+    out.push_str(&format!(
+        "pinned = {}\n",
+        config.start_menu.pinned.join(", ")
+    ));
+    out.push_str(&format!(
+        "show_search = {}\n",
+        config.start_menu.show_search
+    ));
+    out.push_str(&format!("show_power = {}\n", config.start_menu.show_power));
 
     out
 }
