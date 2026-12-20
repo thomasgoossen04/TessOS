@@ -11,3 +11,4 @@ pub use gpu::avoid_broken_vulkan;
 pub use packages::Packages;
 pub use secret::Secret;
 pub use theme::{Appearance, THEME_FILE, Titlebar, custom_seed};
+pub use titlebar::WindowFrame;

@@ -197,15 +197,12 @@ impl Choices {
         } else {
             "dwindle"
         };
-        let colors = Appearance::parse(&self.theme).theme().colors();
-        let accent = colors.accent.with_alpha(1.).to_hex();
-        let border = colors.border.with_alpha(1.).to_hex();
+        let look = Appearance::parse(&self.theme);
         let mut lua = format!(
             r#"hl.config({{
     general = {{
         layout = "{layout}",
         resize_on_border = true,
-        col = {{ active_border = "rgba({}ff)", inactive_border = "rgba({}ff)" }},
     }},
     decoration = {{
         blur = {{
@@ -234,12 +231,12 @@ hl.layer_rule({{
     blur = true,
     ignore_alpha = 0.2,
 }})
-"#,
-            &accent[1..],
-            &border[1..]
+"#
         );
+        // Windows take the shape of the theme's cards: radius, outline and shadow.
+        lua.push_str(&look.window_frame().lua());
         lua.push_str(&tess_bar::float_rule_lua(self.layout == 0));
-        if self.layout == 0 && Appearance::parse(&self.theme).titlebar != Titlebar::Off {
+        if self.layout == 0 && look.titlebar != Titlebar::Off {
             lua.push_str(&tess_bar::titlebars_lua());
         }
         lua

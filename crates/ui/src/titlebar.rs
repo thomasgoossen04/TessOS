@@ -3,7 +3,9 @@
 use std::io;
 use std::path::Path;
 
-use g1::ui::{Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, column, div, label, row};
+use g1::ui::{
+    Color, Cx, Element, ImageRenderer, Justify, Shadow, Size, Ui, View, column, div, label, row,
+};
 use g1::uic::{
     LucideIcon, Material, ThemePreset, TitleStyle, Tone, UicTheme, apply_theme, card_header,
     current_theme, icon_styled, ornate, tone_text,
@@ -56,12 +58,14 @@ impl Bar {
         } else {
             p.text
         };
-        (p.surface.with_alpha(1.), text, p.muted)
+        (self.theme.surface_fill(), text, p.muted)
     }
 
     fn style(self) -> String {
         let (fill, text, inactive) = self.colors();
         let hex = |color: Color| color.with_alpha(1.).to_hex();
+        // The fill keeps its alpha: a translucent material's bar is frosted glass.
+        let blur = fill.a < 1. && self.theme.surface_blur() > 0.;
         let align = if self.centered() { "center" } else { "left" };
         let buttons = if self.theme.style.material == Material::Glass {
             "left"
@@ -70,9 +74,9 @@ impl Bar {
         };
         let style = self.theme.style;
         format!(
-            "height={}\nfill={}\ntext={}\ninactive_text={}\nfont={}\ntext_size={}\nweight={}\nitalic={}\nalign={align}\nbuttons={buttons}\n",
+            "height={}\nfill={}\nblur={blur}\ntext={}\ninactive_text={}\nfont={}\ntext_size={}\nweight={}\nitalic={}\nalign={align}\nbuttons={buttons}\n",
             self.height(),
-            hex(fill),
+            fill.to_hex(),
             hex(text),
             hex(inactive),
             self.family,
@@ -82,13 +86,19 @@ impl Bar {
         )
     }
 
-    fn background(self) -> Element {
+    /// The bar's rules along its bottom edge, on its fill or, as the plugin gets them, on
+    /// nothing: the plugin draws the fill itself, with the window's rounded corners.
+    fn background(self, filled: bool) -> Element {
         let p = self.theme.palette;
         let style = self.theme.style;
         let base = column()
             .height(self.height())
             .justify(Justify::End)
-            .background(self.colors().0);
+            .background(if filled {
+                self.colors().0
+            } else {
+                Color::TRANSPARENT
+            });
         let rule = |height, color| div().height(height).background(color);
         match style.material {
             Material::Pixel => base.child(rule(2., p.secondary)).child(rule(3., p.border)),
@@ -236,7 +246,7 @@ impl Bar {
             line = line.child(maximize()).child(close());
         }
         let mut bar = self
-            .background()
+            .background(true)
             .id("titlebar-preview")
             .child(line.absolute(0., 0.));
         if self.centered() {
@@ -253,6 +263,104 @@ impl Bar {
     }
 }
 
+/// The outline of a window as Hyprland draws it: the shape of the theme's cards.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowFrame {
+    /// Corner radius in logical pixels.
+    pub radius: f32,
+    pub border_width: f32,
+    pub border: Color,
+    /// The card's most visible outer shadow.
+    pub shadow: Option<Shadow>,
+}
+
+impl WindowFrame {
+    /// The frame of `theme`'s cards (`g1::uic::card`).
+    pub fn of(theme: UicTheme) -> WindowFrame {
+        let m = theme.style.material;
+        let border_width = match m {
+            Material::Pixel => 4.,
+            Material::Terminal => 3.,
+            Material::Android | Material::Adwaita | Material::Clay | Material::Zen => 0.,
+            _ => theme.style.border_width.max(1.),
+        };
+        let border = match m {
+            Material::Pixel | Material::Terminal => theme.palette.border,
+            _ => theme.panel_border(),
+        };
+        // Hyprland draws one shadow: the layer that reaches furthest.
+        let reach = |s: &Shadow| s.blur + s.offset.x.abs() + s.offset.y.abs();
+        let shadow = theme
+            .palette
+            .panel_shadow
+            .iter()
+            .flatten()
+            .filter(|s| !s.inset && s.color.a > 0. && reach(s) > 1.)
+            .max_by(|a, b| reach(a).total_cmp(&reach(b)))
+            .copied();
+        WindowFrame {
+            radius: theme.style.panel_radius,
+            border_width: if border.a > 0. { border_width } else { 0. },
+            border,
+            shadow,
+        }
+    }
+
+    /// The `desktop.lua` lines that give Hyprland's windows this frame.
+    pub fn lua(&self) -> String {
+        let rgba = |c: Color| {
+            let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+            format!(
+                "rgba({:02x}{:02x}{:02x}{:02x})",
+                byte(c.r),
+                byte(c.g),
+                byte(c.b),
+                byte(c.a)
+            )
+        };
+        let dim = |c: Color, by: f32| c.with_alpha(c.a * by);
+        let shadow = match self.shadow {
+            None => "shadow = { enabled = false }".to_owned(),
+            Some(s) => {
+                let sharp = s.blur < 0.5;
+                // A CSS blur fades over about its length; Hyprland's range is that fade.
+                let range = if sharp {
+                    s.spread.max(0.)
+                } else {
+                    (s.blur * 0.75 + s.spread).max(1.)
+                };
+                format!(
+                    "shadow = {{ enabled = true, sharp = {sharp}, range = {}, render_power = 3, offset = {{ {}, {} }}, color = \"{}\", color_inactive = \"{}\" }}",
+                    range.round().min(100.),
+                    s.offset.x.round(),
+                    s.offset.y.round(),
+                    rgba(s.color),
+                    rgba(dim(s.color, 0.6)),
+                )
+            }
+        };
+        format!(
+            "hl.config({{\n    general = {{\n        border_size = {},\n        col = {{ active_border = \"{}\", inactive_border = \"{}\" }},\n    }},\n    decoration = {{\n        rounding = {},\n        {shadow},\n    }},\n}})\n",
+            self.border_width.round(),
+            rgba(self.border),
+            rgba(dim(self.border, 0.55)),
+            self.radius.round(),
+        )
+    }
+
+    /// Puts this frame around `window`, as setup's sample window shows it.
+    pub fn around(&self, window: Element) -> Element {
+        let mut framed = window
+            .rounded(self.radius)
+            .clip()
+            .border(self.border_width, self.border);
+        if let Some(shadow) = self.shadow {
+            framed = framed.shadow(shadow);
+        }
+        framed
+    }
+}
+
 enum Artwork {
     Background,
     Button(Kind, bool),
@@ -266,7 +374,7 @@ impl View for Part {
         apply_theme(cx, self.0.theme);
         cx.set_zoom(1.);
         match self.1 {
-            Artwork::Background => self.0.background(),
+            Artwork::Background => self.0.background(false),
             Artwork::Button(kind, hover) => self.0.button(kind, hover),
             Artwork::Ornament => self.0.ornament(),
         }
@@ -314,6 +422,12 @@ impl Appearance {
             theme: UicTheme::preset(preset, self.mode, self.seed),
             family,
         })
+    }
+
+    /// The frame of windows: the title bars' theme's cards, or the desktop theme's when the
+    /// owner turned title bars off.
+    pub fn window_frame(self) -> WindowFrame {
+        WindowFrame::of(self.titlebar_theme().unwrap_or_else(|| self.theme()))
     }
 
     /// Builds the selected decoration without changing the enclosing window's theme or scale.
@@ -397,6 +511,47 @@ mod tests {
     }
 
     #[test]
+    fn window_frames_follow_the_cards() {
+        let frame =
+            |preset| WindowFrame::of(UicTheme::preset(preset, Mode::Dark, Default::default()));
+        let glass = frame(ThemePreset::Glass);
+        assert_eq!(glass.radius, 21.);
+        assert_eq!(glass.border_width, 1.);
+        let shadow = glass.shadow.expect("glass has a shadow");
+        assert_eq!((shadow.offset.y, shadow.blur), (25., 76.));
+        let lua = glass.lua();
+        assert!(lua.contains("rounding = 21"), "{lua}");
+        assert!(lua.contains("sharp = false, range = 47"), "{lua}");
+        assert!(lua.contains("active_border = \"rgba(ffffff3d)\""), "{lua}");
+
+        let press = frame(ThemePreset::Press).lua();
+        assert!(press.contains("sharp = true, range = 0"), "{press}");
+        assert!(press.contains("offset = { 5, 5 }"), "{press}");
+        let adwaita = frame(ThemePreset::Adwaita);
+        assert_eq!(adwaita.border_width, 0.);
+        assert!(
+            frame(ThemePreset::Dusk)
+                .lua()
+                .contains("shadow = { enabled = false }")
+        );
+
+        let glass_bar = Appearance {
+            titlebar: Titlebar::Preset(ThemePreset::Glass),
+            ..Default::default()
+        }
+        .bar()
+        .expect("on")
+        .style();
+        assert!(glass_bar.contains("blur=true"), "{glass_bar}");
+        assert!(
+            glass_bar
+                .lines()
+                .any(|l| l.starts_with("fill=#") && l.len() == 14),
+            "{glass_bar}"
+        );
+    }
+
+    #[test]
     fn every_theme_renders() {
         // Machines without a GPU have nothing to render with.
         if ImageRenderer::new().is_err() {
@@ -423,12 +578,10 @@ mod tests {
             let background = std::fs::read(dir.join("background")).expect("background");
             let header = format!("8 {}\n", bar.height() * SCALE);
             assert!(background.starts_with(header.as_bytes()));
-            assert!(
-                background[header.len()..]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .all(|p| p[3] == 255),
+            // The plugin draws the fill, with rounded corners; the artwork is the rules only.
+            assert_eq!(
+                background[header.len()..].as_chunks::<4>().0[0][3],
+                0,
                 "{preset:?}"
             );
             assert_ne!(

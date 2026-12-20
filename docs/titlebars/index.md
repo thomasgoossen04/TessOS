@@ -7,12 +7,22 @@ other layouts have none.
 The owner picks the style under **Windows** in [desktop setup](../setup/index.md): the desktop
 theme's, another theme's, or no title bars. The choice is the `titlebars=` line of `theme.conf`.
 
-The sample terminal in setup uses the same background, ornaments and button artwork as the
+Windows take the shape of the theme's cards: Hyprland draws them with the card's corner radius,
+outline and shadow, and the title bar sits inside that outline with the same rounded corners, so
+bar and window read as one card. Translucent materials (Glass, Fluent) give the bar the card's
+frosted fill, which blurs what is behind it. The frame follows the title bars' theme, or the
+desktop theme when title bars are off, and applies in every layout.
+
+The sample terminal in setup uses the same frame, background, ornaments and button artwork as the
 plugin. The preset supplies the height, typography and palette. The desktop’s mode and accent
 also apply to a separately chosen preset. Hyprland typesets the live window title with system
 fonts, so glyphs and spacing can vary slightly from the preview.
 
 ## Parts
+
+- **The frame** is part of setup's `desktop.lua`, from `tess_ui::WindowFrame`: `rounding`, the
+  `border_size` and border colors (the card's outline, dimmed for windows without focus) and one
+  `shadow`, the card's shadow layer that reaches furthest (a hard offset shadow is `sharp`).
 
 - **The plugin** (`plugins/titlebars/titlebars.cpp`, package `tess-titlebars`) draws the bar and
   title and handles the mouse. Setup's `desktop.lua` loads it in the floating layout only, and the
@@ -22,8 +32,8 @@ fonts, so glyphs and spacing can vary slightly from the preview.
 
 | File | Holds |
 |------|-------|
-| `style` | `height`, `fill`, `text`, `inactive_text`, `font`, `text_size`, `weight`, `italic`, `align`, `buttons` |
-| `background` | A strip stretched across the window, including the theme’s horizontal rules. The plugin falls back to `fill` if it cannot load the strip. |
+| `style` | `height`, `fill` (`#rrggbb` or `#rrggbbaa`), `blur`, `text`, `inactive_text`, `font`, `text_size`, `weight`, `italic`, `align`, `buttons` |
+| `background` | A transparent strip stretched across the bar with the theme’s horizontal rules. The plugin draws `fill` under it with the window's rounded top corners. |
 | `close`, `maximize`, and each with `-hover` | A button, drawn 18 logical pixels wide |
 | `ornament` | A header ornament or material icon, omitted where space is tight |
 

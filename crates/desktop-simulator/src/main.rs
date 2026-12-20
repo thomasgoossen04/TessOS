@@ -925,22 +925,19 @@ impl DesktopSimulator {
                 }
             };
 
-            let mut win = column()
-                .id(format!("sim-win-{}", app.id).as_str())
-                .interactive()
-                .absolute(wx, wy)
-                .size(ww, wh)
-                .rounded(self.look.theme().style.radius.min(10.0))
-                .background(colors.surface.with_alpha(0.96))
-                .border(
-                    if app.focused { 2.0 } else { 1.0 },
-                    if app.focused {
-                        colors.accent
-                    } else {
-                        colors.border
-                    },
-                )
-                .clip();
+            // Hyprland gives windows the theme's card frame and dims the unfocused ones.
+            let mut frame = self.look.window_frame();
+            if !app.focused {
+                frame.border = frame.border.with_alpha(frame.border.a * 0.55);
+            }
+            let mut win = frame.around(
+                column()
+                    .id(format!("sim-win-{}", app.id).as_str())
+                    .interactive()
+                    .absolute(wx, wy)
+                    .size(ww, wh)
+                    .background(colors.surface.with_alpha(0.96)),
+            );
 
             if self.layout == LayoutMode::Floating
                 && let Some(titlebar) = self.look.titlebar_preview(cx, app.title)

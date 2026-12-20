@@ -436,27 +436,30 @@ impl Wizard {
         }
         self.choices.theme = self.look.file();
         let desktop = self.look.theme();
-        let mut window = column().border(1., desktop.palette.accent);
+        let mut window = column();
         if let Some(bar) = self.look.titlebar_preview(cx, "Terminal") {
             window = window.child(bar);
         }
+        let frame = self.look.window_frame();
         body.child(
-            window.child(
-                row()
-                    .padding_xy(12., 8.)
-                    .gap(8.)
-                    .background(desktop.palette.canvas)
-                    .child(
-                        label("~")
-                            .font(desktop.style.mono_font)
-                            .text_color(desktop.palette.muted),
-                    )
-                    .child(
-                        label("$")
-                            .font(desktop.style.mono_font)
-                            .text_color(desktop.palette.text),
-                    )
-                    .child(div().size(8., 14.).background(desktop.palette.accent)),
+            frame.around(
+                window.child(
+                    row()
+                        .padding_xy(12., 8.)
+                        .gap(8.)
+                        .background(desktop.palette.canvas)
+                        .child(
+                            label("~")
+                                .font(desktop.style.mono_font)
+                                .text_color(desktop.palette.muted),
+                        )
+                        .child(
+                            label("$")
+                                .font(desktop.style.mono_font)
+                                .text_color(desktop.palette.text),
+                        )
+                        .child(div().size(8., 14.).background(desktop.palette.accent)),
+                ),
             ),
         )
     }

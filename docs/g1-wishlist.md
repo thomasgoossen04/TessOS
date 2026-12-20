@@ -22,3 +22,12 @@ backgrounds and buttons) clips the bottom of the smaller image under the OpenGL 
 `WindowOptions::transparent` needs an alpha-enabled EGL surface on OpenGL so translucent Glass
 widgets (`tess-search`, `tess-chat`, `tess-bar`) show through instead of clearing to opaque black
 in non-GPU VMs.
+
+## Theme data
+
+### A card's frame in g1-uic
+
+`tess_ui::WindowFrame` gives Hyprland's windows the shape of a theme's cards, and has to repeat
+the border width that `g1::uic::card` chooses per material. A public `UicTheme::card_border_width`
+(or a `card_frame` with width, color, radius and shadows) would keep the windows in step with
+cards when a material changes.

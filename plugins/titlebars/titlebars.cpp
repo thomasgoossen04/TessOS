@@ -63,6 +63,8 @@ struct SStyle {
     bool        italic   = false;
     bool        center   = false;
     bool        buttonsLeft = false;
+    // A translucent fill blurs what is behind the bar, as the theme's cards do.
+    bool        blur        = false;
     SImage      background{"background"};
     SImage      close{"close"}, closeHover{"close-hover"}, maximize{"maximize"}, maximizeHover{"maximize-hover"}, ornament{"ornament"};
 };
@@ -79,11 +81,13 @@ std::string styleDir() {
     return std::string{home ? home : ""} + "/.config/tessos/titlebar/";
 }
 
-// `#rrggbb`; anything else leaves the color as it was.
+// `#rrggbb` or `#rrggbbaa`; anything else leaves the color as it was.
 void parseColor(const std::string& value, CHyprColor& color) {
-    if (value.size() != 7 || value[0] != '#' || value.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
+    if ((value.size() != 7 && value.size() != 9) || value[0] != '#' || value.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos)
         return;
-    color = CHyprColor{0xff000000ULL | std::stoull(value.substr(1), nullptr, 16)};
+    const auto rgb   = std::stoull(value.substr(1, 6), nullptr, 16);
+    const auto alpha = value.size() == 9 ? std::stoull(value.substr(7, 2), nullptr, 16) : 0xffULL;
+    color            = CHyprColor{(alpha << 24) | rgb};
 }
 
 void parseNumber(const std::string& value, int& number, int low, int high) {
@@ -120,6 +124,8 @@ void loadStyle() {
             next.center = value == "center";
         else if (key == "buttons")
             next.buttonsLeft = value == "left";
+        else if (key == "blur")
+            next.blur = value == "true";
     }
     style = std::move(next);
 }
@@ -164,7 +170,9 @@ class CTitleBar : public IHyprWindowDecoration {
         SDecorationPositioningInfo info;
         info.policy         = DECORATION_POSITION_STICKY;
         info.edges          = DECORATION_EDGE_TOP;
-        info.priority       = 5000;
+        // Above the border's 10000, so the border and the shadow go around bar and window
+        // together, like the outline of the theme's cards.
+        info.priority       = 10005;
         info.reserved       = true;
         info.desiredExtents = {{0, style.height}, {0, 0}};
         return info;
@@ -374,7 +382,8 @@ class CTitleBarPass : public IPassElement {
         return {};
     }
     bool needsLiveBlur(Render::CRenderContext&) override {
-        return false;
+        static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
+        return style.blur && *blurOn && style.fill.a * m_a < 1.F;
     }
     bool needsPrecomputeBlur(Render::CRenderContext&) override {
         return false;
@@ -412,13 +421,56 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     if (bar.w < 1 || bar.h < 1)
         return;
 
+    // The fill has the window's rounded corners at the top. It reaches down behind the window,
+    // where a stencil of the window keeps it out, so the bar's lower corners stay square and the
+    // window's rounded top corners show the bar instead of a gap.
+    const double rounding = window->presentation().rounding();
+    const int    radius   = rounding > 0 ? std::max(0, (int)std::round(rounding * scale) - 2) : 0;
+    const auto   power    = window->presentation().roundingPower();
+    CBox         fillBox  = bar;
+    fillBox.h += std::round(rounding * 3 * scale);
+
+    g_pHyprOpenGL->scissor(ctx, fillBox);
+    if (radius > 0) {
+        const auto pos      = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+        const auto size     = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+        CBox       inWindow = {pos.x - monitor->m_position.x + 1, pos.y - monitor->m_position.y + 1, size.x - 2, size.y - 2};
+        const auto workspace = window->m_workspace;
+        if (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
+            inWindow.translate(workspace->m_renderOffset->value());
+        inWindow.translate(window->presentation().floatingOffset()).scale(scale).round();
+        if (inWindow.w >= 1 && inWindow.h >= 1) {
+            glClearStencil(0);
+            glClear(GL_STENCIL_BUFFER_BIT);
+            g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, true);
+            glStencilFunc(GL_ALWAYS, 1, -1);
+            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            g_pHyprOpenGL->renderRect(ctx, inWindow, CHyprColor(0, 0, 0, 0), {.round = radius, .roundingPower = power});
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glStencilFunc(GL_NOTEQUAL, 1, -1);
+            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        }
+    }
+
+    static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
+    auto        fill   = style.fill;
+    fill.a *= a;
+    const bool blur = style.blur && *blurOn && fill.a < 1.F;
+    g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.round = radius, .roundingPower = power, .blur = blur, .blurA = a});
+
+    if (radius > 0) {
+        glClearStencil(0);
+        glClear(GL_STENCIL_BUFFER_BIT);
+        g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, false);
+        glStencilMask(-1);
+        glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    }
+    g_pHyprOpenGL->scissor(ctx, nullptr);
+
+    // The theme's rules along the bottom of the bar, on a transparent strip.
     if (const auto tex = texture(style.background))
         g_pHyprOpenGL->renderTexture(ctx, tex, bar, {.a = a});
-    else {
-        auto fill = style.fill;
-        fill.a *= a;
-        g_pHyprOpenGL->renderRect(ctx, bar, fill, {});
-    }
 
     const auto draw = [&](SImage& image, double x, double y) {
         if (const auto tex = texture(image)) {
@@ -504,7 +556,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
             addBar(window);
     }
 
-    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.2"};
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.3"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
