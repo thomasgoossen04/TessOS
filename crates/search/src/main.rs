@@ -111,6 +111,7 @@ fn run_simulate(args: &[&str]) -> Result<(), String> {
         window: WindowOptions {
             title: "tess-search (simulated)".into(),
             size: SIZE,
+            transparent: true,
             ..WindowOptions::default()
         },
         ..AppOptions::default()
