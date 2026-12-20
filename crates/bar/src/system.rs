@@ -1,0 +1,485 @@
+//! System status readers and command runners for bar modules.
+
+use g1::llm::DeJson;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use tess_bar::ModuleConfig;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ModuleTone {
+    #[default]
+    Normal,
+    Muted,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+}
+
+impl ModuleTone {
+    fn parse(name: &str) -> ModuleTone {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "accent" | "primary" => ModuleTone::Accent,
+            "success" | "ok" | "running" | "active" => ModuleTone::Success,
+            "warning" | "warn" | "secondary" | "starting" | "stopping" => ModuleTone::Warning,
+            "danger" | "error" => ModuleTone::Danger,
+            "muted" | "off" | "inactive" => ModuleTone::Muted,
+            _ => ModuleTone::Normal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct AudioState {
+    pub(crate) available: bool,
+    pub(crate) percent: u32,
+    pub(crate) muted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct NetworkState {
+    pub(crate) online: bool,
+    pub(crate) wifi: bool,
+    pub(crate) name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct BatteryState {
+    pub(crate) present: bool,
+    pub(crate) percent: u32,
+    pub(crate) charging: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum StrataStatus {
+    #[default]
+    Off,
+    Starting,
+    Running,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct StrataState {
+    pub(crate) status: StrataStatus,
+    pub(crate) detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct CustomState {
+    pub(crate) text: String,
+    pub(crate) icon: Option<String>,
+    pub(crate) tone: ModuleTone,
+    pub(crate) hidden: bool,
+}
+
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct RawCustomJson {
+    #[nserde(default)]
+    text: String,
+    #[nserde(default)]
+    icon: String,
+    #[nserde(default)]
+    tone: String,
+    #[nserde(default)]
+    hidden: bool,
+}
+
+/// Runs a shell command detached in the background so clicks never block the bar.
+pub(crate) fn spawn_shell(command: &str) {
+    let expanded = expand_tilde(command);
+    let _ = Command::new("sh")
+        .args(["-c", &expanded])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+fn expand_tilde(text: &str) -> String {
+    if let Ok(home) = std::env::var("HOME") {
+        if let Some(rest) = text.strip_prefix("~/") {
+            return format!("{home}/{rest}");
+        }
+        return text.replace(" ~/", &format!(" {home}/"));
+    }
+    text.to_owned()
+}
+
+pub(crate) fn read_clock(format: &str) -> String {
+    Command::new("date")
+        .arg(format!("+{format}"))
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Parses `wpctl get-volume @DEFAULT_AUDIO_SINK@` output (for example `Volume: 0.65 [MUTED]`).
+fn parse_wpctl(output: &str) -> Option<AudioState> {
+    let rest = output.trim().strip_prefix("Volume:")?.trim();
+    let number = rest.split_whitespace().next()?;
+    let level: f32 = number.parse().ok()?;
+    Some(AudioState {
+        available: true,
+        percent: (level * 100.0).round().clamp(0.0, 200.0) as u32,
+        muted: rest.contains("[MUTED]"),
+    })
+}
+
+pub(crate) fn read_audio() -> AudioState {
+    if let Ok(out) = Command::new("wpctl")
+        .args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
+        .output()
+        && out.status.success()
+        && let Some(state) = parse_wpctl(&String::from_utf8_lossy(&out.stdout))
+    {
+        return state;
+    }
+    if let Ok(out) = Command::new("pactl")
+        .args(["get-sink-volume", "@DEFAULT_SINK@"])
+        .output()
+        && out.status.success()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        let percent = text
+            .split('%')
+            .next()
+            .and_then(|s| s.split_whitespace().last())
+            .and_then(|n| n.parse::<u32>().ok())
+            .unwrap_or(0);
+        let muted = Command::new("pactl")
+            .args(["get-sink-mute", "@DEFAULT_SINK@"])
+            .output()
+            .ok()
+            .is_some_and(|m| String::from_utf8_lossy(&m.stdout).contains("yes"));
+        return AudioState {
+            available: true,
+            percent,
+            muted,
+        };
+    }
+    AudioState::default()
+}
+
+pub(crate) fn toggle_audio_mute() {
+    if Command::new("wpctl")
+        .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
+    let _ = Command::new("pactl")
+        .args(["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+        .status();
+}
+
+pub(crate) fn step_audio_volume(delta: i32) {
+    let sign = if delta >= 0 { "+" } else { "-" };
+    let amount = delta.unsigned_abs();
+    let wpctl_arg = format!("{amount}%{sign}");
+    if Command::new("wpctl")
+        .args([
+            "set-volume",
+            "-l",
+            "1.5",
+            "@DEFAULT_AUDIO_SINK@",
+            &wpctl_arg,
+        ])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
+    let pactl_arg = format!("{sign}{amount}%");
+    let _ = Command::new("pactl")
+        .args(["set-sink-volume", "@DEFAULT_SINK@", &pactl_arg])
+        .status();
+}
+
+fn wifi_ssid(iface: &str) -> Option<String> {
+    if let Ok(out) = Command::new("iwctl")
+        .args(["station", iface, "show"])
+        .output()
+        && out.status.success()
+    {
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("Connected network") {
+                let ssid = rest.trim();
+                if !ssid.is_empty() {
+                    return Some(ssid.to_owned());
+                }
+            }
+        }
+    }
+    if let Ok(out) = Command::new("iwgetid").args([iface, "-r"]).output()
+        && out.status.success()
+    {
+        let ssid = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if !ssid.is_empty() {
+            return Some(ssid);
+        }
+    }
+    None
+}
+
+pub(crate) fn read_network() -> NetworkState {
+    let Ok(entries) = fs::read_dir("/sys/class/net") else {
+        return NetworkState::default();
+    };
+    let mut wired = None;
+    let mut wireless = None;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "lo"
+            || name.starts_with("docker")
+            || name.starts_with("virbr")
+            || name.starts_with("veth")
+        {
+            continue;
+        }
+        let path = entry.path();
+        let oper = fs::read_to_string(path.join("operstate")).unwrap_or_default();
+        if oper.trim() != "up" {
+            continue;
+        }
+        if path.join("wireless").is_dir() {
+            wireless = Some(name);
+        } else {
+            wired = Some(name);
+        }
+    }
+    if let Some(iface) = wired {
+        return NetworkState {
+            online: true,
+            wifi: false,
+            name: iface,
+        };
+    }
+    if let Some(iface) = wireless {
+        let name = wifi_ssid(&iface).unwrap_or(iface);
+        return NetworkState {
+            online: true,
+            wifi: true,
+            name,
+        };
+    }
+    NetworkState::default()
+}
+
+pub(crate) fn read_battery() -> BatteryState {
+    let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
+        return BatteryState::default();
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("BAT") {
+            continue;
+        }
+        let path = entry.path();
+        let cap = fs::read_to_string(path.join("capacity"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        if let Some(percent) = cap {
+            let status = fs::read_to_string(path.join("status")).unwrap_or_default();
+            let charging = matches!(status.trim(), "Charging" | "Full");
+            return BatteryState {
+                present: true,
+                percent: percent.min(100),
+                charging,
+            };
+        }
+    }
+    BatteryState::default()
+}
+
+fn strata_unit() -> Option<String> {
+    let user = std::env::var("USER").ok()?;
+    if user.is_empty() {
+        return None;
+    }
+    Some(format!("tess-strata@{user}.service"))
+}
+
+pub(crate) fn read_strata(module: Option<&ModuleConfig>) -> StrataState {
+    if let Some(exec) = module.and_then(|m| m.exec.as_deref()) {
+        let custom = run_custom_exec(exec, module.and_then(|m| m.label.as_deref()));
+        let status = match custom.tone {
+            ModuleTone::Accent | ModuleTone::Success => StrataStatus::Running,
+            ModuleTone::Warning => StrataStatus::Starting,
+            ModuleTone::Danger => StrataStatus::Error,
+            _ => StrataStatus::Off,
+        };
+        return StrataState {
+            status,
+            detail: custom.text,
+        };
+    }
+
+    let Some(unit) = strata_unit() else {
+        return StrataState::default();
+    };
+    let active = Command::new("systemctl")
+        .args(["is-active", &unit])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default();
+    match active.as_str() {
+        "active" => {
+            let ready = Path::new("/run/tessos/strata-ready").exists();
+            StrataState {
+                status: if ready {
+                    StrataStatus::Running
+                } else {
+                    StrataStatus::Starting
+                },
+                detail: if ready {
+                    "On".into()
+                } else {
+                    "Starting".into()
+                },
+            }
+        }
+        "activating" => StrataState {
+            status: StrataStatus::Starting,
+            detail: "Starting".into(),
+        },
+        "failed" => StrataState {
+            status: StrataStatus::Error,
+            detail: "Error".into(),
+        },
+        _ => StrataState {
+            status: StrataStatus::Off,
+            detail: "Off".into(),
+        },
+    }
+}
+
+pub(crate) fn toggle_strata(current: StrataStatus, module: Option<&ModuleConfig>) {
+    if let Some(cmd) = module.and_then(|m| m.on_click.as_deref()) {
+        spawn_shell(cmd);
+        return;
+    }
+    let Some(unit) = strata_unit() else {
+        return;
+    };
+    let action = match current {
+        StrataStatus::Running | StrataStatus::Starting => "stop",
+        StrataStatus::Off | StrataStatus::Error => "start",
+    };
+    let _ = Command::new("systemctl")
+        .args([action, &unit])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+/// Parses either JSON (`{"text": "...", "icon": "...", "tone": "...", "hidden": false}`) or
+/// plain-text status lines (`running`, `starting`, `stopping`, `busy:...`, `error:...`, `off`,
+/// or arbitrary text) from a custom module's `exec` command.
+pub(crate) fn parse_custom_output(raw: &str, fallback_label: Option<&str>) -> CustomState {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return CustomState {
+            text: fallback_label.unwrap_or_default().to_owned(),
+            icon: None,
+            tone: ModuleTone::Muted,
+            hidden: fallback_label.is_none(),
+        };
+    }
+    if trimmed.starts_with('{')
+        && let Ok(parsed) = RawCustomJson::deserialize_json(trimmed)
+    {
+        return CustomState {
+            text: if parsed.text.is_empty() {
+                fallback_label.unwrap_or_default().to_owned()
+            } else {
+                parsed.text
+            },
+            icon: (!parsed.icon.is_empty()).then_some(parsed.icon),
+            tone: ModuleTone::parse(&parsed.tone),
+            hidden: parsed.hidden,
+        };
+    }
+    let label = fallback_label.unwrap_or(trimmed).to_owned();
+    let (text, tone) = match trimmed {
+        "running" | "active" | "on" => (label, ModuleTone::Accent),
+        "starting" | "stopping" => (format!("{label}…"), ModuleTone::Warning),
+        "off" | "inactive" => (label, ModuleTone::Muted),
+        other if other.starts_with("busy:") => (label, ModuleTone::Warning),
+        other if other.starts_with("error:") => (label, ModuleTone::Danger),
+        other => (other.to_owned(), ModuleTone::Normal),
+    };
+    CustomState {
+        text,
+        icon: None,
+        tone,
+        hidden: false,
+    }
+}
+
+pub(crate) fn run_custom_exec(command: &str, fallback_label: Option<&str>) -> CustomState {
+    let expanded = expand_tilde(command);
+    let output = Command::new("sh")
+        .args(["-c", &expanded])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    parse_custom_output(&output, fallback_label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_wpctl_volume_and_mute() {
+        assert_eq!(
+            parse_wpctl("Volume: 0.65\n"),
+            Some(AudioState {
+                available: true,
+                percent: 65,
+                muted: false,
+            })
+        );
+        assert_eq!(
+            parse_wpctl("Volume: 0.00 [MUTED]\n"),
+            Some(AudioState {
+                available: true,
+                percent: 0,
+                muted: true,
+            })
+        );
+    }
+
+    #[test]
+    fn parses_custom_json_and_state_text() {
+        let json = parse_custom_output(
+            r#"{"text":"Qwen 35B","icon":"bot","tone":"accent","hidden":false}"#,
+            Some("AI"),
+        );
+        assert_eq!(json.text, "Qwen 35B");
+        assert_eq!(json.icon.as_deref(), Some("bot"));
+        assert_eq!(json.tone, ModuleTone::Accent);
+        assert!(!json.hidden);
+
+        let running = parse_custom_output("running\n", Some("Win11"));
+        assert_eq!(running.text, "Win11");
+        assert_eq!(running.tone, ModuleTone::Accent);
+
+        let err = parse_custom_output("error: vm failed\n", Some("Win11"));
+        assert_eq!(err.tone, ModuleTone::Danger);
+
+        let off = parse_custom_output("off\n", Some("Win11"));
+        assert_eq!(off.tone, ModuleTone::Muted);
+    }
+}

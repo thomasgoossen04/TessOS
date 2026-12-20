@@ -31,6 +31,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "sudo",
     "tess-agent",
     "tess-aur",
+    "tess-bar",
     "tess-cli",
     "tess-clock",
     "tess-greeter",

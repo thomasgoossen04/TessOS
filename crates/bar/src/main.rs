@@ -1,0 +1,280 @@
+//! `tess-bar`, the modular bar and taskbar widget for TessOS. `tess-shell` places each instance
+//! (`[bar]`, `[taskbar]`, or any custom section) and `~/.config/tessos/bar.conf` defines its
+//! geometry, modules and custom script widgets.
+
+#![allow(clippy::print_stderr)]
+
+mod hypr;
+mod ipc;
+mod system;
+mod tray;
+mod view;
+
+use g1::gpu::{Anchor, Margin, WindowOptions};
+use g1::ui::AppOptions;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use tess_bar::{BarConfig, BarMode, Config, Edge, Exclusive, Radius, SetupPanels};
+use view::BarView;
+
+const USAGE: &str = "usage: tess-bar [refresh [module] | --simulate [bar|taskbar]]";
+const DEFAULT_DOCK_LENGTH: u32 = 560;
+
+fn config_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(Path::new(&home).join(".config/tessos/bar.conf"))
+}
+
+fn load_config(path: Option<&Path>) -> Config {
+    let Some(path) = path else {
+        return SetupPanels::default().to_config();
+    };
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let (config, problems) = tess_bar::parse(&text);
+        for problem in problems {
+            eprintln!("tess-bar: {}: {problem}", path.display());
+        }
+        return config;
+    }
+    SetupPanels::default().to_config()
+}
+
+fn apply_env_overrides(bar: &mut BarConfig) {
+    if let Some(v) = tess_shell::option("edge")
+        && let Some(edge) = Edge::parse(&v)
+    {
+        bar.edge = edge;
+    }
+    if let Some(v) = tess_shell::option("mode")
+        && let Some(mode) = BarMode::parse(&v)
+    {
+        bar.mode = mode;
+    }
+    if let Some(v) = tess_shell::option("thickness")
+        && let Ok(px) = v.parse::<u32>()
+        && (16..=200).contains(&px)
+    {
+        bar.thickness = px;
+    }
+    if let Some(v) = tess_shell::option("radius")
+        && let Some(radius) = Radius::parse(&v)
+    {
+        bar.radius = radius;
+    }
+    if let Some(v) = tess_shell::option("exclusive")
+        && let Some(ex) = Exclusive::parse(&v)
+    {
+        bar.exclusive = ex;
+    }
+    if let Some(v) = tess_shell::option("start") {
+        bar.start = v
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+    }
+    if let Some(v) = tess_shell::option("center") {
+        bar.center = v
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+    }
+    if let Some(v) = tess_shell::option("end") {
+        bar.end = v
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+    }
+}
+
+fn surface_geometry(bar: &BarConfig) -> ((u32, u32), Anchor) {
+    match (bar.mode, bar.edge) {
+        (BarMode::Bar, Edge::Top) => (
+            (bar.length, bar.thickness),
+            Anchor {
+                top: true,
+                bottom: false,
+                left: true,
+                right: true,
+            },
+        ),
+        (BarMode::Bar, Edge::Bottom) => (
+            (bar.length, bar.thickness),
+            Anchor {
+                top: false,
+                bottom: true,
+                left: true,
+                right: true,
+            },
+        ),
+        (BarMode::Bar, Edge::Left) => (
+            (bar.thickness, bar.length),
+            Anchor {
+                top: true,
+                bottom: true,
+                left: true,
+                right: false,
+            },
+        ),
+        (BarMode::Bar, Edge::Right) => (
+            (bar.thickness, bar.length),
+            Anchor {
+                top: true,
+                bottom: true,
+                left: false,
+                right: true,
+            },
+        ),
+        (BarMode::Dock, Edge::Top) => (
+            (
+                if bar.length > 0 {
+                    bar.length
+                } else {
+                    DEFAULT_DOCK_LENGTH
+                },
+                bar.thickness,
+            ),
+            Anchor {
+                top: true,
+                ..Anchor::default()
+            },
+        ),
+        (BarMode::Dock, Edge::Bottom) => (
+            (
+                if bar.length > 0 {
+                    bar.length
+                } else {
+                    DEFAULT_DOCK_LENGTH
+                },
+                bar.thickness,
+            ),
+            Anchor {
+                bottom: true,
+                ..Anchor::default()
+            },
+        ),
+        (BarMode::Dock, Edge::Left) => (
+            (
+                bar.thickness,
+                if bar.length > 0 {
+                    bar.length
+                } else {
+                    DEFAULT_DOCK_LENGTH
+                },
+            ),
+            Anchor {
+                left: true,
+                ..Anchor::default()
+            },
+        ),
+        (BarMode::Dock, Edge::Right) => (
+            (
+                bar.thickness,
+                if bar.length > 0 {
+                    bar.length
+                } else {
+                    DEFAULT_DOCK_LENGTH
+                },
+            ),
+            Anchor {
+                right: true,
+                ..Anchor::default()
+            },
+        ),
+    }
+}
+
+fn run_widget() -> Result<(), String> {
+    let section = tess_shell::section().unwrap_or_else(|| "bar".into());
+    let monitor = tess_shell::monitor();
+    let path = config_path();
+    let config = load_config(path.as_deref());
+    let mut bar = config.bars.get(&section).cloned().unwrap_or_else(|| {
+        if section == "taskbar" {
+            SetupPanels::default()
+                .to_config()
+                .bars
+                .remove("taskbar")
+                .unwrap_or_default()
+        } else {
+            BarConfig::default()
+        }
+    });
+    apply_env_overrides(&mut bar);
+
+    let (size, anchor) = surface_geometry(&bar);
+    let exclusive = bar.exclusive.pixels(bar.thickness, bar.margin, bar.edge);
+    let margin = bar.margin;
+    let transparent = bar.transparent;
+    let namespace = format!("tess-{section}");
+
+    let mut view = BarView::new(section, monitor, path, config, bar, false);
+    tess_shell::run_with(&mut view, &namespace, size, move |window| {
+        window.transparent = transparent;
+        if let Some(layer) = &mut window.linux.layer {
+            layer.anchor = anchor;
+            layer.exclusive_zone = exclusive;
+            layer.margin = Margin {
+                top: margin.1,
+                bottom: margin.1,
+                left: margin.0,
+                right: margin.0,
+            };
+        }
+    })
+}
+
+fn run_simulate(section: &str) -> Result<(), String> {
+    tess_ui::avoid_broken_vulkan()?;
+    let config = SetupPanels::default().to_config();
+    let bar = config.bars.get(section).cloned().unwrap_or_default();
+    let size = if bar.edge.is_vertical() {
+        (bar.thickness.max(48), 720)
+    } else if bar.mode == BarMode::Dock {
+        (600, bar.thickness.max(46))
+    } else {
+        (1280, bar.thickness.max(36))
+    };
+    let mut view = BarView::new(
+        section.to_owned(),
+        Some("sim-1".into()),
+        None,
+        config,
+        bar,
+        true,
+    );
+    let options = AppOptions {
+        window: WindowOptions {
+            title: format!("tess-bar ({section}, simulated)"),
+            size,
+            ..WindowOptions::default()
+        },
+        ..AppOptions::default()
+    };
+    g1::ui::run(&mut view, options).map_err(|e| format!("can't show tess-bar: {e}"))
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match args.as_slice() {
+        [] => run_widget(),
+        ["refresh"] => ipc::broadcast_refresh("").map(|_| ()),
+        ["refresh", module] => ipc::broadcast_refresh(module).map(|_| ()),
+        ["--simulate"] => run_simulate("bar"),
+        ["--simulate", section] => run_simulate(section),
+        _ => Err(USAGE.into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("tess-bar: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

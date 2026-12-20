@@ -10,6 +10,7 @@ dependencies = [
  "g1-boot",
  "g1-cli",
  "g1-core",
+ "g1-dbus",
  "g1-fs",
  "g1-gpu",
  "g1-ipc",
@@ -58,6 +59,13 @@ dependencies = [
 [[package]]
 name = "g1-core-macros"
 version = "0.1.0"
+
+[[package]]
+name = "g1-dbus"
+version = "0.1.0"
+dependencies = [
+ "g1-core",
+]
 
 [[package]]
 name = "g1-fs"
@@ -185,6 +193,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-bar"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-shell",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-cli"
 version = "0.1.0"
 dependencies = [
@@ -230,6 +247,7 @@ name = "tess-setup"
 version = "0.1.14"
 dependencies = [
  "g1",
+ "tess-bar",
  "tess-ui",
 ]
 
