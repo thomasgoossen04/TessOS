@@ -7,6 +7,7 @@
 mod hypr;
 mod icons;
 mod ipc;
+mod popup;
 mod power;
 mod system;
 mod tray;
@@ -19,16 +20,16 @@ use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
 use view::BarView;
 
-const USAGE: &str =
-    "usage: tess-bar [power-menu | refresh [module] | --simulate [bar|taskbar|power]]";
-const DEFAULT_DOCK_LENGTH: u32 = 560;
+const USAGE: &str = "usage: tess-bar [power-menu | popup <kind> | refresh [module] | \
+     --simulate [bar|taskbar|power|popup <kind>]]";
+pub(crate) const DEFAULT_DOCK_LENGTH: u32 = 640;
 
-fn config_path() -> Option<PathBuf> {
+pub(crate) fn config_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(Path::new(&home).join(".config/tessos/bar.conf"))
 }
 
-fn load_config(path: Option<&Path>) -> Config {
+pub(crate) fn load_config(path: Option<&Path>) -> Config {
     let Some(path) = path else {
         return SetupPanels::default().to_config();
     };
@@ -42,7 +43,7 @@ fn load_config(path: Option<&Path>) -> Config {
     SetupPanels::default().to_config()
 }
 
-fn apply_env_overrides(bar: &mut BarConfig) {
+pub(crate) fn apply_env_overrides(bar: &mut BarConfig) {
     if let Some(v) = tess_shell::option("edge")
         && let Some(edge) = Edge::parse(&v)
     {
@@ -98,6 +99,23 @@ fn apply_env_overrides(bar: &mut BarConfig) {
             .map(ToOwned::to_owned)
             .collect();
     }
+}
+
+/// What fixes the bar's surface: when it changes, the bar has to start again.
+pub(crate) fn geometry(bar: &BarConfig) -> ((u32, u32), i32, (i32, i32), bool, Edge, BarMode) {
+    (
+        surface_geometry(bar).0,
+        bar.exclusive.pixels(bar.thickness, bar.margin, bar.edge),
+        bar.margin,
+        transparent(bar),
+        bar.edge,
+        bar.mode,
+    )
+}
+
+/// A dock is a panel on a transparent strip; a bar is transparent where it asks to be.
+fn transparent(bar: &BarConfig) -> bool {
+    bar.transparent || bar.mode == BarMode::Dock
 }
 
 fn surface_geometry(bar: &BarConfig) -> ((u32, u32), Anchor) {
@@ -218,7 +236,7 @@ fn run_widget() -> Result<(), String> {
     let (size, anchor) = surface_geometry(&bar);
     let exclusive = bar.exclusive.pixels(bar.thickness, bar.margin, bar.edge);
     let margin = bar.margin;
-    let transparent = bar.transparent;
+    let transparent = transparent(&bar);
     let namespace = format!("tess-{section}");
 
     let mut view = BarView::new(section, monitor, path, config, bar, false);
@@ -241,10 +259,11 @@ fn run_simulate(section: &str) -> Result<(), String> {
     tess_ui::avoid_broken_vulkan()?;
     let config = SetupPanels::default().to_config();
     let bar = config.bars.get(section).cloned().unwrap_or_default();
+    let transparent = transparent(&bar);
     let size = if bar.edge.is_vertical() {
         (bar.thickness.max(48), 720)
     } else if bar.mode == BarMode::Dock {
-        (600, bar.thickness.max(46))
+        (DEFAULT_DOCK_LENGTH, bar.thickness.max(46))
     } else {
         (1280, bar.thickness.max(36))
     };
@@ -260,6 +279,7 @@ fn run_simulate(section: &str) -> Result<(), String> {
         window: WindowOptions {
             title: format!("tess-bar ({section}, simulated)"),
             size,
+            transparent,
             ..WindowOptions::default()
         },
         ..AppOptions::default()
@@ -273,6 +293,8 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => run_widget(),
         ["power-menu"] => power::run(false),
+        ["popup", kind @ ..] => popup::run(kind, false),
+        ["--simulate", "popup", kind @ ..] => popup::run(kind, true),
         ["refresh"] => ipc::broadcast_refresh("").map(|_| ()),
         ["refresh", module] => ipc::broadcast_refresh(module).map(|_| ()),
         ["--simulate"] => run_simulate("bar"),

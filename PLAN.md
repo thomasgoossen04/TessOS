@@ -6,12 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Start menu
-A dedicated start menu widget opened from the bar's `menu` button, reading `[start_menu]` in
-`bar.conf` (`windows` grid or `mac` list style, pinned apps, search shortcut and power actions).
-- **Done when:** clicking the bar's menu button in the VM opens the start menu in the configured
-  style and launches pinned apps or power actions.
-
 ### Notifications and on-screen display
 Notification popups with a history and do-not-disturb, and popups for volume, brightness and media.
 - Serve `org.freedesktop.Notifications` on the session bus with `g1::dbus`.

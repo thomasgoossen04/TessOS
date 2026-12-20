@@ -15,16 +15,16 @@ use tess_ui::Appearance;
 
 const SIZE: (u32, u32) = (600, 176);
 
-struct PowerAction {
+pub(crate) struct PowerAction {
     key: Key,
     shortcut: &'static str,
-    label: &'static str,
-    icon: LucideIcon,
-    command: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) icon: LucideIcon,
+    pub(crate) command: &'static str,
     danger: bool,
 }
 
-const ACTIONS: [PowerAction; 5] = [
+pub(crate) const ACTIONS: [PowerAction; 5] = [
     PowerAction {
         key: Key::Num1,
         shortcut: "1",
@@ -38,7 +38,7 @@ const ACTIONS: [PowerAction; 5] = [
         shortcut: "2",
         label: "Log out",
         icon: LucideIcon::LogOut,
-        command: "hyprctl dispatch exit",
+        command: "hyprctl dispatch 'hl.dsp.exit()'",
         danger: false,
     },
     PowerAction {

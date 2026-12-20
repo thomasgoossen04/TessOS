@@ -11,35 +11,58 @@ The config format, built-in modules, custom script widgets and presets:
 ## Modules
 
 - `src/lib.rs`: shared configuration schema (`Config`, `BarConfig`, `ModuleConfig`, `Edge`,
-  `BarMode`, `Radius`, `Exclusive`, `Preset`, `SetupPanels`), INI parser/formatter and `shell.conf`
-  section updater used by both `tess-bar` and `tess-setup`.
-- `src/hypr.rs`: Hyprland IPC client (`.socket.sock` and `.socket2.sock`) for workspaces, open
-  windows and live layout mode cycling (`Floating`, `Tiled`, `Scrolling`).
-- `src/icons.rs`: `.desktop` app icon lookup, `/usr/share/icons` rasterization cache and Lucide
-  icon fallbacks.
-- `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` support over `g1::dbus`.
-- `src/system.rs`: background readers and actions for clock, audio (`wpctl` / `pactl`), network
+  `BarMode`, `ModuleStyle`, `Radius`, `Exclusive`, `Preset`, `SetupPanels`, `StartMenuConfig`),
+  the INI parser and formatter, `set_module_key` (edits one key of `bar.conf` and keeps comments),
+  the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers
+  (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`). `tess-setup` uses
+  them too.
+- `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
+  commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or
+  `keyword` forms, which that Hyprland rejects. `.socket2.sock` streams the events. Switching the
+  layout runs Lua for the live session, (un)loads the title bar plugin and rewrites
+  `desktop.lua`.
+- `src/icons.rs`: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories) and
+  rasterizes icons with ImageMagick on a worker thread; Lucide fallbacks; pinned-name resolution
+  (`resolve_pin`); tray pixmap conversion.
+- `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` over `g1::dbus`: items'
+  icons, status and `dbusmenu` path, kept current from `New*` signals; activation.
+- `src/system.rs`: readers and actions for clock, audio (`wpctl` / `pactl`), network
   (`/sys/class/net` + `iwctl`), battery (`/sys/class/power_supply`), local AI model
   (`tess-strata@<user>.service`) and custom `exec` script modules (plain text or JSON).
 - `src/ipc.rs`: local IPC listener and `tess-bar refresh [module]` broadcaster on
   `$XDG_RUNTIME_DIR/tess-bar-*.sock`.
+- `src/popup.rs`: the popups (`tess-bar popup <kind>`): start menu, calendar, sound, network
+  (`iwctl`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `open` toggles and
+  replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and passes the bar's
+  geometry in `TESS_POPUP_AT`.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
-  with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down.
-- `src/view.rs`: `g1::ui::View` rendering horizontal or vertical bars and floating docks with live
-  reload of `bar.conf` and `theme.conf` and `Cx::waker()` waking from worker threads.
-- `src/main.rs`: widget entry point (`tess_shell::run_with`), `refresh` subcommand and `--simulate`.
+  with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down; its
+  `ACTIONS` are shared with the start menu.
+- `src/view.rs`: the `g1::ui::View` of a bar or dock: modules, hover and wheel handling, app
+  grouping for the dock, live reload of `bar.conf` and `theme.conf`, and the poll thread, which
+  reads the current config from a shared `Mutex`.
+- `src/main.rs`: widget entry point (`tess_shell::run_with`), surface geometry, `refresh`,
+  `popup` and `--simulate`.
 
 ## Invariants
 
-- Never block the UI thread on subprocesses, D-Bus or Hyprland IPC; keep probes and actions on
-  background threads and wake the view with `Cx::waker()`.
+- Never block the UI thread on subprocesses, D-Bus, Hyprland IPC or icon files; keep probes and
+  actions on background threads and wake the view with `Cx::waker()`.
 - Keep `bar.conf` and `shell.conf` updates non-destructive: `update_shell_conf` only manages
-  `[bar]` and `[taskbar]` and leaves other widgets alone.
+  `[bar]` and `[taskbar]`, and the dock's pin menu edits only `pinned` with `set_module_key`.
+- `bar.conf` sizes are surface pixels; layout units are those divided by `Cx::zoom()` (the
+  theme's zoom). Divide before using a configured size in the layout, as `render` and
+  `At::place` do. Headless tests click in surface pixels: multiply rects by the zoom.
+- A change to the surface's size or place (`geometry` in `main.rs`) closes the bar so
+  `tess-shell` starts it again with the new surface.
 - Multiple instances (`[bar]`, `[taskbar]`, multi-monitor) share `org.kde.StatusNotifierWatcher`
   gracefully: the first owns the bus name and others follow its signals.
+- The float rule in `desktop.lua` is named `tess-float` so the layout button can turn it on and
+  off; the float dispatcher's actions are `enable`, `disable` and `toggle`.
 
 ## Changing it
 
-`cargo test -p tess-bar` and `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`).
-Test real Hyprland IPC, tray, audio and layout toggling inside the VM. On an installed system,
-`tess fork bar` builds a changed one.
+`cargo test -p tess-bar` runs the parsers, layout helpers and headless renders of the bar, dock
+and every popup. Preview with `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`,
+`--simulate popup start|calendar|audio|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
+and layout switching inside the VM. On an installed system, `tess fork bar` builds a changed one.

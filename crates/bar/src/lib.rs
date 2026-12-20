@@ -174,12 +174,40 @@ impl DisplayMode {
     }
 }
 
+/// How a bar draws its modules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModuleStyle {
+    /// Modules sit on the bar and light up under the mouse.
+    #[default]
+    Flat,
+    /// Each module is a bordered chip.
+    Chips,
+}
+
+impl ModuleStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            ModuleStyle::Flat => "flat",
+            ModuleStyle::Chips => "chips",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<ModuleStyle> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "flat" => Some(ModuleStyle::Flat),
+            "chips" | "chip" => Some(ModuleStyle::Chips),
+            _ => None,
+        }
+    }
+}
+
 /// Settings for one bar or taskbar section (for example `[bar]` or `[taskbar]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarConfig {
     pub edge: Edge,
     pub mode: BarMode,
     pub display: DisplayMode,
+    pub style: ModuleStyle,
     /// Height for a horizontal bar, or width for a vertical bar, in logical pixels.
     pub thickness: u32,
     /// Optional fixed length along the edge; `0` spans the edge in bar mode or uses a default dock
@@ -205,7 +233,8 @@ impl Default for BarConfig {
             edge: Edge::Top,
             mode: BarMode::Bar,
             display: DisplayMode::Icon,
-            thickness: 34,
+            style: ModuleStyle::Flat,
+            thickness: 36,
             length: 0,
             exclusive: Exclusive::Auto,
             margin: (0, 0),
@@ -434,7 +463,8 @@ impl SetupPanels {
                 BarConfig {
                     edge: self.bar_edge,
                     mode: BarMode::Bar,
-                    thickness: 40,
+                    thickness: 44,
+                    display: DisplayMode::Icon,
                     start: vec!["menu".into(), "workspaces".into(), "windows".into()],
                     center: Vec::new(),
                     end: vec![
@@ -450,8 +480,15 @@ impl SetupPanels {
                     ..BarConfig::default()
                 }
             } else {
+                // A floating island along the edge, clear of the screen's corners.
                 BarConfig {
                     edge: self.bar_edge,
+                    margin: if self.bar_edge.is_vertical() {
+                        (6, 8)
+                    } else {
+                        (8, 6)
+                    },
+                    transparent: true,
                     ..BarConfig::default()
                 }
             };
@@ -466,17 +503,14 @@ impl SetupPanels {
                     BarMode::Bar
                 },
                 display: DisplayMode::Icon,
-                thickness: 46,
+                style: ModuleStyle::Flat,
+                thickness: if self.taskbar_dock { 58 } else { 46 },
                 length: 0,
                 exclusive: Exclusive::Auto,
                 margin: if self.taskbar_dock { (0, 8) } else { (0, 0) },
-                padding: (10, 6),
-                gap: 6,
-                radius: if self.taskbar_dock {
-                    Radius::Pill
-                } else {
-                    Radius::Theme
-                },
+                padding: if self.taskbar_dock { (8, 6) } else { (10, 6) },
+                gap: if self.taskbar_dock { 4 } else { 6 },
+                radius: Radius::Theme,
                 border: true,
                 transparent: self.taskbar_dock,
                 start: Vec::new(),
@@ -490,8 +524,6 @@ impl SetupPanels {
             ModuleConfig {
                 label: Some("Tess".into()),
                 icon: Some("layout-grid".into()),
-                on_click: Some("tess-shell toggle search".into()),
-                on_right_click: Some("ghostty".into()),
                 ..ModuleConfig::default()
             },
         );
@@ -500,7 +532,7 @@ impl SetupPanels {
             ModuleConfig {
                 scope: Some("monitor".into()),
                 pinned: vec!["ghostty".into()],
-                max_chars: Some(22),
+                max_chars: Some(24),
                 ..ModuleConfig::default()
             },
         );
@@ -514,6 +546,123 @@ impl SetupPanels {
         };
         config
     }
+}
+
+/// The name of the window rule in `desktop.lua` that floats every window in the floating layout.
+/// The bar's layout button turns it on and off while Hyprland runs.
+pub const FLOAT_RULE: &str = "tess-float";
+/// The title bar plugin, loaded in the floating layout when the theme has title bars.
+pub const TITLEBARS_PLUGIN: &str = "/usr/lib/tessos/tess-titlebars.so";
+
+/// How Hyprland arranges windows: setup's three choices, which the bar's `layout` button cycles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    #[default]
+    Floating,
+    Tiled,
+    Scrolling,
+}
+
+impl Layout {
+    pub const ALL: [Layout; 3] = [Layout::Floating, Layout::Tiled, Layout::Scrolling];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Layout::Floating => "Floating",
+            Layout::Tiled => "Tiling",
+            Layout::Scrolling => "Scrolling",
+        }
+    }
+
+    pub fn next(self) -> Layout {
+        match self {
+            Layout::Floating => Layout::Tiled,
+            Layout::Tiled => Layout::Scrolling,
+            Layout::Scrolling => Layout::Floating,
+        }
+    }
+
+    /// Hyprland's `general.layout` for this choice.
+    pub fn hypr_layout(self) -> &'static str {
+        match self {
+            Layout::Scrolling => "scrolling",
+            Layout::Floating | Layout::Tiled => "dwindle",
+        }
+    }
+}
+
+/// The `desktop.lua` line of the float rule.
+pub fn float_rule_lua(enabled: bool) -> String {
+    format!(
+        "hl.window_rule({{ name = \"{FLOAT_RULE}\", match = {{ class = \".*\" }}, float = true, enabled = {enabled} }})\n"
+    )
+}
+
+/// The `desktop.lua` line that loads the title bar plugin.
+pub fn titlebars_lua() -> String {
+    format!("hl.plugin.load(\"{TITLEBARS_PLUGIN}\")\n")
+}
+
+fn is_float_rule(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("hl.window_rule(")
+        && line.contains("class = \".*\"")
+        && line.contains("float = true")
+}
+
+/// The layout a `desktop.lua` written by setup (or by [`set_desktop_layout`]) chooses.
+pub fn desktop_layout(text: &str) -> Option<Layout> {
+    if text.contains("layout = \"scrolling\"") {
+        return Some(Layout::Scrolling);
+    }
+    let floating = text
+        .lines()
+        .filter(|line| is_float_rule(line))
+        .any(|line| !line.contains("enabled = false"));
+    if floating {
+        Some(Layout::Floating)
+    } else if text.contains("layout = \"") {
+        Some(Layout::Tiled)
+    } else {
+        None
+    }
+}
+
+/// Rewrites `desktop.lua` so the next login starts in `layout`: the `general.layout` value, the
+/// float rule, and the title bar plugin, loaded only for floating windows when `titlebars` is on.
+pub fn set_desktop_layout(text: &str, layout: Layout, titlebars: bool) -> String {
+    let mut out = String::new();
+    let mut replaced = false;
+    for line in text.lines() {
+        if is_float_rule(line) || line.contains(TITLEBARS_PLUGIN) {
+            continue;
+        }
+        if !replaced
+            && let Some(start) = line.find("layout = \"")
+            && let Some(len) = line[start + 10..].find('"')
+        {
+            let end = start + 10 + len;
+            out.push_str(&line[..start + 10]);
+            out.push_str(layout.hypr_layout());
+            out.push_str(&line[end..]);
+            out.push('\n');
+            replaced = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !replaced {
+        out.push_str(&format!(
+            "hl.config({{ general = {{ layout = \"{}\" }} }})\n",
+            layout.hypr_layout()
+        ));
+    }
+    out.push_str(&float_rule_lua(layout == Layout::Floating));
+    if layout == Layout::Floating && titlebars {
+        out.push_str(&titlebars_lua());
+    }
+    out
 }
 
 fn parse_list(value: &str) -> Vec<String> {
@@ -611,6 +760,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                     "display" => match DisplayMode::parse(value) {
                         Some(display) => bar.display = display,
                         None => wrong(format!("`{value}` is no display mode (icon, both, text)")),
+                    },
+                    "style" => match ModuleStyle::parse(value) {
+                        Some(style) => bar.style = style,
+                        None => wrong(format!("`{value}` is no style (flat, chips)")),
                     },
                     "thickness" => match value.parse::<u32>() {
                         Ok(px) if (16..=200).contains(&px) => bar.thickness = px,
@@ -740,6 +893,7 @@ pub fn format_config(config: &Config) -> String {
         out.push_str(&format!("edge = {}\n", bar.edge.name()));
         out.push_str(&format!("mode = {}\n", bar.mode.name()));
         out.push_str(&format!("display = {}\n", bar.display.name()));
+        out.push_str(&format!("style = {}\n", bar.style.name()));
         out.push_str(&format!("thickness = {}\n", bar.thickness));
         if bar.length > 0 {
             out.push_str(&format!("length = {}\n", bar.length));
@@ -833,6 +987,59 @@ pub fn format_config(config: &Config) -> String {
     out.push_str(&format!("show_power = {}\n", config.start_menu.show_power));
 
     out
+}
+
+/// Sets `key = value` in `[module.<module>]` of a `bar.conf`, keeping every other line and
+/// comment; adds the line or the section when it is missing.
+pub fn set_module_key(text: &str, module: &str, key: &str, value: &str) -> String {
+    let header = format!("[module.{module}]");
+    let line = format!("{key} = {value}");
+    let mut out: Vec<String> = Vec::new();
+    let mut in_section = false;
+    let mut found_section = false;
+    let mut done = false;
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_section && !done {
+                // The section ended without the key: add it after the section's last setting.
+                let at = out
+                    .iter()
+                    .rposition(|l| !l.trim().is_empty())
+                    .map_or(out.len(), |i| i + 1);
+                out.insert(at, line.clone());
+                done = true;
+            }
+            in_section = trimmed == header;
+            found_section |= in_section;
+        } else if in_section
+            && !done
+            && let Some((k, _)) = trimmed.split_once('=')
+            && k.trim() == key
+        {
+            out.push(line.clone());
+            done = true;
+            continue;
+        }
+        out.push(raw.to_owned());
+    }
+    if in_section && !done {
+        out.push(line.clone());
+        done = true;
+    }
+    if !found_section && !done {
+        while out.last().is_some_and(|l| l.trim().is_empty()) {
+            out.pop();
+        }
+        if !out.is_empty() {
+            out.push(String::new());
+        }
+        out.push(header);
+        out.push(line);
+    }
+    let mut joined = out.join("\n");
+    joined.push('\n');
+    joined
 }
 
 /// Updates `shell.conf` so `[bar]` and `[taskbar]` match `panels`, keeping all other sections and
@@ -941,6 +1148,64 @@ on_click = ~/.config/umbriel/win11-vm.sh toggle
             vm.on_click.as_deref(),
             Some("~/.config/umbriel/win11-vm.sh toggle")
         );
+    }
+
+    #[test]
+    fn set_module_key_edits_one_line_and_keeps_comments() {
+        let text = "# mine\n[bar]\nedge = top\n\n[module.windows]\n# pins\npinned = ghostty\nmax_chars = 9\n\n[module.clock]\nformat = %H\n";
+        let edited = set_module_key(text, "windows", "pinned", "ghostty, firefox");
+        assert!(edited.contains("# mine\n"));
+        assert!(edited.contains("# pins\npinned = ghostty, firefox\nmax_chars = 9\n"));
+        assert_eq!(
+            parse(&edited).0.modules["windows"].pinned,
+            ["ghostty", "firefox"]
+        );
+
+        let added = set_module_key(text, "clock", "interval", "1");
+        assert!(added.contains("[module.clock]\nformat = %H\ninterval = 1\n"));
+
+        let inserted = set_module_key(
+            "[module.windows]\nscope = all\n\n[bar]\n",
+            "windows",
+            "pinned",
+            "a",
+        );
+        assert_eq!(
+            inserted,
+            "[module.windows]\nscope = all\npinned = a\n\n[bar]\n"
+        );
+
+        let appended = set_module_key("[bar]\nedge = top\n", "windows", "pinned", "a");
+        assert_eq!(
+            appended,
+            "[bar]\nedge = top\n\n[module.windows]\npinned = a\n"
+        );
+    }
+
+    #[test]
+    fn desktop_lua_layout_round_trips() {
+        let setup = "hl.config({\n    general = {\n        layout = \"dwindle\",\n    },\n})\n\
+                     hl.window_rule({ match = { class = \".*\" }, float = true })\n\
+                     hl.plugin.load(\"/usr/lib/tessos/tess-titlebars.so\")\n";
+        assert_eq!(desktop_layout(setup), Some(Layout::Floating));
+
+        let tiled = set_desktop_layout(setup, Layout::Tiled, true);
+        assert_eq!(desktop_layout(&tiled), Some(Layout::Tiled));
+        assert!(!tiled.contains(TITLEBARS_PLUGIN));
+        assert!(tiled.contains("enabled = false"));
+
+        let scrolling = set_desktop_layout(&tiled, Layout::Scrolling, true);
+        assert_eq!(desktop_layout(&scrolling), Some(Layout::Scrolling));
+        assert_eq!(scrolling.matches("layout = \"").count(), 1);
+
+        let floating = set_desktop_layout(&scrolling, Layout::Floating, true);
+        assert_eq!(desktop_layout(&floating), Some(Layout::Floating));
+        assert_eq!(floating.matches(TITLEBARS_PLUGIN).count(), 1);
+        assert_eq!(floating.matches(FLOAT_RULE).count(), 1);
+        assert!(floating.contains("layout = \"dwindle\","));
+
+        assert_eq!(desktop_layout(""), None);
+        assert!(set_desktop_layout("", Layout::Tiled, false).contains("layout = \"dwindle\""));
     }
 
     #[test]

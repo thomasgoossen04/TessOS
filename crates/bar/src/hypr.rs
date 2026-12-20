@@ -5,32 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum LayoutMode {
-    #[default]
-    Floating,
-    Tiled,
-    Scrolling,
-}
-
-impl LayoutMode {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            LayoutMode::Floating => "Float",
-            LayoutMode::Tiled => "Tile",
-            LayoutMode::Scrolling => "Scroll",
-        }
-    }
-
-    pub(crate) fn next(self) -> LayoutMode {
-        match self {
-            LayoutMode::Floating => LayoutMode::Tiled,
-            LayoutMode::Tiled => LayoutMode::Scrolling,
-            LayoutMode::Scrolling => LayoutMode::Floating,
-        }
-    }
-}
+use tess_bar::Layout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Workspace {
@@ -57,7 +32,7 @@ pub(crate) struct HyprState {
     pub(crate) workspaces: Vec<Workspace>,
     pub(crate) windows: Vec<WindowItem>,
     pub(crate) active_workspace: i32,
-    pub(crate) layout: LayoutMode,
+    pub(crate) layout: Layout,
 }
 
 #[derive(DeJson)]
@@ -151,7 +126,7 @@ fn parse_state(
     clients_json: &str,
     layout_json: &str,
     monitor_filter: Option<&str>,
-    floating_override: Option<bool>,
+    desktop: Option<Layout>,
 ) -> HyprState {
     let monitors: Vec<RawMonitor> = DeJson::deserialize_json(monitors_json).unwrap_or_default();
     let active_ws = monitor_filter
@@ -204,13 +179,14 @@ fn parse_state(
         .map(|o| o.str)
         .unwrap_or_default();
     let layout = if raw_layout == "scrolling" {
-        LayoutMode::Scrolling
-    } else if floating_override
-        .unwrap_or_else(|| !windows.is_empty() && windows.iter().all(|w| w.floating))
-    {
-        LayoutMode::Floating
+        Layout::Scrolling
     } else {
-        LayoutMode::Tiled
+        match desktop {
+            Some(Layout::Floating) => Layout::Floating,
+            Some(_) => Layout::Tiled,
+            None if !windows.is_empty() && windows.iter().all(|w| w.floating) => Layout::Floating,
+            None => Layout::Tiled,
+        }
     };
 
     HyprState {
@@ -222,22 +198,27 @@ fn parse_state(
 }
 
 /// Queries current Hyprland state over IPC.
-pub(crate) fn snapshot(
-    monitor_filter: Option<&str>,
-    floating_override: Option<bool>,
-) -> Option<HyprState> {
+pub(crate) fn snapshot(monitor_filter: Option<&str>) -> Option<HyprState> {
     let workspaces = request("j/workspaces").ok()?;
     let monitors = request("j/monitors").ok()?;
     let clients = request("j/clients").ok()?;
     let layout = request("j/getoption general:layout").unwrap_or_default();
+    let desktop = desktop_lua()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| tess_bar::desktop_layout(&text));
     Some(parse_state(
         &workspaces,
         &monitors,
         &clients,
         &layout,
         monitor_filter,
-        floating_override,
+        desktop,
     ))
+}
+
+fn desktop_lua() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join(".config/tessos/desktop.lua"))
 }
 
 /// Listens to Hyprland's event stream (`.socket2.sock`) and invokes `on_event` whenever state
@@ -270,32 +251,73 @@ pub(crate) fn watch_events(mut on_event: impl FnMut()) {
     }
 }
 
+/// Runs a Lua dispatcher (`hl.dsp...`) the way `hyprctl dispatch` does with a Lua config.
+fn dispatch(lua: &str) {
+    let _ = request(&format!("dispatch {lua}"));
+}
+
 pub(crate) fn switch_workspace(id: i32) {
-    let _ = request(&format!("dispatch workspace {id}"));
+    dispatch(&format!("hl.dsp.focus({{ workspace = {id} }})"));
+}
+
+/// Moves to the workspace before or after the active one, for the wheel over the workspaces.
+pub(crate) fn step_workspace(forward: bool) {
+    let target = if forward { "e+1" } else { "e-1" };
+    dispatch(&format!("hl.dsp.focus({{ workspace = \"{target}\" }})"));
+}
+
+/// A window selector for an address from `j/clients`, which is plain hex.
+fn window(address: &str) -> String {
+    let hex: String = address
+        .trim_start_matches("0x")
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .collect();
+    format!("\"address:0x{hex}\"")
 }
 
 pub(crate) fn focus_window(address: &str) {
-    let _ = request(&format!("dispatch focuswindow address:{address}"));
+    dispatch(&format!("hl.dsp.focus({{ window = {} }})", window(address)));
 }
 
 pub(crate) fn close_window(address: &str) {
-    let _ = request(&format!("dispatch closewindow address:{address}"));
+    dispatch(&format!(
+        "hl.dsp.window.close({{ window = {} }})",
+        window(address)
+    ));
 }
 
-/// Applies `mode` to the running Hyprland session.
-pub(crate) fn apply_layout(mode: LayoutMode) {
-    match mode {
-        LayoutMode::Floating => {
-            let _ = request("keyword general:layout dwindle");
-            let _ = request("dispatch workspaceopt allfloat");
-        }
-        LayoutMode::Tiled => {
-            let _ = request("keyword general:layout dwindle");
-            let _ = request("dispatch workspaceopt allfloat");
-        }
-        LayoutMode::Scrolling => {
-            let _ = request("keyword general:layout scrolling");
-        }
+/// The Lua that switches the running session to `layout`: the layout itself, the float rule for
+/// new windows, and the windows already open.
+fn layout_lua(layout: Layout) -> String {
+    let floating = layout == Layout::Floating;
+    let action = if floating { "enable" } else { "disable" };
+    format!(
+        "hl.config({{ general = {{ layout = \"{}\" }} }}) \
+         {} \
+         for _, w in ipairs(hl.get_windows()) do \
+         hl.dispatch(hl.dsp.window.float({{ action = \"{action}\", window = w }})) end",
+        layout.hypr_layout(),
+        tess_bar::float_rule_lua(floating).trim_end(),
+    )
+}
+
+/// Switches the running session to `layout` and keeps it in `desktop.lua` for the next login.
+/// The title bar plugin is loaded for floating windows only, when the theme has title bars.
+pub(crate) fn apply_layout(layout: Layout, titlebars: bool) {
+    let _ = request(&format!("eval {}", layout_lua(layout)));
+    let plugin = if layout == Layout::Floating && titlebars {
+        "load"
+    } else {
+        "unload"
+    };
+    let _ = request(&format!("plugin {plugin} {}", tess_bar::TITLEBARS_PLUGIN));
+    if let Some(path) = desktop_lua() {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let _ = std::fs::write(
+            &path,
+            tess_bar::set_desktop_layout(&text, layout, titlebars),
+        );
     }
 }
 
@@ -346,7 +368,7 @@ pub(crate) fn simulated_state() -> HyprState {
             },
         ],
         active_workspace: 1,
-        layout: LayoutMode::Floating,
+        layout: Layout::Floating,
     }
 }
 
@@ -368,13 +390,27 @@ mod tests {
         assert_eq!(state.windows.len(), 1);
         assert_eq!(state.windows[0].title, "Terminal");
         assert!(state.windows[0].focused);
-        assert_eq!(state.layout, LayoutMode::Scrolling);
+        assert_eq!(state.layout, Layout::Scrolling);
     }
 
     #[test]
-    fn layout_cycles_through_all_three_modes() {
-        assert_eq!(LayoutMode::Floating.next(), LayoutMode::Tiled);
-        assert_eq!(LayoutMode::Tiled.next(), LayoutMode::Scrolling);
-        assert_eq!(LayoutMode::Scrolling.next(), LayoutMode::Floating);
+    fn layout_follows_desktop_lua_unless_scrolling() {
+        let clients = r#"[{"address":"0xabc","title":"T","class":"c","workspace":{"id":1},"monitor":0,"floating":false,"mapped":true,"hidden":false,"focusHistoryID":0}]"#;
+        let dwindle = r#"{"str":"dwindle"}"#;
+        let state = parse_state("[]", "[]", clients, dwindle, None, Some(Layout::Floating));
+        assert_eq!(state.layout, Layout::Floating);
+        let state = parse_state("[]", "[]", clients, dwindle, None, None);
+        assert_eq!(state.layout, Layout::Tiled);
+    }
+
+    #[test]
+    fn dispatchers_are_lua() {
+        assert_eq!(window("0x55aa"), "\"address:0x55aa\"");
+        assert_eq!(window("0x5\"); os.exit()"), "\"address:0x5e\"");
+        let lua = layout_lua(Layout::Tiled);
+        assert!(lua.contains("layout = \"dwindle\""));
+        assert!(lua.contains("enabled = false"));
+        assert!(lua.contains("action = \"disable\""));
+        assert!(layout_lua(Layout::Floating).contains("action = \"enable\""));
     }
 }

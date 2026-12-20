@@ -108,14 +108,35 @@ fn expand_tilde(text: &str) -> String {
     text.to_owned()
 }
 
-pub(crate) fn read_clock(format: &str) -> String {
-    Command::new("date")
-        .arg(format!("+{format}"))
+/// The clock's text in `format`, and how long it stays the same: a second when the format shows
+/// seconds, else until the next minute.
+pub(crate) fn read_clock(format: &str) -> (String, std::time::Duration) {
+    let out = Command::new("date")
+        .arg(format!("+{format}%n%S"))
         .output()
         .ok()
         .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-        .unwrap_or_default()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    parse_clock(&out, format)
+}
+
+fn parse_clock(out: &str, format: &str) -> (String, std::time::Duration) {
+    let mut lines = out.trim_end().rsplitn(2, '\n');
+    let seconds: u64 = lines
+        .next()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    let text = lines.next().unwrap_or_default().trim().to_owned();
+    let every_second = ["%S", "%T", "%r", "%s", "%X", "%c"]
+        .iter()
+        .any(|code| format.contains(code));
+    let wait = if every_second {
+        1
+    } else {
+        60_u64.saturating_sub(seconds).max(1)
+    };
+    (text, std::time::Duration::from_secs(wait))
 }
 
 /// Parses `wpctl get-volume @DEFAULT_AUDIO_SINK@` output (for example `Volume: 0.65 [MUTED]`).
@@ -459,6 +480,14 @@ mod tests {
                 muted: true,
             })
         );
+    }
+
+    #[test]
+    fn the_clock_waits_for_the_next_minute_unless_it_shows_seconds() {
+        let (text, wait) = parse_clock("Mon 21 Dec  09:05\n07\n", "%a %-d %b  %H:%M");
+        assert_eq!(text, "Mon 21 Dec  09:05");
+        assert_eq!(wait.as_secs(), 53);
+        assert_eq!(parse_clock("09:05:07\n07\n", "%T").1.as_secs(), 1);
     }
 
     #[test]

@@ -15,7 +15,8 @@ fonts, so glyphs and spacing can vary slightly from the preview.
 ## Parts
 
 - **The plugin** (`plugins/titlebars/titlebars.cpp`, package `tess-titlebars`) draws the bar and
-  title and handles the mouse. Setup's `desktop.lua` loads it in the floating layout only.
+  title and handles the mouse. Setup's `desktop.lua` loads it in the floating layout only, and the
+  bar's layout button loads and unloads it as it switches layouts.
 - **The look** is rendered by `tess-ui` into `~/.config/tessos/titlebar/`. The plugin reads it when
   it loads and on every `hyprctl reload`.
 

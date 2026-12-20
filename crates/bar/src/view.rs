@@ -1,24 +1,47 @@
 //! The `tess-bar` UI view: renders horizontal or vertical bars and docks with modular built-in
-//! and custom script widgets, updated asynchronously by background worker threads.
+//! and custom script widgets, updated by background worker threads.
 
-use crate::hypr::{self, HyprState, LayoutMode};
+use crate::hypr::{self, HyprState, WindowItem};
 use crate::icons::{self, AppIcon, IconCache};
 use crate::ipc;
+use crate::popup::{self, Popup};
 use crate::system::{
     self, AudioState, BatteryState, CustomState, ModuleTone, NetworkState, StrataState,
     StrataStatus,
 };
 use crate::tray::{self, TrayItem};
 use g1::ui::{
-    Align, Color, Cx, Element, Justify, View, Waker, column, div, image, label, row, spacer,
+    Align, Color, Cx, Element, InputEvent, Justify, Rect, View, Waker, column, div, image, label,
+    row,
 };
 use g1::uic::{LucideIcon, ThemeColors, apply_theme, icon_styled, ornate, panel_frame};
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tess_bar::{BarConfig, BarMode, Config, DisplayMode, ModuleConfig, Radius};
-use tess_ui::Appearance;
+use tess_bar::{
+    BarConfig, BarMode, Config, DisplayMode, Layout, ModuleConfig, ModuleStyle, Radius,
+};
+use tess_ui::{Appearance, Titlebar};
+
+/// The modules the bar draws itself; any other name is a `[module.<name>]` script.
+const BUILT_IN: [&str; 13] = [
+    "menu",
+    "workspaces",
+    "windows",
+    "clock",
+    "tray",
+    "audio",
+    "network",
+    "battery",
+    "layout",
+    "strata",
+    "power",
+    "separator",
+    "spacer",
+];
 
 enum Update {
     Hypr(HyprState),
@@ -32,6 +55,9 @@ enum Update {
     ConfigChanged,
 }
 
+/// What the poll thread reads, replaced when `bar.conf` changes.
+type Shared = Arc<Mutex<(Config, BarConfig)>>;
+
 pub(crate) struct BarView {
     section: String,
     monitor: Option<String>,
@@ -40,15 +66,16 @@ pub(crate) struct BarView {
     config_text: String,
     config: Config,
     bar: BarConfig,
+    shared: Shared,
     look: Appearance,
     hypr: HyprState,
-    floating_override: Option<bool>,
     clock: String,
     audio: AudioState,
     network: NetworkState,
     battery: BatteryState,
     strata: StrataState,
     tray: Vec<TrayItem>,
+    tray_images: HashMap<String, g1::ui::Image>,
     custom: BTreeMap<String, CustomState>,
     icons: IconCache,
     workers_started: bool,
@@ -56,6 +83,12 @@ pub(crate) struct BarView {
     tx: Sender<Update>,
     refresh_tx: Option<Sender<String>>,
     socket_path: Option<PathBuf>,
+    /// Set by `item` when the element it builds is under the mouse.
+    hover_hit: Cell<bool>,
+    /// The module under the mouse in the last frame, which the wheel goes to.
+    hovered_module: Option<String>,
+    /// The window to focus next in each app group of the dock, for cycling.
+    cycle: HashMap<String, usize>,
 }
 
 impl Drop for BarView {
@@ -66,13 +99,27 @@ impl Drop for BarView {
     }
 }
 
-struct ChipStyle {
-    fg: Color,
-    bg: Color,
-    border: Color,
+/// How a module item stands out from the bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Plain,
+    /// Selected, such as the focused window.
+    Active,
+    /// Filled with the accent color.
+    Accent,
+}
+
+/// Colors and sizes of one frame.
+struct Paint {
+    colors: ThemeColors,
+    hover: Color,
+    active: Color,
     radius: f32,
-    icon_size: f32,
+    icon: f32,
+    text: f32,
     vertical: bool,
+    dock: bool,
+    style: ModuleStyle,
 }
 
 enum ChipIcon {
@@ -90,6 +137,63 @@ impl From<AppIcon> for ChipIcon {
     }
 }
 
+/// One app in the `windows` module: pinned, running or both.
+#[derive(Debug, Clone, PartialEq)]
+struct AppGroup {
+    /// The pinned name, or the window class.
+    key: String,
+    pinned: bool,
+    windows: Vec<WindowItem>,
+}
+
+/// Whether a window belongs to a pinned app (`firefox` matches `org.mozilla.firefox`).
+fn matches_pin(class: &str, pin: &str) -> bool {
+    let (class, pin) = (class.to_ascii_lowercase(), pin.trim().to_ascii_lowercase());
+    !pin.is_empty() && (class == pin || class.contains(&pin))
+}
+
+/// Pinned apps in their order, then the other running apps in the order their windows appear.
+fn group_windows(pinned: &[String], windows: &[WindowItem]) -> Vec<AppGroup> {
+    let mut groups: Vec<AppGroup> = pinned
+        .iter()
+        .map(|pin| AppGroup {
+            key: pin.clone(),
+            pinned: true,
+            windows: Vec::new(),
+        })
+        .collect();
+    for win in windows {
+        let pinned_at = groups
+            .iter()
+            .position(|g| g.pinned && matches_pin(&win.class, &g.key));
+        let index = pinned_at.or_else(|| {
+            groups
+                .iter()
+                .position(|g| !g.pinned && g.key.eq_ignore_ascii_case(&win.class))
+        });
+        match index {
+            Some(i) => groups[i].windows.push(win.clone()),
+            None => groups.push(AppGroup {
+                key: win.class.clone(),
+                pinned: false,
+                windows: vec![win.clone()],
+            }),
+        }
+    }
+    groups
+}
+
+/// The window a click on a group focuses: the one after the focused one, else the first.
+fn next_in_group(group: &AppGroup, cursor: usize) -> Option<&WindowItem> {
+    if group.windows.is_empty() {
+        return None;
+    }
+    match group.windows.iter().position(|w| w.focused) {
+        Some(focused) => group.windows.get((focused + 1) % group.windows.len()),
+        None => group.windows.get(cursor % group.windows.len()),
+    }
+}
+
 impl BarView {
     pub(crate) fn new(
         section: String,
@@ -104,8 +208,9 @@ impl BarView {
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default();
+        let clock_format = clock_format(&config);
 
-        let (hypr, audio, network, battery, strata, clock) = if simulate {
+        let (hypr, audio, network, battery, strata, tray) = if simulate {
             (
                 hypr::simulated_state(),
                 AudioState {
@@ -127,23 +232,10 @@ impl BarView {
                     status: StrataStatus::Running,
                     detail: "On".into(),
                 },
-                system::read_clock("%a %-d %b  %H:%M"),
+                tray::simulated_items(),
             )
         } else {
-            (
-                HyprState::default(),
-                AudioState::default(),
-                NetworkState::default(),
-                BatteryState::default(),
-                StrataState::default(),
-                system::read_clock(
-                    config
-                        .modules
-                        .get("clock")
-                        .and_then(|m| m.format.as_deref())
-                        .unwrap_or("%a %-d %b  %H:%M"),
-                ),
-            )
+            Default::default()
         };
 
         BarView {
@@ -152,17 +244,18 @@ impl BarView {
             simulate,
             config_path,
             config_text,
+            shared: Arc::new(Mutex::new((config.clone(), bar.clone()))),
             config,
             bar,
             look: Appearance::load(),
             hypr,
-            floating_override: None,
-            clock,
+            clock: system::read_clock(&clock_format).0,
             audio,
             network,
             battery,
             strata,
-            tray: Vec::new(),
+            tray,
+            tray_images: HashMap::new(),
             custom: BTreeMap::new(),
             icons: IconCache::default(),
             workers_started: false,
@@ -170,31 +263,34 @@ impl BarView {
             tx,
             refresh_tx: None,
             socket_path: None,
+            hover_hit: Cell::new(false),
+            hovered_module: None,
+            cycle: HashMap::new(),
         }
     }
 
     fn start_workers(&mut self, waker: Waker) {
-        if self.workers_started || self.simulate {
-            self.workers_started = true;
+        self.workers_started = true;
+        self.icons.start(waker.clone());
+        if self.simulate {
             return;
         }
-        self.workers_started = true;
 
         let (refresh_tx, refresh_rx) = mpsc::channel::<String>();
         self.refresh_tx = Some(refresh_tx.clone());
 
-        // IPC listener for `tess-bar refresh [module]`.
+        // `tess-bar refresh [module]`.
         {
             let wake_ipc = waker.clone();
             self.socket_path = ipc::listen(
                 &self.section,
                 self.monitor.as_deref(),
-                refresh_tx.clone(),
+                refresh_tx,
                 move || wake_ipc.wake(),
             );
         }
 
-        // File watcher for ~/.config/tessos (bar.conf & theme.conf).
+        // bar.conf, theme.conf and desktop.lua in ~/.config/tessos.
         if let Some(dir) = self.config_path.as_ref().and_then(|p| p.parent()) {
             let dir = dir.to_path_buf();
             let tx = self.tx.clone();
@@ -219,27 +315,32 @@ impl BarView {
             });
         }
 
-        // Hyprland event stream thread.
+        // Hyprland's event stream, reconnecting if Hyprland restarts its socket.
         {
             let tx = self.tx.clone();
             let wake = waker.clone();
             let mon = self.monitor.clone();
             std::thread::spawn(move || {
-                if let Some(state) = hypr::snapshot(mon.as_deref(), None) {
-                    let _ = tx.send(Update::Hypr(state));
-                    wake.wake();
-                }
-                hypr::watch_events(|| {
-                    if let Some(state) = hypr::snapshot(mon.as_deref(), None) {
-                        let _ = tx.send(Update::Hypr(state));
+                loop {
+                    if let Some(state) = hypr::snapshot(mon.as_deref()) {
+                        if tx.send(Update::Hypr(state)).is_err() {
+                            return;
+                        }
                         wake.wake();
                     }
-                });
+                    hypr::watch_events(|| {
+                        if let Some(state) = hypr::snapshot(mon.as_deref()) {
+                            let _ = tx.send(Update::Hypr(state));
+                            wake.wake();
+                        }
+                    });
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             });
         }
 
-        // System tray D-Bus thread (only if `tray` is used in this bar).
-        if self.uses_module("tray") {
+        // The tray, whether or not this bar shows it now, so a reload can add it.
+        {
             let (tray_tx, tray_rx) = mpsc::channel();
             let tx = self.tx.clone();
             let wake = waker.clone();
@@ -257,23 +358,15 @@ impl BarView {
             });
         }
 
-        // Periodic + on-demand status & custom script worker thread.
+        // Status and custom scripts.
         {
             let tx = self.tx.clone();
-            let wake = waker;
+            let shared = self.shared.clone();
             let mon = self.monitor.clone();
-            let config = self.config.clone();
-            let bar = self.bar.clone();
             std::thread::spawn(move || {
-                poll_loop(tx, wake, refresh_rx, mon, config, bar);
+                poll_loop(tx, waker, refresh_rx, shared, mon);
             });
         }
-    }
-
-    fn uses_module(&self, name: &str) -> bool {
-        self.bar.start.iter().any(|m| m == name)
-            || self.bar.center.iter().any(|m| m == name)
-            || self.bar.end.iter().any(|m| m == name)
     }
 
     fn request_refresh(&self, target: &str) {
@@ -282,53 +375,75 @@ impl BarView {
         }
     }
 
-    fn drain_updates(&mut self) {
+    fn drain_updates(&mut self, cx: &mut Cx) {
         while let Ok(update) = self.rx.try_recv() {
             match update {
-                Update::Hypr(mut state) => {
-                    if let Some(floating) = self.floating_override
-                        && state.layout != LayoutMode::Scrolling
-                    {
-                        state.layout = if floating {
-                            LayoutMode::Floating
-                        } else {
-                            LayoutMode::Tiled
-                        };
-                    }
-                    self.hypr = state;
-                }
+                Update::Hypr(state) => self.hypr = state,
                 Update::Clock(text) => self.clock = text,
                 Update::Audio(audio) => self.audio = audio,
                 Update::Network(net) => self.network = net,
                 Update::Battery(bat) => self.battery = bat,
                 Update::Strata(strata) => self.strata = strata,
-                Update::Tray(items) => self.tray = items,
+                Update::Tray(items) => self.set_tray(items),
                 Update::Custom(name, state) => {
                     self.custom.insert(name, state);
                 }
-                Update::ConfigChanged => self.reload_config(),
+                Update::ConfigChanged => self.reload_config(cx),
             }
         }
     }
 
-    fn reload_config(&mut self) {
+    fn set_tray(&mut self, items: Vec<TrayItem>) {
+        self.tray_images.clear();
+        for item in &items {
+            if let Some((w, h, argb)) = &item.pixmap
+                && let Some(img) = icons::pixmap_image(*w, *h, argb)
+            {
+                self.tray_images.insert(item.id.clone(), img);
+            }
+        }
+        self.tray = items;
+    }
+
+    fn reload_config(&mut self, cx: &mut Cx) {
         self.look = Appearance::load();
-        if let Some(path) = &self.config_path
-            && let Ok(text) = std::fs::read_to_string(path)
-            && text != self.config_text
+        if let Some(state) = (!self.simulate)
+            .then(|| hypr::snapshot(self.monitor.as_deref()))
+            .flatten()
         {
-            let (parsed, _) = tess_bar::parse(&text);
-            if let Some(bar) = parsed.bars.get(&self.section).cloned() {
-                self.bar = bar;
-            }
-            self.config = parsed;
-            self.config_text = text;
-            self.request_refresh("");
+            self.hypr = state;
         }
+        let Some(path) = &self.config_path else {
+            return;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        if text == self.config_text {
+            return;
+        }
+        let (parsed, problems) = tess_bar::parse(&text);
+        for problem in problems {
+            eprintln!("tess-bar: {}: {problem}", path.display());
+        }
+        let mut bar = parsed.bars.get(&self.section).cloned().unwrap_or_default();
+        crate::apply_env_overrides(&mut bar);
+        if crate::geometry(&bar) != crate::geometry(&self.bar) {
+            // The surface's size and place are fixed when it is made: tess-shell starts the bar
+            // again with the new ones.
+            cx.close();
+        }
+        if let Ok(mut shared) = self.shared.lock() {
+            *shared = (parsed.clone(), bar.clone());
+        }
+        self.bar = bar;
+        self.config = parsed;
+        self.config_text = text;
+        self.request_refresh("");
     }
 
-    fn module_cfg(&self, name: &str) -> Option<&ModuleConfig> {
-        self.config.modules.get(name)
+    fn module_cfg(&self, name: &str) -> ModuleConfig {
+        self.config.modules.get(name).cloned().unwrap_or_default()
     }
 
     fn tone_color(tone: ModuleTone, colors: &ThemeColors) -> Color {
@@ -342,53 +457,77 @@ impl BarView {
         }
     }
 
-    fn effective_display(&self, cfg: Option<&ModuleConfig>) -> DisplayMode {
-        cfg.and_then(|c| c.display).unwrap_or(self.bar.display)
+    /// A module's display mode: its own, else `default` for modules that read better with text,
+    /// else the bar's.
+    fn display(&self, cfg: &ModuleConfig, default: Option<DisplayMode>) -> DisplayMode {
+        cfg.display.or(default).unwrap_or(self.bar.display)
     }
 
-    fn chip(id: &str, icon: ChipIcon, text: Option<&str>, style: ChipStyle) -> Element {
-        let icon_only = text.is_none_or(str::is_empty);
-        let mut inner = if style.vertical {
-            column()
-                .align(Align::Center)
-                .justify(Justify::Center)
-                .gap(2.0)
+    /// Icon and text side by side (or stacked on a vertical bar).
+    fn content(icon: ChipIcon, text: Option<&str>, fg: Color, p: &Paint) -> Element {
+        let mut inner = if p.vertical {
+            column().align(Align::Center).gap(2.0)
         } else {
-            row().align(Align::Center).justify(Justify::Center).gap(5.0)
+            row().align(Align::Center).gap(6.0)
         };
         match icon {
             ChipIcon::None => {}
-            ChipIcon::Glyph(g) => {
-                inner = inner.child(icon_styled(g, style.icon_size, style.fg, 1.8));
-            }
+            ChipIcon::Glyph(g) => inner = inner.child(icon_styled(g, p.icon, fg, 1.9)),
             ChipIcon::Image(img) => {
-                inner = inner.child(
-                    image(&img)
-                        .size(style.icon_size, style.icon_size)
-                        .rounded(4.0),
-                );
+                inner = inner.child(image(&img).size(p.icon, p.icon).rounded(p.icon * 0.22));
             }
         }
-        if let Some(t) = text
-            && !t.is_empty()
-        {
-            inner = inner.child(label(t.to_owned()).text_size(12.5).text_color(style.fg));
+        if let Some(t) = text.filter(|t| !t.is_empty()) {
+            inner = inner.child(
+                label(t.to_owned())
+                    .text_size(p.text)
+                    .text_color(fg)
+                    .medium()
+                    .nowrap(),
+            );
         }
-        let (px, py) = if icon_only {
-            (if style.icon_size >= 18.0 { 7.0 } else { 6.0 }, 5.0)
-        } else if style.vertical {
-            (4.0, 3.0)
-        } else {
-            (8.0, 3.0)
+        inner
+    }
+
+    /// An interactive module item around `content`.
+    fn item(&self, id: &str, content: Element, look: Look, text_only: bool, p: &Paint) -> Element {
+        let c = &p.colors;
+        let (bg, border) = match (look, p.style) {
+            (Look::Accent, _) => (c.accent, Color::TRANSPARENT),
+            (Look::Active, ModuleStyle::Flat) => (p.active, Color::TRANSPARENT),
+            (Look::Active, ModuleStyle::Chips) => (p.active, c.border),
+            (Look::Plain, ModuleStyle::Flat) => (Color::TRANSPARENT, Color::TRANSPARENT),
+            (Look::Plain, ModuleStyle::Chips) => (c.field, c.border),
         };
-        div()
+        let hover = if look == Look::Accent {
+            c.accent.lerp(c.on_accent, 0.14)
+        } else if bg.a > 0.0 {
+            bg.lerp(c.text, 0.08)
+        } else {
+            p.hover
+        };
+        let (px, py) = if p.dock {
+            (6.0, 5.0)
+        } else if text_only {
+            (9.0, 4.0)
+        } else if p.vertical {
+            (5.0, 6.0)
+        } else {
+            (7.0, 5.0)
+        };
+        let el = div()
             .id(id)
             .interactive()
             .padding_xy(px, py)
-            .rounded(style.radius)
-            .background(style.bg)
-            .border(if style.border.a > 0.0 { 1.0 } else { 0.0 }, style.border)
-            .child(inner)
+            .rounded(p.radius)
+            .background(bg)
+            .border(if border.a > 0.0 { 1.0 } else { 0.0 }, border)
+            .hover_background(hover)
+            .child(content);
+        if el.hovered() {
+            self.hover_hit.set(true);
+        }
+        el
     }
 
     fn apply_display(
@@ -397,688 +536,726 @@ impl BarView {
         text: Option<&str>,
         vertical: bool,
     ) -> (ChipIcon, Option<&str>) {
-        if vertical {
-            return match icon {
-                ChipIcon::None => (ChipIcon::None, text),
-                other => (other, None),
-            };
-        }
+        let has_icon = !matches!(icon, ChipIcon::None);
         match mode {
-            DisplayMode::Icon => match icon {
-                ChipIcon::None => (ChipIcon::None, text),
-                other => (other, None),
-            },
-            DisplayMode::Both => (icon, text),
+            _ if vertical && has_icon => (icon, None),
+            DisplayMode::Icon if has_icon => (icon, None),
             DisplayMode::Text => (ChipIcon::None, text),
+            _ => (icon, text),
         }
     }
 
-    fn render_region(
-        &mut self,
-        names: &[String],
-        colors: &ThemeColors,
-        pill_radius: f32,
-        vertical: bool,
+    /// A simple module: icon and text, a look, and its own click handling by the caller.
+    #[allow(clippy::too_many_arguments)]
+    fn simple(
+        &self,
+        id: &str,
+        mode: DisplayMode,
+        icon: ChipIcon,
+        text: &str,
+        fg: Color,
+        look: Look,
+        p: &Paint,
     ) -> Element {
+        let (icon, text) = Self::apply_display(mode, icon, Some(text), p.vertical);
+        let text_only = matches!(icon, ChipIcon::None);
+        let fg = if look == Look::Accent {
+            p.colors.on_accent
+        } else {
+            fg
+        };
+        self.item(id, Self::content(icon, text, fg, p), look, text_only, p)
+    }
+
+    fn open_popup(&self, kind: Popup, cx: &Cx, id: &str) {
+        if self.simulate {
+            return;
+        }
+        let rect = cx.rect_of(id).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+        popup::open(kind, self.monitor.as_deref(), &self.bar, rect);
+    }
+
+    fn render_menu(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
+        let cfg = self.module_cfg("menu");
+        let glyph = cfg
+            .icon
+            .as_deref()
+            .and_then(icons::parse_icon)
+            .unwrap_or(LucideIcon::LayoutGrid);
+        let text = cfg.label.as_deref().unwrap_or("Tess");
+        let mode = self.display(&cfg, None);
+        let el = self.simple(
+            key,
+            mode,
+            ChipIcon::Glyph(glyph),
+            text,
+            p.colors.accent,
+            if p.dock { Look::Plain } else { Look::Accent },
+            p,
+        );
+        if el.clicked() {
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Start, cx, key),
+            }
+        } else if el.right_clicked() {
+            match cfg.on_right_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => system::spawn_shell("tess-shell toggle search"),
+            }
+        }
+        el
+    }
+
+    fn render_workspaces(&mut self, p: &Paint) -> Element {
+        let cfg = self.module_cfg("workspaces");
+        let scope = cfg.scope.as_deref().unwrap_or("monitor");
+        let show_empty = cfg.show_empty.unwrap_or(false);
+        let dots = cfg.extra.get("style").is_some_and(|s| s == "dots");
+        let mut group = if p.vertical {
+            column().align(Align::Center).gap(3.0)
+        } else {
+            row().align(Align::Center).gap(3.0)
+        };
+        let workspaces: Vec<_> = self
+            .hypr
+            .workspaces
+            .iter()
+            .filter(|w| {
+                (scope != "monitor" || self.monitor.as_deref().is_none_or(|m| w.monitor == m))
+                    && (show_empty || w.windows > 0 || w.active)
+            })
+            .cloned()
+            .collect();
+        let c = &p.colors;
+        for ws in workspaces {
+            let id = format!("ws-{}", ws.id);
+            let fg = if ws.active {
+                c.on_accent
+            } else if ws.windows > 0 {
+                c.text
+            } else {
+                c.muted
+            };
+            let look = if ws.active { Look::Accent } else { Look::Plain };
+            let el = if dots {
+                let (w, h) = match (ws.active, p.vertical) {
+                    (true, false) => (18.0, 8.0),
+                    (true, true) => (8.0, 18.0),
+                    _ => (8.0, 8.0),
+                };
+                let dot = div()
+                    .width(w)
+                    .height(h)
+                    .rounded(4.0)
+                    .background(if ws.active {
+                        c.accent
+                    } else if ws.windows > 0 {
+                        c.text.with_alpha(0.6)
+                    } else {
+                        c.muted.with_alpha(0.5)
+                    });
+                self.item(&id, dot, Look::Plain, false, p)
+            } else {
+                let text = label(ws.name.clone())
+                    .text_size(p.text)
+                    .text_color(fg)
+                    .medium()
+                    .nowrap();
+                let content = row()
+                    .min_width(p.icon + 2.0)
+                    .justify(Justify::Center)
+                    .child(text);
+                self.item(&id, content, look, true, p)
+            };
+            if el.clicked() {
+                if self.simulate {
+                    for w in &mut self.hypr.workspaces {
+                        w.active = w.id == ws.id;
+                    }
+                    self.hypr.active_workspace = ws.id;
+                } else {
+                    hypr::switch_workspace(ws.id);
+                }
+            }
+            group = group.child(el);
+        }
+        group
+    }
+
+    fn render_windows(&mut self, cx: &Cx, p: &Paint) -> Element {
+        let cfg = self.module_cfg("windows");
+        let mode = self.display(&cfg, None);
+        let scope = cfg.scope.as_deref().unwrap_or("monitor");
+        let max_chars = cfg.max_chars.unwrap_or(24);
+        let grouped = cfg
+            .extra
+            .get("group")
+            .map_or(p.dock, |v| matches!(v.as_str(), "true" | "yes" | "1"));
+        let windows: Vec<WindowItem> = self
+            .hypr
+            .windows
+            .iter()
+            .filter(|w| match scope {
+                "workspace" => w.workspace_id == self.hypr.active_workspace,
+                "all" => true,
+                _ => self.monitor.as_deref().is_none_or(|m| w.monitor == m),
+            })
+            .cloned()
+            .collect();
+
+        let groups: Vec<AppGroup> = if grouped {
+            group_windows(&cfg.pinned, &windows)
+        } else {
+            let mut groups = group_windows(&cfg.pinned, &[]);
+            groups.retain(|g| !windows.iter().any(|w| matches_pin(&w.class, &g.key)));
+            groups.extend(windows.iter().map(|w| AppGroup {
+                key: w.class.clone(),
+                pinned: false,
+                windows: vec![w.clone()],
+            }));
+            groups
+        };
+
+        let mut list = if p.vertical {
+            column().align(Align::Center).gap(self.bar.gap as f32)
+        } else {
+            row().align(Align::Center).gap(self.bar.gap as f32)
+        };
+        let c = p.colors;
+        for group in &groups {
+            let id = match group.windows.first() {
+                Some(w) if !grouped => format!("win-{}", w.address),
+                _ => format!("app-{}", group.key),
+            };
+            let focused = group.windows.iter().any(|w| w.focused);
+            let running = !group.windows.is_empty();
+            let app_icon: ChipIcon = self.icons.get(&group.key).into();
+            let title = match group
+                .windows
+                .iter()
+                .find(|w| w.focused)
+                .or(group.windows.first())
+            {
+                Some(w) if !w.title.is_empty() => truncate(&w.title, max_chars),
+                _ => truncate(&self.icons.display_name(&group.key), max_chars),
+            };
+            let (icon, text) = Self::apply_display(mode, app_icon, Some(&title), p.vertical);
+            let fg = if running { c.text } else { c.muted };
+            let mut stack = column().align(Align::Center).gap(3.0);
+            stack = stack.child(Self::content(icon, text, fg, p));
+            // Dots under the icon: one per window up to three, wide and accented when focused.
+            let mut dots = row().gap(3.0).height(4.0).justify(Justify::Center);
+            for n in 0..group.windows.len().min(3) {
+                let width = if focused && n == 0 { 12.0 } else { 4.0 };
+                let color = if focused {
+                    c.accent
+                } else {
+                    c.text.with_alpha(0.55)
+                };
+                dots = dots.child(
+                    div()
+                        .width(width)
+                        .height(4.0)
+                        .rounded(2.0)
+                        .background(color),
+                );
+            }
+            stack = stack.child(dots);
+            let look = if focused && !p.dock {
+                Look::Active
+            } else {
+                Look::Plain
+            };
+            let el = self.item(&id, stack, look, false, p);
+            if el.clicked() {
+                if self.simulate {
+                    let target = next_in_group(group, 0).map(|w| w.address.clone());
+                    for w in &mut self.hypr.windows {
+                        w.focused = Some(&w.address) == target.as_ref();
+                    }
+                } else if running {
+                    let cursor = self.cycle.entry(group.key.clone()).or_default();
+                    if let Some(win) = next_in_group(group, *cursor) {
+                        hypr::focus_window(&win.address);
+                    }
+                    *cursor += 1;
+                } else {
+                    system::spawn_shell(&self.icons.launch_command(&group.key));
+                }
+            } else if el.right_clicked() && !self.simulate {
+                let addresses: Vec<String> =
+                    group.windows.iter().map(|w| w.address.clone()).collect();
+                let name = self.icons.display_name(&group.key);
+                let launch = self.icons.launch_command(&group.key);
+                self.open_popup(
+                    Popup::App {
+                        key: group.key.clone(),
+                        name,
+                        launch,
+                        pinned: group.pinned,
+                        windows: addresses,
+                    },
+                    cx,
+                    &id,
+                );
+            }
+            list = list.child(el);
+        }
+        list
+    }
+
+    fn render_layout(&mut self, key: &str, p: &Paint) -> Element {
+        let cfg = self.module_cfg("layout");
+        let mode = self.display(&cfg, None);
+        let layout = self.hypr.layout;
+        let glyph = match layout {
+            Layout::Floating => LucideIcon::AppWindow,
+            Layout::Tiled => LucideIcon::LayoutGrid,
+            Layout::Scrolling => LucideIcon::Columns3,
+        };
+        let el = self.simple(
+            key,
+            mode,
+            ChipIcon::Glyph(glyph),
+            layout.label(),
+            p.colors.text,
+            Look::Plain,
+            p,
+        );
+        if el.clicked() {
+            let next = layout.next();
+            self.hypr.layout = next;
+            if !self.simulate {
+                let titlebars = self.look.titlebar != Titlebar::Off;
+                let refresh = self.refresh_tx.clone();
+                std::thread::spawn(move || {
+                    hypr::apply_layout(next, titlebars);
+                    if let Some(tx) = refresh {
+                        let _ = tx.send("hypr".into());
+                    }
+                });
+            }
+        }
+        el
+    }
+
+    fn render_strata(&mut self, key: &str, p: &Paint) -> Element {
+        let cfg = self.module_cfg("strata");
+        let mode = self.display(&cfg, None);
+        let c = &p.colors;
+        let fg = match self.strata.status {
+            StrataStatus::Running => c.accent,
+            StrataStatus::Starting => c.warning,
+            StrataStatus::Error => c.danger,
+            StrataStatus::Off => c.muted,
+        };
+        let text = cfg.label.clone().unwrap_or_else(|| {
+            if self.strata.detail.is_empty() {
+                "AI".into()
+            } else {
+                format!("AI {}", self.strata.detail.to_lowercase())
+            }
+        });
+        let el = self.simple(
+            key,
+            mode,
+            ChipIcon::Glyph(LucideIcon::Sparkles),
+            &text,
+            fg,
+            Look::Plain,
+            p,
+        );
+        if el.clicked() {
+            if self.simulate {
+                self.strata.status = match self.strata.status {
+                    StrataStatus::Running => StrataStatus::Off,
+                    _ => StrataStatus::Running,
+                };
+            } else {
+                let current = self.strata.status;
+                let refresh = self.refresh_tx.clone();
+                std::thread::spawn(move || {
+                    system::toggle_strata(current, Some(&cfg));
+                    std::thread::sleep(Duration::from_millis(500));
+                    if let Some(tx) = refresh {
+                        let _ = tx.send("strata".into());
+                    }
+                });
+            }
+        }
+        el
+    }
+
+    fn render_clock(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
+        let cfg = self.module_cfg("clock");
+        let text = if self.clock.is_empty() {
+            "--:--"
+        } else {
+            &self.clock
+        };
+        let (icon, text) = if p.vertical {
+            // A vertical bar has room for the time only, one part above the other.
+            (
+                ChipIcon::None,
+                self.clock.rsplit(' ').next().unwrap_or(text),
+            )
+        } else {
+            (ChipIcon::None, text)
+        };
+        let content = Self::content(icon, Some(text), p.colors.text, p);
+        let el = self.item(key, content, Look::Plain, true, p);
+        if el.clicked() {
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Calendar, cx, key),
+            }
+        }
+        el
+    }
+
+    fn render_tray(&mut self, cx: &Cx, p: &Paint) -> Element {
+        let cfg = self.module_cfg("tray");
+        let mode = self.display(&cfg, None);
+        let mut group = if p.vertical {
+            column().align(Align::Center).gap(2.0)
+        } else {
+            row().align(Align::Center).gap(2.0)
+        };
+        let items: Vec<TrayItem> = self.tray.iter().filter(|i| !i.passive).cloned().collect();
+        for item in items {
+            let id = format!("tray-{}", item.id);
+            let icon = match self.tray_images.get(&item.id) {
+                Some(img) => ChipIcon::Image(img.clone()),
+                None if !item.icon_name.is_empty() => match self.icons.get(&item.icon_name) {
+                    AppIcon::Image(img) => ChipIcon::Image(img),
+                    AppIcon::Glyph(_) => self.icons.get(&item.title).into(),
+                },
+                None => self.icons.get(&item.title).into(),
+            };
+            let short = truncate(&item.title, 14);
+            let el = self.simple(&id, mode, icon, &short, p.colors.text, Look::Plain, p);
+            let rect = cx.rect_of(id.as_str());
+            let at = rect.map_or((0, 0), |r| (r.x as i32, r.y as i32));
+            if el.clicked() && !self.simulate {
+                let (svc, path) = (item.service.clone(), item.path.clone());
+                if item.menu.is_some() && item.title.is_empty() {
+                    self.open_popup(Popup::Tray(item.clone()), cx, &id);
+                } else {
+                    std::thread::spawn(move || {
+                        tray::activate(&svc, &path, tray::Click::Primary, at)
+                    });
+                }
+            } else if el.right_clicked() && !self.simulate {
+                if item.menu.is_some() {
+                    self.open_popup(Popup::Tray(item.clone()), cx, &id);
+                } else {
+                    let (svc, path) = (item.service.clone(), item.path.clone());
+                    std::thread::spawn(move || {
+                        tray::activate(&svc, &path, tray::Click::Context, at)
+                    });
+                }
+            }
+            group = group.child(el);
+        }
+        group
+    }
+
+    fn render_audio(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
+        let cfg = self.module_cfg("audio");
+        let mode = self.display(&cfg, None);
+        let a = &self.audio;
+        let glyph = if !a.available || a.muted || a.percent == 0 {
+            LucideIcon::VolumeX
+        } else if a.percent < 34 {
+            LucideIcon::Volume
+        } else if a.percent < 67 {
+            LucideIcon::Volume1
+        } else {
+            LucideIcon::Volume2
+        };
+        let text = if !a.available {
+            "No audio".to_owned()
+        } else if a.muted {
+            "Muted".to_owned()
+        } else {
+            format!("{}%", a.percent)
+        };
+        let fg = if a.muted || !a.available {
+            p.colors.muted
+        } else {
+            p.colors.text
+        };
+        let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
+        if el.clicked() {
+            if self.simulate {
+                self.audio.muted = !self.audio.muted;
+            } else if let Some(cmd) = cfg.on_click.as_deref() {
+                system::spawn_shell(cmd);
+            } else {
+                self.open_popup(Popup::Audio, cx, key);
+            }
+        } else if el.right_clicked() {
+            if let Some(cmd) = cfg.on_right_click.as_deref() {
+                system::spawn_shell(cmd);
+            } else if self.simulate {
+                self.audio.muted = !self.audio.muted;
+            } else {
+                self.audio.muted = !self.audio.muted;
+                let refresh = self.refresh_tx.clone();
+                std::thread::spawn(move || {
+                    system::toggle_audio_mute();
+                    if let Some(tx) = refresh {
+                        let _ = tx.send("audio".into());
+                    }
+                });
+            }
+        }
+        el
+    }
+
+    fn render_network(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
+        let cfg = self.module_cfg("network");
+        let mode = cfg
+            .display
+            .or_else(|| {
+                cfg.show_name.map(|show| {
+                    if show {
+                        DisplayMode::Both
+                    } else {
+                        DisplayMode::Icon
+                    }
+                })
+            })
+            .unwrap_or(self.bar.display);
+        let n = &self.network;
+        let glyph = if !n.online {
+            LucideIcon::WifiOff
+        } else if n.wifi {
+            LucideIcon::Wifi
+        } else {
+            LucideIcon::EthernetPort
+        };
+        let text = if n.online {
+            truncate(&n.name, 16)
+        } else {
+            "Offline".to_owned()
+        };
+        let fg = if n.online {
+            p.colors.text
+        } else {
+            p.colors.muted
+        };
+        let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
+        if el.clicked() {
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Network, cx, key),
+            }
+        } else if el.right_clicked()
+            && let Some(cmd) = cfg.on_right_click.as_deref()
+        {
+            system::spawn_shell(cmd);
+        }
+        el
+    }
+
+    fn render_battery(&mut self, key: &str, p: &Paint) -> Option<Element> {
+        let cfg = self.module_cfg("battery");
+        let always = cfg.always_show.unwrap_or(false);
+        if !self.battery.present && !always {
+            return None;
+        }
+        let mode = self.display(&cfg, Some(DisplayMode::Both));
+        let b = &self.battery;
+        let glyph = if b.charging {
+            LucideIcon::BatteryCharging
+        } else if b.percent >= 80 {
+            LucideIcon::BatteryFull
+        } else if b.percent >= 40 {
+            LucideIcon::BatteryMedium
+        } else if b.percent >= 15 {
+            LucideIcon::BatteryLow
+        } else {
+            LucideIcon::BatteryWarning
+        };
+        let fg = if b.charging {
+            p.colors.success
+        } else if b.present && b.percent < 15 {
+            p.colors.danger
+        } else {
+            p.colors.text
+        };
+        let text = if b.present {
+            format!("{}%", b.percent)
+        } else {
+            "AC".into()
+        };
+        let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
+        if el.clicked()
+            && let Some(cmd) = cfg.on_click.as_deref()
+        {
+            system::spawn_shell(cmd);
+        }
+        Some(el)
+    }
+
+    fn render_power(&mut self, key: &str, p: &Paint) -> Element {
+        let cfg = self.module_cfg("power");
+        let mode = self.display(&cfg, None);
+        let glyph = cfg
+            .icon
+            .as_deref()
+            .and_then(icons::parse_icon)
+            .unwrap_or(LucideIcon::Power);
+        let text = cfg.label.as_deref().unwrap_or("Power");
+        let el = self.simple(
+            key,
+            mode,
+            ChipIcon::Glyph(glyph),
+            text,
+            p.colors.text,
+            Look::Plain,
+            p,
+        );
+        if el.clicked() && !self.simulate {
+            system::spawn_shell(cfg.on_click.as_deref().unwrap_or("tess-bar power-menu"));
+        }
+        el
+    }
+
+    fn render_custom(&mut self, name: &str, key: &str, p: &Paint) -> Option<Element> {
+        let cfg = self.config.modules.get(name).cloned()?;
+        let state = self
+            .custom
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| CustomState {
+                text: cfg.label.clone().unwrap_or_else(|| name.to_owned()),
+                icon: cfg.icon.clone(),
+                tone: ModuleTone::Normal,
+                hidden: false,
+            });
+        if state.hidden {
+            return None;
+        }
+        let mode = self.display(&cfg, None);
+        let glyph = state
+            .icon
+            .as_deref()
+            .or(cfg.icon.as_deref())
+            .and_then(icons::parse_icon)
+            .map(ChipIcon::Glyph)
+            .unwrap_or(ChipIcon::None);
+        let look = if state.tone == ModuleTone::Accent {
+            Look::Accent
+        } else {
+            Look::Plain
+        };
+        let fg = Self::tone_color(state.tone, &p.colors);
+        let el = self.simple(key, mode, glyph, &state.text, fg, look, p);
+        let command = if el.clicked() {
+            cfg.on_click.as_deref()
+        } else if el.right_clicked() {
+            cfg.on_right_click.as_deref()
+        } else {
+            None
+        };
+        if let Some(cmd) = command {
+            system::spawn_shell(cmd);
+            self.request_refresh(name);
+        }
+        Some(el)
+    }
+
+    fn render_region(&mut self, names: &[String], cx: &Cx, p: &Paint) -> Element {
         let gap = self.bar.gap as f32;
-        let is_dock = self.bar.mode == BarMode::Dock;
-        let icon_size = if is_dock { 19.0 } else { 15.0 };
-        let mut container = if vertical {
+        let mut container = if p.vertical {
             column().align(Align::Center).gap(gap)
         } else {
             row().align(Align::Center).gap(gap)
         };
         for (idx, name) in names.iter().enumerate() {
             let key = format!("{name}-{idx}");
-            match name.as_str() {
-                "separator" => {
-                    let sep = if vertical {
-                        div().width(16.0).height(1.0).background(colors.line)
-                    } else {
-                        div().width(1.0).height(16.0).background(colors.line)
-                    };
-                    container = container.child(sep);
-                }
-                "spacer" => {
-                    container = container.child(spacer());
-                }
-                "menu" => {
-                    let cfg = self.module_cfg("menu").cloned().unwrap_or_default();
-                    let mode = self.effective_display(Some(&cfg));
-                    let glyph = cfg
-                        .icon
-                        .as_deref()
-                        .and_then(icons::parse_icon)
-                        .unwrap_or(LucideIcon::LayoutGrid);
-                    let text = cfg.label.as_deref().unwrap_or("Tess");
-                    let (icon, label_opt) =
-                        Self::apply_display(mode, ChipIcon::Glyph(glyph), Some(text), vertical);
-                    let el = Self::chip(
-                        &key,
-                        icon,
-                        label_opt,
-                        ChipStyle {
-                            fg: colors.on_accent,
-                            bg: colors.accent,
-                            border: Color::TRANSPARENT,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked() {
-                        let cmd = cfg
-                            .on_click
-                            .as_deref()
-                            .unwrap_or("tess-shell toggle search");
-                        system::spawn_shell(cmd);
-                    } else if el.right_clicked()
-                        && let Some(cmd) = cfg.on_right_click.as_deref()
-                    {
-                        system::spawn_shell(cmd);
-                    }
-                    container = container.child(el);
-                }
-                "workspaces" => {
-                    let cfg = self.module_cfg("workspaces").cloned().unwrap_or_default();
-                    let scope = cfg.scope.as_deref().unwrap_or("monitor");
-                    let show_empty = cfg.show_empty.unwrap_or(false);
-                    let mut group = if vertical {
-                        column().align(Align::Center).gap(4.0)
-                    } else {
-                        row().align(Align::Center).gap(4.0)
-                    };
-                    let workspaces: Vec<_> = self
-                        .hypr
-                        .workspaces
-                        .iter()
-                        .filter(|w| {
-                            (scope != "monitor"
-                                || self.monitor.as_deref().is_none_or(|m| w.monitor == m))
-                                && (show_empty || w.windows > 0 || w.active)
-                        })
-                        .cloned()
-                        .collect();
-                    for ws in workspaces {
-                        let ws_id = format!("ws-{}", ws.id);
-                        let (fg, bg, border) = if ws.active {
-                            (colors.on_accent, colors.accent, Color::TRANSPARENT)
-                        } else {
-                            (colors.text, colors.field, colors.border)
-                        };
-                        let el = Self::chip(
-                            &ws_id,
-                            ChipIcon::None,
-                            Some(&ws.name),
-                            ChipStyle {
-                                fg,
-                                bg,
-                                border,
-                                radius: pill_radius,
-                                icon_size,
-                                vertical,
-                            },
-                        );
-                        if el.clicked() {
-                            if self.simulate {
-                                for w in &mut self.hypr.workspaces {
-                                    w.active = w.id == ws.id;
-                                }
-                                self.hypr.active_workspace = ws.id;
-                            } else {
-                                hypr::switch_workspace(ws.id);
-                            }
-                        }
-                        group = group.child(el);
-                    }
-                    container = container.child(group);
-                }
-                "windows" => {
-                    let cfg = self.module_cfg("windows").cloned().unwrap_or_default();
-                    let mode = self.effective_display(Some(&cfg));
-                    let scope = cfg.scope.as_deref().unwrap_or("monitor");
-                    let max_chars = cfg.max_chars.unwrap_or(22);
-                    let mut group = if vertical {
-                        column().align(Align::Center).gap(4.0)
-                    } else {
-                        row().align(Align::Center).gap(4.0)
-                    };
-
-                    let windows: Vec<_> = self
-                        .hypr
-                        .windows
-                        .iter()
-                        .filter(|w| match scope {
-                            "workspace" => w.workspace_id == self.hypr.active_workspace,
-                            "all" => true,
-                            _ => self.monitor.as_deref().is_none_or(|m| w.monitor == m),
-                        })
-                        .cloned()
-                        .collect();
-
-                    // Pinned launchers that are not currently running.
-                    for app in &cfg.pinned {
-                        let running = windows.iter().any(|w| {
-                            w.class
-                                .to_ascii_lowercase()
-                                .contains(&app.to_ascii_lowercase())
-                        });
-                        if !running {
-                            let pin_id = format!("pin-{app}");
-                            let app_icon: ChipIcon = self.icons.get(app).into();
-                            let (icon, label_opt) =
-                                Self::apply_display(mode, app_icon, Some(app), vertical);
-                            let el = Self::chip(
-                                &pin_id,
-                                icon,
-                                label_opt,
-                                ChipStyle {
-                                    fg: colors.muted,
-                                    bg: colors.field,
-                                    border: colors.border,
-                                    radius: pill_radius,
-                                    icon_size,
-                                    vertical,
-                                },
-                            );
-                            if el.clicked() && !self.simulate {
-                                system::spawn_shell(app);
-                            }
-                            group = group.child(el);
-                        }
-                    }
-
-                    for win in windows {
-                        let win_id = format!("win-{}", win.address);
-                        let raw = if win.title.is_empty() {
-                            &win.class
-                        } else {
-                            &win.title
-                        };
-                        let title = truncate(raw, max_chars);
-                        let app_icon: ChipIcon = self.icons.get(&win.class).into();
-                        let (icon, label_opt) =
-                            Self::apply_display(mode, app_icon, Some(&title), vertical);
-                        let (fg, bg, border) = if win.focused {
-                            (colors.on_accent, colors.accent, Color::TRANSPARENT)
-                        } else {
-                            (colors.text, colors.field, colors.border)
-                        };
-                        let el = Self::chip(
-                            &win_id,
-                            icon,
-                            label_opt,
-                            ChipStyle {
-                                fg,
-                                bg,
-                                border,
-                                radius: pill_radius,
-                                icon_size,
-                                vertical,
-                            },
-                        );
-                        if el.clicked() {
-                            if self.simulate {
-                                for w in &mut self.hypr.windows {
-                                    w.focused = w.address == win.address;
-                                }
-                            } else {
-                                hypr::focus_window(&win.address);
-                            }
-                        } else if el.right_clicked() && !self.simulate {
-                            hypr::close_window(&win.address);
-                        }
-                        group = group.child(el);
-                    }
-                    container = container.child(group);
-                }
-                "layout" => {
-                    let cfg = self.module_cfg("layout").cloned();
-                    let mode = self.effective_display(cfg.as_ref());
-                    let layout_mode = self.hypr.layout;
-                    let glyph = match layout_mode {
-                        LayoutMode::Floating => LucideIcon::AppWindow,
-                        LayoutMode::Tiled => LucideIcon::LayoutGrid,
-                        LayoutMode::Scrolling => LucideIcon::Columns3,
-                    };
-                    let (icon, label_opt) = Self::apply_display(
-                        mode,
-                        ChipIcon::Glyph(glyph),
-                        Some(layout_mode.label()),
-                        vertical,
-                    );
-                    let el = Self::chip(
-                        &key,
-                        icon,
-                        label_opt,
-                        ChipStyle {
-                            fg: colors.text,
-                            bg: colors.field,
-                            border: colors.border,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked() {
-                        let next = layout_mode.next();
-                        self.hypr.layout = next;
-                        self.floating_override = match next {
-                            LayoutMode::Floating => Some(true),
-                            LayoutMode::Tiled => Some(false),
-                            LayoutMode::Scrolling => None,
-                        };
-                        if !self.simulate {
-                            hypr::apply_layout(next);
-                            self.request_refresh("hypr");
-                        }
-                    }
-                    container = container.child(el);
-                }
-                "strata" => {
-                    let cfg = self.module_cfg("strata").cloned();
-                    let mode = self.effective_display(cfg.as_ref());
-                    let label_text = cfg
-                        .as_ref()
-                        .and_then(|c| c.label.as_deref())
-                        .unwrap_or("AI");
-                    let (fg, bg, border) = match self.strata.status {
-                        StrataStatus::Running => {
-                            (colors.on_accent, colors.accent, Color::TRANSPARENT)
-                        }
-                        StrataStatus::Starting => (colors.warning, colors.field, colors.warning),
-                        StrataStatus::Error => (colors.danger, colors.field, colors.danger),
-                        StrataStatus::Off => (colors.muted, colors.field, colors.border),
-                    };
-                    let (icon, label_opt) = Self::apply_display(
-                        mode,
-                        ChipIcon::Glyph(LucideIcon::Sparkles),
-                        Some(label_text),
-                        vertical,
-                    );
-                    let el = Self::chip(
-                        &key,
-                        icon,
-                        label_opt,
-                        ChipStyle {
-                            fg,
-                            bg,
-                            border,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked() {
-                        if self.simulate {
-                            self.strata.status = match self.strata.status {
-                                StrataStatus::Running => StrataStatus::Off,
-                                _ => StrataStatus::Running,
-                            };
-                        } else {
-                            let current = self.strata.status;
-                            let cfg_clone = cfg.clone();
-                            let refresh = self.refresh_tx.clone();
-                            std::thread::spawn(move || {
-                                system::toggle_strata(current, cfg_clone.as_ref());
-                                std::thread::sleep(Duration::from_millis(500));
-                                if let Some(tx) = refresh {
-                                    let _ = tx.send("strata".into());
-                                }
-                            });
-                        }
-                    }
-                    container = container.child(el);
-                }
-                "clock" => {
-                    let cfg = self.module_cfg("clock").cloned();
-                    let text = if self.clock.is_empty() {
-                        "--:--"
-                    } else {
-                        &self.clock
-                    };
-                    let el = Self::chip(
-                        &key,
-                        if vertical {
-                            ChipIcon::Glyph(LucideIcon::Clock)
-                        } else {
-                            ChipIcon::None
-                        },
-                        if vertical { None } else { Some(text) },
-                        ChipStyle {
-                            fg: colors.text,
-                            bg: Color::TRANSPARENT,
-                            border: Color::TRANSPARENT,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked()
-                        && let Some(cmd) = cfg.as_ref().and_then(|c| c.on_click.as_deref())
-                    {
-                        system::spawn_shell(cmd);
-                    }
-                    container = container.child(el);
-                }
-                "tray" => {
-                    let cfg = self.module_cfg("tray").cloned();
-                    let mode = self.effective_display(cfg.as_ref());
-                    if !self.tray.is_empty() {
-                        let mut group = if vertical {
-                            column().align(Align::Center).gap(4.0)
-                        } else {
-                            row().align(Align::Center).gap(4.0)
-                        };
-                        let items = self.tray.clone();
-                        for item in items {
-                            let item_id = format!("tray-{}", item.id);
-                            let short = truncate(&item.title, 12);
-                            let app_icon: ChipIcon = self.icons.get(&item.title).into();
-                            let (icon, label_opt) =
-                                Self::apply_display(mode, app_icon, Some(&short), vertical);
-                            let el = Self::chip(
-                                &item_id,
-                                icon,
-                                label_opt,
-                                ChipStyle {
-                                    fg: colors.text,
-                                    bg: colors.field,
-                                    border: colors.border,
-                                    radius: pill_radius,
-                                    icon_size,
-                                    vertical,
-                                },
-                            );
-                            if el.clicked() {
-                                let svc = item.service.clone();
-                                let path = item.path.clone();
-                                std::thread::spawn(move || tray::activate(&svc, &path, false));
-                            } else if el.right_clicked() {
-                                let svc = item.service.clone();
-                                let path = item.path.clone();
-                                std::thread::spawn(move || tray::activate(&svc, &path, true));
-                            }
-                            group = group.child(el);
-                        }
-                        container = container.child(group);
-                    }
-                }
-                "audio" => {
-                    let cfg = self.module_cfg("audio").cloned();
-                    let mode = self.effective_display(cfg.as_ref());
-                    let step = cfg.as_ref().and_then(|c| c.step).unwrap_or(5) as i32;
-                    let glyph =
-                        if !self.audio.available || self.audio.muted || self.audio.percent == 0 {
-                            LucideIcon::VolumeX
-                        } else if self.audio.percent < 50 {
-                            LucideIcon::Volume1
-                        } else {
-                            LucideIcon::Volume2
-                        };
-                    let text = if !self.audio.available {
-                        "N/A".to_owned()
-                    } else if self.audio.muted {
-                        "Mute".to_owned()
-                    } else {
-                        format!("{}%", self.audio.percent)
-                    };
-                    let fg = if self.audio.muted || !self.audio.available {
-                        colors.muted
-                    } else {
-                        colors.text
-                    };
-                    let (icon, label_opt) =
-                        Self::apply_display(mode, ChipIcon::Glyph(glyph), Some(&text), vertical);
-                    let el = Self::chip(
-                        &key,
-                        icon,
-                        label_opt,
-                        ChipStyle {
-                            fg,
-                            bg: colors.field,
-                            border: colors.border,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked() {
-                        if self.simulate {
-                            self.audio.muted = !self.audio.muted;
-                        } else if let Some(cmd) = cfg.as_ref().and_then(|c| c.on_click.as_deref()) {
-                            system::spawn_shell(cmd);
-                        } else {
-                            let refresh = self.refresh_tx.clone();
-                            std::thread::spawn(move || {
-                                system::toggle_audio_mute();
-                                if let Some(tx) = refresh {
-                                    let _ = tx.send("audio".into());
-                                }
-                            });
-                        }
-                    } else if el.right_clicked() {
-                        if let Some(cmd) = cfg.as_ref().and_then(|c| c.on_right_click.as_deref()) {
-                            system::spawn_shell(cmd);
-                        } else if !self.simulate {
-                            let refresh = self.refresh_tx.clone();
-                            std::thread::spawn(move || {
-                                system::step_audio_volume(step);
-                                if let Some(tx) = refresh {
-                                    let _ = tx.send("audio".into());
-                                }
-                            });
-                        }
-                    }
-                    container = container.child(el);
-                }
-                "network" => {
-                    let cfg = self.module_cfg("network").cloned();
-                    let mode = cfg
-                        .as_ref()
-                        .and_then(|c| c.display)
-                        .or_else(|| {
-                            cfg.as_ref().and_then(|c| c.show_name).map(|show| {
-                                if show {
-                                    DisplayMode::Both
-                                } else {
-                                    DisplayMode::Icon
-                                }
-                            })
-                        })
-                        .unwrap_or(self.bar.display);
-                    let glyph = if !self.network.online {
-                        LucideIcon::WifiOff
-                    } else if self.network.wifi {
-                        LucideIcon::Wifi
-                    } else {
-                        LucideIcon::EthernetPort
-                    };
-                    let text = if !self.network.online {
-                        "Offline".to_owned()
-                    } else {
-                        truncate(&self.network.name, 14)
-                    };
-                    let fg = if self.network.online {
-                        colors.text
-                    } else {
-                        colors.muted
-                    };
-                    let (icon, label_opt) =
-                        Self::apply_display(mode, ChipIcon::Glyph(glyph), Some(&text), vertical);
-                    let el = Self::chip(
-                        &key,
-                        icon,
-                        label_opt,
-                        ChipStyle {
-                            fg,
-                            bg: colors.field,
-                            border: colors.border,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked()
-                        && let Some(cmd) = cfg.as_ref().and_then(|c| c.on_click.as_deref())
-                    {
-                        system::spawn_shell(cmd);
-                    }
-                    container = container.child(el);
-                }
-                "battery" => {
-                    let cfg = self.module_cfg("battery").cloned();
-                    let mode = self.effective_display(cfg.as_ref());
-                    let always = cfg.as_ref().and_then(|c| c.always_show).unwrap_or(false);
-                    if self.battery.present || always {
-                        let glyph = if self.battery.charging {
-                            LucideIcon::BatteryCharging
-                        } else if self.battery.percent >= 80 {
-                            LucideIcon::BatteryFull
-                        } else if self.battery.percent >= 40 {
-                            LucideIcon::BatteryMedium
-                        } else if self.battery.percent >= 15 {
-                            LucideIcon::BatteryLow
-                        } else {
-                            LucideIcon::BatteryWarning
-                        };
-                        let fg = if self.battery.charging {
-                            colors.success
-                        } else if self.battery.percent < 15 {
-                            colors.danger
-                        } else {
-                            colors.text
-                        };
-                        let text = if self.battery.present {
-                            format!("{}%", self.battery.percent)
-                        } else {
-                            "AC".into()
-                        };
-                        let (icon, label_opt) = Self::apply_display(
-                            mode,
-                            ChipIcon::Glyph(glyph),
-                            Some(&text),
-                            vertical,
-                        );
-                        let el = Self::chip(
-                            &key,
-                            icon,
-                            label_opt,
-                            ChipStyle {
-                                fg,
-                                bg: colors.field,
-                                border: colors.border,
-                                radius: pill_radius,
-                                icon_size,
-                                vertical,
-                            },
-                        );
-                        container = container.child(el);
-                    }
-                }
-                "power" => {
-                    let cfg = self.module_cfg("power").cloned();
-                    let mode = self.effective_display(cfg.as_ref());
-                    let glyph = cfg
-                        .as_ref()
-                        .and_then(|c| c.icon.as_deref())
-                        .and_then(icons::parse_icon)
-                        .unwrap_or(LucideIcon::Power);
-                    let label_text = cfg
-                        .as_ref()
-                        .and_then(|c| c.label.as_deref())
-                        .unwrap_or("Power");
-                    let (icon, label_opt) = Self::apply_display(
-                        mode,
-                        ChipIcon::Glyph(glyph),
-                        Some(label_text),
-                        vertical,
-                    );
-                    let el = Self::chip(
-                        &key,
-                        icon,
-                        label_opt,
-                        ChipStyle {
-                            fg: colors.text,
-                            bg: colors.field,
-                            border: colors.border,
-                            radius: pill_radius,
-                            icon_size,
-                            vertical,
-                        },
-                    );
-                    if el.clicked() && !self.simulate {
-                        let cmd = cfg
-                            .as_ref()
-                            .and_then(|c| c.on_click.as_deref())
-                            .unwrap_or("tess-bar power-menu");
-                        system::spawn_shell(cmd);
-                    }
-                    container = container.child(el);
-                }
-                custom_name => {
-                    if let Some(cfg) = self.module_cfg(custom_name).cloned() {
-                        let mode = self.effective_display(Some(&cfg));
-                        let state =
-                            self.custom
-                                .get(custom_name)
-                                .cloned()
-                                .unwrap_or_else(|| CustomState {
-                                    text: cfg
-                                        .label
-                                        .clone()
-                                        .unwrap_or_else(|| custom_name.to_owned()),
-                                    icon: cfg.icon.clone(),
-                                    tone: ModuleTone::Normal,
-                                    hidden: false,
-                                });
-                        if !state.hidden {
-                            let glyph = state
-                                .icon
-                                .as_deref()
-                                .or(cfg.icon.as_deref())
-                                .and_then(icons::parse_icon)
-                                .map(ChipIcon::Glyph)
-                                .unwrap_or(ChipIcon::None);
-                            let fg = Self::tone_color(state.tone, colors);
-                            let (fg, bg, border) = if state.tone == ModuleTone::Accent {
-                                (colors.on_accent, colors.accent, Color::TRANSPARENT)
-                            } else {
-                                (fg, colors.field, colors.border)
-                            };
-                            let (icon, label_opt) =
-                                Self::apply_display(mode, glyph, Some(&state.text), vertical);
-                            let el = Self::chip(
-                                &key,
-                                icon,
-                                label_opt,
-                                ChipStyle {
-                                    fg,
-                                    bg,
-                                    border,
-                                    radius: pill_radius,
-                                    icon_size,
-                                    vertical,
-                                },
-                            );
-                            if el.clicked()
-                                && let Some(cmd) = cfg.on_click.as_deref()
-                            {
-                                system::spawn_shell(cmd);
-                                self.request_refresh(custom_name);
-                            } else if el.right_clicked()
-                                && let Some(cmd) = cfg.on_right_click.as_deref()
-                            {
-                                system::spawn_shell(cmd);
-                                self.request_refresh(custom_name);
-                            }
-                            container = container.child(el);
-                        }
-                    }
-                }
+            self.hover_hit.set(false);
+            let el = match name.as_str() {
+                "separator" => Some(if p.vertical {
+                    div().width(18.0).height(1.0).background(p.colors.line)
+                } else {
+                    div().width(1.0).height(18.0).background(p.colors.line)
+                }),
+                "spacer" => Some(g1::ui::spacer()),
+                "menu" => Some(self.render_menu(&key, cx, p)),
+                "workspaces" => Some(self.render_workspaces(p)),
+                "windows" => Some(self.render_windows(cx, p)),
+                "layout" => Some(self.render_layout(&key, p)),
+                "strata" => Some(self.render_strata(&key, p)),
+                "clock" => Some(self.render_clock(&key, cx, p)),
+                "tray" => Some(self.render_tray(cx, p)),
+                "audio" => Some(self.render_audio(&key, cx, p)),
+                "network" => Some(self.render_network(&key, cx, p)),
+                "battery" => self.render_battery(&key, p),
+                "power" => Some(self.render_power(&key, p)),
+                custom => self.render_custom(custom, &key, p),
+            };
+            if self.hover_hit.get() {
+                self.hovered_module = Some(name.clone());
+            }
+            if let Some(el) = el {
+                container = container.child(el);
             }
         }
         container
+    }
+
+    /// Sends the wheel to the module under the mouse: volume, workspaces or a script's
+    /// `on_scroll_up` / `on_scroll_down`.
+    fn handle_wheel(&mut self, cx: &Cx) {
+        let steps: f32 = cx
+            .events()
+            .iter()
+            .filter_map(|e| match e {
+                InputEvent::Scroll { y, .. } => Some(*y),
+                _ => None,
+            })
+            .sum();
+        let Some(module) = self.hovered_module.clone() else {
+            return;
+        };
+        if steps.abs() < 0.5 {
+            return;
+        }
+        let up = steps > 0.0;
+        let cfg = self.module_cfg(&module);
+        let custom = if up {
+            cfg.on_scroll_up.as_deref()
+        } else {
+            cfg.on_scroll_down.as_deref()
+        };
+        if let Some(cmd) = custom {
+            system::spawn_shell(cmd);
+            self.request_refresh(&module);
+            return;
+        }
+        match module.as_str() {
+            "audio" => {
+                let step = cfg.step.unwrap_or(5) as i32;
+                let delta = if up { step } else { -step };
+                self.audio.percent = (self.audio.percent as i32 + delta).clamp(0, 150) as u32;
+                if self.simulate {
+                    return;
+                }
+                let refresh = self.refresh_tx.clone();
+                std::thread::spawn(move || {
+                    system::step_audio_volume(delta);
+                    if let Some(tx) = refresh {
+                        let _ = tx.send("audio".into());
+                    }
+                });
+            }
+            "workspaces" if !self.simulate => hypr::step_workspace(!up),
+            _ => {}
+        }
     }
 }
 
@@ -1087,7 +1264,10 @@ impl View for BarView {
         if !self.workers_started {
             self.start_workers(cx.waker());
         }
-        self.drain_updates();
+        self.drain_updates(cx);
+        self.icons.poll();
+        self.handle_wheel(cx);
+        self.hovered_module = None;
 
         let theme = self.look.theme();
         if cx.theme() != theme.to_ui_theme() {
@@ -1095,232 +1275,275 @@ impl View for BarView {
         }
         let colors = theme.colors();
         let vertical = self.bar.edge.is_vertical();
-        let bar_radius = match self.bar.radius {
-            Radius::Theme => theme.style.radius,
-            Radius::Pill => (self.bar.thickness as f32) * 0.5,
+        let dock = self.bar.mode == BarMode::Dock;
+        // bar.conf is in surface pixels; the layout is in the theme's zoomed units.
+        let zoom = cx.zoom();
+        let thickness = self.bar.thickness as f32 / zoom;
+        let surface_radius = match self.bar.radius {
+            Radius::Theme => theme.style.panel_radius.max(theme.style.radius),
+            Radius::Pill => thickness * 0.5,
             Radius::Px(px) => px as f32,
         };
-        let pill_radius = match self.bar.radius {
+        let item_radius = match self.bar.radius {
             Radius::Px(0) => 0.0,
             Radius::Pill => 999.0,
-            _ => theme.style.radius.min(8.0),
+            _ if dock => (theme.style.radius * 1.2).min(14.0),
+            _ => theme.style.radius.min(9.0),
+        };
+        let pad_y = self.bar.padding.1 as f32 / zoom;
+        let icon = if dock {
+            // Room for the item's padding and the window dots under the icon.
+            (thickness - 2.0 * pad_y - 18.0).clamp(16.0, 48.0)
+        } else {
+            (thickness * 0.44).clamp(14.0, 20.0)
+        };
+        let paint = Paint {
+            hover: colors.text.with_alpha(0.09),
+            active: colors.text.with_alpha(0.12),
+            colors,
+            radius: item_radius,
+            icon,
+            text: (thickness * 0.37).clamp(12.0, 14.0),
+            vertical,
+            dock,
+            style: self.bar.style,
         };
 
-        let start_names = self.bar.start.clone();
-        let center_names = self.bar.center.clone();
-        let end_names = self.bar.end.clone();
+        let (start_names, center_names, end_names) = (
+            self.bar.start.clone(),
+            self.bar.center.clone(),
+            self.bar.end.clone(),
+        );
+        let start = self.render_region(&start_names, cx, &paint);
+        let center = self.render_region(&center_names, cx, &paint);
+        let end = self.render_region(&end_names, cx, &paint);
 
-        let start = self.render_region(&start_names, &colors, pill_radius, vertical);
-        let center = self.render_region(&center_names, &colors, pill_radius, vertical);
-        let end = self.render_region(&end_names, &colors, pill_radius, vertical);
-
-        let (px, py) = self.bar.padding;
-        let layout = if vertical {
+        let (px, py) = (
+            self.bar.padding.0 as f32 / zoom,
+            self.bar.padding.1 as f32 / zoom,
+        );
+        let line = |vertical: bool| {
+            if vertical {
+                div().width(22.0).height(1.0).background(colors.line)
+            } else {
+                div().width(1.0).height(icon + 8.0).background(colors.line)
+            }
+        };
+        let content = if dock {
+            // The dock is as long as what it holds, with a divider between regions.
+            let mut regions = Vec::new();
+            for (names, el) in [
+                (&start_names, start),
+                (&center_names, center),
+                (&end_names, end),
+            ] {
+                if !names.is_empty() {
+                    regions.push(el);
+                }
+            }
+            let mut strip = if vertical { column() } else { row() }
+                .align(Align::Center)
+                .gap(self.bar.gap as f32 + 2.0);
+            for (n, el) in regions.into_iter().enumerate() {
+                if n > 0 {
+                    strip = strip.child(line(vertical));
+                }
+                strip = strip.child(el);
+            }
+            strip
+        } else if vertical {
             column()
                 .full_size()
                 .align(Align::Center)
-                .padding_xy(px as f32, py as f32)
-                .child(start)
-                .child(spacer())
+                .child(column().grow(1.0).align(Align::Center).child(start))
                 .child(center)
-                .child(spacer())
-                .child(end)
+                .child(
+                    column()
+                        .grow(1.0)
+                        .align(Align::Center)
+                        .justify(Justify::End)
+                        .child(end),
+                )
         } else {
+            // Start and end take equal room, so the center region sits in the middle.
             row()
                 .full_size()
                 .align(Align::Center)
-                .padding_xy(px as f32, py as f32)
-                .child(start)
-                .child(spacer())
+                .child(
+                    row()
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .align(Align::Center)
+                        .child(start),
+                )
                 .child(center)
-                .child(spacer())
-                .child(end)
+                .child(
+                    row()
+                        .grow(1.0)
+                        .shrink(1.0)
+                        .align(Align::Center)
+                        .justify(Justify::End)
+                        .child(end),
+                )
         };
 
         let fill = theme.surface_fill();
         let blur = theme.surface_blur();
-        let border_color = if self.bar.border {
-            if colors.panel_border.a > 0.0 {
-                colors.panel_border
-            } else {
-                colors.border
-            }
+        let border_color = if colors.panel_border.a > 0.0 {
+            colors.panel_border
         } else {
-            Color::TRANSPARENT
+            colors.border
+        };
+        let bordered = self.bar.border;
+        let surface = |content: Element, full: bool| {
+            let panel = if full { div().full_size() } else { div() }
+                .padding_xy(px, py)
+                .background(fill)
+                .backdrop_blur(blur)
+                .rounded(surface_radius)
+                .border(if bordered { 1.0 } else { 0.0 }, border_color)
+                .child(content);
+            if bordered { panel_frame(panel) } else { panel }
         };
 
         ornate(|| {
-            let surface = div()
-                .full_size()
-                .background(fill)
-                .backdrop_blur(blur)
-                .rounded(bar_radius)
-                .border(if self.bar.border { 1.0 } else { 0.0 }, border_color)
-                .child(layout);
-            if self.bar.border {
-                panel_frame(surface)
+            if dock {
+                let panel = surface(content, false);
+                let holder = if vertical { column() } else { row() };
+                holder
+                    .full_size()
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .child(panel)
             } else {
-                surface
+                surface(content, true)
             }
         })
     }
+}
+
+fn uses(bar: &BarConfig, name: &str) -> bool {
+    bar.start
+        .iter()
+        .chain(&bar.center)
+        .chain(&bar.end)
+        .any(|m| m == name)
+}
+
+fn clock_format(config: &Config) -> String {
+    config
+        .modules
+        .get("clock")
+        .and_then(|m| m.format.clone())
+        .unwrap_or_else(|| "%a %-d %b  %H:%M".into())
 }
 
 fn poll_loop(
     tx: Sender<Update>,
     wake: Waker,
     refresh_rx: Receiver<String>,
+    shared: Shared,
     monitor: Option<String>,
-    config: Config,
-    bar: BarConfig,
 ) {
-    let uses = |name: &str| {
-        bar.start.iter().any(|m| m == name)
-            || bar.center.iter().any(|m| m == name)
-            || bar.end.iter().any(|m| m == name)
-    };
-    let clock_fmt = config
-        .modules
-        .get("clock")
-        .and_then(|m| m.format.clone())
-        .unwrap_or_else(|| "%a %-d %b  %H:%M".into());
-    let clock_interval = Duration::from_secs(
-        config
-            .modules
-            .get("clock")
-            .and_then(|m| m.interval)
-            .unwrap_or(1),
-    );
-    let custom_names: Vec<String> = bar
-        .start
-        .iter()
-        .chain(bar.center.iter())
-        .chain(bar.end.iter())
-        .filter(|name| {
-            !matches!(
-                name.as_str(),
-                "menu"
-                    | "workspaces"
-                    | "windows"
-                    | "clock"
-                    | "tray"
-                    | "audio"
-                    | "network"
-                    | "battery"
-                    | "layout"
-                    | "strata"
-                    | "power"
-                    | "separator"
-                    | "spacer"
-            ) && config.modules.contains_key(name.as_str())
-        })
-        .cloned()
-        .collect();
-
-    let mut next_clock = Instant::now();
-    let mut next_audio = Instant::now();
-    let mut next_net = Instant::now();
-    let mut next_bat = Instant::now();
-    let mut next_strata = Instant::now();
-    let mut next_custom: BTreeMap<String, Instant> = custom_names
-        .iter()
-        .map(|n| (n.clone(), Instant::now()))
-        .collect();
-
+    let mut due: HashMap<String, Instant> = HashMap::new();
     loop {
+        let Ok(guard) = shared.lock() else {
+            return;
+        };
+        let (config, bar) = guard.clone();
+        drop(guard);
         let now = Instant::now();
         let mut updated = false;
+        let is_due = |name: &str| due.get(name).is_none_or(|&at| now >= at);
 
-        if uses("clock") && now >= next_clock {
-            let text = system::read_clock(&clock_fmt);
+        let mut next: Vec<(String, Duration)> = Vec::new();
+        if uses(&bar, "clock") && is_due("clock") {
+            let (text, wait) = system::read_clock(&clock_format(&config));
             if tx.send(Update::Clock(text)).is_err() {
-                break;
+                return;
             }
-            next_clock = now + clock_interval;
+            next.push(("clock".into(), wait));
             updated = true;
         }
-        if uses("audio") && now >= next_audio {
+        if uses(&bar, "audio") && is_due("audio") {
             if tx.send(Update::Audio(system::read_audio())).is_err() {
-                break;
+                return;
             }
-            next_audio = now + Duration::from_secs(2);
+            next.push(("audio".into(), Duration::from_secs(2)));
             updated = true;
         }
-        if uses("network") && now >= next_net {
+        if uses(&bar, "network") && is_due("network") {
             if tx.send(Update::Network(system::read_network())).is_err() {
-                break;
+                return;
             }
-            next_net = now + Duration::from_secs(5);
+            next.push(("network".into(), Duration::from_secs(5)));
             updated = true;
         }
-        if uses("battery") && now >= next_bat {
+        if uses(&bar, "battery") && is_due("battery") {
             if tx.send(Update::Battery(system::read_battery())).is_err() {
-                break;
+                return;
             }
-            next_bat = now + Duration::from_secs(15);
+            next.push(("battery".into(), Duration::from_secs(20)));
             updated = true;
         }
-        if uses("strata") && now >= next_strata {
+        if uses(&bar, "strata") && is_due("strata") {
             let state = system::read_strata(config.modules.get("strata"));
             if tx.send(Update::Strata(state)).is_err() {
-                break;
+                return;
             }
-            next_strata = now + Duration::from_secs(5);
+            next.push(("strata".into(), Duration::from_secs(5)));
             updated = true;
         }
-        for name in &custom_names {
-            if next_custom.get(name).is_some_and(|&due| now >= due)
-                && let Some(cfg) = config.modules.get(name)
-            {
-                if let Some(exec) = &cfg.exec {
-                    let state = system::run_custom_exec(exec, cfg.label.as_deref());
-                    if tx.send(Update::Custom(name.clone(), state)).is_err() {
-                        return;
-                    }
-                    updated = true;
-                }
-                let interval = Duration::from_secs(cfg.interval.unwrap_or(5));
-                next_custom.insert(name.clone(), now + interval);
+        let customs = bar
+            .start
+            .iter()
+            .chain(&bar.center)
+            .chain(&bar.end)
+            .filter(|name| !BUILT_IN.contains(&name.as_str()));
+        for name in customs {
+            let Some(cfg) = config.modules.get(name) else {
+                continue;
+            };
+            if !is_due(name) {
+                continue;
             }
+            if let Some(exec) = &cfg.exec {
+                let state = system::run_custom_exec(exec, cfg.label.as_deref());
+                if tx.send(Update::Custom(name.clone(), state)).is_err() {
+                    return;
+                }
+                updated = true;
+            }
+            next.push((name.clone(), Duration::from_secs(cfg.interval.unwrap_or(5))));
+        }
+        for (name, wait) in next {
+            due.insert(name, now + wait);
         }
         if updated {
             wake.wake();
         }
 
-        match refresh_rx.recv_timeout(Duration::from_millis(500)) {
+        let sleep = due
+            .values()
+            .map(|at| at.saturating_duration_since(Instant::now()))
+            .min()
+            .unwrap_or(Duration::from_secs(5))
+            .clamp(Duration::from_millis(100), Duration::from_secs(5));
+        match refresh_rx.recv_timeout(sleep) {
             Ok(target) => match target.as_str() {
-                "" => {
-                    next_clock = Instant::now();
-                    next_audio = Instant::now();
-                    next_net = Instant::now();
-                    next_bat = Instant::now();
-                    next_strata = Instant::now();
-                    for due in next_custom.values_mut() {
-                        *due = Instant::now();
-                    }
-                    if let Some(state) = hypr::snapshot(monitor.as_deref(), None) {
-                        let _ = tx.send(Update::Hypr(state));
-                        wake.wake();
-                    }
-                }
-                "audio" => next_audio = Instant::now(),
-                "network" => next_net = Instant::now(),
-                "battery" => next_bat = Instant::now(),
-                "strata" => next_strata = Instant::now(),
+                "" => due.clear(),
                 "hypr" => {
-                    if let Some(state) = hypr::snapshot(monitor.as_deref(), None) {
+                    if let Some(state) = hypr::snapshot(monitor.as_deref()) {
                         let _ = tx.send(Update::Hypr(state));
                         wake.wake();
                     }
                 }
                 other => {
-                    if let Some(due) = next_custom.get_mut(other) {
-                        *due = Instant::now();
-                    }
+                    due.remove(other);
                 }
             },
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
     }
 }
@@ -1329,8 +1552,155 @@ fn truncate(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
     let taken: String = chars.by_ref().take(max_chars).collect();
     if chars.next().is_some() {
-        format!("{taken}…")
+        format!("{}…", taken.trim_end())
     } else {
         taken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn win(address: &str, class: &str, focused: bool) -> WindowItem {
+        WindowItem {
+            address: address.into(),
+            title: format!("{class} window"),
+            class: class.into(),
+            workspace_id: 1,
+            monitor: "DP-1".into(),
+            floating: true,
+            focused,
+        }
+    }
+
+    #[test]
+    fn pinned_apps_come_first_and_collect_their_windows() {
+        let windows = [
+            win("0x1", "firefox", false),
+            win("0x2", "com.mitchellh.ghostty", true),
+            win("0x3", "com.mitchellh.ghostty", false),
+        ];
+        let groups = group_windows(&["ghostty".into(), "code".into()], &windows);
+        let keys: Vec<&str> = groups.iter().map(|g| g.key.as_str()).collect();
+        assert_eq!(keys, ["ghostty", "code", "firefox"]);
+        assert_eq!(groups[0].windows.len(), 2);
+        assert!(groups[1].windows.is_empty());
+        assert!(!groups[2].pinned);
+    }
+
+    #[test]
+    fn clicking_a_focused_group_cycles_its_windows() {
+        let group = AppGroup {
+            key: "ghostty".into(),
+            pinned: true,
+            windows: vec![win("0x1", "ghostty", false), win("0x2", "ghostty", true)],
+        };
+        assert_eq!(
+            next_in_group(&group, 0).map(|w| w.address.as_str()),
+            Some("0x1")
+        );
+        let unfocused = AppGroup {
+            windows: vec![win("0x1", "ghostty", false), win("0x2", "ghostty", false)],
+            ..group
+        };
+        assert_eq!(
+            next_in_group(&unfocused, 1).map(|w| w.address.as_str()),
+            Some("0x2")
+        );
+    }
+
+    fn simulated(section: &str) -> BarView {
+        let config = tess_bar::SetupPanels::default().to_config();
+        let bar = config.bars.get(section).cloned().unwrap_or_default();
+        BarView::new(
+            section.into(),
+            Some("sim-1".into()),
+            None,
+            config,
+            bar,
+            true,
+        )
+    }
+
+    fn click(ui: &mut g1::ui::Ui, at: g1::ui::Point) {
+        use g1::ui::MouseButton;
+        ui.push_event(InputEvent::MouseMoved(at));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+    }
+
+    #[test]
+    fn the_bar_switches_workspaces_and_takes_the_wheel_for_volume() {
+        use g1::ui::{Point, Size, Theme, Ui};
+        let mut view = simulated("bar");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, 36.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.frame(&mut view, size, 1.0, 0.016);
+
+        // Rects are in zoomed units, the mouse in surface pixels.
+        let mut cx_rect = None;
+        struct Probe<'a>(&'a mut BarView, &'a mut Option<(Rect, f32)>);
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                let el = self.0.render(cx);
+                *self.1 = cx.rect_of("ws-2").map(|r| (r, cx.zoom()));
+                el
+            }
+        }
+        ui.frame(&mut Probe(&mut view, &mut cx_rect), size, 1.0, 0.016);
+        let (ws, zoom) = cx_rect.expect("workspace 2 is drawn");
+        click(
+            &mut ui,
+            Point::new(
+                (ws.x + ws.width / 2.0) * zoom,
+                (ws.y + ws.height / 2.0) * zoom,
+            ),
+        );
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.hypr.active_workspace, 2);
+
+        let mut audio = None;
+        struct AudioProbe<'a>(&'a mut BarView, &'a mut Option<Rect>);
+        impl View for AudioProbe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                let el = self.0.render(cx);
+                let names = self.0.bar.end.clone();
+                let index = names.iter().position(|n| n == "audio").unwrap_or(0);
+                *self.1 = cx.rect_of(format!("audio-{index}").as_str());
+                el
+            }
+        }
+        ui.frame(&mut AudioProbe(&mut view, &mut audio), size, 1.0, 0.016);
+        let audio = audio.expect("the audio module is drawn");
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (audio.x + audio.width / 2.0) * zoom,
+            (audio.y + audio.height / 2.0) * zoom,
+        )));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        let before = view.audio.percent;
+        ui.push_event(InputEvent::Scroll { x: 0.0, y: 1.0 });
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.audio.percent, before + 5);
+    }
+
+    #[test]
+    fn the_dock_draws_pinned_and_running_apps() {
+        use g1::ui::{Size, Theme, Ui};
+        let mut view = simulated("taskbar");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(640.0, 58.0);
+        for _ in 0..3 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        assert!(view.bar.mode == BarMode::Dock);
+        assert!(!ui.close_requested());
+    }
+
+    #[test]
+    fn truncates_on_characters() {
+        assert_eq!(truncate("Ghostty — tessos", 7), "Ghostty…");
+        assert_eq!(truncate("short", 7), "short");
     }
 }

@@ -1,14 +1,16 @@
-//! App icon lookup (`.desktop` entries + `/usr/share/icons` rasterization) and Lucide icon
-//! mapping for bar and taskbar modules.
+//! App icons and launchers from `.desktop` entries, icon files rasterized off the UI thread, and
+//! Lucide icon mapping for bar and taskbar modules.
 
-use g1::ui::Image;
+use g1::ui::{Image, Waker};
 use g1::uic::LucideIcon;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender};
 
-const ICON_PX: u32 = 20;
+/// Rasterized large enough to stay sharp at twice a dock icon's logical size.
+const ICON_PX: u32 = 64;
 
 #[derive(Clone)]
 pub(crate) enum AppIcon {
@@ -16,87 +18,229 @@ pub(crate) enum AppIcon {
     Glyph(LucideIcon),
 }
 
+/// What a `.desktop` entry says about an app.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct DesktopApp {
+    pub(crate) name: String,
+    pub(crate) icon: String,
+    /// `Exec=` without its field codes (`%u`, `%F`, ...).
+    pub(crate) exec: String,
+    pub(crate) wm_class: Option<String>,
+    pub(crate) categories: Vec<String>,
+}
+
+enum Loaded {
+    Apps(HashMap<String, DesktopApp>),
+    Icon(String, Option<Image>),
+}
+
+/// Icons and `.desktop` entries, loaded by a worker thread that wakes the view when one is ready.
+/// Until then `get` answers with a fitting Lucide glyph.
 #[derive(Default)]
 pub(crate) struct IconCache {
-    desktop_scanned: bool,
-    /// Lowercase app class or desktop stem -> `Icon=` value from `.desktop`.
-    desktop_icons: HashMap<String, String>,
-    /// Lowercase app class -> resolved icon.
-    resolved: HashMap<String, AppIcon>,
+    /// Lowercase desktop file stem, `StartupWMClass` and name -> entry.
+    apps: HashMap<String, DesktopApp>,
+    resolved: HashMap<String, Option<Image>>,
+    pending: HashSet<String>,
+    tx: Option<Sender<String>>,
+    rx: Option<Receiver<Loaded>>,
 }
 
 impl IconCache {
-    pub(crate) fn get(&mut self, app_class: &str) -> AppIcon {
-        let key = app_class.trim().to_ascii_lowercase();
-        if let Some(icon) = self.resolved.get(&key) {
-            return icon.clone();
+    pub(crate) fn start(&mut self, waker: Waker) {
+        if self.tx.is_some() {
+            return;
         }
-        if !self.desktop_scanned {
-            self.scan_desktop_files();
-            self.desktop_scanned = true;
-        }
-        let icon = self
-            .resolve_image(&key)
-            .map(AppIcon::Image)
-            .unwrap_or_else(|| AppIcon::Glyph(fallback_app_glyph(&key)));
-        self.resolved.insert(key, icon.clone());
-        icon
+        let (req_tx, req_rx) = mpsc::channel::<String>();
+        let (res_tx, res_rx) = mpsc::channel::<Loaded>();
+        std::thread::spawn(move || {
+            let apps = scan_desktop_files();
+            let lookup = apps.clone();
+            if res_tx.send(Loaded::Apps(apps)).is_err() {
+                return;
+            }
+            waker.wake();
+            while let Ok(key) = req_rx.recv() {
+                let name = icon_name_for(&lookup, &key);
+                let image = find_icon_file(&name).and_then(|path| rasterize_icon(&path, ICON_PX));
+                if res_tx.send(Loaded::Icon(key, image)).is_err() {
+                    break;
+                }
+                waker.wake();
+            }
+        });
+        self.tx = Some(req_tx);
+        self.rx = Some(res_rx);
     }
 
-    fn scan_desktop_files(&mut self) {
-        let mut dirs = Vec::new();
-        if let Ok(home) = std::env::var("HOME") {
-            dirs.push(PathBuf::from(home).join(".local/share/applications"));
-        }
-        dirs.push(PathBuf::from("/usr/share/applications"));
-        for dir in dirs {
-            let Ok(entries) = fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
-                    continue;
-                }
-                let Ok(text) = fs::read_to_string(&path) else {
-                    continue;
-                };
-                if let Some((icon, wm_class)) = parse_desktop_entry(&text) {
-                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        self.desktop_icons
-                            .entry(stem.to_ascii_lowercase())
-                            .or_insert_with(|| icon.clone());
-                    }
-                    if let Some(wm) = wm_class {
-                        self.desktop_icons
-                            .entry(wm.to_ascii_lowercase())
-                            .or_insert(icon);
-                    }
+    /// Takes in what the worker has loaded since the last frame.
+    pub(crate) fn poll(&mut self) {
+        let Some(rx) = &self.rx else {
+            return;
+        };
+        while let Ok(loaded) = rx.try_recv() {
+            match loaded {
+                Loaded::Apps(apps) => self.apps = apps,
+                Loaded::Icon(key, image) => {
+                    self.pending.remove(&key);
+                    self.resolved.insert(key, image);
                 }
             }
         }
     }
 
-    fn resolve_image(&self, key: &str) -> Option<Image> {
-        let icon_name = self
-            .desktop_icons
-            .get(key)
+    /// The icon of an app class, desktop id or icon name.
+    pub(crate) fn get(&mut self, app: &str) -> AppIcon {
+        let key = app.trim().to_ascii_lowercase();
+        if let Some(Some(image)) = self.resolved.get(&key) {
+            return AppIcon::Image(image.clone());
+        }
+        if !key.is_empty()
+            && !self.resolved.contains_key(&key)
+            && self.pending.insert(key.clone())
+            && let Some(tx) = &self.tx
+        {
+            let _ = tx.send(key.clone());
+        }
+        AppIcon::Glyph(fallback_app_glyph(&key))
+    }
+
+    /// The `.desktop` entry of an app class or desktop id.
+    pub(crate) fn app(&self, app: &str) -> Option<&DesktopApp> {
+        find_app(&self.apps, &app.trim().to_ascii_lowercase())
+    }
+
+    /// The command that starts a pinned app: its `.desktop` entry's `Exec`, or the name itself.
+    pub(crate) fn launch_command(&self, app: &str) -> String {
+        self.app(app)
+            .map(|entry| entry.exec.clone())
+            .filter(|exec| !exec.is_empty())
+            .unwrap_or_else(|| app.trim().to_owned())
+    }
+
+    /// Every app with a `.desktop` entry once, by name.
+    pub(crate) fn all_apps(&self) -> Vec<DesktopApp> {
+        let mut apps: Vec<DesktopApp> = self
+            .apps
+            .values()
+            .filter(|app| !app.name.is_empty() && !app.exec.is_empty())
+            .cloned()
+            .collect();
+        apps.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.exec.cmp(&b.exec))
+        });
+        apps.dedup_by(|a, b| a.name == b.name && a.exec == b.exec);
+        apps
+    }
+
+    /// The app a pinned name stands for: a desktop id, a class, or one of the kinds `terminal`,
+    /// `browser`, `files`, `code`, `music`, `video`, `mail`, `settings`, which pick the first
+    /// installed app of that kind.
+    pub(crate) fn resolve_pin(&self, pin: &str) -> Option<DesktopApp> {
+        if let Some(app) = self.app(pin) {
+            return Some(app.clone());
+        }
+        let wanted: &[&str] = match pin.trim().to_ascii_lowercase().as_str() {
+            "terminal" => &["TerminalEmulator"],
+            "browser" | "web" => &["WebBrowser"],
+            "files" | "file-manager" => &["FileManager"],
+            "code" | "editor" => &["IDE", "TextEditor"],
+            "music" => &["Music", "Player"],
+            "video" => &["Video", "Player"],
+            "mail" | "email" => &["Email"],
+            "settings" => &["Settings"],
+            _ => return None,
+        };
+        self.all_apps()
+            .into_iter()
+            .find(|app| wanted.iter().all(|w| app.categories.iter().any(|c| c == w)))
             .or_else(|| {
-                key.rsplit('.')
-                    .next()
-                    .and_then(|short| self.desktop_icons.get(short))
+                self.all_apps()
+                    .into_iter()
+                    .find(|app| app.categories.iter().any(|c| c == wanted[0]))
             })
-            .map(String::as_str)
-            .unwrap_or(key);
-        let path = find_icon_file(icon_name)?;
-        rasterize_icon(&path, ICON_PX)
+    }
+
+    /// A readable name for an app class or desktop id.
+    pub(crate) fn display_name(&self, app: &str) -> String {
+        self.app(app)
+            .map(|entry| entry.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| {
+                let short = app.rsplit('.').next().unwrap_or(app);
+                let mut chars = short.chars();
+                chars
+                    .next()
+                    .map(|c| c.to_uppercase().chain(chars).collect())
+                    .unwrap_or_default()
+            })
     }
 }
 
-fn parse_desktop_entry(text: &str) -> Option<(String, Option<String>)> {
+/// Finds the entry for a lowercase class or id: whole, or by its last dotted part.
+fn find_app<'a>(apps: &'a HashMap<String, DesktopApp>, key: &str) -> Option<&'a DesktopApp> {
+    apps.get(key).or_else(|| {
+        key.rsplit('.')
+            .next()
+            .filter(|short| *short != key)
+            .and_then(|short| apps.get(short))
+    })
+}
+
+fn icon_name_for(apps: &HashMap<String, DesktopApp>, key: &str) -> String {
+    find_app(apps, key)
+        .map(|entry| entry.icon.clone())
+        .filter(|icon| !icon.is_empty())
+        .unwrap_or_else(|| key.to_owned())
+}
+
+fn scan_desktop_files() -> HashMap<String, DesktopApp> {
+    let mut apps = HashMap::new();
+    let mut dirs = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(PathBuf::from(home).join(".local/share/applications"));
+    }
+    dirs.push(PathBuf::from("/usr/share/applications"));
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let Some(app) = parse_desktop_entry(&text) else {
+                continue;
+            };
+            let mut keys = Vec::new();
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                keys.push(stem.to_ascii_lowercase());
+            }
+            if let Some(wm) = &app.wm_class {
+                keys.push(wm.to_ascii_lowercase());
+            }
+            if !app.name.is_empty() {
+                keys.push(app.name.to_ascii_lowercase());
+            }
+            for key in keys {
+                apps.entry(key).or_insert_with(|| app.clone());
+            }
+        }
+    }
+    apps
+}
+
+fn parse_desktop_entry(text: &str) -> Option<DesktopApp> {
     let mut in_entry = false;
-    let mut icon = None;
-    let mut wm_class = None;
+    let mut app = DesktopApp::default();
+    let mut hidden = false;
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
@@ -106,42 +250,77 @@ fn parse_desktop_entry(text: &str) -> Option<(String, Option<String>)> {
         if !in_entry {
             continue;
         }
-        if let Some(val) = trimmed.strip_prefix("Icon=") {
-            let val = val.trim();
-            if !val.is_empty() {
-                icon = Some(val.to_owned());
+        let Some((key, value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "Name" => app.name = value.to_owned(),
+            "Icon" => app.icon = value.to_owned(),
+            "Exec" => app.exec = strip_field_codes(value),
+            "StartupWMClass" if !value.is_empty() => app.wm_class = Some(value.to_owned()),
+            "Categories" => {
+                app.categories = value
+                    .split(';')
+                    .filter(|c| !c.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
             }
-        } else if let Some(val) = trimmed.strip_prefix("StartupWMClass=") {
-            let val = val.trim();
-            if !val.is_empty() {
-                wm_class = Some(val.to_owned());
-            }
+            "NoDisplay" | "Hidden" => hidden |= value == "true",
+            _ => {}
         }
     }
-    icon.map(|i| (i, wm_class))
+    (!hidden && (!app.icon.is_empty() || !app.exec.is_empty())).then_some(app)
 }
 
-fn find_icon_file(name: &str) -> Option<PathBuf> {
+/// `Exec=` without the field codes a launcher fills in with files or URLs.
+fn strip_field_codes(exec: &str) -> String {
+    exec.split_whitespace()
+        .filter(|part| !(part.len() == 2 && part.starts_with('%')))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Finds an icon by name or path in the user's and the system's icon themes.
+pub(crate) fn find_icon_file(name: &str) -> Option<PathBuf> {
     let direct = Path::new(name);
-    if direct.is_absolute() && direct.is_file() {
-        return Some(direct.to_path_buf());
+    if direct.is_absolute() {
+        return direct.is_file().then(|| direct.to_path_buf());
     }
-    let mut roots = Vec::new();
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    let mut bases = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
-        roots.push(PathBuf::from(home).join(".local/share/icons/hicolor"));
+        bases.push(PathBuf::from(&home).join(".local/share/icons"));
+        bases.push(PathBuf::from(home).join(".icons"));
     }
-    roots.push(PathBuf::from("/usr/share/icons/hicolor"));
-    for root in &roots {
-        for size in ["48x48", "64x64", "32x32", "128x128", "256x256", "scalable"] {
-            for ext in ["png", "svg"] {
-                let candidate = root.join(size).join("apps").join(format!("{name}.{ext}"));
-                if candidate.is_file() {
-                    return Some(candidate);
+    bases.push(PathBuf::from("/usr/share/icons"));
+    let themes = ["hicolor", "Adwaita", "breeze", "Papirus"];
+    let sizes = [
+        "scalable", "256x256", "128x128", "96x96", "64x64", "48x48", "32x32", "24x24", "22x22",
+        "16x16",
+    ];
+    let kinds = ["apps", "status", "devices", "places", "categories", "panel"];
+    for base in &bases {
+        for theme in themes {
+            for size in sizes {
+                for kind in kinds {
+                    for ext in ["svg", "png"] {
+                        let candidate = base
+                            .join(theme)
+                            .join(size)
+                            .join(kind)
+                            .join(format!("{name}.{ext}"));
+                        if candidate.is_file() {
+                            return Some(candidate);
+                        }
+                    }
                 }
             }
         }
     }
-    for ext in ["png", "svg"] {
+    for ext in ["svg", "png", "xpm"] {
         let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{name}.{ext}"));
         if pixmap.is_file() {
             return Some(pixmap);
@@ -150,14 +329,15 @@ fn find_icon_file(name: &str) -> Option<PathBuf> {
     None
 }
 
-fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
+pub(crate) fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
     let expected = (px as usize) * (px as usize) * 4;
-    let size = format!("{px}x{px}!");
+    let size = format!("{px}x{px}");
     for tool in ["magick", "convert"] {
         let Ok(out) = Command::new(tool)
-            .args(["-background", "none"])
+            .args(["-background", "none", "-density", "384"])
             .arg(path)
-            .args(["-resize", &size, "-depth", "8", "rgba:-"])
+            .args(["-resize", &size, "-gravity", "center", "-extent", &size])
+            .args(["-depth", "8", "rgba:-"])
             .output()
         else {
             continue;
@@ -167,6 +347,19 @@ fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
         }
     }
     None
+}
+
+/// The largest of a StatusNotifierItem's `IconPixmap`s, from ARGB32 in network byte order.
+pub(crate) fn pixmap_image(width: u32, height: u32, argb: &[u8]) -> Option<Image> {
+    let len = width as usize * height as usize * 4;
+    if width == 0 || height == 0 || argb.len() < len {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity(len);
+    for px in argb[..len].as_chunks::<4>().0 {
+        rgba.extend_from_slice(&[px[1], px[2], px[3], px[0]]);
+    }
+    Some(Image::from_rgba(width, height, rgba))
 }
 
 /// Maps an app's class or name to a fitting Lucide icon when no `.desktop` image is available.
@@ -278,22 +471,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_desktop_icon_and_wm_class() {
+    fn parses_desktop_entry_without_field_codes() {
         let entry = "\
 [Desktop Entry]
 Name=Ghostty
 Icon=com.mitchellh.ghostty
+Exec=ghostty --gtk-single-instance=true %U
 StartupWMClass=com.mitchellh.ghostty
 [Desktop Action new-window]
 Icon=ignored
 ";
         assert_eq!(
             parse_desktop_entry(entry),
-            Some((
-                "com.mitchellh.ghostty".into(),
-                Some("com.mitchellh.ghostty".into())
-            ))
+            Some(DesktopApp {
+                name: "Ghostty".into(),
+                icon: "com.mitchellh.ghostty".into(),
+                exec: "ghostty --gtk-single-instance=true".into(),
+                wm_class: Some("com.mitchellh.ghostty".into()),
+                categories: Vec::new(),
+            })
         );
+        assert_eq!(
+            parse_desktop_entry("[Desktop Entry]\nName=X\nExec=x\nNoDisplay=true\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_apps_by_class_or_its_last_part() {
+        let mut apps = HashMap::new();
+        let firefox = DesktopApp {
+            name: "Firefox".into(),
+            icon: "firefox".into(),
+            exec: "firefox".into(),
+            wm_class: None,
+            categories: vec!["Network".into(), "WebBrowser".into()],
+        };
+        apps.insert("firefox".to_owned(), firefox.clone());
+        assert_eq!(find_app(&apps, "org.mozilla.firefox"), Some(&firefox));
+        assert_eq!(icon_name_for(&apps, "org.mozilla.firefox"), "firefox");
+        assert_eq!(icon_name_for(&apps, "unknown"), "unknown");
+    }
+
+    #[test]
+    fn pixmaps_turn_argb_into_rgba() {
+        let image = pixmap_image(1, 1, &[0xff, 0x10, 0x20, 0x30]).expect("one pixel");
+        assert_eq!(image.pixels(), &[0x10, 0x20, 0x30, 0xff]);
+        assert!(pixmap_image(2, 2, &[0; 4]).is_none());
     }
 
     #[test]
