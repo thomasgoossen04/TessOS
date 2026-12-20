@@ -2,19 +2,22 @@
 //! and custom script widgets, updated asynchronously by background worker threads.
 
 use crate::hypr::{self, HyprState, LayoutMode};
+use crate::icons::{self, AppIcon, IconCache};
 use crate::ipc;
 use crate::system::{
     self, AudioState, BatteryState, CustomState, ModuleTone, NetworkState, StrataState,
     StrataStatus,
 };
 use crate::tray::{self, TrayItem};
-use g1::ui::{Align, Color, Cx, Element, Justify, View, Waker, column, div, label, row, spacer};
+use g1::ui::{
+    Align, Color, Cx, Element, Justify, View, Waker, column, div, image, label, row, spacer,
+};
 use g1::uic::{LucideIcon, ThemeColors, apply_theme, icon_styled, ornate, panel_frame};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
-use tess_bar::{BarConfig, Config, ModuleConfig, Radius};
+use tess_bar::{BarConfig, BarMode, Config, DisplayMode, ModuleConfig, Radius};
 use tess_ui::Appearance;
 
 enum Update {
@@ -47,6 +50,7 @@ pub(crate) struct BarView {
     strata: StrataState,
     tray: Vec<TrayItem>,
     custom: BTreeMap<String, CustomState>,
+    icons: IconCache,
     workers_started: bool,
     rx: Receiver<Update>,
     tx: Sender<Update>,
@@ -67,7 +71,23 @@ struct ChipStyle {
     bg: Color,
     border: Color,
     radius: f32,
+    icon_size: f32,
     vertical: bool,
+}
+
+enum ChipIcon {
+    None,
+    Glyph(LucideIcon),
+    Image(g1::ui::Image),
+}
+
+impl From<AppIcon> for ChipIcon {
+    fn from(icon: AppIcon) -> ChipIcon {
+        match icon {
+            AppIcon::Image(img) => ChipIcon::Image(img),
+            AppIcon::Glyph(glyph) => ChipIcon::Glyph(glyph),
+        }
+    }
 }
 
 impl BarView {
@@ -144,6 +164,7 @@ impl BarView {
             strata,
             tray: Vec::new(),
             custom: BTreeMap::new(),
+            icons: IconCache::default(),
             workers_started: false,
             rx,
             tx,
@@ -321,7 +342,12 @@ impl BarView {
         }
     }
 
-    fn chip(id: &str, glyph: Option<LucideIcon>, text: Option<&str>, style: ChipStyle) -> Element {
+    fn effective_display(&self, cfg: Option<&ModuleConfig>) -> DisplayMode {
+        cfg.and_then(|c| c.display).unwrap_or(self.bar.display)
+    }
+
+    fn chip(id: &str, icon: ChipIcon, text: Option<&str>, style: ChipStyle) -> Element {
+        let icon_only = text.is_none_or(str::is_empty);
         let mut inner = if style.vertical {
             column()
                 .align(Align::Center)
@@ -330,22 +356,61 @@ impl BarView {
         } else {
             row().align(Align::Center).justify(Justify::Center).gap(5.0)
         };
-        if let Some(g) = glyph {
-            inner = inner.child(icon_styled(g, 14.0, style.fg, 1.8));
+        match icon {
+            ChipIcon::None => {}
+            ChipIcon::Glyph(g) => {
+                inner = inner.child(icon_styled(g, style.icon_size, style.fg, 1.8));
+            }
+            ChipIcon::Image(img) => {
+                inner = inner.child(
+                    image(&img)
+                        .size(style.icon_size, style.icon_size)
+                        .rounded(4.0),
+                );
+            }
         }
         if let Some(t) = text
             && !t.is_empty()
         {
             inner = inner.child(label(t.to_owned()).text_size(12.5).text_color(style.fg));
         }
+        let (px, py) = if icon_only {
+            (if style.icon_size >= 18.0 { 7.0 } else { 6.0 }, 5.0)
+        } else if style.vertical {
+            (4.0, 3.0)
+        } else {
+            (8.0, 3.0)
+        };
         div()
             .id(id)
             .interactive()
-            .padding_xy(if style.vertical { 4.0 } else { 8.0 }, 3.0)
+            .padding_xy(px, py)
             .rounded(style.radius)
             .background(style.bg)
             .border(if style.border.a > 0.0 { 1.0 } else { 0.0 }, style.border)
             .child(inner)
+    }
+
+    fn apply_display(
+        mode: DisplayMode,
+        icon: ChipIcon,
+        text: Option<&str>,
+        vertical: bool,
+    ) -> (ChipIcon, Option<&str>) {
+        if vertical {
+            return match icon {
+                ChipIcon::None => (ChipIcon::None, text),
+                other => (other, None),
+            };
+        }
+        match mode {
+            DisplayMode::Icon => match icon {
+                ChipIcon::None => (ChipIcon::None, text),
+                other => (other, None),
+            },
+            DisplayMode::Both => (icon, text),
+            DisplayMode::Text => (ChipIcon::None, text),
+        }
     }
 
     fn render_region(
@@ -356,6 +421,8 @@ impl BarView {
         vertical: bool,
     ) -> Element {
         let gap = self.bar.gap as f32;
+        let is_dock = self.bar.mode == BarMode::Dock;
+        let icon_size = if is_dock { 19.0 } else { 15.0 };
         let mut container = if vertical {
             column().align(Align::Center).gap(gap)
         } else {
@@ -377,21 +444,25 @@ impl BarView {
                 }
                 "menu" => {
                     let cfg = self.module_cfg("menu").cloned().unwrap_or_default();
+                    let mode = self.effective_display(Some(&cfg));
                     let glyph = cfg
                         .icon
                         .as_deref()
-                        .and_then(parse_icon)
+                        .and_then(icons::parse_icon)
                         .unwrap_or(LucideIcon::LayoutGrid);
                     let text = cfg.label.as_deref().unwrap_or("Tess");
+                    let (icon, label_opt) =
+                        Self::apply_display(mode, ChipIcon::Glyph(glyph), Some(text), vertical);
                     let el = Self::chip(
                         &key,
-                        Some(glyph),
-                        if vertical { None } else { Some(text) },
+                        icon,
+                        label_opt,
                         ChipStyle {
                             fg: colors.on_accent,
                             bg: colors.accent,
                             border: Color::TRANSPARENT,
                             radius: pill_radius,
+                            icon_size,
                             vertical,
                         },
                     );
@@ -437,13 +508,14 @@ impl BarView {
                         };
                         let el = Self::chip(
                             &ws_id,
-                            None,
+                            ChipIcon::None,
                             Some(&ws.name),
                             ChipStyle {
                                 fg,
                                 bg,
                                 border,
                                 radius: pill_radius,
+                                icon_size,
                                 vertical,
                             },
                         );
@@ -463,6 +535,7 @@ impl BarView {
                 }
                 "windows" => {
                     let cfg = self.module_cfg("windows").cloned().unwrap_or_default();
+                    let mode = self.effective_display(Some(&cfg));
                     let scope = cfg.scope.as_deref().unwrap_or("monitor");
                     let max_chars = cfg.max_chars.unwrap_or(22);
                     let mut group = if vertical {
@@ -492,15 +565,19 @@ impl BarView {
                         });
                         if !running {
                             let pin_id = format!("pin-{app}");
+                            let app_icon: ChipIcon = self.icons.get(app).into();
+                            let (icon, label_opt) =
+                                Self::apply_display(mode, app_icon, Some(app), vertical);
                             let el = Self::chip(
                                 &pin_id,
-                                Some(LucideIcon::AppWindow),
-                                if vertical { None } else { Some(app) },
+                                icon,
+                                label_opt,
                                 ChipStyle {
                                     fg: colors.muted,
                                     bg: colors.field,
                                     border: colors.border,
                                     radius: pill_radius,
+                                    icon_size,
                                     vertical,
                                 },
                             );
@@ -519,6 +596,9 @@ impl BarView {
                             &win.title
                         };
                         let title = truncate(raw, max_chars);
+                        let app_icon: ChipIcon = self.icons.get(&win.class).into();
+                        let (icon, label_opt) =
+                            Self::apply_display(mode, app_icon, Some(&title), vertical);
                         let (fg, bg, border) = if win.focused {
                             (colors.on_accent, colors.accent, Color::TRANSPARENT)
                         } else {
@@ -526,13 +606,14 @@ impl BarView {
                         };
                         let el = Self::chip(
                             &win_id,
-                            Some(LucideIcon::AppWindow),
-                            if vertical { None } else { Some(&title) },
+                            icon,
+                            label_opt,
                             ChipStyle {
                                 fg,
                                 bg,
                                 border,
                                 radius: pill_radius,
+                                icon_size,
                                 vertical,
                             },
                         );
@@ -552,26 +633,35 @@ impl BarView {
                     container = container.child(group);
                 }
                 "layout" => {
-                    let mode = self.hypr.layout;
-                    let glyph = match mode {
+                    let cfg = self.module_cfg("layout").cloned();
+                    let mode = self.effective_display(cfg.as_ref());
+                    let layout_mode = self.hypr.layout;
+                    let glyph = match layout_mode {
                         LayoutMode::Floating => LucideIcon::AppWindow,
                         LayoutMode::Tiled => LucideIcon::LayoutGrid,
                         LayoutMode::Scrolling => LucideIcon::Columns3,
                     };
+                    let (icon, label_opt) = Self::apply_display(
+                        mode,
+                        ChipIcon::Glyph(glyph),
+                        Some(layout_mode.label()),
+                        vertical,
+                    );
                     let el = Self::chip(
                         &key,
-                        Some(glyph),
-                        if vertical { None } else { Some(mode.label()) },
+                        icon,
+                        label_opt,
                         ChipStyle {
                             fg: colors.text,
                             bg: colors.field,
                             border: colors.border,
                             radius: pill_radius,
+                            icon_size,
                             vertical,
                         },
                     );
                     if el.clicked() {
-                        let next = mode.next();
+                        let next = layout_mode.next();
                         self.hypr.layout = next;
                         self.floating_override = match next {
                             LayoutMode::Floating => Some(true),
@@ -587,6 +677,7 @@ impl BarView {
                 }
                 "strata" => {
                     let cfg = self.module_cfg("strata").cloned();
+                    let mode = self.effective_display(cfg.as_ref());
                     let label_text = cfg
                         .as_ref()
                         .and_then(|c| c.label.as_deref())
@@ -599,15 +690,22 @@ impl BarView {
                         StrataStatus::Error => (colors.danger, colors.field, colors.danger),
                         StrataStatus::Off => (colors.muted, colors.field, colors.border),
                     };
+                    let (icon, label_opt) = Self::apply_display(
+                        mode,
+                        ChipIcon::Glyph(LucideIcon::Sparkles),
+                        Some(label_text),
+                        vertical,
+                    );
                     let el = Self::chip(
                         &key,
-                        Some(LucideIcon::Sparkles),
-                        if vertical { None } else { Some(label_text) },
+                        icon,
+                        label_opt,
                         ChipStyle {
                             fg,
                             bg,
                             border,
                             radius: pill_radius,
+                            icon_size,
                             vertical,
                         },
                     );
@@ -642,9 +740,9 @@ impl BarView {
                     let el = Self::chip(
                         &key,
                         if vertical {
-                            Some(LucideIcon::Clock)
+                            ChipIcon::Glyph(LucideIcon::Clock)
                         } else {
-                            None
+                            ChipIcon::None
                         },
                         if vertical { None } else { Some(text) },
                         ChipStyle {
@@ -652,6 +750,7 @@ impl BarView {
                             bg: Color::TRANSPARENT,
                             border: Color::TRANSPARENT,
                             radius: pill_radius,
+                            icon_size,
                             vertical,
                         },
                     );
@@ -663,6 +762,8 @@ impl BarView {
                     container = container.child(el);
                 }
                 "tray" => {
+                    let cfg = self.module_cfg("tray").cloned();
+                    let mode = self.effective_display(cfg.as_ref());
                     if !self.tray.is_empty() {
                         let mut group = if vertical {
                             column().align(Align::Center).gap(4.0)
@@ -673,15 +774,19 @@ impl BarView {
                         for item in items {
                             let item_id = format!("tray-{}", item.id);
                             let short = truncate(&item.title, 12);
+                            let app_icon: ChipIcon = self.icons.get(&item.title).into();
+                            let (icon, label_opt) =
+                                Self::apply_display(mode, app_icon, Some(&short), vertical);
                             let el = Self::chip(
                                 &item_id,
-                                Some(LucideIcon::Layers),
-                                if vertical { None } else { Some(&short) },
+                                icon,
+                                label_opt,
                                 ChipStyle {
                                     fg: colors.text,
                                     bg: colors.field,
                                     border: colors.border,
                                     radius: pill_radius,
+                                    icon_size,
                                     vertical,
                                 },
                             );
@@ -701,6 +806,7 @@ impl BarView {
                 }
                 "audio" => {
                     let cfg = self.module_cfg("audio").cloned();
+                    let mode = self.effective_display(cfg.as_ref());
                     let step = cfg.as_ref().and_then(|c| c.step).unwrap_or(5) as i32;
                     let glyph =
                         if !self.audio.available || self.audio.muted || self.audio.percent == 0 {
@@ -722,15 +828,18 @@ impl BarView {
                     } else {
                         colors.text
                     };
+                    let (icon, label_opt) =
+                        Self::apply_display(mode, ChipIcon::Glyph(glyph), Some(&text), vertical);
                     let el = Self::chip(
                         &key,
-                        Some(glyph),
-                        if vertical { None } else { Some(&text) },
+                        icon,
+                        label_opt,
                         ChipStyle {
                             fg,
                             bg: colors.field,
                             border: colors.border,
                             radius: pill_radius,
+                            icon_size,
                             vertical,
                         },
                     );
@@ -765,7 +874,19 @@ impl BarView {
                 }
                 "network" => {
                     let cfg = self.module_cfg("network").cloned();
-                    let show_name = cfg.as_ref().and_then(|c| c.show_name).unwrap_or(true);
+                    let mode = cfg
+                        .as_ref()
+                        .and_then(|c| c.display)
+                        .or_else(|| {
+                            cfg.as_ref().and_then(|c| c.show_name).map(|show| {
+                                if show {
+                                    DisplayMode::Both
+                                } else {
+                                    DisplayMode::Icon
+                                }
+                            })
+                        })
+                        .unwrap_or(self.bar.display);
                     let glyph = if !self.network.online {
                         LucideIcon::WifiOff
                     } else if self.network.wifi {
@@ -775,29 +896,26 @@ impl BarView {
                     };
                     let text = if !self.network.online {
                         "Offline".to_owned()
-                    } else if show_name {
-                        truncate(&self.network.name, 14)
                     } else {
-                        String::new()
+                        truncate(&self.network.name, 14)
                     };
                     let fg = if self.network.online {
                         colors.text
                     } else {
                         colors.muted
                     };
+                    let (icon, label_opt) =
+                        Self::apply_display(mode, ChipIcon::Glyph(glyph), Some(&text), vertical);
                     let el = Self::chip(
                         &key,
-                        Some(glyph),
-                        if vertical || text.is_empty() {
-                            None
-                        } else {
-                            Some(&text)
-                        },
+                        icon,
+                        label_opt,
                         ChipStyle {
                             fg,
                             bg: colors.field,
                             border: colors.border,
                             radius: pill_radius,
+                            icon_size,
                             vertical,
                         },
                     );
@@ -810,6 +928,7 @@ impl BarView {
                 }
                 "battery" => {
                     let cfg = self.module_cfg("battery").cloned();
+                    let mode = self.effective_display(cfg.as_ref());
                     let always = cfg.as_ref().and_then(|c| c.always_show).unwrap_or(false);
                     if self.battery.present || always {
                         let glyph = if self.battery.charging {
@@ -835,15 +954,22 @@ impl BarView {
                         } else {
                             "AC".into()
                         };
+                        let (icon, label_opt) = Self::apply_display(
+                            mode,
+                            ChipIcon::Glyph(glyph),
+                            Some(&text),
+                            vertical,
+                        );
                         let el = Self::chip(
                             &key,
-                            Some(glyph),
-                            if vertical { None } else { Some(&text) },
+                            icon,
+                            label_opt,
                             ChipStyle {
                                 fg,
                                 bg: colors.field,
                                 border: colors.border,
                                 radius: pill_radius,
+                                icon_size,
                                 vertical,
                             },
                         );
@@ -852,6 +978,7 @@ impl BarView {
                 }
                 custom_name => {
                     if let Some(cfg) = self.module_cfg(custom_name).cloned() {
+                        let mode = self.effective_display(Some(&cfg));
                         let state =
                             self.custom
                                 .get(custom_name)
@@ -870,22 +997,27 @@ impl BarView {
                                 .icon
                                 .as_deref()
                                 .or(cfg.icon.as_deref())
-                                .and_then(parse_icon);
+                                .and_then(icons::parse_icon)
+                                .map(ChipIcon::Glyph)
+                                .unwrap_or(ChipIcon::None);
                             let fg = Self::tone_color(state.tone, colors);
                             let (fg, bg, border) = if state.tone == ModuleTone::Accent {
                                 (colors.on_accent, colors.accent, Color::TRANSPARENT)
                             } else {
                                 (fg, colors.field, colors.border)
                             };
+                            let (icon, label_opt) =
+                                Self::apply_display(mode, glyph, Some(&state.text), vertical);
                             let el = Self::chip(
                                 &key,
-                                glyph,
-                                if vertical { None } else { Some(&state.text) },
+                                icon,
+                                label_opt,
                                 ChipStyle {
                                     fg,
                                     bg,
                                     border,
                                     radius: pill_radius,
+                                    icon_size,
                                     vertical,
                                 },
                             );
@@ -1159,36 +1291,5 @@ fn truncate(text: &str, max_chars: usize) -> String {
         format!("{taken}…")
     } else {
         taken
-    }
-}
-
-fn parse_icon(name: &str) -> Option<LucideIcon> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "layout-grid" | "grid" => Some(LucideIcon::LayoutGrid),
-        "menu" => Some(LucideIcon::Menu),
-        "app-window" | "window" => Some(LucideIcon::AppWindow),
-        "columns-3" | "scroll" => Some(LucideIcon::Columns3),
-        "sparkles" | "ai" => Some(LucideIcon::Sparkles),
-        "bot" | "robot" => Some(LucideIcon::Bot),
-        "cpu" => Some(LucideIcon::Cpu),
-        "terminal" => Some(LucideIcon::Terminal),
-        "monitor" | "screen" => Some(LucideIcon::Monitor),
-        "power" => Some(LucideIcon::Power),
-        "clock" => Some(LucideIcon::Clock),
-        "settings" => Some(LucideIcon::Settings),
-        "sliders" => Some(LucideIcon::Sliders),
-        "search" => Some(LucideIcon::Search),
-        "globe" | "web" => Some(LucideIcon::Globe),
-        "folder" | "files" => Some(LucideIcon::Folder),
-        "home" => Some(LucideIcon::Home),
-        "bell" | "notifications" => Some(LucideIcon::Bell),
-        "layers" | "tray" => Some(LucideIcon::Layers),
-        "wifi" => Some(LucideIcon::Wifi),
-        "wifi-off" => Some(LucideIcon::WifiOff),
-        "ethernet" => Some(LucideIcon::EthernetPort),
-        "volume" | "volume-2" => Some(LucideIcon::Volume2),
-        "volume-x" => Some(LucideIcon::VolumeX),
-        "battery" => Some(LucideIcon::BatteryFull),
-        _ => None,
     }
 }

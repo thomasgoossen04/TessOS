@@ -5,6 +5,7 @@
 #![allow(clippy::print_stderr)]
 
 mod hypr;
+mod icons;
 mod ipc;
 mod system;
 mod tray;
@@ -14,7 +15,7 @@ use g1::gpu::{Anchor, Margin, WindowOptions};
 use g1::ui::AppOptions;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use tess_bar::{BarConfig, BarMode, Config, Edge, Exclusive, Radius, SetupPanels};
+use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
 use view::BarView;
 
 const USAGE: &str = "usage: tess-bar [refresh [module] | --simulate [bar|taskbar]]";
@@ -49,6 +50,11 @@ fn apply_env_overrides(bar: &mut BarConfig) {
         && let Some(mode) = BarMode::parse(&v)
     {
         bar.mode = mode;
+    }
+    if let Some(v) = tess_shell::option("display")
+        && let Some(display) = DisplayMode::parse(&v)
+    {
+        bar.display = display;
     }
     if let Some(v) = tess_shell::option("thickness")
         && let Ok(px) = v.parse::<u32>()

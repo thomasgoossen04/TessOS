@@ -15,6 +15,8 @@ The config format, built-in modules, custom script widgets and presets:
   section updater used by both `tess-bar` and `tess-setup`.
 - `src/hypr.rs`: Hyprland IPC client (`.socket.sock` and `.socket2.sock`) for workspaces, open
   windows and live layout mode cycling (`Floating`, `Tiled`, `Scrolling`).
+- `src/icons.rs`: `.desktop` app icon lookup, `/usr/share/icons` rasterization cache and Lucide
+  icon fallbacks.
 - `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` support over `g1::dbus`.
 - `src/system.rs`: background readers and actions for clock, audio (`wpctl` / `pactl`), network
   (`/sys/class/net` + `iwctl`), battery (`/sys/class/power_supply`), local AI model

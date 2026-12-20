@@ -51,6 +51,7 @@ center = windows
 |-----|--------|---------|
 | `edge` | `top`, `bottom`, `left`, `right` | `top` |
 | `mode` | `bar` (stretches across the edge) or `dock` (centered floating panel) | `bar` |
+| `display` | Default module style: `icon` (icon-only), `both` (icon + text), or `text` | `icon` |
 | `thickness` | Height (horizontal) or width (vertical) in logical pixels (`16..=200`) | `34` |
 | `length` | Fixed length in pixels, or `0` to span the edge / use the default dock length | `0` |
 | `exclusive` | `true` (reserves `thickness + margin`), `false` (`0`), or explicit pixels | `true` |
@@ -65,12 +66,15 @@ center = windows
 ## Built-in modules
 
 Add, remove or reorder any module in `start`, `center` or `end`, and tune it under
-`[module.<name>]`:
+`[module.<name>]`. Any module can override `display = icon | both | text` independently of the
+bar's default:
 
 - `menu`: launcher button (`label`, `icon`, `on_click`, `on_right_click`).
 - `workspaces`: Hyprland workspaces (`scope = monitor|all`, `show_empty = false|true`).
 - `windows`: open windows and optional pinned app launchers (`scope = monitor|workspace|all`,
-  `pinned = ghostty, firefox`, `max_chars = 22`). Left-click focuses or launches; right-click closes.
+  `pinned = ghostty, firefox`, `max_chars = 22`). Resolves `.desktop` app icons from
+  `/usr/share/applications` and `/usr/share/icons` (with Lucide fallbacks). Left-click focuses or
+  launches; right-click closes.
 - `layout`: shows and cycles Hyprland layout mode (`Float`, `Tile`, `Scroll`).
 - `strata`: shows and toggles `tess-strata@<user>.service` (or custom `exec` / `on_click`).
 - `clock`: formatted time and date (`format`, `interval`, `on_click`).

@@ -10,9 +10,9 @@ use g1::ui::{
     label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    Mode, Seed, ThemePreset, Tone, accordion, apply_theme, badge, btn_outline, btn_primary,
-    callout, card, card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate,
-    progress_bar, sidebar_item, text_field, theme_backdrop,
+    LucideIcon, Mode, Seed, ThemePreset, Tone, accordion, apply_theme, badge, btn_outline,
+    btn_primary, callout, card, card_header, checkbox, current_theme, field, heading, icon_styled,
+    kv_text, muted, ornate, progress_bar, sidebar_item, text_field, theme_backdrop,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -1120,6 +1120,13 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             .background(bg)
             .child(label(text).text_size(9.5).text_color(fg))
     };
+    let icon_pill = |glyph: LucideIcon, size: f32, fg: g1::ui::Color, bg: g1::ui::Color| {
+        div()
+            .padding_xy(5.0, 3.0)
+            .rounded(4.0)
+            .background(bg)
+            .child(icon_styled(glyph, size, fg, 1.8))
+    };
 
     if panels.bar_enabled {
         let fill = theme.surface_fill();
@@ -1134,18 +1141,24 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
                 .align(Align::Center)
                 .padding_xy(4.0, 6.0)
                 .gap(5.0)
-                .child(mini_pill("T", c.on_accent, c.accent))
+                .child(icon_pill(
+                    LucideIcon::LayoutGrid,
+                    11.0,
+                    c.on_accent,
+                    c.accent,
+                ))
                 .child(mini_pill("1", c.on_accent, c.accent))
                 .child(mini_pill("2", c.text, c.field));
             if panels.windows_in_bar {
                 col_inner = col_inner
                     .child(div().size(18.0, 1.0).background(c.line))
-                    .child(mini_pill("Tm", c.on_accent, c.accent))
-                    .child(mini_pill("Br", c.text, c.field));
+                    .child(icon_pill(LucideIcon::Terminal, 11.0, c.on_accent, c.accent))
+                    .child(icon_pill(LucideIcon::Globe, 11.0, c.text, c.field));
             }
             col_inner = col_inner
                 .child(spacer())
-                .child(mini_pill("AI", c.accent, c.field))
+                .child(icon_pill(LucideIcon::Sparkles, 11.0, c.on_accent, c.accent))
+                .child(icon_pill(LucideIcon::Wifi, 11.0, c.text, c.field))
                 .child(label("16:42").text_size(8.5).text_color(c.text));
             stage = stage.child(
                 div()
@@ -1164,15 +1177,21 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             let mut start = row()
                 .align_center()
                 .gap(4.0)
-                .child(mini_pill("Tess", c.on_accent, c.accent))
+                .child(icon_pill(
+                    LucideIcon::LayoutGrid,
+                    11.0,
+                    c.on_accent,
+                    c.accent,
+                ))
                 .child(mini_pill("1", c.on_accent, c.accent))
                 .child(mini_pill("2", c.text, c.field))
                 .child(mini_pill("3", c.muted, c.field));
             if panels.windows_in_bar {
                 start = start
                     .child(div().size(1.0, 12.0).background(c.line))
-                    .child(mini_pill("Terminal", c.on_accent, c.accent))
-                    .child(mini_pill("Browser", c.text, c.field));
+                    .child(icon_pill(LucideIcon::Terminal, 12.0, c.on_accent, c.accent))
+                    .child(icon_pill(LucideIcon::Globe, 12.0, c.text, c.field))
+                    .child(icon_pill(LucideIcon::Folder, 12.0, c.muted, c.field));
             }
             let center = if panels.windows_in_bar {
                 row()
@@ -1182,10 +1201,11 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             let mut end = row()
                 .align_center()
                 .gap(4.0)
-                .child(mini_pill("Float", c.text, c.field))
-                .child(mini_pill("AI", c.on_accent, c.accent))
-                .child(mini_pill("68%", c.text, c.field))
-                .child(mini_pill("Wi-Fi", c.text, c.field));
+                .child(icon_pill(LucideIcon::AppWindow, 11.0, c.text, c.field))
+                .child(icon_pill(LucideIcon::Sparkles, 11.0, c.on_accent, c.accent))
+                .child(icon_pill(LucideIcon::Volume2, 11.0, c.text, c.field))
+                .child(icon_pill(LucideIcon::Wifi, 11.0, c.text, c.field))
+                .child(icon_pill(LucideIcon::BatteryFull, 11.0, c.text, c.field));
             if panels.windows_in_bar {
                 end = end.child(label("16:42").text_size(9.5).text_color(c.text));
             }
@@ -1215,7 +1235,7 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
         let rad = if panels.taskbar_dock { 14.0 } else { 0.0 };
         let gap_edge = if panels.taskbar_dock { 6.0 } else { 0.0 };
         if panels.taskbar_edge.is_vertical() {
-            let th = if panels.taskbar_dock { 126.0 } else { h };
+            let th = if panels.taskbar_dock { 112.0 } else { h };
             let y = if panels.taskbar_dock {
                 (h - th) * 0.5
             } else {
@@ -1238,14 +1258,14 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
                             .full_size()
                             .align(Align::Center)
                             .justify(Justify::Center)
-                            .gap(5.0)
-                            .child(mini_pill("Tm", c.on_accent, c.accent))
-                            .child(mini_pill("Br", c.text, c.field))
-                            .child(mini_pill("Fl", c.muted, c.field)),
+                            .gap(6.0)
+                            .child(icon_pill(LucideIcon::Terminal, 13.0, c.on_accent, c.accent))
+                            .child(icon_pill(LucideIcon::Globe, 13.0, c.text, c.field))
+                            .child(icon_pill(LucideIcon::Folder, 13.0, c.muted, c.field)),
                     ),
             );
         } else {
-            let tw = if panels.taskbar_dock { 236.0 } else { w };
+            let tw = if panels.taskbar_dock { 150.0 } else { w };
             let x = if panels.taskbar_dock {
                 (w - tw) * 0.5
             } else {
@@ -1268,10 +1288,11 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
                             .full_size()
                             .align_center()
                             .justify(Justify::Center)
-                            .gap(6.0)
-                            .child(mini_pill("Terminal", c.on_accent, c.accent))
-                            .child(mini_pill("Browser", c.text, c.field))
-                            .child(mini_pill("Files", c.muted, c.field)),
+                            .gap(8.0)
+                            .child(icon_pill(LucideIcon::Terminal, 14.0, c.on_accent, c.accent))
+                            .child(icon_pill(LucideIcon::Globe, 14.0, c.text, c.field))
+                            .child(icon_pill(LucideIcon::Folder, 14.0, c.muted, c.field))
+                            .child(icon_pill(LucideIcon::Code, 14.0, c.muted, c.field)),
                     ),
             );
         }

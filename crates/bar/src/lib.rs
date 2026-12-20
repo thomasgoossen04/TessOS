@@ -146,11 +146,40 @@ impl Exclusive {
     }
 }
 
+/// Whether a bar or module shows icons only, both icons and text, or text only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayMode {
+    #[default]
+    Icon,
+    Both,
+    Text,
+}
+
+impl DisplayMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            DisplayMode::Icon => "icon",
+            DisplayMode::Both => "both",
+            DisplayMode::Text => "text",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<DisplayMode> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "icon" | "icons" => Some(DisplayMode::Icon),
+            "both" | "icon-text" => Some(DisplayMode::Both),
+            "text" | "label" => Some(DisplayMode::Text),
+            _ => None,
+        }
+    }
+}
+
 /// Settings for one bar or taskbar section (for example `[bar]` or `[taskbar]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarConfig {
     pub edge: Edge,
     pub mode: BarMode,
+    pub display: DisplayMode,
     /// Height for a horizontal bar, or width for a vertical bar, in logical pixels.
     pub thickness: u32,
     /// Optional fixed length along the edge; `0` spans the edge in bar mode or uses a default dock
@@ -175,6 +204,7 @@ impl Default for BarConfig {
         BarConfig {
             edge: Edge::Top,
             mode: BarMode::Bar,
+            display: DisplayMode::Icon,
             thickness: 34,
             length: 0,
             exclusive: Exclusive::Auto,
@@ -204,6 +234,7 @@ impl Default for BarConfig {
 /// Settings for a built-in module or a user-defined external script module (`[module.<name>]`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ModuleConfig {
+    pub display: Option<DisplayMode>,
     pub label: Option<String>,
     pub icon: Option<String>,
     pub format: Option<String>,
@@ -368,6 +399,7 @@ impl SetupPanels {
                 } else {
                     BarMode::Bar
                 },
+                display: DisplayMode::Icon,
                 thickness: 46,
                 length: 0,
                 exclusive: Exclusive::Auto,
@@ -499,6 +531,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                         Some(mode) => bar.mode = mode,
                         None => wrong(format!("`{value}` is no mode")),
                     },
+                    "display" => match DisplayMode::parse(value) {
+                        Some(display) => bar.display = display,
+                        None => wrong(format!("`{value}` is no display mode (icon, both, text)")),
+                    },
                     "thickness" => match value.parse::<u32>() {
                         Ok(px) if (16..=200).contains(&px) => bar.thickness = px,
                         _ => wrong(format!("`{value}` is no thickness (16..200)")),
@@ -544,6 +580,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             Section::Module(name) => {
                 let module = config.modules.entry(name.clone()).or_default();
                 match key {
+                    "display" => match DisplayMode::parse(value) {
+                        Some(display) => module.display = Some(display),
+                        None => wrong(format!("`{value}` is no display mode (icon, both, text)")),
+                    },
                     "label" => module.label = Some(value.into()),
                     "icon" => module.icon = Some(value.into()),
                     "format" => module.format = Some(value.into()),
@@ -605,6 +645,7 @@ pub fn format_config(config: &Config) -> String {
         out.push_str(&format!("[{name}]\n"));
         out.push_str(&format!("edge = {}\n", bar.edge.name()));
         out.push_str(&format!("mode = {}\n", bar.mode.name()));
+        out.push_str(&format!("display = {}\n", bar.display.name()));
         out.push_str(&format!("thickness = {}\n", bar.thickness));
         if bar.length > 0 {
             out.push_str(&format!("length = {}\n", bar.length));
@@ -624,6 +665,9 @@ pub fn format_config(config: &Config) -> String {
     for (name, module) in &config.modules {
         out.push('\n');
         out.push_str(&format!("[module.{name}]\n"));
+        if let Some(v) = module.display {
+            out.push_str(&format!("display = {}\n", v.name()));
+        }
         if let Some(v) = &module.label {
             out.push_str(&format!("label = {v}\n"));
         }
