@@ -754,13 +754,18 @@ impl Wizard {
     }
 
     fn done(&mut self) -> Element {
-        let mut body = page().child(
-            label(
-                "The computer asks for your disk passphrase, then for your user name and \
-                 password, and starts your desktop.",
-            )
-            .line_height(1.5),
-        );
+        let unlock = match self.encryption {
+            Encryption::Full => "Enter your disk passphrase twice using the US layout.",
+            Encryption::Partial => "Enter your disk passphrase using your chosen keyboard layout.",
+            Encryption::None => "",
+        };
+        let login = if self.one_password {
+            "TessOS will sign you in automatically."
+        } else {
+            "Sign in with your account password."
+        };
+        let message = format!("{unlock} {login}");
+        let mut body = page().child(label(message.trim()).line_height(1.5));
         if !self.install.error.is_empty() {
             body = body.child(callout("Restart", &self.install.error, Tone::Danger));
         }
