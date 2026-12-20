@@ -1,7 +1,6 @@
 //! Centered, themed power menu overlay with 1-5 keyboard shortcuts (Lock, Log out, Suspend,
 //! Restart, Shut down).
 
-use crate::system;
 use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{
     Align, AppOptions, Cx, Edges, Element, ElementId, Justify, Key, Shadows, View, Visual, column,
@@ -11,6 +10,8 @@ use g1::uic::{
     LucideIcon, Tone, apply_theme, card, current_theme, icon_styled, kbd, ornate, tone_border,
     tone_surface, tone_text,
 };
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use tess_ui::Appearance;
 
 const SIZE: (u32, u32) = (600, 176);
@@ -72,6 +73,31 @@ struct PowerMenuView {
     selected: usize,
     simulate: bool,
     status: Option<String>,
+    /// The outcome of the action that is running.
+    running: Option<Receiver<Result<(), String>>>,
+}
+
+/// Runs a power action and says why it failed, so the menu can show it instead of closing.
+fn run_action(command: &str) -> Result<(), String> {
+    let out = Command::new("sh")
+        .args(["-c", command])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let err = err
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
+    Err(if err.is_empty() {
+        format!("`{command}` failed ({})", out.status)
+    } else {
+        err.to_owned()
+    })
 }
 
 impl PowerMenuView {
@@ -81,6 +107,7 @@ impl PowerMenuView {
             selected: 4,
             simulate,
             status: None,
+            running: None,
         }
     }
 
@@ -92,13 +119,36 @@ impl PowerMenuView {
             self.status = Some(format!("Simulated: {} ({})", action.label, action.command));
             return;
         }
-        system::spawn_shell(action.command);
-        cx.close();
+        if self.running.is_some() {
+            return;
+        }
+        self.status = Some(format!("{}…", action.label));
+        let (tx, rx) = mpsc::channel();
+        let waker = cx.waker();
+        let command = action.command;
+        std::thread::spawn(move || {
+            let _ = tx.send(run_action(command));
+            waker.wake();
+        });
+        self.running = Some(rx);
+    }
+
+    /// Closes the menu once its action went through, or shows why it didn't.
+    fn poll(&mut self, cx: &mut Cx) {
+        let Some(result) = self.running.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.running = None;
+        match result {
+            Ok(()) => cx.close(),
+            Err(e) => self.status = Some(e),
+        }
     }
 }
 
 impl View for PowerMenuView {
     fn render(&mut self, cx: &mut Cx) -> Element {
+        self.poll(cx);
         let theme = self.look.theme();
         if cx.theme() != theme.to_ui_theme() {
             apply_theme(cx, theme);
@@ -293,6 +343,12 @@ mod tests {
         assert_eq!(
             view.status.as_deref(),
             Some("Simulated: Suspend (systemctl suspend)")
+        );
+
+        assert_eq!(run_action("true"), Ok(()));
+        assert_eq!(
+            run_action("echo 'Access denied' >&2; exit 1"),
+            Err("Access denied".into())
         );
 
         ui.push_event(key_down(Key::Escape));

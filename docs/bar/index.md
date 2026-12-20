@@ -104,7 +104,9 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   shows its percentage unless `display = icon`.
 - `power`: power button that opens the centered, themed power menu popup (`tess-bar power-menu`)
   with `1`–`5` shortcuts for Lock, Log out, Suspend, Restart and Shut down (or runs a custom
-  `on_click` command).
+  `on_click` command). Suspend, Restart and Shut down ask logind, which lets the active session
+  do them through polkit (a dependency of the package). The menu closes once an action went
+  through and otherwise shows why it failed.
 - `separator`, `spacer`: visual divider and flexible spacing.
 
 ## Start menu
