@@ -1,0 +1,19 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-search
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/search/Cargo.toml")
+pkgrel=1
+pkgdesc="Spotlight search widget with pluggable providers for TessOS"
+arch=('x86_64')
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'tess-shell' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-search \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-search" -t "$pkgdir/usr/bin"
+}

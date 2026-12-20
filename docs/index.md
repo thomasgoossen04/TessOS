@@ -17,6 +17,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [cli/](cli/index.md): `tess`, which forks the apps and keeps the forks updated.
 - [shell/](shell/index.md): `tess-shell`, the widget host.
 - [bar/](bar/index.md): `tess-bar`, the modular bar and taskbar widget.
+- [search/](search/index.md): `tess-search`, the Spotlight search widget (`Alt+Space`).
 - [clock/](clock/index.md): `tess-clock`, the clock widget.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.

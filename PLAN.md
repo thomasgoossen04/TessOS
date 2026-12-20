@@ -6,12 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Spotlight search (Alt+Space)
-Searches through providers that can be added and removed: apps, files, calculator, commands, open
-windows, settings pages, and a project picker that opens an AI coding CLI in the chosen folder.
-The model is the launcher in the owner's `~/Dev/dotfiles`.
-- **Done when:** the providers work by keyboard and a new one is added without changing the others.
-
 ### Tess widget (Super+T)
 The way to talk to Tess. It opens as a spotlight-like input, and the first prompt turns it into a
 chat window with streamed answers, past conversations and action approvals.

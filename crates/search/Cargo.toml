@@ -1,0 +1,16 @@
+[package]
+name = "tess-search"
+description = "Spotlight search widget with pluggable built-in and script providers."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["fs", "gpu", "llm", "ui", "uic"] }
+tess-shell = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

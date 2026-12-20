@@ -1,0 +1,45 @@
+---
+name: tess-search
+description: Spotlight search widget (Alt+Space) with pluggable built-in and custom script providers. Use when using or changing anything in crates/search.
+---
+
+# tess-search
+
+The config format, built-in providers, custom script providers and keyboard shortcuts:
+[the docs](../../../docs/search/index.md).
+
+## Modules
+
+- `src/lib.rs`: public module exports and `ensure_shell_conf_section`, used by `tess-setup` to keep
+  `[search]` in `~/.config/tessos/shell.conf`.
+- `src/config.rs`: `~/.config/tessos/search.conf` INI parser, default template, provider ordering,
+  enable/disable flags and custom script provider definitions.
+- `src/match_score.rs`: case-insensitive exact, prefix, word-boundary, substring and fuzzy scorer.
+- `src/provider.rs`: `Provider` trait, `ResultItem`, `Outcome`, `ParsedQuery` (`/prefix`, `=`, `>`),
+  and `Registry`.
+- `src/providers/`: built-in providers (`apps.rs`, `windows.rs`, `calc.rs`, `commands.rs`,
+  `files.rs`, `settings.rs`, `projects.rs`), custom script provider (`script.rs`) and
+  `build_registry` (`mod.rs`).
+- `src/view.rs`: `g1::ui::View` rendering the Spotlight overlay with `g1::uic::ornate`, background
+  search worker woken via `Cx::waker()`, full keyboard navigation and headless `Ui` tests.
+- `src/main.rs`: `tess-shell` widget entry point (`tess_shell::run_with`, overlay layer with
+  exclusive keyboard focus), `--prefix <prefix>` and `--simulate [query]`.
+
+## Invariants
+
+- Every search source implements `Provider` and registers in `Registry` without modifying any other
+  provider.
+- Never block the UI thread on filesystem walks or external scripts; queries run on the background
+  worker thread and wake the view with `Cx::waker()`.
+- Spawned apps, files, commands and terminals are detached (`Stdio::null()`) so closing Spotlight
+  never kills what it launched.
+- The search input stays focused while navigating results with `Up`/`Down`, `Ctrl+N`/`Ctrl+P`,
+  `Tab`, `Enter`, `Shift+Enter` and `Escape`.
+
+## Changing it
+
+`cargo test -p tess-search` runs provider unit tests and headless `g1::ui::Ui` keyboard tests.
+Preview the interface on any desktop with `cargo run -p tess-search -- --simulate` (optionally with
+an initial query such as `--simulate "/claude "` or `--simulate "6 * 7"`). Test `Alt+Space`,
+Hyprland window switching and `tess-shell toggle search` inside the VM. On an installed system,
+`tess fork search` builds a changed one.

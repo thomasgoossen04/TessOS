@@ -37,6 +37,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "tess-greeter",
     "tess-hello",
     "tess-models",
+    "tess-search",
     "tess-setup",
     "tess-shell",
     "tess-strata",

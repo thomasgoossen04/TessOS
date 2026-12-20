@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 g1 = { workspace = true, features = ["boot", "fs", "llm", "ui", "uic"] }
 tess-bar = { workspace = true }
+tess-search = { workspace = true }
 tess-ui = { workspace = true }
 
 [lints]

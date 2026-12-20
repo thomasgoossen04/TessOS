@@ -51,7 +51,7 @@ crashes alone. The shell passes it its place and settings in the environment, an
 standard input open: end of input means the shell is gone. A widget in Rust calls
 `tess_shell::run`, which does both, and reads its settings with `tess_shell::option`.
 
-The [bar and taskbar](../bar/index.md) and [clock](../clock/index.md) are widgets.
+The [bar and taskbar](../bar/index.md), [Spotlight search](../search/index.md) and [clock](../clock/index.md) are widgets.
 
 ## Testing in the VM
 

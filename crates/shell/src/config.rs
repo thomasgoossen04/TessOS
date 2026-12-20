@@ -21,6 +21,13 @@ pub(crate) const TEMPLATE: &str = "\
 # hidden:  true keeps it closed until `tess-shell toggle <section>`
 # widget:  the widget to show, if the section is named otherwise
 # Other keys are the widget's own settings.
+
+[search]
+monitor = any
+anchor = top
+margin = 0 120
+layer = overlay
+hidden = true
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +127,10 @@ mod tests {
 
     #[test]
     fn the_template_shows_nothing_until_uncommented() {
-        assert_eq!(parse(TEMPLATE), (Vec::new(), Vec::new()));
+        let (widgets, problems) = parse(TEMPLATE);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(widgets.iter().all(|w| w.hidden));
+        assert!(widgets.iter().any(|w| w.name == "search"));
         let example: String = TEMPLATE
             .lines()
             .skip(3)

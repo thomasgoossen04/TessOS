@@ -1,0 +1,76 @@
+# Spotlight search
+
+`tess-search` is the desktop Spotlight search widget (`Alt+Space`). `tess-shell` toggles it as a
+layer-shell overlay with exclusive keyboard focus (`tess-shell toggle search`).
+
+## Keyboard shortcuts
+
+| Key | Action |
+|-----|--------|
+| `Up` / `Down` or `Ctrl+P` / `Ctrl+N` or `Ctrl+K` / `Ctrl+J` | Move selection |
+| `Enter` | Run the selected item (or copy calculator results) |
+| `Shift+Enter` | Secondary action (run command in terminal, copy file path, open project folder shell) |
+| `Tab` | Complete a `/prefix`, cycle AI CLI in the project picker, or move selection down |
+| `Escape` | Close Spotlight |
+
+## Query routing
+
+- Typing text searches all enabled global providers and ranks matches across them.
+- Typing `/` lists all active provider prefixes.
+- Typing `/<prefix> <query>` narrows search to that provider.
+- `=<expr>` targets the calculator; `><command>` targets shell commands.
+
+## Built-in providers
+
+| Id | Prefix / aliases | Global | What it does |
+|----|------------------|--------|--------------|
+| `apps` | `/apps` | Yes | Scans XDG `.desktop` applications and launches them |
+| `windows` | `/win`, `/windows` | Yes | Lists open Hyprland windows and focuses the selected window |
+| `calc` | `/calc`, `=` | Yes (expressions) | Evaluates arithmetic, powers, percentages, hex/bin and math functions; copies result |
+| `settings` | `/settings`, `/set`, `/config` | Yes | Opens TessOS setup or edits TessOS config files in a terminal editor |
+| `files` | `/files`, `/f` | Yes (2+ chars or path) | Walks configured user directories or browses paths starting with `/` or `~/` |
+| `commands` | `/cmd`, `/run`, `>` | No | Completes `$PATH` executables and runs arbitrary shell commands |
+| `projects` | `/projects`, `/p`, `/claude`, `/agy`, `/codex`, `/qwen` | No | Picks a project folder or preset and opens the chosen AI coding CLI in a terminal |
+
+## Configuration (`~/.config/tessos/search.conf`)
+
+`tess-search` writes a template `~/.config/tessos/search.conf` on first run. Providers can be
+reordered, disabled, configured or added without recompiling:
+
+```ini
+[search]
+providers = apps, windows, calc, settings, files, commands, projects
+disabled =
+max_results = 10
+terminal = ghostty
+
+[provider.projects]
+roots = ~/Dev
+presets = ~/Dev/dotfiles/claude/presets
+clis = claude, agy, codex, qwen
+
+[provider.notes]
+label = Notes
+prefix = notes
+icon = file-text
+global = false
+freeform = true
+command = ~/.config/tessos/search-notes.sh
+exec = ghostty -e nvim {selection}
+```
+
+Custom script providers read `title<TAB>value` (or plain `title`) lines from `command` and run
+`exec` with `{selection}`, `{value}` and `{query}` safely shell-quoted. Setting `freeform = true`
+allows running `exec` on raw input when no candidate matches.
+
+## Adding a Rust provider
+
+Implement `tess_search::provider::Provider` in a new module under `crates/search/src/providers/`
+and register it in `build_registry` (`crates/search/src/providers/mod.rs`). Existing providers do
+not need to change.
+
+## Previewing
+
+Run `cargo run -p tess-search -- --simulate` (or pass an initial query such as
+`cargo run -p tess-search -- --simulate "6 * 7"` or `--simulate "/claude "`) to open Spotlight in a
+normal window without `tess-shell` or Hyprland.

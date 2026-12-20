@@ -1,0 +1,587 @@
+//! Spotlight search UI built with `g1::ui` and `g1::uic`.
+//!
+//! Keeps the search input focused at all times, supports full keyboard navigation (`Up`/`Down`,
+//! `Ctrl+N`/`Ctrl+P`, `Tab` for prefix completion or AI CLI cycling, `Enter`, `Shift+Enter`,
+//! `Escape`) and runs searches across the active [`Registry`].
+
+use g1::ui::{
+    Align, Color, Cx, Edges, Element, ElementId, Justify, Key, TextField, View, Visual, column,
+    div, label, row, scroll_y, spacer,
+};
+use g1::uic::{
+    LucideIcon, Tone, apply_theme, badge, card, current_theme, icon_styled, kbd, ornate,
+    search_input, separator, tone_text,
+};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use tess_search::config::{DEFAULT_CLIS, SearchConfig};
+use tess_search::provider::{Outcome, ParsedQuery, Registry, ResultItem};
+use tess_ui::Appearance;
+
+const LIST_ID: ElementId = ElementId::new("tess-search-list");
+
+struct SearchReply {
+    generation: u64,
+    items: Vec<ResultItem>,
+}
+
+pub(crate) struct SpotlightView {
+    look: Appearance,
+    config: SearchConfig,
+    registry: Arc<Registry>,
+    query: TextField,
+    last_query: String,
+    results: Vec<ResultItem>,
+    selected: usize,
+    status: Option<String>,
+    clis: Vec<String>,
+    generation: u64,
+    pending: bool,
+    worker_tx: Option<Sender<(u64, String)>>,
+    worker_rx: Option<Receiver<SearchReply>>,
+    simulate: bool,
+}
+
+impl SpotlightView {
+    pub(crate) fn new(
+        config: SearchConfig,
+        registry: Registry,
+        initial_query: &str,
+        simulate: bool,
+    ) -> SpotlightView {
+        let clis = config.list_option("projects", "clis", DEFAULT_CLIS);
+        let registry = Arc::new(registry);
+        let initial_results = registry.search(initial_query, config.max_results);
+        let mut field =
+            TextField::new(initial_query).with_placeholder("Search apps, files, math, or /…");
+        field.set_text(initial_query);
+        SpotlightView {
+            look: Appearance::load(),
+            config,
+            registry,
+            query: field,
+            last_query: initial_query.into(),
+            results: initial_results,
+            selected: 0,
+            status: None,
+            clis,
+            generation: 0,
+            pending: false,
+            worker_tx: None,
+            worker_rx: None,
+            simulate,
+        }
+    }
+
+    /// Creates a synchronous view (no background thread) for deterministic headless tests.
+    #[cfg(test)]
+    fn new_sync(config: SearchConfig, registry: Registry, initial_query: &str) -> SpotlightView {
+        SpotlightView::new(config, registry, initial_query, true)
+    }
+
+    fn ensure_worker(&mut self, cx: &Cx) {
+        if self.worker_tx.is_some() || cfg!(test) {
+            return;
+        }
+        let waker = cx.waker();
+        let (q_tx, q_rx) = mpsc::channel::<(u64, String)>();
+        let (r_tx, r_rx) = mpsc::channel::<SearchReply>();
+        let registry = Arc::clone(&self.registry);
+        let max_results = self.config.max_results;
+        std::thread::spawn(move || {
+            while let Ok((mut seq, mut raw)) = q_rx.recv() {
+                // Drain queued keystrokes so we only evaluate the latest query.
+                while let Ok((newer_seq, newer_raw)) = q_rx.try_recv() {
+                    seq = newer_seq;
+                    raw = newer_raw;
+                }
+                let items = registry.search(&raw, max_results);
+                if r_tx
+                    .send(SearchReply {
+                        generation: seq,
+                        items,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                waker.wake();
+            }
+        });
+        self.worker_tx = Some(q_tx);
+        self.worker_rx = Some(r_rx);
+    }
+
+    fn poll_worker(&mut self) {
+        let Some(rx) = &self.worker_rx else {
+            return;
+        };
+        while let Ok(reply) = rx.try_recv() {
+            if reply.generation == self.generation {
+                self.results = reply.items;
+                self.selected = self.selected.min(self.results.len().saturating_sub(1));
+                self.pending = false;
+            }
+        }
+    }
+
+    fn dispatch_search(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.selected = 0;
+        self.status = None;
+        if let Some(tx) = &self.worker_tx {
+            self.pending = true;
+            let _ = tx.send((self.generation, self.query.text.clone()));
+        } else {
+            self.results = self
+                .registry
+                .search(&self.query.text, self.config.max_results);
+            self.pending = false;
+        }
+    }
+
+    fn handle_tab(&mut self) {
+        let parsed = ParsedQuery::parse(&self.query.text);
+        if parsed.listing_prefixes {
+            if let Some(item) = self.results.get(self.selected) {
+                self.query.set_text(&item.payload);
+                self.last_query = self.query.text.clone();
+                self.dispatch_search();
+            }
+            return;
+        }
+        // In the project picker, Tab cycles the active AI coding CLI (claude -> agy -> codex -> qwen).
+        if let Some(prefix) = &parsed.prefix
+            && let Some(provider) = self.registry.provider_for_prefix(prefix)
+            && provider.id() == "projects"
+            && !self.clis.is_empty()
+        {
+            let cur_idx = self
+                .clis
+                .iter()
+                .position(|c| c.eq_ignore_ascii_case(prefix))
+                .unwrap_or(0);
+            let next_cli = &self.clis[(cur_idx + 1) % self.clis.len()];
+            let updated = if parsed.text.is_empty() {
+                format!("/{next_cli} ")
+            } else {
+                format!("/{next_cli} {}", parsed.text)
+            };
+            self.query.set_text(&updated);
+            self.last_query = self.query.text.clone();
+            self.dispatch_search();
+            return;
+        }
+        if !self.results.is_empty() {
+            self.selected = (self.selected + 1) % self.results.len();
+        }
+    }
+
+    fn activate(&mut self, index: usize, secondary: bool, cx: &mut Cx) {
+        let Some(item) = self.results.get(index).cloned() else {
+            return;
+        };
+        match self.registry.execute(&item, secondary) {
+            Ok(Outcome::Close) => {
+                if self.simulate {
+                    self.status = Some(format!("Launched: {}", item.title));
+                } else {
+                    cx.close();
+                }
+            }
+            Ok(Outcome::CopyAndClose(text)) => {
+                cx.set_clipboard(text.clone());
+                copy_to_wl_clipboard(&text);
+                if self.simulate {
+                    self.status = Some(format!("Copied: {text}"));
+                } else {
+                    cx.close();
+                }
+            }
+            Ok(Outcome::SetQuery(next)) => {
+                self.query.set_text(&next);
+                self.last_query = self.query.text.clone();
+                self.dispatch_search();
+            }
+            Ok(Outcome::Message(msg)) => {
+                self.status = Some(msg);
+            }
+            Err(err) => {
+                self.status = Some(err);
+            }
+        }
+    }
+}
+
+fn copy_to_wl_clipboard(text: &str) {
+    if let Ok(mut child) = Command::new("wl-copy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let _ = child.wait();
+    }
+}
+
+impl View for SpotlightView {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        let theme = self.look.theme();
+        if cx.theme() != theme.to_ui_theme() {
+            apply_theme(cx, theme);
+        }
+
+        self.ensure_worker(cx);
+        self.poll_worker();
+
+        if cx.focused() != self.query.id() {
+            cx.focus(self.query.id());
+        }
+
+        let keys = cx.key_presses();
+        let mut activate_request: Option<bool> = None;
+        for press in keys {
+            match press.key {
+                Key::Escape => {
+                    cx.close();
+                    break;
+                }
+                Key::Down => {
+                    if !self.results.is_empty() {
+                        self.selected = (self.selected + 1) % self.results.len();
+                    }
+                }
+                Key::Up => {
+                    if !self.results.is_empty() {
+                        self.selected = self
+                            .selected
+                            .checked_sub(1)
+                            .unwrap_or(self.results.len() - 1);
+                    }
+                }
+                Key::N | Key::J if press.modifiers.ctrl => {
+                    if !self.results.is_empty() {
+                        self.selected = (self.selected + 1) % self.results.len();
+                    }
+                }
+                Key::P | Key::K if press.modifiers.ctrl => {
+                    if !self.results.is_empty() {
+                        self.selected = self
+                            .selected
+                            .checked_sub(1)
+                            .unwrap_or(self.results.len() - 1);
+                    }
+                }
+                Key::Tab => self.handle_tab(),
+                Key::Enter => activate_request = Some(press.modifiers.shift),
+                _ => {}
+            }
+        }
+
+        let input = ornate(|| search_input("tess-search-input", &mut self.query, "Esc"));
+        if self.query.text != self.last_query {
+            self.last_query = self.query.text.clone();
+            self.dispatch_search();
+        }
+        if let Some(secondary) = activate_request {
+            self.activate(self.selected, secondary, cx);
+        }
+
+        let parsed = ParsedQuery::parse(&self.query.text);
+        let active_provider = parsed
+            .prefix
+            .as_deref()
+            .and_then(|p| self.registry.provider_for_prefix(p))
+            .map(|p| (p.id().to_owned(), p.label().to_owned()));
+
+        let mut clicked_index: Option<usize> = None;
+        let mut clicked_cli: Option<String> = None;
+
+        let ui = ornate(|| {
+            let t = current_theme();
+            let p = &t.palette;
+            let row_radius = t.button_radius();
+
+            let mut header = column().gap(6.0).shrink(0.0).child(input);
+
+            if let Some((ref pid, ref plabel)) = active_provider {
+                let mut bar = row()
+                    .align(Align::Center)
+                    .gap(6.0)
+                    .shrink(0.0)
+                    .child(badge(plabel, Tone::Accent));
+                if pid == "projects" {
+                    let active_cli = parsed.prefix.as_deref().unwrap_or("");
+                    for cli in &self.clis {
+                        let is_active = cli.eq_ignore_ascii_case(active_cli)
+                            || (active_cli == "projects" || active_cli == "p")
+                                && self.clis.first().is_some_and(|first| first == cli);
+                        let pill_id = ElementId::new(cli).child(1);
+                        let pill = row()
+                            .id(pill_id)
+                            .padding_edges(Edges::xy(8.0, 2.0))
+                            .rounded(row_radius)
+                            .background(if is_active {
+                                p.accent
+                            } else {
+                                t.control_fill()
+                            })
+                            .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
+                            .child(
+                                label(cli.clone())
+                                    .text_size(11.0)
+                                    .medium()
+                                    .text_color(if is_active { p.on_accent } else { p.text })
+                                    .nowrap(),
+                            );
+                        if pill.clicked() {
+                            clicked_cli = Some(cli.clone());
+                        }
+                        bar = bar.child(pill);
+                    }
+                }
+                header = header.child(bar);
+            }
+
+            let mut list = scroll_y(LIST_ID)
+                .grow(1.0)
+                .gap(3.0)
+                .padding_edges(Edges::xy(2.0, 2.0));
+
+            if self.results.is_empty() {
+                let empty_msg = if self.pending {
+                    "Searching…"
+                } else if self.query.text.trim().is_empty() {
+                    "Type to search, or enter / to pick a provider"
+                } else {
+                    "No matching results"
+                };
+                list = list.child(
+                    row()
+                        .height(56.0)
+                        .shrink(0.0)
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .child(label(empty_msg).text_size(13.0).text_color(p.muted)),
+                );
+            } else {
+                for (idx, item) in self.results.iter().enumerate() {
+                    let selected = idx == self.selected;
+                    let bg = if selected {
+                        p.accent
+                    } else {
+                        Color::TRANSPARENT
+                    };
+                    let fg = if selected { p.on_accent } else { p.text };
+                    let sub_fg = if selected {
+                        p.on_accent.with_alpha(0.82)
+                    } else {
+                        p.muted
+                    };
+                    let icon_col = if selected {
+                        p.on_accent
+                    } else {
+                        tone_text(&t, Tone::Accent)
+                    };
+
+                    let mut text_col = column().grow(1.0).gap(1.0).child(
+                        label(item.title.clone())
+                            .text_size(13.5)
+                            .medium()
+                            .text_color(fg)
+                            .nowrap(),
+                    );
+                    if !item.subtitle.is_empty() {
+                        text_col = text_col.child(
+                            label(item.subtitle.clone())
+                                .text_size(11.5)
+                                .text_color(sub_fg)
+                                .nowrap(),
+                        );
+                    }
+
+                    let badge_el = div()
+                        .shrink(0.0)
+                        .padding_edges(Edges::xy(7.0, 2.0))
+                        .rounded(row_radius)
+                        .background(if selected {
+                            p.on_accent.with_alpha(0.18)
+                        } else {
+                            t.control_fill()
+                        })
+                        .child(
+                            label(item.badge.clone())
+                                .text_size(10.5)
+                                .medium()
+                                .text_color(if selected { p.on_accent } else { p.muted })
+                                .nowrap(),
+                        );
+
+                    let row_el = row()
+                        .id(LIST_ID.child(idx as u64 + 100))
+                        .shrink(0.0)
+                        .align(Align::Center)
+                        .gap(10.0)
+                        .padding_edges(Edges::xy(10.0, 7.0))
+                        .rounded(row_radius)
+                        .background(bg)
+                        .hover(Visual::background(if selected {
+                            p.accent
+                        } else {
+                            t.control_fill()
+                        }))
+                        .child(icon_styled(item.icon, 16.0, icon_col, 2.0).shrink(0.0))
+                        .child(text_col)
+                        .child(badge_el);
+
+                    if row_el.clicked() {
+                        clicked_index = Some(idx);
+                    }
+                    list = list.child(row_el);
+                }
+            }
+
+            let mut footer = row()
+                .shrink(0.0)
+                .align(Align::Center)
+                .gap(8.0)
+                .child(kbd("↑↓"))
+                .child(
+                    label("Navigate")
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
+                .child(kbd("↵"))
+                .child(label("Open").text_size(11.0).text_color(p.muted).nowrap())
+                .child(kbd("Tab"))
+                .child(
+                    label("Complete")
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
+                .child(kbd("/"))
+                .child(
+                    label("Providers")
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
+                .child(spacer());
+
+            if let Some(status) = &self.status {
+                footer = footer.child(
+                    label(status.clone())
+                        .text_size(11.0)
+                        .text_color(tone_text(&t, Tone::Accent))
+                        .nowrap(),
+                );
+            } else {
+                footer = footer.child(
+                    row()
+                        .align(Align::Center)
+                        .gap(4.0)
+                        .child(icon_styled(LucideIcon::Search, 12.0, p.muted, 2.0))
+                        .child(
+                            label(format!("{} results", self.results.len()))
+                                .text_size(11.0)
+                                .text_color(p.muted)
+                                .nowrap(),
+                        ),
+                );
+            }
+
+            card()
+                .full_size()
+                .gap(8.0)
+                .child(header)
+                .child(separator())
+                .child(list)
+                .child(separator())
+                .child(footer)
+        });
+
+        if let Some(idx) = clicked_index {
+            self.selected = idx;
+            self.activate(idx, false, cx);
+        }
+        if let Some(cli) = clicked_cli {
+            let next = if parsed.text.is_empty() {
+                format!("/{cli} ")
+            } else {
+                format!("/{cli} {}", parsed.text)
+            };
+            self.query.set_text(&next);
+            self.last_query = self.query.text.clone();
+            self.dispatch_search();
+        }
+
+        ui
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use g1::ui::{InputEvent, Size, Theme, Ui};
+    use tess_search::providers;
+
+    fn key_down(key: Key) -> InputEvent {
+        InputEvent::KeyDown { key, repeat: false }
+    }
+
+    #[test]
+    fn keyboard_navigation_and_calc_copy_work_headlessly() {
+        let cfg = SearchConfig::default();
+        let reg = providers::build_registry(&cfg, true);
+        let mut view = SpotlightView::new_sync(cfg, reg, "6 * 7");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(680.0, 480.0);
+
+        ui.frame(&mut view, size, 1.0, 0.0);
+        assert!(!view.results.is_empty());
+        assert_eq!(view.results[0].title, "42");
+
+        ui.push_event(key_down(Key::Enter));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.status.as_deref(), Some("Copied: 42"));
+    }
+
+    #[test]
+    fn tab_cycles_ai_cli_in_project_picker() {
+        let cfg = SearchConfig::default();
+        let reg = providers::build_registry(&cfg, true);
+        let mut view = SpotlightView::new_sync(cfg, reg, "/claude ");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(680.0, 480.0);
+
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.push_event(key_down(Key::Tab));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.query.text, "/agy ");
+
+        ui.push_event(key_down(Key::Tab));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.query.text, "/codex ");
+    }
+
+    #[test]
+    fn escape_requests_close() {
+        let cfg = SearchConfig::default();
+        let reg = providers::build_registry(&cfg, true);
+        let mut view = SpotlightView::new_sync(cfg, reg, "");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(680.0, 480.0);
+
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.push_event(key_down(Key::Escape));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert!(ui.close_requested());
+    }
+}
