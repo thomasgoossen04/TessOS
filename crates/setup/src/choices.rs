@@ -2,12 +2,14 @@
 
 use g1::llm::{DeJson, SerJson};
 use g1::uic::ThemePreset;
+use tess_bar::{Edge, SetupPanels};
 use tess_ui::{Appearance, Titlebar};
 
-pub(crate) const PAGES: [&str; 7] = [
+pub(crate) const PAGES: [&str; 8] = [
     "Appearance",
     "Wallpaper",
     "Windows",
+    "Bars",
     "Browser",
     "More apps",
     "Bash",
@@ -37,6 +39,20 @@ pub struct Choices {
     pub bash: String,
     #[nserde(default)]
     pub bash_colors: bool,
+    #[nserde(default)]
+    pub bar_configured: bool,
+    #[nserde(default)]
+    pub bar_enabled: bool,
+    #[nserde(default)]
+    pub bar_edge: String,
+    #[nserde(default)]
+    pub taskbar_enabled: bool,
+    #[nserde(default)]
+    pub taskbar_edge: String,
+    #[nserde(default)]
+    pub taskbar_dock: bool,
+    #[nserde(default)]
+    pub windows_in_bar: bool,
 }
 
 pub(crate) fn slug(preset: ThemePreset) -> String {
@@ -61,6 +77,55 @@ impl Choices {
         }
     }
 
+    pub(crate) fn panels(&self) -> SetupPanels {
+        if !self.bar_configured {
+            return SetupPanels::default();
+        }
+        SetupPanels {
+            bar_enabled: self.bar_enabled,
+            bar_edge: Edge::parse(&self.bar_edge).unwrap_or(Edge::Top),
+            taskbar_enabled: self.taskbar_enabled,
+            taskbar_edge: Edge::parse(&self.taskbar_edge).unwrap_or(Edge::Bottom),
+            taskbar_dock: self.taskbar_dock,
+            windows_in_bar: self.windows_in_bar,
+        }
+    }
+
+    pub(crate) fn set_panels(&mut self, panels: SetupPanels) {
+        self.bar_configured = true;
+        self.bar_enabled = panels.bar_enabled;
+        self.bar_edge = panels.bar_edge.name().into();
+        self.taskbar_enabled = panels.taskbar_enabled;
+        self.taskbar_edge = panels.taskbar_edge.name().into();
+        self.taskbar_dock = panels.taskbar_dock;
+        self.windows_in_bar = panels.windows_in_bar;
+    }
+
+    pub(crate) fn panels_summary(&self) -> String {
+        let panels = self.panels();
+        if let Some(preset) = panels.matching_preset() {
+            return preset.label().into();
+        }
+        let mut parts = Vec::new();
+        if panels.bar_enabled {
+            let extra = if panels.windows_in_bar {
+                ", with open windows"
+            } else {
+                ""
+            };
+            parts.push(format!("Bar ({}{extra})", panels.bar_edge.name()));
+        }
+        if panels.taskbar_enabled {
+            let style = if panels.taskbar_dock { "dock" } else { "bar" };
+            parts.push(format!("Taskbar ({} {style})", panels.taskbar_edge.name()));
+        }
+        if parts.is_empty() {
+            "Off".into()
+        } else {
+            parts.join(" + ")
+        }
+    }
+
     pub(crate) fn picture_valid(&self) -> bool {
         let path = std::path::Path::new(&self.picture);
         self.picture.is_empty()
@@ -77,6 +142,12 @@ impl Choices {
     pub(crate) fn check(&self) -> Result<(), String> {
         if !self.bash.is_empty() && !crate::bash::themes().any(|(name, _)| name == self.bash) {
             return Err("Choose an Oh My Bash theme.".into());
+        }
+        if !self.bar_edge.is_empty() && Edge::parse(&self.bar_edge).is_none() {
+            return Err("Choose a valid edge for the bar.".into());
+        }
+        if !self.taskbar_edge.is_empty() && Edge::parse(&self.taskbar_edge).is_none() {
+            return Err("Choose a valid edge for the taskbar.".into());
         }
         if !self.picture_valid()
             || self.page >= PAGES.len()
@@ -161,7 +232,7 @@ impl Choices {
     pub(crate) fn summary(&self) -> String {
         let packages = self.packages();
         format!(
-            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBrowser: {}\nOh My Bash: {}\nPackages: {}",
+            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBar & taskbar: {}\nBrowser: {}\nOh My Bash: {}\nPackages: {}",
             self.title(),
             self.theme,
             if self.picture.is_empty() {
@@ -170,6 +241,7 @@ impl Choices {
                 &self.picture
             },
             LAYOUTS[self.layout],
+            self.panels_summary(),
             BROWSERS[self.browser].0,
             self.prompt(),
             if packages.is_empty() {

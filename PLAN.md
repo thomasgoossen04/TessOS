@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Bar and task bar
-Workspaces, open windows, clock, tray, audio, network and battery, as modules the owner can add,
-remove and reorder. It includes the layout mode toggle and the local model on/off button.
-- **Done when:** the human checks each module in the VM and reorders them from the config.
-
 ### Spotlight search (Alt+Space)
 Searches through providers that can be added and removed: apps, files, calculator, commands, open
 windows, settings pages, and a project picker that opens an AI coding CLI in the chosen folder.

@@ -25,17 +25,21 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
    Hover over the buttons to see their highlights. **As theme** follows the desktop, a named
    preset changes only the bar, and **Off** leaves the terminal without a bar.
    Use Super and the arrow keys to move focus. Super with a left or right drag moves or resizes.
-4. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
+4. **Bars** enables or disables the [bar and taskbar](../bar/index.md). Pick a preset (**Top bar +
+   bottom dock**, **Bottom taskbar**, **Top bar only**, or **Off**) or toggle the bar and taskbar
+   independently, choose their screen edge, and choose between a floating dock or open windows
+   inside the bar.
+5. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
    Decide later leaves browser settings alone.
-5. **More apps** adds Arch repository, multilib or [AUR](../aur/index.md) packages by name.
+6. **More apps** adds Arch repository, multilib or [AUR](../aur/index.md) packages by name.
    Uncheck any package to remove it. AUR packages are checked with `tess-aur` before preview
    and built through `/usr/local/bin/yay`; packages listed as compromised are blocked so they can
    be inspected manually in a terminal.
-6. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
+7. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
    Choose **random** to pick a style at shell startup. **Use system theme colors**
    updates the samples with the palette from Appearance and applies it to the prompt at setup.
    Turn it off to keep the theme’s color choices.
-7. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
+8. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
    packages and versions pacman resolves, including dependencies, and any AUR packages. Cancel to
    change your choices. Enter your account password in the masked field and choose **Authenticate
    and apply**. Setup checks the package list again, takes a Snapper root snapshot, runs pacman
@@ -91,8 +95,8 @@ transaction that is running when the window closes runs to its end. After comple
 uses `completed.json` to restore the background with swaybg. Run `tess-setup` to revisit your
 choices. Unchecking a package leaves installed software in place.
 
-The owner’s theme and Hyprland settings live in `~/.config/tessos/theme.conf` and
-`~/.config/tessos/desktop.lua`. Named copies go under `~/.config/tessos/themes/`.
+The owner’s theme, bar and Hyprland settings live in `~/.config/tessos/theme.conf`,
+`~/.config/tessos/bar.conf`, `~/.config/tessos/shell.conf` and `~/.config/tessos/desktop.lua`. Named copies go under `~/.config/tessos/themes/`.
 The theme supplies the colors of the TessOS interfaces and window borders, and of
 [GTK, Qt and the terminal](../ui/index.md#the-desktop-theme). Layout rules apply to
 new windows. The [system notes](../architecture.md#the-systems-notes) live in

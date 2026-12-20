@@ -584,6 +584,13 @@ impl Home {
             )?;
         }
         write(&config.join("desktop.lua"), &choices.desktop())?;
+        let panels = choices.panels();
+        let bar_conf = tess_bar::format_config(&panels.to_config());
+        write(&config.join("bar.conf"), &bar_conf)?;
+        let shell_path = config.join("shell.conf");
+        let existing_shell = std::fs::read_to_string(&shell_path).unwrap_or_default();
+        let updated_shell = tess_bar::update_shell_conf(&existing_shell, panels);
+        write(&shell_path, &updated_shell)?;
         let notes = self.0.join(".local/share/tessos/system");
         for topic in ["customization", "software", "hardware", "troubleshooting"] {
             std::fs::create_dir_all(notes.join(topic)).map_err(|e| e.to_string())?;
@@ -710,6 +717,8 @@ Version         : 1.99.0-1
         home.personalize(&choices).expect("notes");
         let read = |file: &str| std::fs::read_to_string(home.0.join(file)).expect("setup file");
         assert!(read(".config/tessos/desktop.lua").contains("float = true"));
+        assert!(read(".config/tessos/bar.conf").contains("[bar]"));
+        assert!(read(".config/tessos/shell.conf").contains("widget = bar"));
         assert_eq!(read(".config/tessos/themes/Personal.conf"), choices.theme);
         assert!(read(".local/share/tessos/system/software/setup.md").contains("kate"));
         choices.apps.push("--help".into());

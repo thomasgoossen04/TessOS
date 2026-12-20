@@ -17,6 +17,7 @@ use g1::uic::{
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
+use tess_bar::{Edge, Preset};
 use tess_ui::{Appearance, Packages, Secret, Titlebar, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
@@ -460,6 +461,94 @@ impl Wizard {
         )
     }
 
+    fn bars(&mut self) -> Element {
+        let mut panels = self.choices.panels();
+        let active_preset = panels.matching_preset();
+
+        let mut presets = column().gap(8.0);
+        for chunk in Preset::ALL.chunks(2) {
+            let mut line = row().gap(10.0);
+            for &preset in chunk {
+                let item = pick(
+                    &format!("preset-{}", preset.label()),
+                    active_preset == Some(preset),
+                    column()
+                        .gap(4.0)
+                        .child(heading(preset.label(), 3))
+                        .child(muted(preset.summary())),
+                )
+                .width(332.0);
+                if item.clicked() {
+                    panels = tess_bar::SetupPanels::from_preset(preset);
+                }
+                line = line.child(item);
+            }
+            presets = presets.child(line);
+        }
+
+        let bar_toggle = checkbox("Enable bar", &mut panels.bar_enabled);
+        let mut bar_section = column().gap(8.0).child(bar_toggle);
+        if panels.bar_enabled {
+            let mut edges = row().gap(8.0).align_center().child(muted("Position:"));
+            for edge in Edge::ALL {
+                let item = pick(
+                    &format!("bar-edge-{}", edge.name()),
+                    panels.bar_edge == edge,
+                    label(edge.label()).text_size(12.5),
+                )
+                .padding_xy(12.0, 6.0);
+                if item.clicked() {
+                    panels.bar_edge = edge;
+                }
+                edges = edges.child(item);
+            }
+            let win_in_bar = checkbox(
+                "Show open windows inside the bar (Windows-style)",
+                &mut panels.windows_in_bar,
+            );
+            bar_section = bar_section.child(edges).child(win_in_bar);
+        }
+
+        let task_toggle = checkbox(
+            "Enable separate taskbar / dock",
+            &mut panels.taskbar_enabled,
+        );
+        let mut task_section = column().gap(8.0).child(task_toggle);
+        if panels.taskbar_enabled {
+            let mut edges = row().gap(8.0).align_center().child(muted("Position:"));
+            for edge in Edge::ALL {
+                let item = pick(
+                    &format!("taskbar-edge-{}", edge.name()),
+                    panels.taskbar_edge == edge,
+                    label(edge.label()).text_size(12.5),
+                )
+                .padding_xy(12.0, 6.0);
+                if item.clicked() {
+                    panels.taskbar_edge = edge;
+                }
+                edges = edges.child(item);
+            }
+            let dock_toggle = checkbox(
+                "Floating centered dock (macOS-style)",
+                &mut panels.taskbar_dock,
+            );
+            task_section = task_section.child(edges).child(dock_toggle);
+        }
+
+        self.choices.set_panels(panels);
+
+        column()
+            .gap(16.0)
+            .child(presets)
+            .child(bar_section)
+            .child(task_section)
+            .child(callout(
+                "Fully configurable",
+                "Modules (menu, workspaces, windows, layout, strata, tray, audio, network, battery, clock) and custom script widgets can be added, removed or reordered anytime in ~/.config/tessos/bar.conf.",
+                Tone::Accent,
+            ))
+    }
+
     fn browser(&mut self) -> Element {
         let mut list = column().gap(10.0);
         for (i, (name, _, _)) in BROWSERS.iter().enumerate() {
@@ -627,6 +716,7 @@ impl Wizard {
                 &self.look.theme().colors().accent.to_hex(),
             ))
             .child(kv_text("Windows", LAYOUTS[self.choices.layout]))
+            .child(kv_text("Bar & taskbar", &self.choices.panels_summary()))
             .child(kv_text("Browser", BROWSERS[self.choices.browser].0))
             .child(kv_text("Oh My Bash", &self.choices.prompt()));
         let preview = if self.choices.picture.is_empty() {
@@ -979,6 +1069,7 @@ impl Wizard {
             "Make TessOS yours",
             "Choose a background",
             "How should windows open?",
+            "Bar and taskbar",
             "Pick your default browser",
             "Install extra apps",
             "Choose a Bash prompt",
@@ -988,6 +1079,7 @@ impl Wizard {
             "Start with a preset. Give it a name and a custom accent to save your own version.",
             "Choose a wallpaper independently of your theme.",
             "Try a familiar floating desktop or let Hyprland arrange windows for you.",
+            "Enable a bar, a taskbar or dock, or leave the screen clear.",
             "Your selection opens web links and HTML files.",
             "Add Arch repository, multilib or AUR packages by name. Uncheck any package to remove it.",
             "Select a theme to install Oh My Bash and add a line to ~/.bashrc, or leave it off.",
@@ -1025,9 +1117,10 @@ impl Wizard {
                 0 => self.appearance(),
                 1 => self.wallpaper(),
                 2 => self.windows(cx),
-                3 => self.browser(),
-                4 => self.apps(),
-                5 => self.bash(),
+                3 => self.bars(),
+                4 => self.browser(),
+                5 => self.apps(),
+                6 => self.bash(),
                 _ => self.review(),
             };
             (titles[page], detail[page], body)
