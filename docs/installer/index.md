@@ -106,3 +106,5 @@ It loads the owner’s layout and window colors from `~/.config/tessos/desktop.l
 
 `/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout. `SUPER+Return` opens a terminal (Ghostty, the default; in a virtual machine
 with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.
+`SUPER+1`…`9` shows a workspace, `SUPER+Shift+1`…`9` moves the focused window there and `SUPER+F`
+floats or tiles it.

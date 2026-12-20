@@ -18,6 +18,12 @@ hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
     hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))
 end
+-- SUPER+1..9 shows a workspace, SUPER+Shift+1..9 moves the window there, SUPER+F floats it.
+for i = 1, 9 do
+    hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
+    hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
+end
+hl.bind("SUPER + F", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
@@ -35,7 +41,7 @@ hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "sn
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" })
 hl.animation({ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" })
 hl.layer_rule({
-    match = { namespace = "^tess-(search|chat|bar|taskbar|power)$" },
+    match = { namespace = "^tess-(search|chat|bar|taskbar|power|popup)$" },
     blur = true,
     ignore_alpha = 0.2,
 })

@@ -230,7 +230,7 @@ hl.animation({{ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "s
 hl.animation({{ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" }})
 hl.animation({{ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" }})
 hl.layer_rule({{
-    match = {{ namespace = "^tess-(search|chat|bar|taskbar|power)$" }},
+    match = {{ namespace = "^tess-(search|chat|bar|taskbar|power|popup)$" }},
     blur = true,
     ignore_alpha = 0.2,
 }})
@@ -238,11 +238,9 @@ hl.layer_rule({{
             &accent[1..],
             &border[1..]
         );
-        if self.layout == 0 {
-            lua.push_str("hl.window_rule({ match = { class = \".*\" }, float = true })\n");
-            if Appearance::parse(&self.theme).titlebar != Titlebar::Off {
-                lua.push_str("hl.plugin.load(\"/usr/lib/tessos/tess-titlebars.so\")\n");
-            }
+        lua.push_str(&tess_bar::float_rule_lua(self.layout == 0));
+        if self.layout == 0 && Appearance::parse(&self.theme).titlebar != Titlebar::Off {
+            lua.push_str(&tess_bar::titlebars_lua());
         }
         lua
     }

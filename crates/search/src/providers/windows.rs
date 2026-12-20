@@ -115,7 +115,15 @@ impl Provider for WindowsProvider {
         if self.simulate {
             return Ok(Outcome::Message(format!("Focus window: {}", item.title)));
         }
-        hypr_request(&format!("dispatch focuswindow address:{}", item.payload))?;
+        let hex: String = item
+            .payload
+            .trim_start_matches("0x")
+            .chars()
+            .filter(char::is_ascii_hexdigit)
+            .collect();
+        hypr_request(&format!(
+            "dispatch hl.dsp.focus({{ window = \"address:0x{hex}\" }})"
+        ))?;
         Ok(Outcome::Close)
     }
 }
