@@ -10,18 +10,19 @@ The live system boots into a graphical session with the wizard over the whole sc
 of Windows it shows one panel in the middle: the question on the left, the choices on the right, Back
 and Next below and the part of the setup above. The panel is
 titled as the theme titles a window. Its pages are
-welcome, appearance, keyboard, language and time zone, network, disk and encryption, account,
-graphics drivers and a review. Back keeps every choice. Erasing the disk is confirmed in a dialog that names its model, size and path.
+keyboard, appearance, language and time zone, network, disk and encryption, account,
+graphics drivers and a review. Back preserves choices. Changing keyboard layout or encryption clears the disk passphrase and its reuse for login. Erasing the disk is confirmed in a dialog that names its model, size and path.
 Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
 review with the choices kept.
 
 - Everything works with the mouse or with Tab, Enter and Space; `Alt+Left` goes back.
 - Appearance offers the 18 themes, light or dark, and the seed colors. The wizard takes on the choice,
   with the theme's backgrounds and decorations, at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`).
-- The chosen keyboard layout applies at once, in the wizard and on the installed system. On the disk
-  page the layout is US, because GRUB reads the passphrase with it.
+- The first page suggests a layout when USB keyboards report a supported, consistent HID country
+  code. Otherwise it starts with US. Check the suggestion in the test field before continuing.
+  The selection applies to the live session, console, greeter and desktop.
 - The network page lists Wi-Fi networks that are open or take a password. Choose Next to install offline.
-- On the account page "Use my disk passphrase and sign me in at startup" makes the passphrase the
+- With encryption enabled, on the account page "Use my disk passphrase and sign me in at startup" makes the passphrase the
   user's password and logs in by itself after a start (`--one-password` on the command line).
 - Graphics drivers are ticked for the cards found. An NVIDIA card from the GTX 16 or RTX 20 series
   on gets NVIDIA's driver (`nvidia-open-dkms` with `nvidia-utils`, rebuilt for each new kernel),
@@ -48,20 +49,37 @@ Wi-Fi password `wrong` is refused, and `--simulate-failure` makes the installati
 tess-installer --disk /dev/nvme0n1 --user alex --timezone Europe/Brussels
 ```
 
-It shows the disk's size and model, asks for the disk's path as confirmation, and asks twice for the
-disk passphrase and the user's password. `--help` lists the other options: host name, locale, console
-keymap and extra kernel parameters. With input that is not a terminal the two passwords are read as
-two lines, and `--yes` skips the confirmation.
+The installer shows the disk's size and model and asks for its path as confirmation.
+`--yes` skips confirmation. It asks twice for each secret on a terminal. With piped input, supply
+one line per secret, disk passphrase first and account password second. With `--one-password`
+supply just the disk passphrase. With `--encryption none` supply just the account password.
+`--keymap` sets the installed layout. The invoking terminal keeps its own layout.
 
-GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
+## Encryption
+
+| `--encryption` | What boots | Where to type the disk passphrase |
+|---|---|---|
+| `full` | GRUB opens LUKS2 to read the kernel and initramfs inside `@/boot` | Twice, in GRUB and then in Linux. The wizard switches to US for disk entry so the same physical keys work at both prompts. |
+| `partial` (default) | LUKS2 protects the system and user files. GRUB loads the kernel and initramfs from EFI. | Once, in [themed Plymouth](../setup/index.md#disk-unlock) with the selected layout and variant. |
+| `none` | GRUB reads the kernel and initramfs from plain btrfs. Anyone with the disk can read the files. | No disk prompt. A login password is required and `--one-password` is unavailable. |
+
+Every mode leaves the EFI bootloader and menu readable. Encryption alone does not authenticate
+the bootloader. In partial mode the EFI boot images are also exposed to replacement.
+The `/etc/initcpio/post/tessos-esp` hook refreshes those copies after each initramfs build.
+
+Snapshots use the kernel and initramfs stored with their own modules. Both encrypted modes
+therefore ask twice for snapshot boots. GRUB uses US keys. Enter the same characters again
+using the boot layout for the chosen mode. Use printable ASCII for disk passphrases so they
+can be entered in GRUB. Account passwords can use other characters. With password reuse,
+enter the same characters with your desktop layout for sudo and subsequent logins.
 
 ## What it makes
 
 | Part | Choice |
 |------|--------|
-| Partitions | GPT: a 1 GiB EFI partition at `/efi`, the rest LUKS2 |
+| Partitions | GPT: a 1 GiB EFI partition at `/efi`, the rest btrfs with optional LUKS2 |
 | Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`), `@cache` (`/var/cache`) and `@models` (`/var/lib/tessos/models`, the [model store](../models/index.md)) |
-| Boot | GRUB with its menu on the EFI partition, also at the firmware's fallback path. The current system starts from a copy of its kernel there, snapshots from inside the encrypted root |
+| Boot | GRUB with its menu on the EFI partition, also at the firmware's fallback path |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
 | Packages | Arch packages from the ISO and the [TessOS repository](../packages/index.md), which is copied to `/var/lib/tessos/repo` |
@@ -72,15 +90,8 @@ GRUB reads the passphrase with a US keyboard layout, whatever `--keymap` says.
 
 ## Why
 
-- **Two ways to the kernel.** The current kernel and initramfs are copied to the EFI partition after
-  every `mkinitcpio` run (`/etc/initcpio/post/tessos-esp`), so Linux starts before the disk is open
-  and Plymouth shows the [themed disk prompt](../setup/index.md#disk-unlock). A snapshot holds its own kernel inside
-  the encrypted root, so it boots with the modules it was taken with: GRUB opens the disk for it.
-- **What that costs.** The kernel on the EFI partition is not encrypted, so someone with the computer
-  in their hands can replace it. Booting a snapshot asks for the passphrase twice, first by GRUB as
-  text.
-- **No key on disk.** The initramfs is unencrypted and holds none.
-- **The passphrase is typed as on a US keyboard**, at the boot screen and in GRUB.
+- **No stored unlock key.** The initramfs contains no disk key. Linux asks again after GRUB
+  opens an encrypted volume.
 - **A fixed key derivation cost** (argon2id, 64 MiB, 4 passes). GRUB computes it on one core and many
   times slower than Linux, so a cost measured by `cryptsetup` makes boot take a minute.
 - **Snapshots boot read-only** under an overlay, so nothing done there persists.

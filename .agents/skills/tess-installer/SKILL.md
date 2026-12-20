@@ -1,6 +1,6 @@
 ---
 name: tess-installer
-description: The TessOS installer and its graphical setup wizard - partitions a disk, installs Arch with LUKS, btrfs, snapper, GRUB and a minimal Hyprland session from the live system. Use when using or changing anything in crates/installer.
+description: The TessOS installer and its graphical setup wizard - partitions a disk, installs Arch with optional LUKS2, btrfs, snapper, GRUB and a minimal Hyprland session from the live system. Use when using or changing anything in crates/installer.
 ---
 
 # tess-installer
@@ -14,8 +14,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   subvolume and service lists. Touches nothing, so it is what the tests check.
 - `src/packages.rs` lists the base packages, local runtime and GPU drivers. `xtask/src/iso.rs`
   compiles this module too so the ISO includes every option and its dependencies.
-- `src/boot.rs`: Plymouth configuration, the kernel copy on the EFI partition and the GRUB
-  menu. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after installing the EFI hook.
+- `src/boot.rs`: Plymouth configuration, the optional kernel copy on EFI and the GRUB
+  menu. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after configuring the boot hooks.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
   failure.
 - `src/machine.rs`: `Machine`, the live system or made-up hardware (`--simulate`): disks, GPUs, Wi-Fi,
@@ -49,7 +49,9 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 - Values from the owner go into commands as single arguments and into files only after
   `Config::check` accepts them.
 - `/boot` stays inside `@`: snapshot boot entries take the kernel from the snapshot.
-- The initramfs is copied to the unencrypted EFI partition: nothing secret may go into it.
+- Only partial encryption copies boot images to EFI. Keep all initramfs images free of secrets.
+- Use the btrfs device returned by `disk` for every mount, including the snapper remount.
+- Plain installs skip disk secrets, autologin, mapper cleanup and all GRUB unlock commands.
 
 ## Changing it
 
@@ -68,6 +70,8 @@ on the serial console.
 Pitfalls:
 
 - The password input and the OpenGL fallback are `tess-ui`'s.
-- The disk page types with a US layout (`typing_keyboard`), as GRUB does.
+- The keyboard page uses the USB HID country hint when available. Only full encryption switches
+  disk entry to US (`typing_keyboard`). Partial uses the selected XKB layout and variant in Plymouth.
+  Keep the GRUB snapshot prompt in mind when validating passphrases.
 - GRUB asks for the passphrase on the serial console, but draws its menu only on the screen.
 - A snapshot boot masks `systemd-remount-fs`: the overlay root rejects the btrfs options in fstab.

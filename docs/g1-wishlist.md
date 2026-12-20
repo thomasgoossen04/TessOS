@@ -6,6 +6,14 @@ more detail on them. g1 is developed separately; this list is input for that wor
 
 ## P1: needed for the desktop
 
+### Linux early boot UI
+An opt-in backend to run a `g1_ui::View` from the initramfs without a desktop session, display
+server or GPU userspace drivers. TessOS needs a live g1-uic unlock card before mounting root.
+Support DRM/KMS including simpledrm and virtio-gpu, CPU rendering of themed cards and text,
+and evdev keyboards with XKB layout and variant, modifiers, editing and hotplug. Release devices
+and restore the console on exit or error so a text prompt can take over. Provide a masked input
+example that never logs the secret and list the files required in the initramfs.
+
 ### `g1-dbus`
 A minimal D-Bus client and service. Notifications and the tray require TessOS to serve D-Bus names,
 which command-line tools can't do. NetworkManager, BlueZ, logind and UPower use it too.

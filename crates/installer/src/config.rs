@@ -100,9 +100,45 @@ pub(crate) fn valid_hostname(hostname: &str) -> bool {
     hostname.len() <= 63 && word(hostname, "-")
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Encryption {
+    Full,
+    #[default]
+    Partial,
+    None,
+}
+
+impl Encryption {
+    pub(crate) fn enabled(self) -> bool {
+        self != Self::None
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Full => "Full encryption",
+            Self::Partial => "Partial encryption",
+            Self::None => "No encryption",
+        }
+    }
+
+    pub(crate) fn passphrase_problem(self, value: &str) -> Option<&'static str> {
+        if !self.enabled() {
+            return None;
+        }
+        if value.is_empty() {
+            return Some("The disk passphrase is empty.");
+        }
+        if !value.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+            return Some("Use printable US characters for GRUB snapshot boots.");
+        }
+        None
+    }
+}
+
 /// One installation. [`Config::check`] must pass before it is planned.
 #[derive(Debug, Clone)]
 pub(crate) struct Config {
+    pub encryption: Encryption,
     pub disk: String,
     pub user: String,
     pub hostname: String,
@@ -133,6 +169,9 @@ impl Config {
         if let Some(local) = &self.local {
             local.check()?;
         }
+        if let Some(problem) = self.encryption.passphrase_problem(&self.passphrase) {
+            return Err(problem.into());
+        }
         let checks = [
             (
                 self.disk.starts_with("/dev/"),
@@ -159,7 +198,10 @@ impl Config {
                 !self.kernel_params.contains(['"', '\\', '$', '`', '\n']),
                 "kernel parameters may not hold quotes, `$` or `\\`",
             ),
-            (!self.passphrase.is_empty(), "the disk passphrase is empty"),
+            (
+                !self.autologin || self.encryption.enabled(),
+                "--one-password requires disk encryption",
+            ),
             (!self.password.is_empty(), "the user password is empty"),
             (
                 !self.password.contains('\n') && !self.passphrase.contains('\n'),
@@ -191,6 +233,7 @@ impl Config {
 #[cfg(test)]
 pub(crate) fn example() -> Config {
     Config {
+        encryption: Encryption::default(),
         disk: "/dev/vda".into(),
         user: "tess".into(),
         hostname: "tessos".into(),

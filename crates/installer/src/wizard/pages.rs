@@ -13,7 +13,7 @@ use g1::uic::{
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
-use crate::config::{Gpu, KEYBOARDS};
+use crate::config::{Encryption, Gpu, KEYBOARDS};
 use crate::machine::Security;
 use tess_ui::Appearance;
 
@@ -35,12 +35,12 @@ impl Wizard {
     pub(super) fn draw(&mut self, cx: &mut Cx) -> Element {
         let theme = current_theme();
         let body = match self.page {
-            Page::Welcome => self.welcome(),
             Page::Appearance => self.appearance_page(),
             Page::Keyboard => self.keyboard_page(),
             Page::Region => self.region(),
             Page::Network => self.network_page(),
             Page::Disk => self.disk_page(),
+            Page::Encryption => self.encryption_page(),
             Page::Account => self.account(),
             Page::Drivers => self.drivers(),
             Page::Review => self.review(),
@@ -125,9 +125,9 @@ impl Wizard {
         let theme = current_theme();
         let p = &theme.palette;
         let phase = match self.page {
-            Page::Welcome | Page::Appearance | Page::Keyboard | Page::Region => 0,
+            Page::Appearance | Page::Keyboard | Page::Region => 0,
             Page::Network => 1,
-            Page::Disk | Page::Account | Page::Drivers => 2,
+            Page::Disk | Page::Encryption | Page::Account | Page::Drivers => 2,
             Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
         };
         let mut phases = row().gap(22.0);
@@ -186,12 +186,6 @@ impl Wizard {
     /// The page's picture, name and question.
     fn intro(&self) -> Element {
         let (symbol, title, about) = match self.page {
-            Page::Welcome => (
-                LucideIcon::Sparkles,
-                "Welcome to TessOS",
-                "A few questions, then TessOS installs itself. Nothing is written to the disk \
-                 until you have reviewed your choices.",
-            ),
             Page::Appearance => (
                 LucideIcon::Palette,
                 "Make it yours",
@@ -199,8 +193,8 @@ impl Wizard {
             ),
             Page::Keyboard => (
                 LucideIcon::Keyboard,
-                "Keyboard",
-                "Which layout is printed on your keys?",
+                "Welcome to TessOS",
+                "Choose your keyboard layout and try it here. You can review all choices before erasing the disk.",
             ),
             Page::Region => (
                 LucideIcon::Globe,
@@ -215,7 +209,12 @@ impl Wizard {
             Page::Disk => (
                 LucideIcon::HardDrive,
                 "Where to install",
-                "TessOS takes a whole disk and encrypts it.",
+                "TessOS uses the whole disk. Everything on it will be erased.",
+            ),
+            Page::Encryption => (
+                LucideIcon::HardDrive,
+                "Disk encryption",
+                "Choose how to protect your files. The EFI bootloader stays unencrypted in every mode.",
             ),
             Page::Account => (
                 LucideIcon::User,
@@ -272,7 +271,7 @@ impl Wizard {
         let mut bar = row().id("footer").gap(12.0).align(Align::Center);
         if !matches!(
             self.page,
-            Page::Welcome | Page::Installing | Page::Done | Page::Failed
+            Page::Keyboard | Page::Installing | Page::Done | Page::Failed
         ) {
             let back = btn_outline("Back");
             if back.clicked() {
@@ -347,30 +346,6 @@ impl Wizard {
         Some(dialog)
     }
 
-    fn welcome(&mut self) -> Element {
-        let asked = [
-            (LucideIcon::Palette, "How your desktop looks"),
-            (LucideIcon::Keyboard, "Your keyboard, language and time"),
-            (LucideIcon::Wifi, "Your network"),
-            (LucideIcon::HardDrive, "The disk to install on"),
-            (LucideIcon::User, "Your account"),
-            (LucideIcon::Bot, "Your AI assistant"),
-        ];
-        let accent = current_theme().palette.accent;
-        let mut body = page().child(heading("You will be asked about", 3));
-        for (symbol, what) in asked {
-            body = body.child(
-                row()
-                    .gap(14.0)
-                    .align(Align::Center)
-                    .padding_xy(4.0, 6.0)
-                    .child(icon_styled(symbol, 18.0, accent, 2.0))
-                    .child(label(what).text_size(14.0)),
-            );
-        }
-        body
-    }
-
     fn appearance_page(&mut self) -> Element {
         let chosen = self.appearance;
         let mut modes = row().gap(8.0);
@@ -420,7 +395,8 @@ impl Wizard {
             for (i, keyboard) in (at * 2..).zip(pair) {
                 let item = choice(keyboard.keymap, keyboard.name, "", i == self.keyboard, true)
                     .width(HALF);
-                if item.clicked() {
+                if item.clicked() && i != self.keyboard {
+                    self.reset_passphrase();
                     self.keyboard = i;
                 }
                 line = line.child(item);
@@ -581,15 +557,49 @@ impl Wizard {
             }
             list = list.child(item);
         }
-        body = body.child(list);
-        if self.keyboard != 0 {
-            body = body.child(callout(
-                "US keyboard layout on this page",
-                "The passphrase is asked for when the computer starts, before your layout is \
-                 loaded. Type it here as on a US keyboard, and you will type it the same way then.",
-                Tone::Accent,
-            ));
+        body.child(list)
+    }
+
+    fn encryption_page(&mut self) -> Element {
+        let mut body = page().gap(8.0);
+        for (mode, detail) in [
+            (
+                Encryption::Full,
+                "Encrypt files and kernel. Unlock twice, starting in GRUB.",
+            ),
+            (
+                Encryption::Partial,
+                "Encrypt files. Keep boot images on EFI for themed unlock.",
+            ),
+            (
+                Encryption::None,
+                "Anyone with the disk can read your files.",
+            ),
+        ] {
+            let item = choice(
+                mode.name(),
+                mode.name(),
+                detail,
+                mode == self.encryption,
+                true,
+            );
+            if item.clicked() {
+                self.set_encryption(mode);
+            }
+            body = body.child(item);
         }
+        if !self.encryption.enabled() {
+            return body;
+        }
+        let hint = if self.encryption == Encryption::Full {
+            "US layout here and at boot. Repeat the same physical keys at both prompts.".to_string()
+        } else {
+            format!(
+                "{} here and in Plymouth. GRUB uses US keys for snapshots.",
+                self.keyboard().name
+            )
+        };
+        body = body.child(muted(&hint));
         let first = self.passphrase.input(self.show_secrets);
         let again = self.passphrase_again.input(self.show_secrets);
         let submit = again.submitted();
@@ -612,14 +622,16 @@ impl Wizard {
                 "Computer name",
                 "How it appears on your network",
                 hostname,
-            ))
-            .child(checkbox(
+            ));
+        if self.encryption.enabled() {
+            body = body.child(checkbox(
                 "Use my disk passphrase and sign me in at startup",
                 &mut self.one_password,
             ));
+        }
         if self.one_password {
             return body.child(muted(
-                "You type one password when the computer starts. It is also your password for \
+                "Use the same characters with your desktop layout when \
                  signing in again and for sudo.",
             ));
         }
@@ -690,7 +702,7 @@ impl Wizard {
             .child(kv_text("Language", &config.locale))
             .child(kv_text("Time zone", &config.timezone))
             .child(kv_text("Disk", &disk))
-            .child(kv_text("Encryption", "LUKS, with your passphrase"))
+            .child(kv_text("Encryption", self.encryption.name()))
             .child(kv_text("User", &config.user))
             .child(kv_text(
                 "Sign in",

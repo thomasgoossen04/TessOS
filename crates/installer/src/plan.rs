@@ -1,7 +1,7 @@
 //! The installation as a list of steps, built without touching the system.
 
 use crate::boot;
-use crate::config::Config;
+use crate::config::{Config, Encryption};
 use crate::packages::{PACKAGES, SERVER};
 
 /// Where the new system is mounted while it is installed.
@@ -100,11 +100,10 @@ impl Plan {
         });
     }
 
-    fn mount(&mut self, subvolume: &str, at: &str) {
+    fn mount(&mut self, device: &str, subvolume: &str, at: &str) {
         let options = format!("subvol={subvolume},compress=zstd,noatime");
-        let device = format!("/dev/mapper/{MAPPING}");
         let at = format!("{TARGET}{}", at.trim_end_matches('/'));
-        self.run(&["mount", "--mkdir", "-o", &options, &device, &at]);
+        self.run(&["mount", "--mkdir", "-o", &options, device, &at]);
     }
 }
 
@@ -114,8 +113,8 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     // pacstrap needs the live system's keyring, which is set up in the background at boot.
     plan.stage("Preparing", 0);
     plan.run(&["systemctl", "start", "pacman-init.service"]);
-    plan.stage("Partitioning and encrypting the disk", 2);
-    disk(&mut plan, config, ids);
+    plan.stage("Preparing the disk", 2);
+    let device = disk(&mut plan, config, ids);
     plan.stage("Installing packages from the ISO", PACKAGES_FROM);
     let drivers: Vec<&str> = config
         .gpus
@@ -144,7 +143,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     accounts(&mut plan, config);
     models(&mut plan);
     local_model(&mut plan, config);
-    snapshots(&mut plan);
+    snapshots(&mut plan, &device);
     plan.stage("Installing the boot loader", 85);
     boot::steps(&mut plan, config, ids);
     plan.stage("Finishing", 97);
@@ -155,19 +154,20 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         to: "/run/systemd/resolve/stub-resolv.conf".into(),
     });
     plan.run(&["umount", "-R", TARGET]);
-    plan.run(&["cryptsetup", "close", MAPPING]);
+    if config.encryption.enabled() {
+        plan.run(&["cryptsetup", "close", MAPPING]);
+    }
     plan.0
 }
 
-/// GPT with an EFI partition and a LUKS2 volume holding btrfs.
-fn disk(plan: &mut Plan, config: &Config, ids: &Ids) {
-    let (disk, efi, luks) = (
+/// GPT with an EFI partition and an optionally encrypted btrfs volume.
+fn disk(plan: &mut Plan, config: &Config, ids: &Ids) -> String {
+    let (disk, efi, partition) = (
         config.disk.as_str(),
         config.partition(1),
         config.partition(2),
     );
-    let device = format!("/dev/mapper/{MAPPING}");
-    let secret = Some(config.passphrase.clone());
+    let encrypted = config.encryption.enabled();
     plan.run(&["wipefs", "--all", "--force", disk]);
     plan.run(&["sgdisk", "--zap-all", disk]);
     plan.run(&[
@@ -176,35 +176,45 @@ fn disk(plan: &mut Plan, config: &Config, ids: &Ids) {
         "--typecode=1:ef00",
         "--change-name=1:EFI",
         "--new=2:0:0",
-        "--typecode=2:8309",
+        if encrypted {
+            "--typecode=2:8309"
+        } else {
+            "--typecode=2:8300"
+        },
         "--change-name=2:TessOS",
         disk,
     ]);
     plan.run(&["udevadm", "settle"]);
     plan.run(&["mkfs.fat", "-F", "32", "-n", "EFI", "-i", &ids.efi, &efi]);
-    // GRUB derives the key at boot on one core and many times slower than Linux, so the cost is
-    // fixed at RFC 9106's low-memory recommendation instead of measured on the fast side.
-    plan.feed(
-        &[
-            "cryptsetup",
-            "luksFormat",
-            "--batch-mode",
-            "--type=luks2",
-            "--pbkdf=argon2id",
-            "--pbkdf-memory=65536",
-            "--pbkdf-force-iterations=4",
-            "--pbkdf-parallel=4",
-            "--uuid",
-            &ids.luks,
-            "--key-file=-",
-            &luks,
-        ],
-        secret.clone(),
-    );
-    plan.feed(
-        &["cryptsetup", "open", "--key-file=-", &luks, MAPPING],
-        secret,
-    );
+    let device = if encrypted {
+        let secret = Some(config.passphrase.clone());
+        // GRUB derives the key at boot on one core and many times slower than Linux, so the cost is
+        // fixed at RFC 9106's low-memory recommendation instead of measured on the fast side.
+        plan.feed(
+            &[
+                "cryptsetup",
+                "luksFormat",
+                "--batch-mode",
+                "--type=luks2",
+                "--pbkdf=argon2id",
+                "--pbkdf-memory=65536",
+                "--pbkdf-force-iterations=4",
+                "--pbkdf-parallel=4",
+                "--uuid",
+                &ids.luks,
+                "--key-file=-",
+                &partition,
+            ],
+            secret.clone(),
+        );
+        plan.feed(
+            &["cryptsetup", "open", "--key-file=-", &partition, MAPPING],
+            secret,
+        );
+        format!("/dev/mapper/{MAPPING}")
+    } else {
+        partition
+    };
     plan.run(&[
         "mkfs.btrfs",
         "-f",
@@ -221,10 +231,11 @@ fn disk(plan: &mut Plan, config: &Config, ids: &Ids) {
     }
     plan.run(&["umount", TARGET]);
     for (subvolume, at) in SUBVOLUMES {
-        plan.mount(subvolume, at);
+        plan.mount(&device, subvolume, at);
     }
     let esp = format!("{TARGET}/efi");
     plan.run(&["mount", "--mkdir", "-o", "umask=0077", &efi, &esp]);
+    device
 }
 
 fn fstab(ids: &Ids) -> String {
@@ -288,11 +299,16 @@ fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
     }
     plan.write("/etc/locale.gen", locales);
     plan.write("/etc/locale.conf", format!("LANG={}\n", config.locale));
-    // Plymouth reads the XKB layout: the disk passphrase is typed as on a US keyboard.
-    plan.write(
-        "/etc/vconsole.conf",
-        format!("KEYMAP={}\nXKBLAYOUT=us\n", config.keymap),
-    );
+    let mut console = format!("KEYMAP={}\n", config.keymap);
+    if config.encryption == Encryption::Full {
+        console.push_str("XKBLAYOUT=us\n");
+    } else if let Some(k) = config.keyboard() {
+        console.push_str(&format!(
+            "XKBLAYOUT={}\nXKBVARIANT={}\n",
+            k.layout, k.variant
+        ));
+    }
+    plan.write("/etc/vconsole.conf", console);
     plan.0.push(Step::Link {
         path: format!("{TARGET}/etc/localtime"),
         to: format!("/usr/share/zoneinfo/{}", config.timezone),
@@ -369,13 +385,13 @@ fn local_model(plan: &mut Plan, config: &Config) {
 
 /// The snapper config of the root subvolume. `create-config` insists on making `/.snapshots`
 /// itself, so its subvolume is swapped for `@snapshots` afterwards.
-fn snapshots(plan: &mut Plan) {
+fn snapshots(plan: &mut Plan, device: &str) {
     let dir = format!("{TARGET}/.snapshots");
     plan.run(&["umount", &dir]);
     plan.run(&["rmdir", &dir]);
     plan.chroot(&["snapper", "--no-dbus", "-c", "root", "create-config", "/"]);
     plan.chroot(&["btrfs", "subvolume", "delete", "/.snapshots"]);
-    plan.mount("@snapshots", "/.snapshots");
+    plan.mount(device, "@snapshots", "/.snapshots");
     plan.run(&["chmod", "750", &dir]);
     plan.chroot(&[
         "snapper",
@@ -639,5 +655,64 @@ mod tests {
                 .any(|a| a.ends_with(&format!("tess-boot-theme {}", config.appearance.file())))
         );
         assert!(written.contains("theme=Terminal"));
+    }
+
+    #[test]
+    fn boot_and_storage_agree_in_every_mode() {
+        for mode in [Encryption::Full, Encryption::Partial, Encryption::None] {
+            let mut config = example();
+            config.encryption = mode;
+            config.disk = "/dev/nvme0n1".into();
+            config.keymap = "fr_CH-latin1".into();
+            if !mode.enabled() {
+                config.passphrase.clear();
+            }
+            assert_eq!(config.check(), Ok(()));
+            let steps = steps(&config, &ids());
+            let commands = argvs(&steps);
+            let file = |name: &str| {
+                steps.iter().find_map(|s| match s {
+                    Step::Write { path, contents } if path.ends_with(name) => {
+                        Some(contents.as_str())
+                    }
+                    _ => None,
+                })
+            };
+            let grub = file("/grub.cfg").expect("menu");
+            let hooks = file("/mkinitcpio.conf.d/tessos.conf").expect("hooks");
+            let console = file("/vconsole.conf").expect("layout");
+            let partial = mode == Encryption::Partial;
+            let full = mode == Encryption::Full;
+            assert_eq!(file("/post/tessos-esp").is_some(), partial);
+            assert_eq!(grub.contains("linux /tessos/"), partial);
+            assert_eq!(grub.contains("initrd /@/boot/"), !partial);
+            assert_eq!(
+                grub.matches("cryptomount").count(),
+                usize::from(full) + usize::from(mode.enabled())
+            );
+            assert_eq!(grub.contains("cryptdevice="), mode.enabled());
+            assert_eq!(grub.contains("root=UUID=btrfs-id"), !mode.enabled());
+            assert_eq!(hooks.contains("plymouth encrypt"), mode.enabled());
+            assert_eq!(hooks.contains("keyboard keymap"), !full);
+            assert_eq!(console.contains("XKBLAYOUT=ch\nXKBVARIANT=fr"), !full);
+            assert_eq!(console.contains("XKBLAYOUT=us"), full);
+            assert_eq!(
+                commands
+                    .iter()
+                    .filter(|c| c.starts_with("cryptsetup "))
+                    .count(),
+                if mode.enabled() { 3 } else { 0 }
+            );
+            let device = if mode.enabled() {
+                "/dev/mapper/root"
+            } else {
+                "/dev/nvme0n1p2"
+            };
+            for command in commands.iter().filter(|c| {
+                c.starts_with("mkfs.btrfs") || (c.starts_with("mount ") && !c.ends_with("/efi"))
+            }) {
+                assert!(command.contains(device), "{command}");
+            }
+        }
     }
 }

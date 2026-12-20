@@ -67,11 +67,11 @@ startup line stays inactive and the package remains installed.
 The installer and **Authenticate and apply** run `tess-boot-theme` with the selected appearance.
 The next normal boot shows the TessOS logo and wordmark in the theme's colors, with a different
 border pattern for each preset. The password field shows up to 30 dots. Typing continues beyond
-that limit. The keyboard uses the US layout.
+that limit. The [encryption mode](../installer/index.md#encryption) determines the unlock layout and whether a passphrase is needed.
 
 The helper renders the logo, panel and prompt with librsvg, writes the Plymouth theme under
 `/usr/share/plymouth/themes/tessos` and runs `mkinitcpio -P`. This makes the theme available
-before the encrypted home directory opens. The prompt is shared by everyone on the machine.
+before the root filesystem mounts. The prompt is shared by everyone on the machine.
 
 ## Resume or revisit
 

@@ -21,7 +21,7 @@ enough. Audience: the owner first, shareable later.
 |-------|----------|
 | Base | Arch Linux, rolling. Chosen over NixOS: AI agents know Arch well, editing and rebuilding app source fits it naturally, and the AI CLIs run without workarounds. Rollback comes from snapshots instead of generations. |
 | Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
-| Boot | UEFI only. GRUB. The current kernel is copied to the unencrypted EFI partition, so Plymouth asks for the disk passphrase in the chosen theme; snapshots boot their own kernel from the encrypted btrfs root, which GRUB can read, and grub-btrfs lists them. |
+| Boot | UEFI and GRUB. [Partial encryption](installer/index.md#encryption) boots EFI copies of the kernel and initramfs for a themed Plymouth unlock. Full encryption keeps both inside LUKS2. Plain btrfs needs no unlock. Snapshots boot their own kernels through grub-btrfs. |
 | Login | greetd with `tess-greeter`, TessOS's own login screen, in the chosen theme. |
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives the [disk unlock screen](setup/index.md#disk-unlock), Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
@@ -48,7 +48,7 @@ enough. Audience: the owner first, shareable later.
 
    The [ISO](iso/index.md) carries the Arch and TessOS packages for an offline installation.
    Updates use the installed system's repositories once the computer is online.
-   The wizard covers appearance, keyboard, locale, optional networking, disk encryption (LUKS),
+   The wizard covers keyboard, appearance, locale, optional networking, optional LUKS2 encryption,
    the user account and GPU drivers. It can be
    run simulated on any desktop, so its interface is worked on without a VM.
    Before writing to disk, it shows the selected drive's model and capacity, explains what

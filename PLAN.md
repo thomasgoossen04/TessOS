@@ -72,6 +72,13 @@ default apps for common file types, using existing tools.
 
 ## Blocked
 
+### Live g1-uic disk unlock
+For partial encryption, show a live unlock screen in the owner's theme before mounting root.
+- **Needs:** the [g1 early boot backend](docs/g1-wishlist.md#linux-early-boot-ui).
+- **Done when:** a partial install boots with the themed g1-uic view, the selected keyboard
+  layout works, wrong passwords can be retried and a missing display falls back to text.
+  Test a German layout in QEMU and keep secrets out of the initramfs, logs and process arguments.
+
 ## Later
 
 - Add provider sign-in and API key setup to the wizard alongside the corresponding providers.
@@ -85,7 +92,8 @@ default apps for common file types, using existing tools.
 - Secret redaction before anything is sent to a cloud provider.
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.
 - NVIDIA, laptops (power, brightness), Secure Boot, TPM unlock of LUKS, hibernation.
-- Automated install tests in QEMU.
+- Automated install tests in QEMU for full, partial and no encryption. Cover normal and snapshot
+  boots, including a non-US keyboard at unlock.
 - Apps render on the GPU that drives the screen. With a second card, Vulkan may pick that one and the
   compositor refuse its frames: the likely, unconfirmed, cause of the wizard failing in the GPU VM.
 - CI on GitHub, checking out g1 from its mirror (<https://github.com/thomasgoossen04/g1>) into

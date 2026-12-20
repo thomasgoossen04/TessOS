@@ -31,14 +31,9 @@ fn wait(ui: &mut Ui, wizard: &mut Wizard, done: impl Fn(&Wizard) -> bool) {
     panic!("still on {:?}", wizard.page);
 }
 
-/// Walks from the welcome page to the review, choosing what each page needs.
+/// Walks from the keyboard page to the review, choosing what each page needs.
 fn fill_in(ui: &mut Ui, w: &mut Wizard) {
-    for expected in [
-        Page::Appearance,
-        Page::Keyboard,
-        Page::Region,
-        Page::Network,
-    ] {
+    for expected in [Page::Appearance, Page::Region, Page::Network] {
         w.next();
         assert_eq!(w.page, expected);
         frame(ui, w);
@@ -60,10 +55,12 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     w.disk = Some("/dev/sdb".into());
     assert!(w.problem().is_some(), "a disk in use can't be chosen");
     w.disk = Some("/dev/nvme0n1".into());
+    w.next();
+    assert_eq!(w.page, Page::Encryption);
     w.passphrase.set("disk secret");
     w.passphrase_again.set("disk secre");
     w.next();
-    assert_eq!(w.page, Page::Disk);
+    assert_eq!(w.page, Page::Encryption);
     w.passphrase_again.set("disk secret");
     w.next();
     w.user.set_text("alex");
@@ -106,10 +103,13 @@ fn a_failure_leads_back_to_the_review_with_the_choices_kept() {
 }
 
 #[test]
-fn the_passphrase_page_types_in_the_us_layout() {
+fn only_full_encryption_switches_to_us() {
     let mut w = wizard(false);
     w.keyboard = 11;
-    w.page = Page::Disk;
+    assert_eq!(w.page, Page::Keyboard);
+    w.page = Page::Encryption;
+    assert_eq!(w.typing_keyboard(), 11);
+    w.set_encryption(Encryption::Full);
     assert_eq!(w.typing_keyboard(), 0);
     w.page = Page::Account;
     assert_eq!(w.typing_keyboard(), 11);
@@ -253,7 +253,7 @@ fn a_page_sits_in_the_middle_of_its_room() {
 
 #[test]
 fn an_untouched_page_stops_drawing() {
-    for page in [Page::Welcome, Page::Appearance, Page::Account] {
+    for page in [Page::Keyboard, Page::Appearance, Page::Account] {
         let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
         w.page = page;
         for _ in 0..120 {
@@ -328,4 +328,34 @@ fn one_password_asks_for_no_other() {
     let config = w.config();
     assert!(config.autologin && config.password == "disk secret");
     assert!(config.ai.is_none() && config.local.is_none());
+}
+
+#[test]
+fn disabling_encryption_drops_disk_secrets_and_requires_a_login() {
+    let mut w = wizard(false);
+    w.page = Page::Encryption;
+    w.passphrase.set("disk secret");
+    w.passphrase_again.set("disk secret");
+    w.one_password = true;
+    w.set_encryption(Encryption::None);
+    assert!(w.passphrase.value().is_empty() && w.passphrase_again.value().is_empty());
+    assert!(!w.one_password);
+    w.next();
+    assert_eq!(w.page, Page::Account);
+    w.user.set_text("alex");
+    w.disk = Some("/dev/vda".into());
+    assert!(w.problem().is_some());
+    w.password.set("login");
+    w.password_again.set("login");
+    assert_eq!(w.problem(), None);
+    let mut config = w.config();
+    assert_eq!(config.check(), Ok(()));
+    config.autologin = true;
+    assert!(config.check().is_err());
+    w.back();
+    w.set_encryption(Encryption::Partial);
+    assert!(w.problem().is_some());
+    w.passphrase.set("café");
+    w.passphrase_again.set("café");
+    assert!(w.problem().is_some());
 }

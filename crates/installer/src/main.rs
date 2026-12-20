@@ -1,5 +1,5 @@
 //! `tess-installer` installs TessOS on a disk from the live system, erasing the disk: GPT with an
-//! EFI partition and LUKS2, btrfs subvolumes for snapper, GRUB with bootable snapshots and a
+//! EFI partition and optional LUKS2, btrfs subvolumes for snapper, GRUB with bootable snapshots and a
 //! minimal Hyprland session. The owner makes the choices in a full-screen wizard (`--gui`) or as
 //! command line options; `--simulate` shows the wizard on any machine and changes nothing.
 
@@ -19,11 +19,11 @@ use std::process::{Command, ExitCode};
 
 use g1::cli::Args;
 
-use config::Config;
+use config::{Config, Encryption};
 use machine::{Machine, check_system, output};
 
 /// Install TessOS. Everything on the disk is erased. The disk passphrase and the user's password
-/// are asked for, or read as two lines from stdin.
+/// are read in order. With no encryption only the user password is needed.
 #[derive(Args)]
 struct Cli {
     /// Show the graphical setup wizard.
@@ -48,6 +48,9 @@ struct Cli {
     /// Console keyboard layout.
     #[arg(default = "us")]
     keymap: String,
+    /// Disk encryption (full, partial or none).
+    #[arg(default = "partial")]
+    encryption: String,
     /// Extra kernel parameters for the installed system.
     kernel_params: Option<String>,
     /// Use the disk passphrase as the user's password and log the user in at startup.
@@ -88,6 +91,12 @@ fn command_line(cli: Cli) -> Result<(), String> {
     };
     let interactive = std::io::stdin().is_terminal();
     let mut config = Config {
+        encryption: match cli.encryption.as_str() {
+            "full" => Encryption::Full,
+            "partial" => Encryption::Partial,
+            "none" => Encryption::None,
+            _ => return Err("--encryption must be full, partial or none".into()),
+        },
         disk,
         user,
         hostname: cli.hostname,
@@ -112,16 +121,18 @@ fn command_line(cli: Cli) -> Result<(), String> {
         config.disk,
         about.trim()
     );
+    println!("{}", config.encryption.name());
     if !cli.yes {
         let typed = ask(&format!("Type {} to continue: ", config.disk))?;
         if typed != config.disk {
             return Err("nothing was changed".into());
         }
     }
-    config.passphrase = secret(
-        "Disk passphrase (typed with a US layout at boot)",
-        interactive,
-    )?;
+    config.passphrase = match config.encryption {
+        Encryption::None => String::new(),
+        Encryption::Full => secret("Disk passphrase (US layout at boot)", interactive)?,
+        Encryption::Partial => secret("Disk passphrase (GRUB snapshots use US keys)", interactive)?,
+    };
     config.password = if config.autologin {
         config.passphrase.clone()
     } else {

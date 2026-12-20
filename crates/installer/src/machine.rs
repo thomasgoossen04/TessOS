@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use crate::config::{Config, Gpu, Keyboard};
+use crate::config::{Config, Gpu, KEYBOARDS, Keyboard};
 use crate::install::{self, Progress};
 use crate::plan::{self, Ids, Step};
 
@@ -75,7 +75,50 @@ pub(crate) struct Wifi {
     pub strength: u8,
 }
 
+/// USB HID 1.11, section 6.2.1. Linux exposes bCountryCode in hexadecimal.
+fn keyboard_country(country: &str) -> Option<usize> {
+    let keymap = match u8::from_str_radix(country.trim(), 16).ok()? {
+        2 => "be-latin1",
+        6 => "dk-latin1",
+        7 => "fi",
+        8 => "fr-latin1",
+        9 => "de-latin1",
+        14 => "it",
+        18 => "nl",
+        19 => "no-latin1",
+        21 => "pl",
+        22 => "pt-latin1",
+        25 => "es",
+        26 => "sv-latin1",
+        27 => "fr_CH-latin1",
+        28 => "de_CH-latin1",
+        32 => "uk",
+        33 => "us",
+        _ => return None,
+    };
+    KEYBOARDS.iter().position(|k| k.keymap == keymap)
+}
+
 impl Machine {
+    pub(crate) fn keyboard(&self) -> Option<usize> {
+        if self.is_simulated() {
+            return None;
+        }
+        let devices = std::fs::read_dir("/dev/input/by-id").ok()?;
+        let mut layouts = devices.flatten().filter_map(|entry| {
+            if !entry.file_name().to_str()?.ends_with("-event-kbd") {
+                return None;
+            }
+            let event = entry.path().canonicalize().ok()?;
+            let path = Path::new("/sys/class/input")
+                .join(event.file_name()?)
+                .join("device/device/country");
+            keyboard_country(&std::fs::read_to_string(path).ok()?)
+        });
+        let first = layouts.next()?;
+        layouts.all(|k| k == first).then_some(first)
+    }
+
     pub(crate) fn simulated(fail: bool) -> Machine {
         Machine::Simulated(Sim {
             fail,
@@ -497,6 +540,16 @@ fn simulated_networks() -> Vec<Wifi> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hid_keyboard_country_is_hex_and_can_be_unspecified() {
+        let layout = |code| super::keyboard_country(code).map(|i| super::KEYBOARDS[i].keymap);
+        assert_eq!(layout("00"), None);
+        assert_eq!(layout("ff"), None);
+        assert_eq!(layout("12\n"), Some("nl"));
+        assert_eq!(layout("20"), Some("uk"));
+        assert_eq!(layout("1b"), Some("fr_CH-latin1"));
+    }
+
     use super::*;
 
     #[test]

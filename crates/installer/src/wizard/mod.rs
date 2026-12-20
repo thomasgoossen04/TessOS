@@ -15,7 +15,7 @@ use g1::ui::{
 };
 use g1::uic::{apply_theme, ornate};
 
-use crate::config::{Config, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user};
+use crate::config::{Config, Encryption, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user};
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
 use crate::plan::{PACKAGES_FROM, PACKAGES_TO};
@@ -48,12 +48,12 @@ pub(crate) const LOCALES: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
-    Welcome,
     Appearance,
     Keyboard,
     Region,
     Network,
     Disk,
+    Encryption,
     Account,
     Drivers,
     Review,
@@ -64,12 +64,12 @@ pub(crate) enum Page {
 
 /// The pages the owner walks through.
 const STEPS: [Page; 9] = [
-    Page::Welcome,
-    Page::Appearance,
     Page::Keyboard,
+    Page::Appearance,
     Page::Region,
     Page::Network,
     Page::Disk,
+    Page::Encryption,
     Page::Account,
     Page::Drivers,
     Page::Review,
@@ -115,6 +115,7 @@ pub(crate) struct Wizard {
     disks: Vec<Disk>,
     disk_error: String,
     disk: Option<String>,
+    encryption: Encryption,
     passphrase: Secret,
     passphrase_again: Secret,
     user: TextField,
@@ -153,9 +154,9 @@ impl Wizard {
     pub(crate) fn new(machine: Machine) -> Wizard {
         let detected = machine.gpus();
         Wizard {
-            page: Page::Welcome,
+            page: Page::Keyboard,
             appearance: Appearance::default(),
-            keyboard: 0,
+            keyboard: machine.keyboard().unwrap_or_default(),
             applied: None,
             keyboard_error: String::new(),
             try_typing: TextField::default().with_placeholder("Type here to try the layout"),
@@ -174,6 +175,7 @@ impl Wizard {
             disks: Vec::new(),
             disk_error: String::new(),
             disk: None,
+            encryption: Encryption::default(),
             passphrase: Secret::new("Disk passphrase"),
             passphrase_again: Secret::new("Disk passphrase again"),
             user: TextField::default().with_placeholder("alex"),
@@ -196,10 +198,22 @@ impl Wizard {
         KEYBOARDS.get(self.keyboard).unwrap_or(&KEYBOARDS[0])
     }
 
-    /// The layout the current page is typed with: GRUB reads the disk passphrase with a US
-    /// layout, so it is typed with one.
+    fn reset_passphrase(&mut self) {
+        self.passphrase.set("");
+        self.passphrase_again.set("");
+        self.one_password = false;
+        self.show_secrets = false;
+    }
+
+    fn set_encryption(&mut self, mode: Encryption) {
+        if self.encryption != mode {
+            self.encryption = mode;
+            self.reset_passphrase();
+        }
+    }
+
     fn typing_keyboard(&self) -> usize {
-        if self.page == Page::Disk {
+        if self.page == Page::Encryption && self.encryption == Encryption::Full {
             0
         } else {
             self.keyboard
@@ -224,7 +238,15 @@ impl Wizard {
         };
         match self.page {
             Page::Disk if self.chosen_disk().is_none() => Some("Choose a disk."),
-            Page::Disk => secret(&self.passphrase, &self.passphrase_again),
+            Page::Keyboard | Page::Encryption | Page::Account
+                if !self.keyboard_error.is_empty() =>
+            {
+                Some("Check the keyboard layout.")
+            }
+            Page::Encryption if self.encryption.enabled() => {
+                secret(&self.passphrase, &self.passphrase_again)
+                    .or_else(|| self.encryption.passphrase_problem(self.passphrase.value()))
+            }
             Page::Account if !valid_user(&self.user.text) => {
                 Some("The user name is lower case letters, digits, - and _, and not root.")
             }
@@ -328,6 +350,7 @@ impl Wizard {
     fn config(&self) -> Config {
         let gpus = Gpu::ALL.into_iter().zip(self.gpus);
         Config {
+            encryption: self.encryption,
             disk: self.disk.clone().unwrap_or_default(),
             user: self.user.text.clone(),
             hostname: self.hostname.text.clone(),

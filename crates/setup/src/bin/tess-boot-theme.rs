@@ -80,7 +80,7 @@ fn artwork(look: Appearance) -> [(&'static str, String); 3] {
         <g text-anchor="middle" font-family="DejaVu Sans">
           <text x="180" y="18" fill="{text}" font-size="17">Enter disk passphrase</text>
           <rect x="2" y="39" width="356" height="48" rx="{radius}" fill="{field}" stroke="{accent}" stroke-width="2"/>
-          <text x="180" y="114" fill="{muted}" font-size="13">US keyboard   ·   Press Enter to unlock</text>
+          <text x="180" y="114" fill="{muted}" font-size="13">Press Enter to unlock</text>
         </g></svg>"#,
         radius = theme.style.radius,
         field = c.field.to_hex(),
