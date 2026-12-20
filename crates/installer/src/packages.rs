@@ -16,6 +16,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "greetd",
     "grub-btrfs",
     "hyprland",
+    "imagemagick",
     "inotify-tools",
     "intel-ucode",
     "iwd",

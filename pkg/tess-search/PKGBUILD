@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Spotlight search widget with pluggable providers for TessOS"
 arch=('x86_64')
 license=('MIT')
-depends=('gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'tess-shell' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
+depends=('gcc-libs' 'glibc' 'imagemagick' 'libglvnd' 'libxkbcommon' 'tess-shell' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
 options=('!debug' '!lto')
 
 build() {

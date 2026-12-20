@@ -22,6 +22,11 @@ hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
 hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
+hl.layer_rule({
+    match = { namespace = "^tess-(search|chat|bar|taskbar)$" },
+    blur = true,
+    ignore_alpha = 0.5,
+})
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
     hl.exec_cmd("tess-shell")
