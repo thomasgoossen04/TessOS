@@ -77,6 +77,8 @@ bar's default:
   launches; right-click closes.
 - `layout`: shows and cycles Hyprland layout mode (`Float`, `Tile`, `Scroll`).
 - `strata`: shows and toggles `tess-strata@<user>.service` (or custom `exec` / `on_click`).
+- `power`: power button that expands inline Suspend, Log out, Restart and Shut down actions (or
+  runs a custom `on_click` command).
 - `clock`: formatted time and date (`format`, `interval`, `on_click`).
 - `tray`: system tray items over `org.kde.StatusNotifierWatcher` (`g1::dbus`).
 - `audio`: volume and mute via `wpctl` or `pactl` (`step`, `on_click`, `on_right_click`).

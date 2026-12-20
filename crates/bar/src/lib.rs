@@ -226,6 +226,7 @@ impl Default for BarConfig {
                 "audio".into(),
                 "network".into(),
                 "battery".into(),
+                "power".into(),
             ],
         }
     }
@@ -444,6 +445,7 @@ impl SetupPanels {
                         "network".into(),
                         "battery".into(),
                         "clock".into(),
+                        "power".into(),
                     ],
                     ..BarConfig::default()
                 }
@@ -728,7 +730,7 @@ pub fn format_config(config: &Config) -> String {
         "# TessOS bar and taskbar configuration.\n\
          # Each [section] matches a section in shell.conf (for example [bar] or [taskbar]).\n\
          # Built-in modules: menu, workspaces, windows, clock, tray, audio, network, battery,\n\
-         #   layout, strata, separator, spacer.\n\
+         #   layout, strata, power, separator, spacer.\n\
          # Custom modules: add [module.<name>] with `exec`, `interval`, `on_click`, etc.\n",
     );
 

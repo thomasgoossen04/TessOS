@@ -50,6 +50,7 @@ pub(crate) struct BarView {
     strata: StrataState,
     tray: Vec<TrayItem>,
     custom: BTreeMap<String, CustomState>,
+    power_open: bool,
     icons: IconCache,
     workers_started: bool,
     rx: Receiver<Update>,
@@ -164,6 +165,7 @@ impl BarView {
             strata,
             tray: Vec::new(),
             custom: BTreeMap::new(),
+            power_open: false,
             icons: IconCache::default(),
             workers_started: false,
             rx,
@@ -976,6 +978,114 @@ impl BarView {
                         container = container.child(el);
                     }
                 }
+                "power" => {
+                    let cfg = self.module_cfg("power").cloned();
+                    let mode = self.effective_display(cfg.as_ref());
+                    let glyph = cfg
+                        .as_ref()
+                        .and_then(|c| c.icon.as_deref())
+                        .and_then(icons::parse_icon)
+                        .unwrap_or(LucideIcon::Power);
+                    let label_text = cfg
+                        .as_ref()
+                        .and_then(|c| c.label.as_deref())
+                        .unwrap_or("Power");
+                    if self.power_open {
+                        let actions: [(&str, &str, LucideIcon, &str, bool); 4] = [
+                            (
+                                "suspend",
+                                "Suspend",
+                                LucideIcon::Moon,
+                                "systemctl suspend",
+                                false,
+                            ),
+                            (
+                                "logout",
+                                "Log out",
+                                LucideIcon::LogOut,
+                                "hyprctl dispatch exit",
+                                false,
+                            ),
+                            (
+                                "reboot",
+                                "Restart",
+                                LucideIcon::RotateCw,
+                                "systemctl reboot",
+                                false,
+                            ),
+                            (
+                                "poweroff",
+                                "Shut down",
+                                LucideIcon::Power,
+                                "systemctl poweroff",
+                                true,
+                            ),
+                        ];
+                        for (id, text, icon, cmd, danger) in actions {
+                            let (fg, bg) = if danger {
+                                (colors.on_danger, colors.danger)
+                            } else {
+                                (colors.text, colors.field)
+                            };
+                            let action_el = Self::chip(
+                                &format!("{key}-{id}"),
+                                ChipIcon::Glyph(icon),
+                                (!vertical).then_some(text),
+                                ChipStyle {
+                                    fg,
+                                    bg,
+                                    border: colors.border,
+                                    radius: pill_radius,
+                                    icon_size,
+                                    vertical,
+                                },
+                            );
+                            if action_el.clicked() {
+                                self.power_open = false;
+                                if !self.simulate {
+                                    system::spawn_shell(cmd);
+                                }
+                            }
+                            container = container.child(action_el);
+                        }
+                    }
+                    let (icon, label_opt) = Self::apply_display(
+                        mode,
+                        ChipIcon::Glyph(glyph),
+                        Some(label_text),
+                        vertical,
+                    );
+                    let (fg, bg) = if self.power_open {
+                        (colors.on_accent, colors.accent)
+                    } else {
+                        (colors.text, colors.field)
+                    };
+                    let el = Self::chip(
+                        &key,
+                        icon,
+                        label_opt,
+                        ChipStyle {
+                            fg,
+                            bg,
+                            border: colors.border,
+                            radius: pill_radius,
+                            icon_size,
+                            vertical,
+                        },
+                    );
+                    if el.clicked() {
+                        if let Some(cmd) = cfg.as_ref().and_then(|c| c.on_click.as_deref()) {
+                            if !self.simulate {
+                                system::spawn_shell(cmd);
+                            }
+                        } else {
+                            self.power_open = !self.power_open;
+                        }
+                    } else if el.right_clicked() {
+                        self.power_open = false;
+                    }
+                    container = container.child(el);
+                }
                 custom_name => {
                     if let Some(cfg) = self.module_cfg(custom_name).cloned() {
                         let mode = self.effective_display(Some(&cfg));
@@ -1169,6 +1279,7 @@ fn poll_loop(
                     | "battery"
                     | "layout"
                     | "strata"
+                    | "power"
                     | "separator"
                     | "spacer"
             ) && config.modules.contains_key(name.as_str())
