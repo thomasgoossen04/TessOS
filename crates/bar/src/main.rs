@@ -7,6 +7,7 @@
 mod hypr;
 mod icons;
 mod ipc;
+mod power;
 mod system;
 mod tray;
 mod view;
@@ -18,7 +19,8 @@ use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
 use view::BarView;
 
-const USAGE: &str = "usage: tess-bar [refresh [module] | --simulate [bar|taskbar]]";
+const USAGE: &str =
+    "usage: tess-bar [power-menu | refresh [module] | --simulate [bar|taskbar|power]]";
 const DEFAULT_DOCK_LENGTH: u32 = 560;
 
 fn config_path() -> Option<PathBuf> {
@@ -270,9 +272,11 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
         [] => run_widget(),
+        ["power-menu"] => power::run(false),
         ["refresh"] => ipc::broadcast_refresh("").map(|_| ()),
         ["refresh", module] => ipc::broadcast_refresh(module).map(|_| ()),
         ["--simulate"] => run_simulate("bar"),
+        ["--simulate", "power"] => power::run(true),
         ["--simulate", section] => run_simulate(section),
         _ => Err(USAGE.into()),
     };

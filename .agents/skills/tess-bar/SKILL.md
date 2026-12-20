@@ -23,6 +23,8 @@ The config format, built-in modules, custom script widgets and presets:
   (`tess-strata@<user>.service`) and custom `exec` script modules (plain text or JSON).
 - `src/ipc.rs`: local IPC listener and `tess-bar refresh [module]` broadcaster on
   `$XDG_RUNTIME_DIR/tess-bar-*.sock`.
+- `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
+  with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down.
 - `src/view.rs`: `g1::ui::View` rendering horizontal or vertical bars and floating docks with live
   reload of `bar.conf` and `theme.conf` and `Cx::waker()` waking from worker threads.
 - `src/main.rs`: widget entry point (`tess_shell::run_with`), `refresh` subcommand and `--simulate`.
