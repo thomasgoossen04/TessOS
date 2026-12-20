@@ -3,8 +3,8 @@
 
 use crate::worker::AgentHandle;
 use g1::ui::{
-    Align, Cx, Edges, Element, ElementId, Justify, Key, TextField, View, Visual, column, div,
-    label, row, scroll_y, spacer,
+    Align, Cx, Edges, Element, ElementId, Justify, Key, Shadows, TextField, View, Visual, column,
+    div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     LucideIcon, Mode, Size, ThemePreset, Tone, Variant, apply_theme, badge, btn, card,
@@ -203,7 +203,7 @@ impl View for ChatView {
             let btn_r = t.button_radius();
             let box_r = t.style.radius;
 
-            let mut root = card().full_size().gap(8.0);
+            let mut root = card().full_size().shadows(Shadows::default()).gap(8.0);
 
             if self.simulate {
                 let mode_label = match self.look.mode {

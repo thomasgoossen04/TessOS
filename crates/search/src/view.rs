@@ -6,8 +6,8 @@
 
 use crate::icons::IconLoader;
 use g1::ui::{
-    Align, Color, Cx, Edges, Element, ElementId, Justify, Key, TextField, View, Visual, column,
-    div, image, label, row, scroll_y, spacer,
+    Align, Color, Cx, Edges, Element, ElementId, Justify, Key, Shadows, TextField, View, Visual,
+    column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     LucideIcon, Mode, ThemePreset, Tone, apply_theme, badge, card, current_theme, icon_styled, kbd,
@@ -628,6 +628,7 @@ impl View for SpotlightView {
 
             card()
                 .full_size()
+                .shadows(Shadows::default())
                 .gap(8.0)
                 .child(header)
                 .child(separator())
