@@ -39,7 +39,8 @@ The config format, built-in providers, custom script providers and keyboard shor
 ## Changing it
 
 `cargo test -p tess-search` runs provider unit tests and headless `g1::ui::Ui` keyboard tests.
-Preview the interface on any desktop with `cargo run -p tess-search -- --simulate` (optionally with
-an initial query such as `--simulate "/claude "` or `--simulate "6 * 7"`). Test `Alt+Space`,
+Preview the interface on any desktop with `cargo run -p tess-search -- --simulate` (supports
+`--theme <name>`, `--light`/`--dark`, an optional initial query, and live theme switching with
+`Ctrl+Left`/`Ctrl+Right` and `Ctrl+M`). Test `Alt+Space`,
 Hyprland window switching and `tess-shell toggle search` inside the VM. On an installed system,
 `tess fork search` builds a changed one.

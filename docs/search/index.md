@@ -71,6 +71,8 @@ not need to change.
 
 ## Previewing
 
-Run `cargo run -p tess-search -- --simulate` (or pass an initial query such as
-`cargo run -p tess-search -- --simulate "6 * 7"` or `--simulate "/claude "`) to open Spotlight in a
-normal window without `tess-shell` or Hyprland.
+Run `cargo run -p tess-search -- --simulate` to open Spotlight in a normal window without
+`tess-shell` or Hyprland. Simulated mode shows a theme switcher bar at the top (`Ctrl+Left` /
+`Ctrl+Right` cycles all 18 themes, `Ctrl+M` toggles light/dark), and accepts `--theme <name>`,
+`--light` / `--dark`, and an optional initial query (e.g.
+`cargo run -p tess-search -- --simulate --theme glass --light "6 * 7"`).

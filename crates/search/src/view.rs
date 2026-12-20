@@ -9,8 +9,8 @@ use g1::ui::{
     div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Tone, apply_theme, badge, card, current_theme, icon_styled, kbd, ornate,
-    search_input, separator, tone_text,
+    LucideIcon, Mode, ThemePreset, Tone, apply_theme, badge, card, current_theme, icon_styled, kbd,
+    ornate, search_input, separator, tone_text,
 };
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -50,6 +50,22 @@ impl SpotlightView {
         initial_query: &str,
         simulate: bool,
     ) -> SpotlightView {
+        SpotlightView::with_appearance(
+            config,
+            registry,
+            initial_query,
+            Appearance::load(),
+            simulate,
+        )
+    }
+
+    pub(crate) fn with_appearance(
+        config: SearchConfig,
+        registry: Registry,
+        initial_query: &str,
+        look: Appearance,
+        simulate: bool,
+    ) -> SpotlightView {
         let clis = config.list_option("projects", "clis", DEFAULT_CLIS);
         let registry = Arc::new(registry);
         let initial_results = registry.search(initial_query, config.max_results);
@@ -57,7 +73,7 @@ impl SpotlightView {
             TextField::new(initial_query).with_placeholder("Search apps, files, math, or /…");
         field.set_text(initial_query);
         SpotlightView {
-            look: Appearance::load(),
+            look,
             config,
             registry,
             query: field,
@@ -72,6 +88,20 @@ impl SpotlightView {
             worker_rx: None,
             simulate,
         }
+    }
+
+    fn cycle_theme(&mut self, delta: isize) {
+        let all = ThemePreset::ALL;
+        let idx = all.iter().position(|&p| p == self.look.preset).unwrap_or(0) as isize;
+        let next = (idx + delta).rem_euclid(all.len() as isize) as usize;
+        self.look.preset = all[next];
+    }
+
+    fn toggle_mode(&mut self) {
+        self.look.mode = match self.look.mode {
+            Mode::Dark => Mode::Light,
+            Mode::Light => Mode::Dark,
+        };
     }
 
     /// Creates a synchronous view (no background thread) for deterministic headless tests.
@@ -279,6 +309,9 @@ impl View for SpotlightView {
                 }
                 Key::Tab => self.handle_tab(),
                 Key::Enter => activate_request = Some(press.modifiers.shift),
+                Key::Right if self.simulate && press.modifiers.ctrl => self.cycle_theme(1),
+                Key::Left if self.simulate && press.modifiers.ctrl => self.cycle_theme(-1),
+                Key::M if self.simulate && press.modifiers.ctrl => self.toggle_mode(),
                 _ => {}
             }
         }
@@ -301,13 +334,87 @@ impl View for SpotlightView {
 
         let mut clicked_index: Option<usize> = None;
         let mut clicked_cli: Option<String> = None;
+        let mut theme_delta: isize = 0;
+        let mut toggle_mode = false;
 
         let ui = ornate(|| {
             let t = current_theme();
             let p = &t.palette;
             let row_radius = t.button_radius();
 
-            let mut header = column().gap(6.0).shrink(0.0).child(input);
+            let mut header = column().gap(6.0).shrink(0.0);
+
+            if self.simulate {
+                let mode_label = match self.look.mode {
+                    Mode::Dark => "Dark",
+                    Mode::Light => "Light",
+                };
+                let prev_btn = row()
+                    .id(ElementId::new("sim-theme-prev"))
+                    .padding_edges(Edges::xy(7.0, 2.0))
+                    .rounded(row_radius)
+                    .background(t.control_fill())
+                    .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
+                    .child(label("◀").text_size(11.0).text_color(p.text).nowrap());
+                if prev_btn.clicked() {
+                    theme_delta = -1;
+                }
+                let next_btn = row()
+                    .id(ElementId::new("sim-theme-next"))
+                    .padding_edges(Edges::xy(7.0, 2.0))
+                    .rounded(row_radius)
+                    .background(t.control_fill())
+                    .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
+                    .child(label("▶").text_size(11.0).text_color(p.text).nowrap());
+                if next_btn.clicked() {
+                    theme_delta = 1;
+                }
+                let mode_btn = row()
+                    .id(ElementId::new("sim-theme-mode"))
+                    .padding_edges(Edges::xy(8.0, 2.0))
+                    .rounded(row_radius)
+                    .background(t.control_fill())
+                    .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
+                    .child(
+                        label(mode_label)
+                            .text_size(11.0)
+                            .text_color(p.text)
+                            .nowrap(),
+                    );
+                if mode_btn.clicked() {
+                    toggle_mode = true;
+                }
+                let sim_bar = row()
+                    .align(Align::Center)
+                    .gap(6.0)
+                    .shrink(0.0)
+                    .child(icon_styled(
+                        LucideIcon::Palette,
+                        13.0,
+                        tone_text(&t, Tone::Accent),
+                        2.0,
+                    ))
+                    .child(
+                        label(self.look.preset.name())
+                            .text_size(11.5)
+                            .medium()
+                            .text_color(p.text)
+                            .nowrap(),
+                    )
+                    .child(prev_btn)
+                    .child(next_btn)
+                    .child(mode_btn)
+                    .child(spacer())
+                    .child(
+                        label("Ctrl+←/→ theme · Ctrl+M mode")
+                            .text_size(10.5)
+                            .text_color(p.muted)
+                            .nowrap(),
+                    );
+                header = header.child(sim_bar);
+            }
+
+            header = header.child(input);
 
             if let Some((ref pid, ref plabel)) = active_provider {
                 let mut bar = row()
@@ -514,6 +621,12 @@ impl View for SpotlightView {
                 .child(footer)
         });
 
+        if theme_delta != 0 {
+            self.cycle_theme(theme_delta);
+        }
+        if toggle_mode {
+            self.toggle_mode();
+        }
         if let Some(idx) = clicked_index {
             self.selected = idx;
             self.activate(idx, false, cx);

@@ -9,14 +9,16 @@ mod view;
 
 use g1::gpu::{KeyboardInteractivity, Layer, WindowOptions};
 use g1::ui::AppOptions;
+use g1::uic::{Mode, ThemePreset};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tess_search::config::{self, SearchConfig};
 use tess_search::providers;
+use tess_ui::Appearance;
 use view::SpotlightView;
 
 const SIZE: (u32, u32) = (680, 480);
-const USAGE: &str = "usage: tess-search [--prefix <prefix>] | --simulate [initial-query]";
+const USAGE: &str = "usage: tess-search [--prefix <prefix>] | --simulate [--theme <name>] [--light|--dark] [initial-query]";
 
 fn config_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -69,11 +71,42 @@ fn run_widget(initial_query: &str) -> Result<(), String> {
     })
 }
 
-fn run_simulate(initial_query: &str) -> Result<(), String> {
+fn run_simulate(args: &[&str]) -> Result<(), String> {
     tess_ui::avoid_broken_vulkan()?;
+    let mut look = Appearance::load();
+    let mut query_parts = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--theme" => {
+                let Some(name) = args.get(i + 1) else {
+                    return Err(USAGE.into());
+                };
+                look.preset = ThemePreset::from_name(name).ok_or_else(|| {
+                    let names: Vec<_> = ThemePreset::ALL.iter().map(|p| p.name()).collect();
+                    format!("unknown theme `{name}` (available: {})", names.join(", "))
+                })?;
+                i += 2;
+            }
+            "--light" => {
+                look.mode = Mode::Light;
+                i += 1;
+            }
+            "--dark" => {
+                look.mode = Mode::Dark;
+                i += 1;
+            }
+            other => {
+                query_parts.push(other);
+                i += 1;
+            }
+        }
+    }
+    let initial_query = query_parts.join(" ");
     let config = load_config();
     let registry = providers::build_registry(&config, true);
-    let mut spotlight = SpotlightView::new(config, registry, initial_query, true);
+    let mut spotlight =
+        SpotlightView::with_appearance(config, registry, &initial_query, look, true);
     let options = AppOptions {
         window: WindowOptions {
             title: "tess-search (simulated)".into(),
@@ -92,8 +125,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => run_widget(&format_prefix(&env_prefix)),
         ["--prefix", prefix] => run_widget(&format_prefix(prefix)),
-        ["--simulate"] => run_simulate(""),
-        ["--simulate", rest @ ..] => run_simulate(&rest.join(" ")),
+        ["--simulate", rest @ ..] => run_simulate(rest),
         _ => Err(USAGE.into()),
     };
     match result {
