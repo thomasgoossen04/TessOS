@@ -626,8 +626,16 @@ impl View for SpotlightView {
                 );
             }
 
+            let fill = t.surface_fill();
+            let overlay_fill = if fill.a < 0.86 {
+                fill.with_alpha(0.86)
+            } else {
+                fill
+            };
+
             card()
                 .full_size()
+                .background(overlay_fill)
                 .shadows(Shadows::default())
                 .gap(8.0)
                 .child(header)

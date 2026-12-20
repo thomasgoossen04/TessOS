@@ -203,7 +203,17 @@ impl View for ChatView {
             let btn_r = t.button_radius();
             let box_r = t.style.radius;
 
-            let mut root = card().full_size().shadows(Shadows::default()).gap(8.0);
+            let fill = t.surface_fill();
+            let overlay_fill = if fill.a < 0.86 {
+                fill.with_alpha(0.86)
+            } else {
+                fill
+            };
+            let mut root = card()
+                .full_size()
+                .background(overlay_fill)
+                .shadows(Shadows::default())
+                .gap(8.0);
 
             if self.simulate {
                 let mode_label = match self.look.mode {
