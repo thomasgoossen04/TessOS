@@ -72,13 +72,6 @@ default apps for common file types, using existing tools.
 
 ## Blocked
 
-### Live g1-uic disk unlock
-For partial encryption, show a live unlock screen in the owner's theme before mounting root.
-- **Needs:** the [`g1-boot` backend](docs/g1-wishlist.md#linux-early-boot-ui).
-- **Done when:** a partial install boots with the themed g1-uic view, the selected keyboard
-  layout works, wrong passwords can be retried and a missing display falls back to text.
-  Test a German layout in QEMU and keep secrets out of the initramfs, logs and process arguments.
-
 ## Later
 
 - Add provider sign-in and API key setup to the wizard alongside the corresponding providers.
@@ -87,7 +80,7 @@ For partial encryption, show a live unlock screen in the owner's theme before mo
   with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
 - More apps: system monitor, image viewer, text viewer, calculator.
 - More widgets: calendar, weather, media player, system stats, sticky notes. Widgets that show
-  the wallpaper through their background need [transparent surfaces](docs/g1-wishlist.md#transparent-surfaces).
+  the wallpaper through their background can use `WindowOptions::transparent`.
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).
 - A safe-mode boot entry that starts a clean session.
 - Secret redaction before anything is sent to a cloud provider.

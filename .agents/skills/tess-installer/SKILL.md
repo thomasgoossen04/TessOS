@@ -14,7 +14,7 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   subvolume and service lists. Touches nothing, so it is what the tests check.
 - `src/packages.rs` lists the base packages, local runtime and GPU drivers. `xtask/src/iso.rs`
   compiles this module too so the ISO includes every option and its dependencies.
-- `src/boot.rs`: Plymouth configuration, the optional kernel copy on EFI and the GRUB
+- `src/boot.rs`: initramfs hook selection, the optional kernel copy on EFI and the GRUB
   menu. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after configuring the boot hooks.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
   failure.
@@ -71,7 +71,8 @@ Pitfalls:
 
 - The password input and the OpenGL fallback are `tess-ui`'s.
 - The keyboard page uses the USB HID country hint when available. Only full encryption switches
-  disk entry to US (`typing_keyboard`). Partial uses the selected XKB layout and variant in Plymouth.
+  disk entry to US (`typing_keyboard`). Partial runs `tess-unlock` with the selected XKB layout
+  and variant before `encrypt`, which provides text fallback. Keep Plymouth out of that image.
   Keep the GRUB snapshot prompt in mind when validating passphrases.
 - GRUB asks for the passphrase on the serial console, but draws its menu only on the screen.
 - A snapshot boot masks `systemd-remount-fs`: the overlay root rejects the btrfs options in fstab.

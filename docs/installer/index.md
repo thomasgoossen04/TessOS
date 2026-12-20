@@ -60,7 +60,7 @@ supply just the disk passphrase. With `--encryption none` supply just the accoun
 | `--encryption` | What boots | Where to type the disk passphrase |
 |---|---|---|
 | `full` | GRUB opens LUKS2 to read the kernel and initramfs inside `@/boot` | Twice, in GRUB and then in Linux. The wizard switches to US for disk entry so the same physical keys work at both prompts. |
-| `partial` (default) | LUKS2 protects the system and user files. GRUB loads the kernel and initramfs from EFI. | Once, in [themed Plymouth](../setup/index.md#disk-unlock) with the selected layout and variant. |
+| `partial` (default) | LUKS2 protects the system and user files. GRUB loads the kernel and initramfs from EFI. | Once, in the [live g1-uic prompt](../setup/index.md#disk-unlock) with the selected keyboard layout and variant. Esc switches to the console. |
 | `none` | GRUB reads the kernel and initramfs from plain btrfs. Anyone with the disk can read the files. | No disk prompt. A login password is required and `--one-password` is unavailable. |
 
 Every mode leaves the EFI bootloader and menu readable. Encryption alone does not authenticate

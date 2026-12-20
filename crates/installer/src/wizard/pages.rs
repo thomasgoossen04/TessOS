@@ -604,7 +604,7 @@ impl Wizard {
             "US layout here and at boot. Repeat the same physical keys at both prompts.".to_string()
         } else {
             format!(
-                "{} here and in Plymouth. GRUB uses US keys for snapshots.",
+                "{} here and at startup. GRUB uses US keys for snapshots.",
                 self.keyboard().name
             )
         };

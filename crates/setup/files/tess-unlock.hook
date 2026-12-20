@@ -1,0 +1,14 @@
+#!/usr/bin/ash
+
+run_hook() {
+    local device
+    case "$cryptdevice" in
+        UUID=*:root) ;;
+        *) return 0 ;;
+    esac
+    [ -z "$cryptkey" ] && [ ! -b /dev/mapper/root ] || return 0
+    modprobe -q dm-crypt || return 0
+    device=$(resolve_device "${cryptdevice%:root}" "$(getarg rootdelay)") || return 0
+    XKB_CONFIG_ROOT=/usr/share/xkeyboard-config-2 /usr/bin/tess-unlock "$device" ||
+        echo 'Using the console to unlock the disk.'
+}

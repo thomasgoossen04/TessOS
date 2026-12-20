@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Personalize TessOS and choose applications at first login"
 arch=('x86_64')
 license=('MIT' 'CC0-1.0')
-depends=('adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
+depends=('cryptsetup' 'libx11' 'xkeyboard-config' 'adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
     'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt6ct' 'snapper' 'sudo' 'swaybg'
     'tess-aur' 'tess-titlebars' 'librsvg' 'mkinitcpio' 'plymouth' 'ttf-dejavu'
     'vulkan-icd-loader' 'wayland' 'xdg-utils' 'yay')
@@ -20,6 +20,9 @@ build() {
 package() {
     install -Dm755 "$_root/target/release/tess-setup" -t "$pkgdir/usr/bin"
     install -Dm755 "$_root/target/release/tess-boot-theme" -t "$pkgdir/usr/bin"
+    install -Dm755 "$_root/target/release/tess-unlock" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/setup/files/tess-unlock.install" "$pkgdir/usr/lib/initcpio/install/tess-unlock"
+    install -Dm644 "$_root/crates/setup/files/tess-unlock.hook" "$pkgdir/usr/lib/initcpio/hooks/tess-unlock"
     local dir="$pkgdir/usr/share/tessos/wallpapers" file name
     install -d "$dir"
     for file in "$_root"/assets/wallpapers/*.{svg,webp}; do

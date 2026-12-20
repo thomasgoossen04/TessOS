@@ -646,7 +646,7 @@ mod tests {
         // The initramfs is not encrypted, so it must not hold a key.
         assert!(!written.contains("FILES="));
         assert!(!argvs(&steps).iter().any(|a| a.contains("luksAddKey")));
-        assert!(written.contains("block plymouth encrypt"));
+        assert!(written.contains("block tess-unlock encrypt"));
         assert!(written.contains("linux /tessos/vmlinuz-linux cryptdevice=UUID=luks-id:root"));
         assert!(written.contains("cryptomount -u luksid"));
         assert!(
@@ -692,7 +692,10 @@ mod tests {
             );
             assert_eq!(grub.contains("cryptdevice="), mode.enabled());
             assert_eq!(grub.contains("root=UUID=btrfs-id"), !mode.enabled());
-            assert_eq!(hooks.contains("plymouth encrypt"), mode.enabled());
+            assert_eq!(hooks.contains("plymouth encrypt"), full);
+            assert_eq!(hooks.contains("tess-unlock encrypt"), partial);
+            assert_eq!(hooks.contains("plymouth"), !partial);
+            assert_eq!(hooks.contains(" encrypt "), mode.enabled());
             assert_eq!(hooks.contains("keyboard keymap"), !full);
             assert_eq!(console.contains("XKBLAYOUT=ch\nXKBVARIANT=fr"), !full);
             assert_eq!(console.contains("XKBLAYOUT=us"), full);

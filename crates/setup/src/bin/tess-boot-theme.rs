@@ -1,4 +1,4 @@
-//! Render Plymouth's disk prompt from the chosen appearance before building the initramfs.
+//! Prepare the boot screens from the chosen appearance before building the initramfs.
 
 use g1::ui::Color;
 use g1::uic::ThemePreset;
@@ -129,6 +129,8 @@ fn main() -> io::Result<()> {
     if look.file() != config {
         return Err(io::Error::other("Expected a TessOS appearance"));
     }
+    g1::fs::write_atomic("/etc/tessos/boot-theme.conf", config.as_bytes())
+        .map_err(io::Error::other)?;
     std::fs::create_dir_all(DIR)?;
     for (name, svg) in artwork(look) {
         std::fs::write(format!("{DIR}/{name}"), png(&svg)?)?;

@@ -20,10 +20,13 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   Check color variables and startup behavior when updating `pkg/oh-my-bash/PKGBUILD`.
 - `src/system.rs` owns the paths, desktop files, notes, package resolution (pacman for official
   repositories, `tess-aur check` and `/usr/local/bin/yay` for AUR) and confirmation transaction.
-- `src/bin/tess-boot-theme.rs` renders the Plymouth theme in `files/` with the SVG logo and
-  rebuilds the initramfs. Both installation and desktop setup pass a canonical `Appearance::file()`
-  as one argument. The installer configures the unlock layout by encryption mode, so keep
-  the artwork independent of the keyboard layout. Keep all output paths fixed and render only the parsed theme. Test real boots in the VM.
+- `src/bin/tess-boot-theme.rs` validates the canonical `Appearance::file()` passed by installation
+  and desktop setup. It writes `/etc/tessos/boot-theme.conf`, renders the Plymouth theme in
+  `files/` and rebuilds the initramfs. Keep all output paths fixed.
+- `src/bin/tess-unlock.rs` is the g1-boot prompt for partial encryption. The mkinitcpio hooks in
+  `files/tess-unlock.*` ship in the setup package. Keep XKB data and libxkbcommon in the image.
+  Pass the masked field only to cryptsetup on stdin. The following encrypt hook handles Esc and
+  errors. Test retries, keyboard layout and console fallback on a fresh VM install.
 - In Windows, use `Appearance::titlebar_preview` for the floating sample. Keep the sample terminal in the desktop theme when the bar has its own preset.
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with

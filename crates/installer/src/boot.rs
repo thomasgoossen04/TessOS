@@ -16,13 +16,13 @@ pub(crate) fn steps(plan: &mut Plan, config: &Config, ids: &Ids) {
     } else {
         "keymap "
     };
-    let encrypt = if config.encryption.enabled() {
-        "encrypt "
-    } else {
-        ""
+    let prompt = match config.encryption {
+        Encryption::Partial => "tess-unlock encrypt",
+        Encryption::Full => "plymouth encrypt",
+        Encryption::None => "plymouth",
     };
     // `kms` puts nouveau into the initramfs, where it would take the card before NVIDIA's driver
-    // can. Plymouth then draws on the firmware's framebuffer.
+    // can. The boot screen then draws on the firmware's framebuffer.
     let kms = if config.gpus.contains(&Gpu::Nvidia) {
         ""
     } else {
@@ -32,7 +32,7 @@ pub(crate) fn steps(plan: &mut Plan, config: &Config, ids: &Ids) {
         "/etc/mkinitcpio.conf.d/tessos.conf",
         format!(
             "HOOKS=(base udev autodetect microcode modconf {kms}keyboard {keymap}consolefont block \
-             plymouth {encrypt}filesystems fsck grub-btrfs-overlayfs)\n"
+             {prompt} filesystems fsck grub-btrfs-overlayfs)\n"
         ),
     );
     plan.write(

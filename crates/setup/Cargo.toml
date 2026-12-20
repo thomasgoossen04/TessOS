@@ -9,7 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-g1 = { workspace = true, features = ["fs", "llm", "ui", "uic"] }
+g1 = { workspace = true, features = ["boot", "fs", "llm", "ui", "uic"] }
 tess-ui = { workspace = true }
 
 [lints]

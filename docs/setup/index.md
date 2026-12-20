@@ -65,13 +65,21 @@ startup line stays inactive and the package remains installed.
 ## Disk unlock
 
 The installer and **Authenticate and apply** run `tess-boot-theme` with the selected appearance.
-The next normal boot shows the TessOS logo and wordmark in the theme's colors, with a different
-border pattern for each preset. The password field shows up to 30 dots. Typing continues beyond
-that limit. The [encryption mode](../installer/index.md#encryption) determines the unlock layout and whether a passphrase is needed.
+The helper writes the machine-wide appearance to `/etc/tessos/boot-theme.conf`, renders the
+Plymouth assets under `/usr/share/plymouth/themes/tessos` and runs `mkinitcpio -P`.
 
-The helper renders the logo, panel and prompt with librsvg, writes the Plymouth theme under
-`/usr/share/plymouth/themes/tessos` and runs `mkinitcpio -P`. This makes the theme available
-before the root filesystem mounts. The prompt is shared by everyone on the machine.
+With [partial encryption](../installer/index.md#encryption), the `tess-unlock` hook runs before
+Arch's `encrypt` hook. A live g1-uic card uses the selected theme, mode and accent. g1-boot
+draws it directly on the display and reads the XKB layout and variant configured in
+`/etc/vconsole.conf`. Enter submits the masked passphrase to `cryptsetup` through stdin.
+A rejected passphrase clears the field and allows another attempt.
+
+Esc, a missing display or an unavailable layout returns control to the console prompt.
+That prompt uses the console keymap. When the graphical prompt opens the volume,
+`encrypt` sees the existing mapping and skips its prompt.
+
+Full encryption uses GRUB followed by Plymouth. Unencrypted installations show the
+Plymouth splash without a disk prompt.
 
 ## Resume or revisit
 
