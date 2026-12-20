@@ -355,7 +355,7 @@ impl View for SpotlightView {
                     .rounded(row_radius)
                     .background(t.control_fill())
                     .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
-                    .child(label("◀").text_size(11.0).text_color(p.text).nowrap());
+                    .child(label("<").text_size(11.0).text_color(p.text).nowrap());
                 if prev_btn.clicked() {
                     theme_delta = -1;
                 }
@@ -365,7 +365,7 @@ impl View for SpotlightView {
                     .rounded(row_radius)
                     .background(t.control_fill())
                     .hover(Visual::background(p.accent.lerp(p.surface, 0.3)))
-                    .child(label("▶").text_size(11.0).text_color(p.text).nowrap());
+                    .child(label(">").text_size(11.0).text_color(p.text).nowrap());
                 if next_btn.clicked() {
                     theme_delta = 1;
                 }
@@ -406,7 +406,7 @@ impl View for SpotlightView {
                     .child(mode_btn)
                     .child(spacer())
                     .child(
-                        label("Ctrl+←/→ theme · Ctrl+M mode")
+                        label("Ctrl+Left/Right theme · Ctrl+M mode")
                             .text_size(10.5)
                             .text_color(p.muted)
                             .nowrap(),
