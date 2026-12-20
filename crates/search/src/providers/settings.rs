@@ -130,6 +130,7 @@ impl Provider for SettingsProvider {
                     subtitle: page.subtitle.into(),
                     payload: page.id.into(),
                     icon: page.icon,
+                    icon_name: None,
                     score: s,
                 });
             }

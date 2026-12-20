@@ -101,6 +101,7 @@ impl Provider for WindowsProvider {
                     subtitle: win.class.clone(),
                     payload: win.address.clone(),
                     icon: LucideIcon::AppWindow,
+                    icon_name: (!win.class.is_empty()).then(|| win.class.clone()),
                     score: s,
                 });
             }

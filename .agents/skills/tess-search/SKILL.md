@@ -20,6 +20,8 @@ The config format, built-in providers, custom script providers and keyboard shor
 - `src/providers/`: built-in providers (`apps.rs`, `windows.rs`, `calc.rs`, `commands.rs`,
   `files.rs`, `settings.rs`, `projects.rs`), custom script provider (`script.rs`) and
   `build_registry` (`mod.rs`).
+- `src/icons.rs`: background XDG icon resolver and rasterizer (`magick`/`convert`) for `.desktop`
+  `Icon=` names and window classes, waking the view with `Cx::waker()`.
 - `src/view.rs`: `g1::ui::View` rendering the Spotlight overlay with `g1::uic::ornate`, background
   search worker woken via `Cx::waker()`, full keyboard navigation and headless `Ui` tests.
 - `src/main.rs`: `tess-shell` widget entry point (`tess_shell::run_with`, overlay layer with

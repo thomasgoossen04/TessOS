@@ -59,6 +59,7 @@ impl Provider for CommandsProvider {
                 subtitle: "Run command (Shift+Enter: run in terminal)".into(),
                 payload: trimmed.into(),
                 icon: LucideIcon::Terminal,
+                icon_name: None,
                 score: 1200,
             });
         }
@@ -76,6 +77,7 @@ impl Provider for CommandsProvider {
                         subtitle: "Executable on $PATH (Shift+Enter: run in terminal)".into(),
                         payload: bin.clone(),
                         icon: LucideIcon::Terminal,
+                        icon_name: None,
                         score: s,
                     });
                 }

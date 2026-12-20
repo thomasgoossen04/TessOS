@@ -125,6 +125,7 @@ impl Provider for ProjectsProvider {
                     } else {
                         LucideIcon::Code
                     },
+                    icon_name: None,
                     score: s + if entry.is_preset { 15 } else { 0 },
                 });
             }
@@ -147,6 +148,7 @@ impl Provider for ProjectsProvider {
                         subtitle: expanded.display().to_string(),
                         payload: format!("{cli}\t{}", expanded.display()),
                         icon: LucideIcon::Folder,
+                        icon_name: None,
                         score: 1200,
                     },
                 );

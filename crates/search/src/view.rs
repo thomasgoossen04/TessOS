@@ -4,9 +4,10 @@
 //! `Ctrl+N`/`Ctrl+P`, `Tab` for prefix completion or AI CLI cycling, `Enter`, `Shift+Enter`,
 //! `Escape`) and runs searches across the active [`Registry`].
 
+use crate::icons::IconLoader;
 use g1::ui::{
     Align, Color, Cx, Edges, Element, ElementId, Justify, Key, TextField, View, Visual, column,
-    div, label, row, scroll_y, spacer,
+    div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     LucideIcon, Mode, ThemePreset, Tone, apply_theme, badge, card, current_theme, icon_styled, kbd,
@@ -40,6 +41,7 @@ pub(crate) struct SpotlightView {
     pending: bool,
     worker_tx: Option<Sender<(u64, String)>>,
     worker_rx: Option<Receiver<SearchReply>>,
+    icons: IconLoader,
     simulate: bool,
 }
 
@@ -86,6 +88,7 @@ impl SpotlightView {
             pending: false,
             worker_tx: None,
             worker_rx: None,
+            icons: IconLoader::new(),
             simulate,
         }
     }
@@ -268,6 +271,8 @@ impl View for SpotlightView {
 
         self.ensure_worker(cx);
         self.poll_worker();
+        self.icons.ensure_worker(cx.waker());
+        self.icons.poll();
 
         if cx.focused() != self.query.id() {
             cx.focus(self.query.id());
@@ -536,6 +541,16 @@ impl View for SpotlightView {
                                 .nowrap(),
                         );
 
+                    let icon_el = if let Some(img) = item
+                        .icon_name
+                        .as_deref()
+                        .and_then(|name| self.icons.get(name))
+                    {
+                        image(&img).width(20.0).height(20.0).shrink(0.0)
+                    } else {
+                        icon_styled(item.icon, 16.0, icon_col, 2.0).shrink(0.0)
+                    };
+
                     let row_el = row()
                         .id(LIST_ID.child(idx as u64 + 100))
                         .shrink(0.0)
@@ -549,7 +564,7 @@ impl View for SpotlightView {
                         } else {
                             t.control_fill()
                         }))
-                        .child(icon_styled(item.icon, 16.0, icon_col, 2.0).shrink(0.0))
+                        .child(icon_el)
                         .child(text_col)
                         .child(badge_el);
 
@@ -717,6 +732,7 @@ mod tests {
             subtitle: "An extremely long description that should never overflow under the right-hand App badge or past the window edge".into(),
             payload: String::new(),
             icon: LucideIcon::LayoutGrid,
+            icon_name: None,
             score: 100,
         }];
         let mut ui = Ui::new(Theme::default());

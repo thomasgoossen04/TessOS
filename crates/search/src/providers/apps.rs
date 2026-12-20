@@ -16,6 +16,7 @@ struct DesktopApp {
     exec: String,
     terminal: bool,
     icon: LucideIcon,
+    icon_name: Option<String>,
 }
 
 pub struct AppsProvider {
@@ -72,6 +73,7 @@ impl Provider for AppsProvider {
                     subtitle: app.comment.clone(),
                     payload,
                     icon: app.icon,
+                    icon_name: app.icon_name.clone(),
                     score: s,
                 });
             }
@@ -204,6 +206,7 @@ fn parse_desktop_text(text: &str) -> Option<DesktopApp> {
         generic
     };
     let icon = guess_app_icon(&name, &icon_name, terminal);
+    let icon_name = (!icon_name.is_empty()).then_some(icon_name);
     Some(DesktopApp {
         name,
         comment: subtitle,
@@ -211,6 +214,7 @@ fn parse_desktop_text(text: &str) -> Option<DesktopApp> {
         exec,
         terminal,
         icon,
+        icon_name,
     })
 }
 
@@ -286,6 +290,7 @@ fn sample_apps() -> Vec<DesktopApp> {
             exec: "ghostty".into(),
             terminal: false,
             icon: LucideIcon::Terminal,
+            icon_name: Some("com.mitchellh.ghostty".into()),
         },
         DesktopApp {
             name: "Firefox".into(),
@@ -294,6 +299,7 @@ fn sample_apps() -> Vec<DesktopApp> {
             exec: "firefox".into(),
             terminal: false,
             icon: LucideIcon::LayoutGrid,
+            icon_name: Some("firefox".into()),
         },
     ]
 }

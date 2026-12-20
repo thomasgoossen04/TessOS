@@ -104,6 +104,7 @@ impl Provider for ScriptProvider {
                     subtitle: value,
                     payload: raw_line,
                     icon: self.icon,
+                    icon_name: None,
                     score: s,
                 });
             }
@@ -119,6 +120,7 @@ impl Provider for ScriptProvider {
                 subtitle: format!("Run {} with `{trimmed}`", self.label),
                 payload: trimmed.into(),
                 icon: self.icon,
+                icon_name: None,
                 score: 600,
             });
         }

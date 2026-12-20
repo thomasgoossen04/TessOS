@@ -47,6 +47,7 @@ impl Provider for CalcProvider {
             subtitle: format!("{trimmed} = {formatted}  (Enter to copy)"),
             payload: formatted,
             icon: LucideIcon::Calculator,
+            icon_name: None,
             score: 1100,
         }]
     }

@@ -105,6 +105,7 @@ impl Provider for FilesProvider {
                         subtitle: shorten_home(root),
                         payload: root.display().to_string(),
                         icon: LucideIcon::Folder,
+                        icon_name: None,
                         score: 400,
                     }
                 })
@@ -149,6 +150,7 @@ impl Provider for FilesProvider {
                         } else {
                             LucideIcon::File
                         },
+                        icon_name: None,
                         score: s - (depth as i32 * 15),
                     });
                 }
@@ -209,6 +211,7 @@ fn browse_path(provider_id: &str, raw: &str, limit: usize) -> Vec<ResultItem> {
                 } else {
                     LucideIcon::File
                 },
+                icon_name: None,
                 score: s,
             });
         }

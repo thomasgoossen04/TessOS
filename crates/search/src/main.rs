@@ -5,6 +5,7 @@
 
 #![allow(clippy::print_stderr)]
 
+mod icons;
 mod view;
 
 use g1::gpu::{KeyboardInteractivity, Layer, WindowOptions};

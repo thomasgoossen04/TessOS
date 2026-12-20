@@ -22,6 +22,8 @@ pub struct ResultItem {
     pub payload: String,
     /// Icon rendered on the left of the row.
     pub icon: LucideIcon,
+    /// Optional XDG icon name, absolute icon path or window class for rasterized app icons.
+    pub icon_name: Option<String>,
     /// Match quality score (higher ranks first).
     pub score: i32,
 }
@@ -260,6 +262,7 @@ impl Registry {
                         subtitle: provider.label().into(),
                         payload: format!("/{prefix} "),
                         icon: provider.icon(),
+                        icon_name: None,
                         score: s,
                     });
                 }
@@ -323,6 +326,7 @@ mod tests {
                 subtitle: String::new(),
                 payload: query.into(),
                 icon: self.icon(),
+                icon_name: None,
                 score: 500,
             }]
         }
