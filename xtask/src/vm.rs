@@ -58,7 +58,10 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     }
     qemu.extend(extra.map(|s| s.to_string()));
     if !args.contains(&"-display") {
-        qemu.extend(["-display".to_string(), "gtk,gl=on".to_string()]);
+        qemu.extend([
+            "-display".to_string(),
+            "gtk,gl=on,grab-on-hover=on".to_string(),
+        ]);
     }
     println!("booting {} (Ctrl-A X quits)", iso.display());
     crate::run(&qemu)
@@ -139,9 +142,11 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path, venus: bool) -> Vec<String> {
         "virtio-blk-pci,drive=disk,bootindex=0".into(),
         "-device".into(),
         vga.into(),
-        // An absolute pointer, so the window needs no mouse grab.
+        // An absolute pointer (no grab needed), plus a relative mouse so Ctrl+Alt+G doesn't freeze it.
         "-device".into(),
         "virtio-tablet-pci".into(),
+        "-device".into(),
+        "virtio-mouse-pci".into(),
         "-nic".into(),
         "user,model=virtio-net-pci,hostfwd=tcp::2222-:22".into(),
         "-device".into(),
