@@ -52,6 +52,9 @@ default apps for common file types, using existing tools.
 
 ## Later
 
+- The desktop simulator draws its own copy of the bar, dock and popups. Move `tess-bar`'s view
+  and popups into its library so the simulator shows the real ones.
+
 - Add provider sign-in and API key setup to the wizard alongside the corresponding providers.
   Keep keys readable by the owner only and verify the configured provider answers after reboot.
 - Add `claude -p`, `agy -p`, codex and hosted OpenAI-compatible endpoints to `tess-agent`
