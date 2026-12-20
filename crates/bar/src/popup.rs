@@ -578,7 +578,7 @@ impl StartMenu {
         outcome: &mut Outcome,
         simulate: bool,
     ) -> Element {
-        let apps = icons.all_apps();
+        let apps = icons.all_apps().to_vec();
         let pinned: Vec<DesktopApp> = self
             .config
             .pinned
@@ -620,7 +620,7 @@ impl StartMenu {
                         launch(&app.exec, simulate);
                         outcome.close = true;
                     } else if !query.is_empty() && !simulate {
-                        // Nothing matched: hand the words to Spotlight.
+                        // Nothing matched: Spotlight also finds files, commands and math.
                         system::spawn_shell("tess-shell toggle search");
                         outcome.close = true;
                     }
@@ -688,10 +688,7 @@ impl StartMenu {
             body = body.child(caption("All apps", colors));
             body = body.child(self.app_list("all", icons, &apps, None, colors, outcome, simulate));
         } else if found.is_empty() {
-            body = body.child(caption(
-                "No app matches. Enter searches with Spotlight.",
-                colors,
-            ));
+            body = body.child(caption("No app matches. Enter opens Spotlight.", colors));
         } else {
             body = body.child(self.app_list(
                 "found",

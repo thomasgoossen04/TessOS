@@ -40,6 +40,8 @@ enum Loaded {
 pub(crate) struct IconCache {
     /// Lowercase desktop file stem, `StartupWMClass` and name -> entry.
     apps: HashMap<String, DesktopApp>,
+    /// Every app once, by name.
+    sorted: Vec<DesktopApp>,
     resolved: HashMap<String, Option<Image>>,
     pending: HashSet<String>,
     tx: Option<Sender<String>>,
@@ -80,7 +82,10 @@ impl IconCache {
         };
         while let Ok(loaded) = rx.try_recv() {
             match loaded {
-                Loaded::Apps(apps) => self.apps = apps,
+                Loaded::Apps(apps) => {
+                    self.sorted = sorted_apps(&apps);
+                    self.apps = apps;
+                }
                 Loaded::Icon(key, image) => {
                     self.pending.remove(&key);
                     self.resolved.insert(key, image);
@@ -119,21 +124,8 @@ impl IconCache {
     }
 
     /// Every app with a `.desktop` entry once, by name.
-    pub(crate) fn all_apps(&self) -> Vec<DesktopApp> {
-        let mut apps: Vec<DesktopApp> = self
-            .apps
-            .values()
-            .filter(|app| !app.name.is_empty() && !app.exec.is_empty())
-            .cloned()
-            .collect();
-        apps.sort_by(|a, b| {
-            a.name
-                .to_lowercase()
-                .cmp(&b.name.to_lowercase())
-                .then_with(|| a.exec.cmp(&b.exec))
-        });
-        apps.dedup_by(|a, b| a.name == b.name && a.exec == b.exec);
-        apps
+    pub(crate) fn all_apps(&self) -> &[DesktopApp] {
+        &self.sorted
     }
 
     /// The app a pinned name stands for: a desktop id, a class, or one of the kinds `terminal`,
@@ -154,14 +146,14 @@ impl IconCache {
             "settings" => &["Settings"],
             _ => return None,
         };
-        self.all_apps()
-            .into_iter()
+        let apps = self.all_apps();
+        apps.iter()
             .find(|app| wanted.iter().all(|w| app.categories.iter().any(|c| c == w)))
             .or_else(|| {
-                self.all_apps()
-                    .into_iter()
+                apps.iter()
                     .find(|app| app.categories.iter().any(|c| c == wanted[0]))
             })
+            .cloned()
     }
 
     /// A readable name for an app class or desktop id.
@@ -178,6 +170,22 @@ impl IconCache {
                     .unwrap_or_default()
             })
     }
+}
+
+fn sorted_apps(apps: &HashMap<String, DesktopApp>) -> Vec<DesktopApp> {
+    let mut sorted: Vec<DesktopApp> = apps
+        .values()
+        .filter(|app| !app.name.is_empty() && !app.exec.is_empty())
+        .cloned()
+        .collect();
+    sorted.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.exec.cmp(&b.exec))
+    });
+    sorted.dedup_by(|a, b| a.name == b.name && a.exec == b.exec);
+    sorted
 }
 
 /// Finds the entry for a lowercase class or id: whole, or by its last dotted part.

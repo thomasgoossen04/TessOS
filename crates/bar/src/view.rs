@@ -939,13 +939,7 @@ impl BarView {
             let at = rect.map_or((0, 0), |r| (r.x as i32, r.y as i32));
             if el.clicked() && !self.simulate {
                 let (svc, path) = (item.service.clone(), item.path.clone());
-                if item.menu.is_some() && item.title.is_empty() {
-                    self.open_popup(Popup::Tray(item.clone()), cx, &id);
-                } else {
-                    std::thread::spawn(move || {
-                        tray::activate(&svc, &path, tray::Click::Primary, at)
-                    });
-                }
+                std::thread::spawn(move || tray::activate(&svc, &path, tray::Click::Primary, at));
             } else if el.right_clicked() && !self.simulate {
                 if item.menu.is_some() {
                     self.open_popup(Popup::Tray(item.clone()), cx, &id);
