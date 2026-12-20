@@ -389,23 +389,30 @@ impl View for SpotlightView {
                         tone_text(&t, Tone::Accent)
                     };
 
-                    let mut text_col = column().grow(1.0).gap(1.0).child(
-                        label(item.title.clone())
-                            .text_size(13.5)
-                            .medium()
-                            .text_color(fg)
-                            .nowrap(),
-                    );
+                    let mut text_col = column()
+                        .id(LIST_ID.child(idx as u64 + 1000))
+                        .grow(1.0)
+                        .min_width(0.0)
+                        .clip()
+                        .gap(1.0)
+                        .child(
+                            label(item.title.clone())
+                                .text_size(13.5)
+                                .medium()
+                                .text_color(fg)
+                                .truncate(),
+                        );
                     if !item.subtitle.is_empty() {
                         text_col = text_col.child(
                             label(item.subtitle.clone())
                                 .text_size(11.5)
                                 .text_color(sub_fg)
-                                .nowrap(),
+                                .truncate(),
                         );
                     }
 
                     let badge_el = div()
+                        .id(LIST_ID.child(idx as u64 + 2000))
                         .shrink(0.0)
                         .padding_edges(Edges::xy(7.0, 2.0))
                         .rounded(row_radius)
@@ -480,7 +487,7 @@ impl View for SpotlightView {
                     label(status.clone())
                         .text_size(11.0)
                         .text_color(tone_text(&t, Tone::Accent))
-                        .nowrap(),
+                        .truncate(),
                 );
             } else {
                 footer = footer.child(
@@ -583,5 +590,36 @@ mod tests {
         ui.push_event(key_down(Key::Escape));
         ui.frame(&mut view, size, 1.0, 0.016);
         assert!(ui.close_requested());
+    }
+
+    #[test]
+    fn long_text_truncates_before_right_badge() {
+        let cfg = SearchConfig::default();
+        let reg = Registry::new();
+        let mut view = SpotlightView::new_sync(cfg, reg, "");
+        view.results = vec![ResultItem {
+            provider_id: "apps".into(),
+            badge: "App".into(),
+            title: "Vesktop — A custom Discord desktop app with a very long display name".into(),
+            subtitle: "An extremely long description that should never overflow under the right-hand App badge or past the window edge".into(),
+            payload: String::new(),
+            icon: LucideIcon::LayoutGrid,
+            score: 100,
+        }];
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(680.0, 480.0);
+
+        ui.frame(&mut view, size, 1.0, 0.0);
+        let text_rect = ui.rect_of(LIST_ID.child(1000)).expect("text column rect");
+        let badge_rect = ui.rect_of(LIST_ID.child(2000)).expect("badge rect");
+        assert!(
+            text_rect.x + text_rect.width <= badge_rect.x,
+            "text column ({text_rect:?}) overlapped badge ({badge_rect:?})"
+        );
+        assert!(
+            badge_rect.x + badge_rect.width <= size.width,
+            "badge ({badge_rect:?}) overflowed viewport width ({})",
+            size.width
+        );
     }
 }
