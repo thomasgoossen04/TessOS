@@ -222,6 +222,10 @@ hl.layer_rule({{
     blur = true,
     ignore_alpha = 0.2,
 }})
+hl.layer_rule({{
+    match = {{ namespace = "^tess-(search|chat)$" }},
+    no_anim = true,
+}})
 "#,
             &accent[1..],
             &border[1..]
