@@ -4,7 +4,7 @@ use crate::config::{Monitor, Widget};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use tess_shell::{OPTION, SHELL};
+use tess_shell::{OPTION, SECTION, SHELL};
 
 /// A widget on one monitor, or on the one the compositor picks.
 type Key = (String, Option<String>);
@@ -39,6 +39,7 @@ pub(crate) fn wanted(
             placement.monitor = monitor.cloned();
             let mut environment = placement.environment();
             environment.push((SHELL.into(), "1".into()));
+            environment.push((SECTION.into(), widget.name.clone()));
             environment.push(("TESS_THEME".into(), theme.into()));
             environment.extend(widget.options.iter().map(|(key, value)| {
                 (

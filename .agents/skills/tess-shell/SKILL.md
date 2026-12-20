@@ -9,8 +9,9 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 
 ## Modules
 
-- `src/lib.rs`: what widgets use: `Placement`, `option` and `run`. The environment variables are
-  the interface between the shell and a widget, whatever it is written in.
+- `src/lib.rs`: what widgets use: `Placement`, `placement`, `section`, `monitor`, `option`, `run`
+  and `run_with`. The environment variables are the interface between the shell and a widget,
+  whatever it is written in.
 - `src/config.rs`: `shell.conf` and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.
 - `src/main.rs`: the loop over monitors, file changes and `toggle` requests, which arrive on

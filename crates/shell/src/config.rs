@@ -17,6 +17,7 @@ pub(crate) const TEMPLATE: &str = "\
 # anchor:  center, top, bottom, left, right, top-left, top-right, bottom-left or bottom-right
 # margin:  pixels across and down from the anchored edges
 # layer:   background, bottom (the default, under the windows), top or overlay
+# exclusive: pixels reserved along the anchored edge (0 reserves none)
 # hidden:  true keeps it closed until `tess-shell toggle <section>`
 # widget:  the widget to show, if the section is named otherwise
 # Other keys are the widget's own settings.
@@ -99,7 +100,7 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
             }
             "hidden" if value == "true" || value == "false" => widget.hidden = value == "true",
             "hidden" => wrong("`hidden` is true or false".into()),
-            "anchor" | "margin" | "layer" => {
+            "anchor" | "margin" | "layer" | "exclusive" => {
                 if let Err(e) = widget.placement.set(key, value) {
                     wrong(e);
                 }

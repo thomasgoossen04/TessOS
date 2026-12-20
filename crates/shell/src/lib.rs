@@ -9,6 +9,9 @@ const MONITOR: &str = "TESS_MONITOR";
 const ANCHOR: &str = "TESS_ANCHOR";
 const MARGIN: &str = "TESS_MARGIN";
 const LAYER: &str = "TESS_LAYER";
+const EXCLUSIVE: &str = "TESS_EXCLUSIVE";
+/// The section name in `shell.conf` that started the widget.
+pub const SECTION: &str = "TESS_SECTION";
 /// Set by the shell, which holds the widget's standard input open for as long as it lives.
 pub const SHELL: &str = "TESS_SHELL";
 /// Before the name of each setting of the widget's own.
@@ -36,6 +39,8 @@ pub struct Placement {
     /// Pixels away from the anchored edges, across and down.
     pub margin: (i32, i32),
     pub layer: Layer,
+    /// Logical pixels along the anchored edge that windows stay out of.
+    pub exclusive: i32,
 }
 
 impl Default for Placement {
@@ -46,6 +51,7 @@ impl Default for Placement {
             margin: (0, 0),
             // Above the wallpaper and below the windows.
             layer: Layer::Bottom,
+            exclusive: 0,
         }
     }
 }
@@ -83,6 +89,9 @@ impl Placement {
                     _ => return Err(wrong()),
                 };
             }
+            "exclusive" => {
+                self.exclusive = value.parse().map_err(|_| wrong())?;
+            }
             _ => return Err(format!("`{key}` is no part of a placement")),
         }
         Ok(())
@@ -116,6 +125,7 @@ impl Placement {
             (ANCHOR, self.anchor_name().to_string()),
             (MARGIN, format!("{} {}", self.margin.0, self.margin.1)),
             (LAYER, self.layer_name().to_string()),
+            (EXCLUSIVE, self.exclusive.to_string()),
         ];
         if let Some(monitor) = &self.monitor {
             variables.push((MONITOR, monitor.clone()));
@@ -132,7 +142,12 @@ impl Placement {
             monitor: variable(MONITOR),
             ..Placement::default()
         };
-        for (key, name) in [("anchor", ANCHOR), ("margin", MARGIN), ("layer", LAYER)] {
+        for (key, name) in [
+            ("anchor", ANCHOR),
+            ("margin", MARGIN),
+            ("layer", LAYER),
+            ("exclusive", EXCLUSIVE),
+        ] {
             if let Some(value) = variable(name) {
                 // A wrong value leaves the default.
                 let _ = placement.set(key, &value);
@@ -151,6 +166,7 @@ impl Placement {
                 layer: Some(LayerOptions {
                     layer: self.layer,
                     anchor: self.anchor,
+                    exclusive_zone: self.exclusive,
                     margin: Margin {
                         top: y,
                         bottom: y,
@@ -168,6 +184,21 @@ impl Placement {
     }
 }
 
+/// The placement passed by `tess-shell` in the environment.
+pub fn placement() -> Placement {
+    Placement::read(|variable| std::env::var(variable).ok())
+}
+
+/// The section name in `shell.conf` that started this widget, if any.
+pub fn section() -> Option<String> {
+    std::env::var(SECTION).ok()
+}
+
+/// The monitor name passed by `tess-shell`, if any.
+pub fn monitor() -> Option<String> {
+    std::env::var(MONITOR).ok()
+}
+
 /// A setting of the widget from the shell's config.
 pub fn option(name: &str) -> Option<String> {
     std::env::var(format!("{OPTION}{}", name.to_ascii_uppercase())).ok()
@@ -176,6 +207,16 @@ pub fn option(name: &str) -> Option<String> {
 /// Shows the widget `name` where the shell wants it, until it closes. A widget the shell started
 /// ends with the shell. Call it before anything else is shown.
 pub fn run(view: &mut dyn View, name: &str, size: (u32, u32)) -> Result<(), String> {
+    run_with(view, name, size, |_| {})
+}
+
+/// Like [`run`], letting the widget adjust the layer-shell window options before opening.
+pub fn run_with(
+    view: &mut dyn View,
+    name: &str,
+    size: (u32, u32),
+    configure: impl FnOnce(&mut WindowOptions),
+) -> Result<(), String> {
     tess_ui::avoid_broken_vulkan()?;
     if std::env::var_os(SHELL).is_some() {
         std::thread::spawn(|| {
@@ -184,9 +225,10 @@ pub fn run(view: &mut dyn View, name: &str, size: (u32, u32)) -> Result<(), Stri
             std::process::exit(0);
         });
     }
-    let placement = Placement::read(|variable| std::env::var(variable).ok());
+    let mut window = placement().window(name, size);
+    configure(&mut window);
     let options = AppOptions {
-        window: placement.window(name, size),
+        window,
         ..AppOptions::default()
     };
     g1::ui::run(view, options).map_err(|e| format!("can't show {name}: {e}"))
@@ -203,6 +245,7 @@ mod tests {
                 monitor: Some("DP-1".into()),
                 margin: (4, -2),
                 layer: Layer::Overlay,
+                exclusive: 34,
                 ..Placement::default()
             };
             placement.set("anchor", anchor).expect("anchor");
@@ -225,6 +268,7 @@ mod tests {
             ("margin", "1"),
             ("margin", "1 2 3"),
             ("layer", "above"),
+            ("exclusive", "wide"),
         ] {
             assert!(placement.set(key, value).is_err(), "{key} {value}");
         }
