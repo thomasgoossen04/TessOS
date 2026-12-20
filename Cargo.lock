@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "tess-greeter"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "g1",
  "tess-ui",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "tess-ui"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "g1",
 ]
