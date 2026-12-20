@@ -24,13 +24,13 @@ chat window with streamed answers, past conversations and action approvals.
   approval shown by whichever interface is in front. The sudo password goes into a masked field.
 - Closing the window keeps the session running and Super+T returns to it.
 - `tess-shell` passes the key to the running widget instead of closing it.
-- **Needs:** g1 waking a view from another thread.
+- Use `Cx::waker()` to wake the view when a worker sends a reply or the shell requests the widget.
 - **Done when:** in the VM, Tess installs a package and changes a config from the widget, and a
   declined action changes nothing.
 
 ### Notifications and on-screen display
 Notification popups with a history and do-not-disturb, and popups for volume, brightness and media.
-- **Needs:** g1 D-Bus.
+- Serve `org.freedesktop.Notifications` on the session bus with `g1::dbus`.
 - **Done when:** `notify-send` and the media keys show popups in the VM.
 
 ### Lock screen, idle and power menu
@@ -74,7 +74,7 @@ default apps for common file types, using existing tools.
 
 ### Live g1-uic disk unlock
 For partial encryption, show a live unlock screen in the owner's theme before mounting root.
-- **Needs:** the [g1 early boot backend](docs/g1-wishlist.md#linux-early-boot-ui).
+- **Needs:** the [`g1-boot` backend](docs/g1-wishlist.md#linux-early-boot-ui).
 - **Done when:** a partial install boots with the themed g1-uic view, the selected keyboard
   layout works, wrong passwords can be retried and a missing display falls back to text.
   Test a German layout in QEMU and keep secrets out of the initramfs, logs and process arguments.
@@ -86,8 +86,11 @@ For partial encryption, show a live unlock screen in the owner's theme before mo
 - Add `claude -p`, `agy -p`, codex and hosted OpenAI-compatible endpoints to `tess-agent`
   with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
 - More apps: system monitor, image viewer, text viewer, calculator.
-- More widgets: calendar, weather, media player, system stats, sticky notes.
-- `tess fix`: the AI from a TTY when the graphical session is broken.
+- More widgets: calendar, weather, media player, system stats, sticky notes. Widgets that show
+  the wallpaper through their background need [transparent surfaces](docs/g1-wishlist.md#transparent-surfaces).
+- Reuse one `ImageRenderer` for the title bar background, buttons and ornaments in `tess-ui`.
+  Check that switching sizes on virgl in the VM draws each image in full.
+- `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).
 - A safe-mode boot entry that starts a clean session.
 - Secret redaction before anything is sent to a cloud provider.
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "g1"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "g1-app",
  "g1-cli",
@@ -59,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "g1-gpu"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "g1-core",
  "g1-gpu-macros",
@@ -129,7 +129,7 @@ version = "0.1.0"
 
 [[package]]
 name = "g1-ui"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "g1-core",
  "g1-gpu",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "g1-uic"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1-core",
  "g1-gpu",
