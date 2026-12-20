@@ -174,6 +174,21 @@ impl SpotlightView {
         }
     }
 
+    /// Scrolls the list so the selected row is in view, from where the rows were laid out in
+    /// the previous frame (their rects already include the scroll offset).
+    fn reveal_selected(&self, cx: &mut Cx) {
+        let (Some(list), Some(row)) = (
+            cx.rect_of(LIST_ID),
+            cx.rect_of(LIST_ID.child(self.selected as u64 + 100)),
+        ) else {
+            return;
+        };
+        let offset = cx.scroll_offset(LIST_ID);
+        if let Some(target) = reveal_offset(offset, list.y, list.height, row.y, row.height) {
+            cx.set_scroll_offset(LIST_ID, target);
+        }
+    }
+
     fn handle_tab(&mut self) {
         let parsed = ParsedQuery::parse(&self.query.text);
         if parsed.listing_prefixes {
@@ -279,6 +294,7 @@ impl View for SpotlightView {
         }
 
         let keys = cx.key_presses();
+        let selected_before = self.selected;
         let mut activate_request: Option<bool> = None;
         for press in keys {
             match press.key {
@@ -325,6 +341,9 @@ impl View for SpotlightView {
         if self.query.text != self.last_query {
             self.last_query = self.query.text.clone();
             self.dispatch_search();
+            cx.set_scroll_offset(LIST_ID, 0.0);
+        } else if self.selected != selected_before {
+            self.reveal_selected(cx);
         }
         if let Some(secondary) = activate_request {
             self.activate(self.selected, secondary, cx);
@@ -670,6 +689,21 @@ impl View for SpotlightView {
     }
 }
 
+/// The scroll offset that brings a row at `row_y` (as laid out with `offset`) fully into a list
+/// at `list_y`, or `None` when it is in view.
+fn reveal_offset(offset: f32, list_y: f32, list_h: f32, row_y: f32, row_h: f32) -> Option<f32> {
+    // The list's own padding.
+    const PAD: f32 = 2.0;
+    let top = row_y - list_y;
+    if top < PAD {
+        Some((offset + top - PAD).max(0.0))
+    } else if top + row_h > list_h - PAD {
+        Some(offset + top + row_h - (list_h - PAD))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -695,6 +729,61 @@ mod tests {
         ui.push_event(key_down(Key::Enter));
         ui.frame(&mut view, size, 1.0, 0.016);
         assert_eq!(view.status.as_deref(), Some("Copied: 42"));
+    }
+
+    #[test]
+    fn reveal_offset_scrolls_only_rows_out_of_view() {
+        // A 200 high list at y 100 scrolled by 40.
+        assert_eq!(reveal_offset(40.0, 100.0, 200.0, 150.0, 40.0), None);
+        assert_eq!(reveal_offset(40.0, 100.0, 200.0, 280.0, 40.0), Some(62.0));
+        assert_eq!(reveal_offset(40.0, 100.0, 200.0, 90.0, 40.0), Some(28.0));
+        assert_eq!(reveal_offset(5.0, 100.0, 200.0, 60.0, 40.0), Some(0.0));
+    }
+
+    #[test]
+    fn arrow_keys_keep_the_selected_row_in_view() {
+        struct Probe<'a>(
+            &'a mut SpotlightView,
+            Option<(f32, g1::ui::Rect, g1::ui::Rect)>,
+        );
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                let el = self.0.render(cx);
+                let row = LIST_ID.child(self.0.selected as u64 + 100);
+                self.1 = cx
+                    .rect_of(LIST_ID)
+                    .zip(cx.rect_of(row))
+                    .map(|(list, row)| (cx.scroll_offset(LIST_ID), list, row));
+                el
+            }
+        }
+        let cfg = SearchConfig::default();
+        let reg = providers::build_registry(&cfg, true);
+        let mut view = SpotlightView::new_sync(cfg, reg, "6 * 7");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(680.0, 480.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        let item = view.results[0].clone();
+        view.results = vec![item; 30];
+
+        let mut probe = Probe(&mut view, None);
+        for _ in 0..20 {
+            ui.push_event(key_down(Key::Down));
+            ui.frame(&mut probe, size, 1.0, 0.016);
+            ui.frame(&mut probe, size, 1.0, 0.016);
+        }
+        let (offset, list, row) = probe.1.expect("the list and the row are laid out");
+        assert!(offset > 0.0, "the list scrolled");
+        assert!(row.y >= list.y && row.y + row.height <= list.y + list.height + 0.5);
+
+        // Wrapping to the top scrolls back up.
+        for _ in 0..10 {
+            ui.push_event(key_down(Key::Down));
+        }
+        ui.frame(&mut probe, size, 1.0, 0.016);
+        ui.frame(&mut probe, size, 1.0, 0.016);
+        assert_eq!(probe.0.selected, 0);
+        assert_eq!(probe.1.map(|(offset, ..)| offset), Some(0.0));
     }
 
     #[test]

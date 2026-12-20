@@ -37,6 +37,8 @@ The config format, built-in providers, custom script providers and keyboard shor
   never kills what it launched.
 - The search input stays focused while navigating results with `Up`/`Down`, `Ctrl+N`/`Ctrl+P`,
   `Tab`, `Enter`, `Shift+Enter` and `Escape`.
+- Moving the selection with the keyboard scrolls the list so the selected row stays in view
+  (`reveal_selected`), and a new query scrolls back to the top.
 
 ## Changing it
 
