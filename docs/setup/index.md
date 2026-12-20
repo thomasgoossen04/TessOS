@@ -7,17 +7,11 @@ notes.
 ## Try it
 
 Run `cargo run -p tess-setup -- --simulate` on a development machine. Simulation keeps its state
-in memory and uses local sample replies. Try asking about photos and music and checking one
-suggestion. On the confirmation screen, enter `wrong` to try a failed password, then any other
-nonempty sample password to finish. Use a made-up password. ImageMagick, libwebp and librsvg supply the
-build tools and codecs for the wallpaper previews.
+in memory and makes no system changes. On the confirmation screen, enter `wrong` to try a failed
+password, then any other nonempty sample password to finish. Use a made-up password. ImageMagick,
+libwebp and librsvg supply the build tools and codecs for the wallpaper previews.
 
 ## Choose a desktop
-
-Where [a model runs on this computer](../strata/index.md), setup opens on **Your model**: how much of
-the model is downloaded, and the service's console output. The service downloads it, so closing
-setup or **Continue while it downloads** leaves it running. The step stays first in the list, and
-**More apps** says when the model is not ready to answer.
 
 1. **Appearance** starts with the installation theme. Pick a base, light or dark mode and a seed
    color. Enter a hex seed like `#607ccb` for a custom palette and give it a name to save a copy.
@@ -33,18 +27,20 @@ setup or **Continue while it downloads** leaves it running. The step stays first
    Use Super and the arrow keys to move focus. Super with a left or right drag moves or resizes.
 4. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
    Decide later leaves browser settings alone.
-5. **More apps** sends questions and up to eight previous exchanges to the configured
-   [Strata server](../agent/index.md#connection-settings). Avoid sharing secrets. Select the
-   suggestions you want. Adding Arch package names directly also works without a server.
+5. **More apps** adds Arch repository, multilib or [AUR](../aur/index.md) packages by name.
+   Uncheck any package to remove it. AUR packages are checked with `tess-aur` before preview
+   and built through `/usr/local/bin/yay`; packages listed as compromised are blocked so they can
+   be inspected manually in a terminal.
 6. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
    Choose **random** to pick a style at shell startup. **Use system theme colors**
    updates the samples with the palette from Appearance and applies it to the prompt at setup.
    Turn it off to keep the theme’s color choices.
 7. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
-   packages and versions pacman resolves, including dependencies. Cancel to change your choices.
-   Enter your account password in the masked field and choose **Authenticate and apply**.
-   Setup checks the package list again, takes a Snapper root snapshot and runs pacman using
-   its default answers. The root snapshot excludes your home folder.
+   packages and versions pacman resolves, including dependencies, and any AUR packages. Cancel to
+   change your choices. Enter your account password in the masked field and choose **Authenticate
+   and apply**. Setup checks the package list again, takes a Snapper root snapshot, runs pacman
+   for repository packages and runs `/usr/local/bin/yay` for AUR packages using their default
+   answers. The root snapshot excludes your home folder.
 
 Setup passes the password to sudo through a pipe for the snapshot, packages and disk unlock theme.
 The field clears on submission or cancellation.
@@ -79,7 +75,7 @@ before the encrypted home directory opens. The prompt is shared by everyone on t
 
 ## Resume or revisit
 
-The wizard saves choices and conversation history to `~/.local/state/tessos/setup.json`.
+The wizard saves choices to `~/.local/state/tessos/setup.json`.
 Closing before completion opens setup again where it was. The login's `tess-setup --startup` waits
 for the window and starts another until setup is complete. It gives up after three failures in a
 row, each within seconds, so a broken setup does not loop; the next login tries again. A package
@@ -93,4 +89,4 @@ The theme supplies the colors of the TessOS interfaces and window borders, and o
 [GTK, Qt and the terminal](../ui/index.md#the-desktop-theme). Layout rules apply to
 new windows. The [system notes](../architecture.md#the-systems-notes) live in
 `~/.local/share/tessos/system/`. Setup maintains `customization/setup.md` and
-`software/setup.md` and keeps chat history out of the notes.
+`software/setup.md`.

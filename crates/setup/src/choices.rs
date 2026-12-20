@@ -24,15 +24,6 @@ pub(crate) const BROWSERS: [(&str, &str, &str); 4] = [
 #[derive(Default, Debug, Clone, PartialEq, DeJson, SerJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
 #[allow(unreachable_pub)]
-pub struct Turn {
-    pub question: String,
-    pub answer: String,
-    pub packages: Vec<String>,
-}
-
-#[derive(Default, Debug, Clone, PartialEq, DeJson, SerJson)]
-#[nserde(crate = "g1::llm::nanoserde")]
-#[allow(unreachable_pub)]
 pub struct Choices {
     pub page: usize,
     pub theme: String,
@@ -42,7 +33,6 @@ pub struct Choices {
     pub layout: usize,
     pub browser: usize,
     pub apps: Vec<String>,
-    pub turns: Vec<Turn>,
     #[nserde(default)]
     pub bash: String,
     #[nserde(default)]
@@ -95,11 +85,7 @@ impl Choices {
             || !ThemePreset::ALL
                 .into_iter()
                 .any(|preset| slug(preset) == self.wallpaper)
-            || self
-                .apps
-                .iter()
-                .chain(self.turns.iter().flat_map(|t| &t.packages))
-                .any(|p| !package(p))
+            || self.apps.iter().any(|p| !package(p))
             || self
                 .name
                 .chars()

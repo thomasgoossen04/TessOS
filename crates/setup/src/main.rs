@@ -1,9 +1,7 @@
 //! First-login setup for the owner's TessOS desktop.
 
 mod bash;
-mod chat;
 mod choices;
-mod model;
 mod reopen;
 mod system;
 mod view;
@@ -18,7 +16,7 @@ use tess_ui::Appearance;
 /// Personalize the desktop and choose apps.
 #[derive(Args)]
 struct Cli {
-    /// Preview setup with sample conversations and no persistent changes.
+    /// Preview setup with no persistent changes.
     simulate: bool,
     /// Resume unfinished setup at login or restore the wallpaper.
     startup: bool,
@@ -66,11 +64,7 @@ fn main() -> Result<(), String> {
             .unwrap_or_else(|| Choices::new(Appearance::load()));
         (Some(home), choices)
     };
-    let model = match &home {
-        Some(home) => model::Download::follow(&home.0),
-        None => Some(model::Download::simulated()),
-    };
-    let mut wizard = view::Wizard::new(home, choices).with_model(model);
+    let mut wizard = view::Wizard::new(home, choices);
     let options = AppOptions {
         window: WindowOptions {
             title: "Make TessOS yours".into(),

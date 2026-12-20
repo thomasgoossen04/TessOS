@@ -7,10 +7,10 @@ designed; `PLAN.md` says what is next.
 
 TessOS is the owner's own daily-driver distribution: minimal by default, and highly customizable
 without having to know how. Ricing is made accessible through AI. The installer handles what must
-always work (disks, user, network, drivers); then an AI setup session asks how the owner uses their
-PC and builds exactly that system, with nothing they don't need. After setup the same AI tweaks and
-fixes the system, and it can change and rebuild TessOS's own apps, whose source ships with the
-system.
+always work (disks, user, network, drivers), and first-login desktop setup handles appearance,
+layout, browser, Bash prompt and extra packages without AI. Once on the desktop, Tess (the AI
+agent) augments, tweaks, fixes and personalizes the system, and it can change and rebuild TessOS's
+own apps, whose source ships with the system.
 
 It is built and tested as an ISO in a VM. The owner moves their main machine to it once it is done
 enough. Audience: the owner first, shareable later.
@@ -49,19 +49,19 @@ enough. Audience: the owner first, shareable later.
    The [ISO](iso/index.md) carries the Arch and TessOS packages for an offline installation.
    Updates use the installed system's repositories once the computer is online.
    The wizard covers appearance, keyboard, locale, optional networking, disk encryption (LUKS),
-   the user account, GPU drivers and the choice of a local model from Strata's list or a tool-free connection test for a model on the
-   network. It can be
+   the user account and GPU drivers. It can be
    run simulated on any desktop, so its interface is worked on without a VM.
    Before writing to disk, it shows the selected drive's model and capacity, explains what
    will be erased and asks for explicit confirmation. It shows progress as it prepares the btrfs
    subvolumes for snapper, installs the base packages and sets up the boot loader.
    The last screen offers to restart and explains what happens on first boot.
 
-2. **Setup session** runs [tess-setup](setup/index.md) at the owner’s first Hyprland login.
-   The owner chooses appearance, wallpaper, layout and a browser. Strata advises on additional
-   apps. The optional [Oh My Bash prompt](setup/index.md#bash-prompt) uses the selected
-   prompt theme’s colors or the desktop palette. The owner reviews the resolved packages and enters the account password in the
-   setup window. Setup sends it to sudo through a pipe for each privileged command.
+2. **Setup session** runs [tess-setup](setup/index.md) at the owner’s first Hyprland login, without
+   AI. The owner chooses appearance, wallpaper, layout, a browser, optional Arch or AUR packages
+   (checked with [tess-aur](aur/index.md)) and an optional [Oh My Bash prompt](setup/index.md#bash-prompt)
+   using the selected prompt theme’s colors or the desktop palette. The owner reviews the resolved
+   packages and enters the account password in the setup window. Setup sends it to sudo through a
+   pipe for each privileged command.
    Setup takes a root snapshot before applying the choices. Its checkpoint, desktop files and
    notes live in the separate home subvolume and persist across reboots and root rollbacks.
 

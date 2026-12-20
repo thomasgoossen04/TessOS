@@ -2,7 +2,7 @@
 
 use crate::choices::{BROWSERS, Choices};
 use g1::llm::{DeJson, SerJson};
-use std::io::{self, BufRead, BufReader, Seek, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -32,12 +32,173 @@ fn run(command: &mut Command, log: &dyn Fn(String)) -> Result<(), String> {
 }
 
 const PROMPT: &str = "tess-setup-password";
+const AUR_PROMPT: &str = "tess-setup-sudo:";
 
 /// Where each part of applying starts on the progress bar, in percent.
 const SNAPSHOT: u8 = 5;
 pub(crate) const PACKAGES_FROM: u8 = 15;
 pub(crate) const PACKAGES_TO: u8 = 85;
 const THEMING: u8 = 92;
+
+struct Plan {
+    preview: String,
+    repo: Vec<String>,
+    repo_preview: String,
+    aur: Vec<String>,
+}
+
+/// Extracts `(name, version)` pairs from `yay -Si --aur` output.
+fn parse_aur_info(output: &str) -> Vec<(String, String)> {
+    let mut packages = Vec::new();
+    let mut name = None;
+    for line in output.lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            match key.trim() {
+                "Name" => name = Some(value.trim().to_owned()),
+                "Version" => {
+                    if let Some(pkg) = name.take() {
+                        packages.push((pkg, value.trim().to_owned()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    packages
+}
+
+/// Answers sudo prompts emitted without a trailing newline while forwarding other stderr lines.
+fn authenticate_stream(
+    mut input: impl Read,
+    mut output: impl Write,
+    password: &str,
+    log: &dyn Fn(String),
+) -> io::Result<bool> {
+    const MAX_PROMPTS: usize = 16;
+    let prompt = AUR_PROMPT.as_bytes();
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    let mut answered = 0usize;
+    let mut retry = false;
+    while input.read(&mut byte)? != 0 {
+        let ch = byte[0];
+        if ch == b'\n' {
+            let text = String::from_utf8_lossy(&buf);
+            let text = text.trim_end();
+            if !text.is_empty() && !text.contains(AUR_PROMPT) {
+                if text.contains("Sorry, try again") {
+                    retry = true;
+                }
+                log(text.to_owned());
+            }
+            buf.clear();
+            continue;
+        }
+        buf.push(ch);
+        if buf.ends_with(prompt) {
+            let prefix = &buf[..buf.len() - prompt.len()];
+            let text = String::from_utf8_lossy(prefix);
+            let text = text.trim_end();
+            if !text.is_empty() {
+                log(text.to_owned());
+            }
+            buf.clear();
+            if answered < MAX_PROMPTS && !retry {
+                output.write_all(password.as_bytes())?;
+                output.write_all(b"\n")?;
+                output.flush()?;
+                answered += 1;
+            } else {
+                retry = true;
+            }
+        }
+    }
+    if !buf.is_empty() {
+        let text = String::from_utf8_lossy(&buf);
+        let text = text.trim_end();
+        if !text.is_empty() && !text.contains(AUR_PROMPT) {
+            log(text.to_owned());
+        }
+    }
+    Ok(retry)
+}
+
+/// Installs AUR packages as the owner through `/usr/local/bin/yay`, which checks them with
+/// `tess-aur` before building.
+fn install_aur(
+    packages: &[String],
+    password: &str,
+    output: &Path,
+    log: &(dyn Fn(String) + Sync),
+) -> Result<(), String> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err("Enter your account password.".into());
+    }
+    let fail = |e: io::Error| e.to_string();
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(output)
+        .map_err(fail)?;
+    let mut read = std::fs::File::open(output).map_err(fail)?;
+    read.seek(io::SeekFrom::End(0)).map_err(fail)?;
+    let mut read = BufReader::new(read);
+    let sudoflags = format!("-S -p {AUR_PROMPT}");
+    let mut child = Command::new("/usr/local/bin/yay")
+        .args([
+            "-S",
+            "--aur",
+            "--needed",
+            "--noconfirm",
+            "--answerclean",
+            "None",
+            "--answerdiff",
+            "None",
+            "--answeredit",
+            "None",
+            "--mflags",
+            "--noconfirm",
+            "--sudo",
+            "/usr/bin/sudo",
+            "--sudoflags",
+            &sudoflags,
+            "--",
+        ])
+        .args(packages)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(written)
+        .spawn()
+        .map_err(fail)?;
+    let stderr = child.stderr.take().expect("piped stderr");
+    let stdin = child.stdin.take().expect("piped stdin");
+    let (retry, status) = std::thread::scope(|scope| {
+        let prompt = scope.spawn(move || authenticate_stream(stderr, stdin, password, log));
+        let mut line = Vec::new();
+        let status = loop {
+            let status = child.try_wait();
+            if let Err(e) = follow(&mut read, &mut line, log) {
+                break Err(e);
+            }
+            match status {
+                Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                Ok(Some(status)) => break Ok(status),
+                Err(e) => break Err(e),
+            }
+        };
+        (prompt.join(), status)
+    });
+    if retry
+        .map_err(|_| "Could not read from yay.")?
+        .map_err(fail)?
+    {
+        return Err("Authentication failed while installing AUR packages.".into());
+    }
+    if !status.map_err(fail)?.success() {
+        return Err("AUR package installation failed. Check the log and package choices.".into());
+    }
+    Ok(())
+}
 
 /// Passes on the complete lines added to `output` since the last call.
 fn follow(output: &mut impl BufRead, line: &mut Vec<u8>, log: &dyn Fn(String)) -> io::Result<()> {
@@ -195,16 +356,21 @@ impl Home {
         Ok(())
     }
 
-    pub(crate) fn preview(&self, choices: &Choices) -> Result<String, String> {
+    fn resolve(&self, choices: &Choices) -> Result<Plan, String> {
         choices.check()?;
         if !choices.picture.is_empty() && !Path::new(&choices.picture).is_file() {
             return Err("The wallpaper file is missing. Check its path.".into());
         }
         let packages = choices.packages();
         if packages.is_empty() {
-            return Ok(String::new());
+            return Ok(Plan {
+                preview: String::new(),
+                repo: Vec::new(),
+                repo_preview: String::new(),
+                aur: Vec::new(),
+            });
         }
-        let output = Command::new("/usr/bin/pacman")
+        let all = Command::new("/usr/bin/pacman")
             .args([
                 "-S",
                 "--needed",
@@ -214,20 +380,115 @@ impl Home {
                 "--noconfirm",
                 "--",
             ])
-            .args(packages)
+            .args(&packages)
             .output()
             .map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            return Err(format!(
-                "Check the selected packages. {}",
-                String::from_utf8_lossy(&output.stderr)
-                    .trim()
-                    .chars()
-                    .take(240)
-                    .collect::<String>()
-            ));
+        if all.status.success() {
+            let preview = String::from_utf8_lossy(&all.stdout).trim().to_owned();
+            return Ok(Plan {
+                repo_preview: preview.clone(),
+                preview,
+                repo: packages,
+                aur: Vec::new(),
+            });
         }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        let mut repo = Vec::new();
+        let mut aur = Vec::new();
+        for name in packages {
+            let status = Command::new("/usr/bin/pacman")
+                .args(["-S", "--needed", "--print", "--noconfirm", "--", &name])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|e| e.to_string())?;
+            if status.success() {
+                repo.push(name);
+            } else {
+                aur.push(name);
+            }
+        }
+        let mut lines = Vec::new();
+        let repo_preview = if repo.is_empty() {
+            String::new()
+        } else {
+            let output = Command::new("/usr/bin/pacman")
+                .args([
+                    "-S",
+                    "--needed",
+                    "--print",
+                    "--print-format",
+                    "%n %v",
+                    "--noconfirm",
+                    "--",
+                ])
+                .args(&repo)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Check the selected packages. {}",
+                    String::from_utf8_lossy(&output.stderr)
+                        .trim()
+                        .chars()
+                        .take(240)
+                        .collect::<String>()
+                ));
+            }
+            let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            if !text.is_empty() {
+                lines.push(text.clone());
+            }
+            text
+        };
+        if !aur.is_empty() {
+            let check = Command::new("/usr/bin/tess-aur")
+                .arg("check")
+                .args(&aur)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if check.status.code() == Some(1) {
+                return Err(format!(
+                    "Blocked by tess-aur:\n{}\nRemove listed packages or inspect them manually with yay.",
+                    String::from_utf8_lossy(&check.stdout).trim()
+                ));
+            }
+            let info = Command::new("/usr/local/bin/yay")
+                .args(["-Si", "--aur", "--"])
+                .args(&aur)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !info.status.success() {
+                return Err(format!(
+                    "Check the selected packages. {}",
+                    String::from_utf8_lossy(&info.stderr)
+                        .trim()
+                        .chars()
+                        .take(240)
+                        .collect::<String>()
+                ));
+            }
+            let found = parse_aur_info(&String::from_utf8_lossy(&info.stdout));
+            for name in &aur {
+                if !found.iter().any(|(pkg, _)| pkg == name) {
+                    return Err(format!(
+                        "Package {name} was not found in official repositories or the AUR."
+                    ));
+                }
+            }
+            for (name, version) in found {
+                lines.push(format!("{name} {version} (AUR)"));
+            }
+        }
+        Ok(Plan {
+            preview: lines.join("\n"),
+            repo,
+            repo_preview,
+            aur,
+        })
+    }
+
+    pub(crate) fn preview(&self, choices: &Choices) -> Result<String, String> {
+        self.resolve(choices).map(|plan| plan.preview)
     }
 
     pub(crate) fn apply(
@@ -238,7 +499,8 @@ impl Home {
         progress: impl Fn(&'static str, u8),
         log: &(dyn Fn(String) + Sync),
     ) -> Result<(), String> {
-        if self.preview(choices)? != preview {
+        let plan = self.resolve(choices)?;
+        if plan.preview != preview {
             return Err("The package list changed. Review it again before applying.".into());
         }
         self.save(choices)?;
@@ -261,11 +523,10 @@ impl Home {
             &output,
             log,
         )?;
-        let packages = choices.packages();
-        if !packages.is_empty() && !preview.is_empty() {
+        if !plan.repo.is_empty() && !plan.repo_preview.is_empty() {
             progress("Installing packages and dependencies…", PACKAGES_FROM);
             let mut args = vec!["/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--"];
-            args.extend(packages.iter().map(String::as_str));
+            args.extend(plan.repo.iter().map(String::as_str));
             privileged(
                 &args,
                 &password,
@@ -273,6 +534,10 @@ impl Home {
                 &output,
                 log,
             )?;
+        }
+        if !plan.aur.is_empty() {
+            progress("Checking and building AUR packages…", PACKAGES_FROM);
+            install_aur(&plan.aur, &password, &output, log)?;
         }
         progress("Updating the disk unlock screen…", PACKAGES_TO);
         privileged(
@@ -383,6 +648,41 @@ mod tests {
     }
 
     #[test]
+    fn aur_info_and_sudo_stream_are_parsed_cleanly() {
+        let info = "\
+Repository      : aur
+Name            : spotify
+Version         : 1:1.2.63-1
+Description     : Music player
+
+Repository      : aur
+Name            : visual-studio-code-bin
+Version         : 1.99.0-1
+";
+        assert_eq!(
+            parse_aur_info(info),
+            [
+                ("spotify".into(), "1:1.2.63-1".into()),
+                ("visual-studio-code-bin".into(), "1.99.0-1".into()),
+            ]
+        );
+        let mut sent = Vec::new();
+        let lines = std::cell::RefCell::new(Vec::new());
+        let log = |line| lines.borrow_mut().push(line);
+        let stream = format!("building\n{AUR_PROMPT}installing\n{AUR_PROMPT}");
+        assert!(
+            !authenticate_stream(stream.as_bytes(), &mut sent, "sample", &log).expect("stream")
+        );
+        assert_eq!(sent, b"sample\nsample\n");
+        assert_eq!(*lines.borrow(), ["building", "installing"]);
+
+        let mut sent = Vec::new();
+        let failed = format!("{AUR_PROMPT}Sorry, try again.\n{AUR_PROMPT}");
+        assert!(authenticate_stream(failed.as_bytes(), &mut sent, "sample", &log).expect("retry"));
+        assert_eq!(sent, b"sample\n");
+    }
+
+    #[test]
     fn checkpoint_and_notes_are_separate_from_completion() {
         let home = Home(std::env::temp_dir().join(format!("tess-setup-{}", std::process::id())));
         std::fs::create_dir(&home.0).expect("scratch home");
@@ -391,20 +691,27 @@ mod tests {
         choices.name = "Personal".into();
         choices.browser = 1;
         choices.apps = vec!["firefox".into(), "kate".into()];
-        choices.turns.push(crate::chat::simulate("music".into()));
         home.save(&choices).expect("save");
         assert_eq!(
             home.load("setup.json").expect("resume"),
             Some(choices.clone())
         );
         assert!(home.load("completed.json").expect("first boot").is_none());
+        let legacy = choices.serialize_json().replace(
+            "}",
+            ",\"turns\":[{\"question\":\"q\",\"answer\":\"a\",\"packages\":[]}]}",
+        );
+        std::fs::write(home.state("setup.json"), legacy).expect("legacy checkpoint");
+        assert_eq!(
+            home.load("setup.json").expect("legacy resume"),
+            Some(choices.clone())
+        );
         assert_eq!(choices.packages(), ["firefox", "kate"]);
         home.personalize(&choices).expect("notes");
         let read = |file: &str| std::fs::read_to_string(home.0.join(file)).expect("setup file");
         assert!(read(".config/tessos/desktop.lua").contains("float = true"));
         assert_eq!(read(".config/tessos/themes/Personal.conf"), choices.theme);
         assert!(read(".local/share/tessos/system/software/setup.md").contains("kate"));
-        assert!(!read(".local/share/tessos/system/customization/setup.md").contains("music"));
         choices.apps.push("--help".into());
         assert!(choices.check().is_err());
         choices.apps.clear();

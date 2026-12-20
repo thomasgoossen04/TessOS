@@ -221,8 +221,6 @@ name = "tess-setup"
 version = "0.1.12"
 dependencies = [
  "g1",
- "tess-agent",
- "tess-strata",
  "tess-ui",
 ]
 

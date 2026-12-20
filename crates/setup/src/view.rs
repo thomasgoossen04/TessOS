@@ -1,9 +1,8 @@
 //! A themed walkthrough. Without a Home, all choices and replies stay in memory.
 
 use crate::{
-    bash, chat,
-    choices::{BROWSERS, Choices, LAYOUTS, PAGES, Turn, package, slug},
-    model::Download,
+    bash,
+    choices::{BROWSERS, Choices, LAYOUTS, PAGES, package, slug},
     system::{Home, PACKAGES_FROM, PACKAGES_TO},
 };
 use g1::ui::{
@@ -23,7 +22,6 @@ use tess_ui::{Appearance, Packages, Secret, Titlebar, custom_seed};
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
 
 enum Event {
-    Reply(Turn),
     Preview(String),
     Progress(&'static str, u8),
     Line(String),
@@ -49,7 +47,6 @@ pub(crate) struct Wizard {
     name: TextField,
     picture: TextField,
     accent: TextField,
-    message: TextField,
     manual: TextField,
     bash_search: TextField,
     bash_page: usize,
@@ -62,9 +59,6 @@ pub(crate) struct Wizard {
     password: Secret,
     focus_password: bool,
     install: Option<Install>,
-    /// The download of the local model, and whether its step is the one shown.
-    model: Option<Download>,
-    at_model: bool,
 }
 
 impl Wizard {
@@ -87,8 +81,7 @@ impl Wizard {
                 .unwrap_or_default()
                 / PROMPTS_PER_PAGE,
             choices,
-            message: TextField::default().with_placeholder("I edit photos and make music…"),
-            manual: TextField::default().with_placeholder("Arch package name"),
+            manual: TextField::default().with_placeholder("Arch or AUR package name"),
             images: ThemePreset::ALL
                 .into_iter()
                 .map(|preset| {
@@ -108,16 +101,7 @@ impl Wizard {
             password: Secret::new("Account password"),
             focus_password: false,
             install: None,
-            model: None,
-            at_model: false,
         }
-    }
-
-    /// Adds the download of the local model as the first step, shown first until it is done.
-    pub(crate) fn with_model(mut self, model: Option<Download>) -> Self {
-        self.at_model = model.as_ref().is_some_and(|m| !m.status.ready);
-        self.model = model;
-        self
     }
 
     fn problem(&self) -> Option<&'static str> {
@@ -167,27 +151,6 @@ impl Wizard {
         self.error.clear();
         self.job = Some(receive);
         std::thread::spawn(move || drop(send.send(task(&send))));
-    }
-
-    fn send(&mut self) {
-        let question = self.message.text.trim().to_owned();
-        if self.job.is_some() || question.is_empty() {
-            return;
-        }
-        self.error.clear();
-        if self.home.is_some() {
-            let history = self.choices.turns.clone();
-            self.work("Waiting for Strata…", move |_| {
-                chat::ask(&history, question).map(Event::Reply)
-            });
-        } else {
-            self.reply(chat::simulate(question));
-        }
-    }
-
-    fn reply(&mut self, turn: Turn) {
-        self.message.set_text("");
-        self.choices.turns.push(turn);
     }
 
     fn confirm(&mut self, packages: String) {
@@ -288,10 +251,6 @@ impl Wizard {
                     }
                 }
                 Ok(Event::Line(line)) => self.line(line),
-                Ok(Event::Reply(turn)) => {
-                    self.reply(turn);
-                    self.save();
-                }
                 Ok(Event::Preview(packages)) => self.confirm(packages),
                 Ok(Event::Applied) => {
                     self.done = true;
@@ -527,14 +486,8 @@ impl Wizard {
     }
 
     fn apps(&mut self) -> Element {
-        let input = text_field(&mut self.message).grow(1.0);
-        let send =
-            btn_primary("Ask").disabled(self.job.is_some() || self.message.text.trim().is_empty());
-        if input.submitted() || send.clicked() {
-            self.send();
-        }
         let manual = text_field(&mut self.manual).grow(1.0);
-        let add = btn_outline("Add package");
+        let add = btn_primary("Add package");
         if add.clicked() || manual.submitted() {
             let name = self.manual.text.trim();
             if package(name) {
@@ -547,25 +500,15 @@ impl Wizard {
                 self.error = "Enter one package name, for example vlc.".into();
             }
         }
-        let mut body = column().gap(12.0);
-        if let Some(model) = self.model.as_ref().filter(|m| !m.status.ready) {
-            body = body.child(callout(
-                "Your model is still downloading",
-                &format!("{}. It answers once it is ready.", model.summary()),
+        let mut body = column()
+            .gap(12.0)
+            .child(row().gap(10.0).child(manual).child(add))
+            .child(callout(
+                "Official repositories and AUR",
+                "Enter Arch repository, multilib or AUR package names. AUR packages are checked against tess-aur lists before building.",
                 Tone::Accent,
             ));
-        }
-        body = body
-            .child(row().gap(10.0).child(input).child(send))
-            .child(row().gap(10.0).child(manual).child(add));
-        let mut options = self.choices.apps.clone();
-        for turn in self.choices.turns.iter().rev() {
-            for name in &turn.packages {
-                if !options.contains(name) {
-                    options.push(name.clone());
-                }
-            }
-        }
+        let options = self.choices.apps.clone();
         let mut items = column().gap(6.0);
         for group in options.chunks(3) {
             let mut line = row().gap(8.0);
@@ -583,11 +526,6 @@ impl Wizard {
             items = items.child(line);
         }
         body = body.child(items);
-        for turn in self.choices.turns.iter().rev() {
-            body = body
-                .child(label(&turn.question).medium())
-                .child(muted(&turn.answer));
-        }
         body
     }
 
@@ -939,7 +877,7 @@ impl Wizard {
         let explanation = if simulation {
             "Use a made-up password. Enter wrong to simulate a failed attempt. No system changes will be made."
         } else {
-            "Authorize a root snapshot and apply your desktop settings. Pacman will install the listed packages and dependencies using its default answers."
+            "Authorize a root snapshot and apply your desktop settings. Pacman and yay will install the listed packages and dependencies using their default answers."
         };
         let cancel = btn_outline("Cancel");
         let apply = btn_primary(if simulation {
@@ -1021,20 +959,10 @@ impl Wizard {
         let simulation = self.home.is_none();
         let mut rail = column().width(184.).shrink(0.).gap(10.).padding(8.);
         let locked = busy || self.done || self.install.is_some();
-        let at_model = self.at_model && !locked;
-        let first = usize::from(self.model.is_some());
-        if self.model.is_some() {
-            let item = sidebar_item("Your model", "Your model", at_model, "1").disabled(locked);
-            if item.clicked() {
-                self.at_model = true;
-            }
-            rail = rail.child(item);
-        }
         for (i, title) in PAGES.iter().enumerate() {
-            let number = (i + 1 + first).to_string();
-            let item = sidebar_item(title, title, !at_model && i == page, &number).disabled(locked);
+            let number = (i + 1).to_string();
+            let item = sidebar_item(title, title, i == page, &number).disabled(locked);
             if item.clicked() {
-                self.at_model = false;
                 self.go(i);
             }
             rail = rail.child(item);
@@ -1052,7 +980,7 @@ impl Wizard {
             "Choose a background",
             "How should windows open?",
             "Pick your default browser",
-            "What do you use your computer for?",
+            "Install extra apps",
             "Choose a Bash prompt",
             "Review your desktop",
         ];
@@ -1061,11 +989,7 @@ impl Wizard {
             "Choose a wallpaper independently of your theme.",
             "Try a familiar floating desktop or let Hyprland arrange windows for you.",
             "Your selection opens web links and HTML files.",
-            if simulation {
-                "Try the sample assistant or add a package by name. Check suggestions to include them."
-            } else {
-                "Your model sees this conversation. Check the apps you want or add a package by name."
-            },
+            "Add Arch repository, multilib or AUR packages by name. Uncheck any package to remove it.",
             "Select a theme to install Oh My Bash and add a line to ~/.bashrc, or leave it off.",
             "Go back to change any choice before finishing.",
         ];
@@ -1095,12 +1019,6 @@ impl Wizard {
                         muted(&self.choices.picture)
                     },
                 ),
-            )
-        } else if let Some(model) = self.model.as_mut().filter(|_| at_model) {
-            (
-                "Getting your model",
-                "The model you chose is downloaded to this computer.",
-                model.page(),
             )
         } else {
             let body = match page {
@@ -1137,17 +1055,6 @@ impl Wizard {
                 }
                 footer = footer.child(back);
             }
-        } else if at_model {
-            let ready = self.model.as_ref().is_some_and(|m| m.status.ready);
-            let next = btn_primary(if ready {
-                "Continue"
-            } else {
-                "Continue while it downloads"
-            });
-            if next.clicked() {
-                self.at_model = false;
-            }
-            footer = footer.child(spacer()).child(next);
         } else {
             if page > 0 {
                 let back = btn_outline("Back").disabled(busy);
@@ -1226,12 +1133,6 @@ impl View for Wizard {
             cx.set_zoom(fit.min(1.));
         }
         self.poll(cx);
-        if let Some(model) = &mut self.model {
-            model.poll();
-            if !model.status.ready {
-                cx.request_redraw_after(Duration::from_millis(500));
-            }
-        }
         let theme = self.look.theme();
         if cx.theme() != theme.to_ui_theme() {
             apply_theme(cx, theme);
@@ -1239,14 +1140,12 @@ impl View for Wizard {
         let before = self.choices.clone();
         let done = self.done;
         let confirming = self.preview.is_some();
-        let at_model = self.at_model;
         let busy = self.job.is_some();
         let root = ornate(|| self.draw(cx));
         if self.choices != before
             || self.done != done
             || busy != self.job.is_some()
             || confirming != self.preview.is_some()
-            || at_model != self.at_model
         {
             if self.choices.page == before.page
                 && self.choices != before
@@ -1316,20 +1215,6 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(typed("abcdefgh"), typed("12345678"));
-    }
-
-    #[test]
-    fn the_model_download_is_a_step_that_can_be_left() {
-        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()))
-            .with_model(Some(Download::simulated()));
-        let mut ui = Ui::new(Theme::dark());
-        frame(&mut ui, &mut wizard);
-        assert!(wizard.at_model);
-        click(&mut ui, &mut wizard, "Wallpaper");
-        assert!(!wizard.at_model);
-        assert_eq!(wizard.choices.page, 1);
-        click(&mut ui, &mut wizard, "Your model");
-        assert!(wizard.at_model);
     }
 
     #[test]
@@ -1420,14 +1305,8 @@ mod tests {
         click(&mut ui, &mut wizard, "Browser");
         click(&mut ui, &mut wizard, "Firefox");
         click(&mut ui, &mut wizard, "More apps");
-        wizard.message.set_text("I edit photos and documents");
-        wizard.send();
-        assert_eq!(
-            wizard.choices.turns[0].packages,
-            ["krita", "libreoffice-fresh"]
-        );
-        assert_eq!(wizard.choices.packages(), ["firefox"]);
-        click(&mut ui, &mut wizard, "krita");
+        wizard.manual.set_text("krita");
+        click(&mut ui, &mut wizard, "Add package");
         assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
         click(&mut ui, &mut wizard, "Bash");
         click(&mut ui, &mut wizard, "font");
