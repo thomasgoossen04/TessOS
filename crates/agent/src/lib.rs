@@ -1,10 +1,32 @@
-//! Strata settings shared by the installer and the installed agent.
+//! Strata settings and owner-reviewed agent loop shared by `tess-agent` and `tess-chat`.
+
+pub mod action;
+pub mod session;
 
 use g1::llm::{Client, Message, Options, Request};
+use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 pub const CONFIG: &str = "/etc/tessos/ai.conf";
+
+g1::error! {
+    pub enum Error {
+        Io { source: io::Error } => "I/O failed: {source}",
+        File { source: g1::fs::Error } => "file write failed: {source}",
+        Shell { source: g1::proc::Error } => "shell failed: {source}",
+        Root => "run tess-agent as the owner, without sudo",
+        Model { source: g1::llm::Error } => "model request failed: {source}",
+        Input => "supply a model with --model or configure Strata in /etc/tessos/ai.conf, and give a request",
+        Settings { reason: &'static str } => "{reason}",
+        Declined => "owner declined the action",
+        AuthFailed => "sudo authentication failed; check your password",
+        Failed { program: String } => "{program} failed",
+        Incomplete => "model returned an incomplete answer",
+        Limit => "model exceeded the session tool limit",
+        Invalid => "unsupported tool, invalid argument or file outside tool limits",
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Strata {
@@ -57,6 +79,17 @@ impl Strata {
         };
         settings.check()?;
         Ok(settings)
+    }
+
+    /// Reads saved settings from `/etc/tessos/ai.conf`, returning `Ok(None)` when absent.
+    pub fn load_saved() -> Result<Option<Self>, Error> {
+        match std::fs::read_to_string(CONFIG) {
+            Ok(text) => Self::parse(&text)
+                .map(Some)
+                .map_err(|reason| Error::Settings { reason }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub fn client(&self, timeout: Duration) -> Client {

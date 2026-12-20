@@ -7,15 +7,17 @@ description: Owner-reviewed package, shell and file tools with Strata. Use when 
 
 See [the agent guide](../../../docs/agent/index.md) for the CLI and VM test.
 
-- `src/lib.rs` shares `Strata`, the settings format and the tool-free connection test with the
-  installer. Keep parsing and writing compatible. Test both crates when this interface changes.
+- `src/lib.rs` exports `Strata`, `CONFIG`, `Error`, `action` and `session` so both the `tess-agent`
+  CLI and `tess-chat` widget share the same agent loop and settings format. Keep parsing and writing
+  compatible with `tess-installer`.
 - `src/main.rs` loads settings, applies CLI overrides, prompts through `/dev/tty` and rejects
   real sessions started as root.
-- `src/session.rs` takes the root snapshot, runs the bounded g1-llm conversation and validates
-  tool arguments. The action callback lets tests record each request.
-- `src/action.rs` previews and executes actions. Only Snapper and pacman use sudo. Bash runs
-  through g1-proc with Landlock and no-new-privileges. Relative file tools use the session’s
-  working directory and g1-fs atomic replacement. Simulation returns before approval and I/O.
+- `src/session.rs` holds `Conversation` (multi-turn streaming via `chat_stream`, `StreamEvent`,
+  `Cancel`) and single-shot `ask`, taking the root snapshot and validating tool arguments.
+- `src/action.rs` previews and executes actions (`perform` for `/dev/tty` and `perform_with_password`
+  for GUI masked sudo via `sudo -k -S`). Only Snapper and pacman use sudo. Bash runs through
+  g1-proc with Landlock and no-new-privileges. Relative file tools use the session’s working
+  directory and g1-fs atomic replacement. Simulation returns before approval and I/O.
 
 The wizard writes `/etc/tessos/ai.conf`. CLI overrides apply to one request. History lives in memory. Keep the model outside the
 privilege boundary. Validate each package as a single name, keep executable paths and options

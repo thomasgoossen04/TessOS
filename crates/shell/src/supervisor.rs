@@ -4,7 +4,7 @@ use crate::config::{Monitor, Widget};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use tess_shell::{OPTION, SECTION, SHELL};
+use tess_shell::{OPTION, SECTION, SHELL, TOGGLE_SOCK};
 
 /// A widget on one monitor, or on the one the compositor picks.
 type Key = (String, Option<String>);
@@ -14,6 +14,13 @@ type Key = (String, Option<String>);
 pub(crate) struct Spec {
     pub(crate) program: String,
     pub(crate) environment: Vec<(String, String)>,
+}
+
+/// Path for a persistent widget's toggle socket.
+pub(crate) fn toggle_socket_for(section: &str) -> Option<std::path::PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    Some(std::path::Path::new(&runtime).join(format!("tess-widget-{display}-{section}.sock")))
 }
 
 /// The widgets to run with `monitors` connected. `toggled` holds the sections whose visibility is
@@ -41,6 +48,11 @@ pub(crate) fn wanted(
             environment.push((SHELL.into(), "1".into()));
             environment.push((SECTION.into(), widget.name.clone()));
             environment.push(("TESS_THEME".into(), theme.into()));
+            if widget.persistent
+                && let Some(sock) = toggle_socket_for(&widget.name)
+            {
+                environment.push((TOGGLE_SOCK.into(), sock.display().to_string()));
+            }
             environment.extend(widget.options.iter().map(|(key, value)| {
                 (
                     format!("{OPTION}{}", key.to_ascii_uppercase()),
@@ -101,6 +113,13 @@ pub(crate) struct Supervisor {
 }
 
 impl Supervisor {
+    /// True when at least one child process is currently alive for `section`.
+    pub(crate) fn is_running(&self, section: &str) -> bool {
+        self.running
+            .iter()
+            .any(|((name, _), running)| name == section && running.child.is_some())
+    }
+
     /// Stops what is no longer wanted or changed, and takes on what is new.
     pub(crate) fn want(&mut self, wanted: BTreeMap<Key, Spec>) {
         self.running

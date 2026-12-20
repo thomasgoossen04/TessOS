@@ -19,6 +19,7 @@ pub(crate) const TEMPLATE: &str = "\
 # layer:   background, bottom (the default, under the windows), top or overlay
 # exclusive: pixels reserved along the anchored edge (0 reserves none)
 # hidden:  true keeps it closed until `tess-shell toggle <section>`
+# persistent: true keeps the process running and forwards toggle requests to it
 # widget:  the widget to show, if the section is named otherwise
 # Other keys are the widget's own settings.
 
@@ -28,6 +29,15 @@ anchor = top
 margin = 0 120
 layer = overlay
 hidden = true
+
+[tess]
+widget = chat
+monitor = any
+anchor = top
+margin = 0 120
+layer = overlay
+hidden = true
+persistent = true
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +56,7 @@ pub(crate) struct Widget {
     pub(crate) monitor: Monitor,
     pub(crate) placement: Placement,
     pub(crate) hidden: bool,
+    pub(crate) persistent: bool,
     /// The widget's own settings.
     pub(crate) options: BTreeMap<String, String>,
 }
@@ -79,6 +90,7 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
                     monitor: Monitor::All,
                     placement: Placement::default(),
                     hidden: false,
+                    persistent: false,
                     options: BTreeMap::new(),
                 });
             } else {
@@ -107,6 +119,10 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
             }
             "hidden" if value == "true" || value == "false" => widget.hidden = value == "true",
             "hidden" => wrong("`hidden` is true or false".into()),
+            "persistent" if value == "true" || value == "false" => {
+                widget.persistent = value == "true";
+            }
+            "persistent" => wrong("`persistent` is true or false".into()),
             "anchor" | "margin" | "layer" | "exclusive" => {
                 if let Err(e) = widget.placement.set(key, value) {
                     wrong(e);
@@ -131,6 +147,7 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert!(widgets.iter().all(|w| w.hidden));
         assert!(widgets.iter().any(|w| w.name == "search"));
+        assert!(widgets.iter().any(|w| w.name == "tess" && w.persistent));
         let example: String = TEMPLATE
             .lines()
             .skip(3)

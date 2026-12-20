@@ -9,6 +9,7 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd(
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit())
 hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
+hl.bind("SUPER + T", hl.dsp.exec_cmd("tess-shell toggle tess"))
 
 -- Qt apps take their colors from qt6ct, which follows the TessOS theme.
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")

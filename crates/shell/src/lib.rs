@@ -2,8 +2,12 @@
 //! environment, and how a widget shows itself there.
 
 use g1::gpu::{Anchor, Layer, LayerOptions, LinuxOptions, Margin, WindowOptions};
+use g1::ipc::Listener;
 use g1::ui::{AppOptions, View};
 use std::io::Read;
+use std::path::PathBuf;
+use std::sync::Once;
+use std::sync::mpsc::{Receiver, channel};
 
 const MONITOR: &str = "TESS_MONITOR";
 const ANCHOR: &str = "TESS_ANCHOR";
@@ -14,6 +18,8 @@ const EXCLUSIVE: &str = "TESS_EXCLUSIVE";
 pub const SECTION: &str = "TESS_SECTION";
 /// Set by the shell, which holds the widget's standard input open for as long as it lives.
 pub const SHELL: &str = "TESS_SHELL";
+/// Socket path where a persistent widget receives `tess-shell toggle` notifications.
+pub const TOGGLE_SOCK: &str = "TESS_TOGGLE_SOCK";
 /// Before the name of each setting of the widget's own.
 pub const OPTION: &str = "TESS_OPTION_";
 
@@ -204,11 +210,43 @@ pub fn option(name: &str) -> Option<String> {
     std::env::var(format!("{OPTION}{}", name.to_ascii_uppercase())).ok()
 }
 
+/// The IPC socket path where `tess-shell` forwards toggle requests for a persistent widget.
+pub fn toggle_socket() -> Option<PathBuf> {
+    std::env::var_os(TOGGLE_SOCK).map(PathBuf::from)
+}
+
+/// Binds the widget's toggle socket (if `TESS_TOGGLE_SOCK` is set) and calls `on_toggle` on a
+/// background thread whenever `tess-shell toggle <section>` arrives.
+pub fn listen_toggles(
+    on_toggle: impl Fn() + Send + Sync + 'static,
+) -> Result<Option<Receiver<()>>, String> {
+    let Some(path) = toggle_socket() else {
+        return Ok(None);
+    };
+    let listener =
+        Listener::bind(&path).map_err(|e| format!("can't bind {}: {e}", path.display()))?;
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        while let Ok(conn) = listener.accept() {
+            while let Some(call) = conn.next_call() {
+                if let Ok(Some(_)) = call.recv::<String>() {
+                    let _ = tx.send(());
+                    on_toggle();
+                    let _ = call.reply(&String::new());
+                }
+            }
+        }
+    });
+    Ok(Some(rx))
+}
+
 /// Shows the widget `name` where the shell wants it, until it closes. A widget the shell started
 /// ends with the shell. Call it before anything else is shown.
 pub fn run(view: &mut dyn View, name: &str, size: (u32, u32)) -> Result<(), String> {
     run_with(view, name, size, |_| {})
 }
+
+static STDIN_WATCHER: Once = Once::new();
 
 /// Like [`run`], letting the widget adjust the layer-shell window options before opening.
 pub fn run_with(
@@ -219,10 +257,12 @@ pub fn run_with(
 ) -> Result<(), String> {
     tess_ui::avoid_broken_vulkan()?;
     if std::env::var_os(SHELL).is_some() {
-        std::thread::spawn(|| {
-            let mut buffer = [0; 64];
-            while std::io::stdin().read(&mut buffer).is_ok_and(|n| n > 0) {}
-            std::process::exit(0);
+        STDIN_WATCHER.call_once(|| {
+            std::thread::spawn(|| {
+                let mut buffer = [0; 64];
+                while std::io::stdin().read(&mut buffer).is_ok_and(|n| n > 0) {}
+                std::process::exit(0);
+            });
         });
     }
     let mut window = placement().window(name, size);

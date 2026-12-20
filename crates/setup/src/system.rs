@@ -589,10 +589,10 @@ impl Home {
         write(&config.join("bar.conf"), &bar_conf)?;
         let shell_path = config.join("shell.conf");
         let existing_shell = std::fs::read_to_string(&shell_path).unwrap_or_default();
-        let updated_shell = tess_search::ensure_shell_conf_section(&tess_bar::update_shell_conf(
-            &existing_shell,
-            panels,
-        ));
+        let updated_shell =
+            tess_chat::ensure_shell_conf_section(&tess_search::ensure_shell_conf_section(
+                &tess_bar::update_shell_conf(&existing_shell, panels),
+            ));
         write(&shell_path, &updated_shell)?;
         let notes = self.0.join(".local/share/tessos/system");
         for topic in ["customization", "software", "hardware", "troubleshooting"] {

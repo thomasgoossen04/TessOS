@@ -1,0 +1,17 @@
+[package]
+name = "tess-chat"
+description = "Tess AI chat widget (Super+T) with streamed answers, past conversations and action approvals."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["fs", "gpu", "http", "llm", "ui", "uic"] }
+tess-agent = { workspace = true }
+tess-shell = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

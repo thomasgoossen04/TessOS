@@ -6,17 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Tess widget (Super+T)
-The way to talk to Tess. It opens as a spotlight-like input, and the first prompt turns it into a
-chat window with streamed answers, past conversations and action approvals.
-- The agent loop of `tess-agent` becomes a library shared by the command and the widget, with
-  approval shown by whichever interface is in front. The sudo password goes into a masked field.
-- Closing the window keeps the session running and Super+T returns to it.
-- `tess-shell` passes the key to the running widget instead of closing it.
-- Use `Cx::waker()` to wake the view when a worker sends a reply or the shell requests the widget.
-- **Done when:** in the VM, Tess installs a package and changes a config from the widget, and a
-  declined action changes nothing.
-
 ### Notifications and on-screen display
 Notification popups with a history and do-not-disturb, and popups for volume, brightness and media.
 - Serve `org.freedesktop.Notifications` on the session bus with `g1::dbus`.

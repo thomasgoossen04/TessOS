@@ -3,15 +3,16 @@
 use crate::Error;
 use g1::proc::{self, Access, Linux, Options};
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-pub(crate) const MAX_BYTES: usize = 16384;
+pub const MAX_BYTES: usize = 16384;
+const SUDO_PROMPT: &str = "tess-agent-sudo-prompt";
 
-#[derive(Debug, PartialEq)]
-pub(crate) enum Action {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
     Snapshot,
     Install(String),
     Shell(String),
@@ -39,7 +40,12 @@ impl Action {
         }
     }
 
-    pub(crate) fn preview(&self) -> String {
+    /// True when this action requires root privileges via `sudo`.
+    pub fn needs_sudo(&self) -> bool {
+        self.root_args().is_some()
+    }
+
+    pub fn preview(&self) -> String {
         match self {
             Self::Snapshot | Self::Install(_) => format!(
                 "Run as root: {}",
@@ -54,7 +60,8 @@ impl Action {
         }
     }
 
-    pub(crate) fn perform(
+    /// Performs the action for the CLI, prompting for sudo on `/dev/tty`.
+    pub fn perform(
         self,
         base: &Path,
         simulate: bool,
@@ -62,10 +69,13 @@ impl Action {
     ) -> Result<String, Error> {
         let preview = self.preview();
         if simulate {
-            eprintln!("Simulation: {preview}");
+            #[allow(clippy::print_stderr)]
+            {
+                eprintln!("Simulation: {preview}");
+            }
             return Ok("Simulated only. No changes made or data read.".into());
         }
-        if matches!(self, Self::Snapshot | Self::Install(_)) {
+        if self.needs_sudo() {
             approve(&preview)?;
         } else {
             approve(&format!("Working directory {base:?}\n{preview}"))?;
@@ -83,6 +93,37 @@ impl Action {
             }
             return Ok("Command succeeded.".into());
         }
+        self.perform_user_action(base)
+    }
+
+    /// Performs the action for a GUI interface, receiving an optional sudo password from a masked
+    /// field and piping it to `sudo -k -S` once.
+    pub fn perform_with_password(
+        self,
+        base: &Path,
+        simulate: bool,
+        approve: impl FnOnce(&str, bool) -> Result<Option<String>, Error>,
+    ) -> Result<String, Error> {
+        let preview = self.preview();
+        if simulate {
+            return Ok(format!("Simulated only: {preview}"));
+        }
+        let needs_sudo = self.needs_sudo();
+        let shown = if needs_sudo {
+            preview
+        } else {
+            format!("Working directory {base:?}\n{preview}")
+        };
+        let password = approve(&shown, needs_sudo)?;
+        if let Some(args) = self.root_args() {
+            let password = password.unwrap_or_default();
+            run_sudo_piped(&args, &password)?;
+            return Ok("Command succeeded.".into());
+        }
+        self.perform_user_action(base)
+    }
+
+    fn perform_user_action(self, base: &Path) -> Result<String, Error> {
         let result = match self {
             Self::Shell(command) => shell(base, &command),
             Self::Read(path) => read_file(base, &path),
@@ -91,6 +132,55 @@ impl Action {
         };
         Ok(result.unwrap_or_else(|error| format!("Tool failed: {error}")))
     }
+}
+
+/// Feeds `password` to a single sudo prompt and closes stdin immediately so sudo never retries
+/// or passes the password to the child program.
+fn feed_sudo_once(mut stderr: impl BufRead, stdin: impl Write, password: &str) -> io::Result<bool> {
+    let mut pipe = Some(stdin);
+    let mut line = Vec::new();
+    let mut retry = false;
+    while stderr.read_until(b'\n', &mut line)? != 0 {
+        if line.strip_suffix(b"\n") == Some(SUDO_PROMPT.as_bytes()) {
+            if let Some(mut writer) = pipe.take() {
+                writer.write_all(password.as_bytes())?;
+                writer.write_all(b"\n")?;
+            } else {
+                retry = true;
+            }
+        }
+        line.clear();
+    }
+    Ok(retry)
+}
+
+fn run_sudo_piped(args: &[&str], password: &str) -> Result<(), Error> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err(Error::AuthFailed);
+    }
+    let mut child = Command::new("/usr/bin/sudo")
+        .args(["-k", "-S", "-p", &format!("\n{SUDO_PROMPT}\n"), "--"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stderr = BufReader::new(child.stderr.take().expect("piped stderr"));
+    let stdin = child.stdin.take().expect("piped stdin");
+    let (retry, status) = std::thread::scope(|scope| {
+        let prompt = scope.spawn(move || feed_sudo_once(stderr, stdin, password));
+        let status = child.wait();
+        (prompt.join(), status)
+    });
+    if retry.map_err(|_| Error::AuthFailed)?? {
+        return Err(Error::AuthFailed);
+    }
+    if !status?.success() {
+        return Err(Error::Failed {
+            program: args[0].into(),
+        });
+    }
+    Ok(())
 }
 
 fn file_path(base: &Path, name: &str) -> Result<PathBuf, Error> {
@@ -208,7 +298,7 @@ mod tests {
 
     #[test]
     fn only_system_actions_reach_sudo() {
-        assert!(Action::Snapshot.root_args().is_some());
+        assert!(Action::Snapshot.needs_sudo());
         assert_eq!(
             Action::Install("htop".into()).root_args(),
             Some(vec!["/usr/bin/pacman", "-S", "--needed", "--", "htop"])
@@ -219,13 +309,28 @@ mod tests {
             Action::Read("notes".into()),
             Action::Write("notes".into(), "data".into()),
         ] {
-            assert!(action.root_args().is_none());
+            assert!(!action.needs_sudo());
             assert!(matches!(
                 action.perform(&dir.0, false, |_| Err(Error::Declined)),
                 Err(Error::Declined)
             ));
         }
         assert!(!dir.0.join("notes").exists());
+    }
+
+    #[test]
+    fn sudo_prompt_receives_password_only_once() {
+        let prompt = format!("\n{SUDO_PROMPT}\n");
+        let mut written = Vec::new();
+        let retry = feed_sudo_once(prompt.as_bytes(), &mut written, "secret").expect("feed");
+        assert_eq!(written, b"secret\n");
+        assert!(!retry);
+
+        let double = format!("{prompt}try again{prompt}");
+        let mut written = Vec::new();
+        let retry = feed_sudo_once(double.as_bytes(), &mut written, "wrong").expect("feed");
+        assert_eq!(written, b"wrong\n");
+        assert!(retry);
     }
 
     #[test]

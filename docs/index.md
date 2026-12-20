@@ -14,6 +14,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [models/](models/index.md): `tess-models`, the shared store of AI models.
 - [strata/](strata/index.md): `tess-strata`, the model this computer serves, with llama.cpp or Strata.
 - [agent/](agent/index.md) explains model sessions and package approvals.
+- [chat/](chat/index.md): `tess-chat`, the Tess AI widget (`Super+T`).
 - [cli/](cli/index.md): `tess`, which forks the apps and keeps the forks updated.
 - [shell/](shell/index.md): `tess-shell`, the widget host.
 - [bar/](bar/index.md): `tess-bar`, the modular bar and taskbar widget.

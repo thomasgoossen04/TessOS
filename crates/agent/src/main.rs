@@ -2,15 +2,12 @@
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-mod action;
-mod session;
-
 use g1::cli::Args;
 use std::io::{self, BufRead, Write};
 use std::os::unix::fs::MetadataExt;
 use std::process::ExitCode;
 use std::time::Duration;
-use tess_agent::{CONFIG, Strata};
+use tess_agent::{CONFIG, Error, Strata, session};
 
 /// Ask a local OpenAI-compatible model to manage TessOS.
 #[derive(Args)]
@@ -26,23 +23,6 @@ struct Cli {
     /// What to do, for example "install htop".
     #[arg(positional)]
     request: String,
-}
-
-g1::error! {
-    enum Error {
-        Io { source: io::Error } => "I/O failed: {source}",
-        File { source: g1::fs::Error } => "file write failed: {source}",
-        Shell { source: g1::proc::Error } => "shell failed: {source}",
-        Root => "run tess-agent as the owner, without sudo",
-        Model { source: g1::llm::Error } => "model request failed: {source}",
-        Input => "supply a model with --model or configure Strata in /etc/tessos/ai.conf, and give a request",
-        Settings { reason: &'static str } => "{reason}",
-        Declined => "owner declined the action",
-        Failed { program: String } => "{program} failed",
-        Incomplete => "model returned an incomplete answer",
-        Limit => "model exceeded the session tool limit",
-        Invalid => "unsupported tool, invalid argument or file outside tool limits",
-    }
 }
 
 fn confirm(mut input: impl BufRead, mut output: impl Write, preview: &str) -> Result<(), Error> {
@@ -114,7 +94,7 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(answer) => {
             for line in answer.lines() {
-                println!("{}", line.replace(char::is_control, "�"));
+                println!("{}", line.replace(char::is_control, ""));
             }
             ExitCode::SUCCESS
         }

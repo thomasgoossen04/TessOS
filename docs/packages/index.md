@@ -9,6 +9,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | Package | What it is |
 |---------|------------|
 | `tess-agent` | [AI sessions and package installs](../agent/index.md) |
+| `tess-chat` | [The Tess AI widget (`Super+T`)](../chat/index.md) |
 | `tess-cli` | [`tess`, which forks the apps](../cli/index.md) |
 | `tess-shell` | [The widget host](../shell/index.md) |
 | `tess-bar` | [The modular bar and taskbar widget](../bar/index.md) |

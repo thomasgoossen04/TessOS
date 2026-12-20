@@ -115,8 +115,16 @@ fn serve() -> Result<(), String> {
             changed = true;
         }
         while let Ok((name, call)) = requests.try_recv() {
-            let answer = if widgets.iter().any(|w| w.name == name) {
-                if !toggled.remove(&name) {
+            let answer = if let Some(widget) = widgets.iter().find(|w| w.name == name) {
+                if widget.persistent && supervisor.is_running(&name) {
+                    let forwarded = supervisor::toggle_socket_for(&name)
+                        .and_then(|sock| Conn::connect(sock).ok())
+                        .and_then(|conn| conn.request::<_, String>(&"toggle".to_string()).ok())
+                        .is_some();
+                    if !forwarded && !toggled.remove(&name) {
+                        toggled.insert(name);
+                    }
+                } else if !toggled.remove(&name) {
                     toggled.insert(name);
                 }
                 String::new()

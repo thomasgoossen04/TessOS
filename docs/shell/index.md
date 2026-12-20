@@ -22,6 +22,7 @@ margin = 48 48
 | `layer` | `background`, `bottom`, `top`, `overlay`; windows are between `bottom` and `top` | `bottom` |
 | `exclusive` | Logical pixels reserved along the anchored edge so windows stay out of it (`-1` overlaps others) | `0` |
 | `hidden` | `true` keeps the widget closed until it is toggled | `false` |
+| `persistent` | `true` keeps a toggled widget running and forwards `toggle` to it over `TESS_TOGGLE_SOCK` | `false` |
 | `widget` | The widget to show, which lets two sections show the same one | the section's name |
 
 Any other key is a setting of the widget. A line that is wrong is left out, and the shell says which
@@ -51,7 +52,7 @@ crashes alone. The shell passes it its place and settings in the environment, an
 standard input open: end of input means the shell is gone. A widget in Rust calls
 `tess_shell::run`, which does both, and reads its settings with `tess_shell::option`.
 
-The [bar and taskbar](../bar/index.md), [Spotlight search](../search/index.md) and [clock](../clock/index.md) are widgets.
+The [bar and taskbar](../bar/index.md), [Spotlight search](../search/index.md), [Tess widget](../chat/index.md) and [clock](../clock/index.md) are widgets.
 
 ## Testing in the VM
 
