@@ -27,14 +27,15 @@ pub(crate) fn prepare(dir: &Path, keep: bool) -> Result<(), String> {
     crate::run(&create)
 }
 
-/// Boots the VM; `args` other than `--fresh`, `--keep` and `--two-monitors` are appended to the
-/// QEMU command line.
+/// Boots the VM; `args` other than `--fresh`, `--keep`, `--two-monitors` and `--gl` are appended
+/// to the QEMU command line.
 pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     let keep = !args.contains(&"--fresh");
     let two = args.contains(&"--two-monitors");
+    let gl_only = args.contains(&"--gl");
     let extra = args
         .iter()
-        .filter(|arg| !["--fresh", "--keep", "--two-monitors"].contains(arg));
+        .filter(|arg| !["--fresh", "--keep", "--two-monitors", "--gl"].contains(arg));
     let iso = newest_iso(&root.join("out"))?;
     if args.contains(&"--gpu") {
         if args
@@ -51,7 +52,7 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     let disk = dir.join("disk.qcow2");
     let vars = dir.join("OVMF_VARS.4m.fd");
 
-    let mut qemu = qemu(&iso, &disk, &vars);
+    let mut qemu = qemu(&iso, &disk, &vars, !gl_only);
     if two {
         second_monitor(&mut qemu);
     }
@@ -64,7 +65,10 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 fn second_monitor(qemu: &mut [String]) {
-    for arg in qemu.iter_mut().filter(|arg| *arg == "virtio-vga-gl") {
+    for arg in qemu
+        .iter_mut()
+        .filter(|arg| arg.starts_with("virtio-vga-gl"))
+    {
         arg.push_str(",max_outputs=2");
     }
 }
@@ -84,15 +88,23 @@ fn newest_iso(out: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("no ISO in {}; run `cargo xtask iso` first", out.display()))
 }
 
-fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
+fn qemu(iso: &Path, disk: &Path, vars: &Path, venus: bool) -> Vec<String> {
     // QEMU reads a doubled comma in an option value as a literal one.
     let file = |path: &Path| path.display().to_string().replace(',', ",,");
-    let args = [
+    let (machine, vga) = if venus {
+        (
+            "q35,memory-backend=mem1",
+            "virtio-vga-gl,hostmem=2G,blob=true,venus=true",
+        )
+    } else {
+        ("q35", "virtio-vga-gl")
+    };
+    let mut args = vec![
         "qemu-system-x86_64".to_string(),
         "-name".into(),
         "tessos".into(),
         "-machine".into(),
-        "q35".into(),
+        machine.into(),
         "-enable-kvm".into(),
         "-cpu".into(),
         "host".into(),
@@ -100,6 +112,14 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "4".into(),
         "-m".into(),
         "4G".into(),
+    ];
+    if venus {
+        args.extend([
+            "-object".into(),
+            "memory-backend-memfd,id=mem1,size=4G,share=on".into(),
+        ]);
+    }
+    args.extend([
         "-drive".into(),
         format!("if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}"),
         "-drive".into(),
@@ -118,7 +138,7 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "-device".into(),
         "virtio-blk-pci,drive=disk,bootindex=0".into(),
         "-device".into(),
-        "virtio-vga-gl".into(),
+        vga.into(),
         // An absolute pointer, so the window needs no mouse grab.
         "-device".into(),
         "virtio-tablet-pci".into(),
@@ -128,8 +148,8 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path) -> Vec<String> {
         "virtio-rng-pci".into(),
         "-serial".into(),
         "mon:stdio".into(),
-    ];
-    args.into()
+    ]);
+    args
 }
 
 #[cfg(test)]
@@ -139,9 +159,13 @@ mod tests {
     #[test]
     fn the_second_monitor_is_on_the_graphics_device() {
         let path = Path::new("x");
-        let mut args = qemu(path, path, path);
+        let mut args = qemu(path, path, path, true);
         second_monitor(&mut args);
-        assert!(args.contains(&"virtio-vga-gl,max_outputs=2".to_string()));
+        assert!(
+            args.contains(
+                &"virtio-vga-gl,hostmem=2G,blob=true,venus=true,max_outputs=2".to_string()
+            )
+        );
     }
 
     #[test]
