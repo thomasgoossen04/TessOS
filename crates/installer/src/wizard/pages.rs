@@ -21,10 +21,7 @@ use tess_ui::Appearance;
 /// growing box, which g1 would centre by its size before the maximum.
 const PANEL: (f32, f32) = (1000.0, 640.0);
 /// Width of the column that names a page.
-const INTRO: f32 = 230.0;
-/// The width of a page of choices in columns, and of a form.
-const WIDE: f32 = 620.0;
-const NARROW: f32 = 440.0;
+const INTRO: f32 = 268.0;
 /// The width of one of two columns of choices, and of one of six theme tiles.
 const HALF: f32 = 300.0;
 const TILE: f32 = 96.0;
@@ -48,13 +45,9 @@ impl Wizard {
             Page::Done => self.done(),
             Page::Failed => self.failed(),
         };
-        let width = match self.page {
-            Page::Appearance | Page::Keyboard | Page::Region => WIDE,
-            _ => NARROW,
-        };
         let mut content = column()
             .id("content")
-            .width(width)
+            .full_width()
             .gap(12.0)
             .padding(2.0)
             .child(body);
@@ -79,7 +72,8 @@ impl Wizard {
         let footer = self.footer(cx);
         let main = row()
             .grow(1.0)
-            .gap(28.0)
+            .gap(32.0)
+            .padding_xy(8.0, 0.0)
             .child(self.intro())
             .child(scroll_y("page").grow(1.0).child(centred));
         let line = || div().height(1.0).shrink(0.0).background(theme.palette.line);
@@ -249,7 +243,9 @@ impl Wizard {
         };
         let accent = current_theme().palette.accent;
         let badge = row()
+            .id("page-icon")
             .size(40.0, 40.0)
+            .shrink(0.0)
             .align(Align::Center)
             .justify(Justify::Center)
             .rounded(current_theme().style.radius.min(12.0))
@@ -259,11 +255,21 @@ impl Wizard {
             .width(INTRO)
             .shrink(0.0)
             .justify(Justify::Center)
-            .padding_xy(8.0, 0.0)
+            .padding_xy(2.0, 0.0)
             .gap(12.0)
-            .child(row().child(badge))
-            .child(page_title(title))
-            .child(muted(about).text_size(13.5).line_height(1.5))
+            .child(
+                row()
+                    .align(Align::Center)
+                    .gap(12.0)
+                    .child(badge)
+                    .child(page_title(title).id("page-title")),
+            )
+            .child(
+                muted(about)
+                    .id("page-description")
+                    .text_size(13.5)
+                    .line_height(1.5),
+            )
     }
 
     /// Back on the left; on the right why the page can't be left yet, and what leaves it.
@@ -394,7 +400,8 @@ impl Wizard {
             let mut line = row().gap(6.0);
             for (i, keyboard) in (at * 2..).zip(pair) {
                 let item = choice(keyboard.keymap, keyboard.name, "", i == self.keyboard, true)
-                    .width(HALF);
+                    .width(HALF)
+                    .grow(1.0);
                 if item.clicked() && i != self.keyboard {
                     self.reset_passphrase();
                     self.keyboard = i;
@@ -434,11 +441,13 @@ impl Wizard {
         let language = column()
             .gap(8.0)
             .width(HALF)
+            .grow(1.0)
             .child(heading("Language and formats", 3))
             .child(scroll_y("locales").height(360.0).child(locales));
         let time = column()
             .gap(8.0)
             .width(HALF)
+            .grow(1.0)
             .child(heading("Time zone", 3))
             .child(search)
             .child(muted(&format!("Chosen: {}", self.timezone)))
@@ -786,7 +795,7 @@ fn page_title(title: &str) -> Element {
 
 /// The right side of a page, with room for its controls.
 fn page() -> Element {
-    column().gap(14.0)
+    column().id("page-body").gap(14.0)
 }
 
 /// One entry of a list to choose from.
@@ -831,6 +840,7 @@ fn theme_tile(look: Appearance, selected: bool) -> Element {
     let item = column()
         .id(ElementId::new(name))
         .width(TILE)
+        .grow(1.0)
         .padding(8.0)
         .gap(8.0)
         .rounded(theme.style.radius.min(16.0))

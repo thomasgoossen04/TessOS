@@ -359,3 +359,43 @@ fn disabling_encryption_drops_disk_secrets_and_requires_a_login() {
     w.passphrase_again.set("café");
     assert!(w.problem().is_some());
 }
+
+#[test]
+fn the_heading_sits_beside_the_icon_and_the_page_has_equal_margins() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    for size in [Size::new(900., 620.), Size::new(1280., 800.)] {
+        for preset in ThemePreset::ALL {
+            w.appearance.preset = preset;
+            for page in STEPS
+                .into_iter()
+                .chain([Page::Installing, Page::Done, Page::Failed])
+            {
+                w.page = page;
+                for _ in 0..3 {
+                    ui.frame(&mut w, size, 1., 1. / 60.);
+                }
+                let rect = |name: &str| ui.rect_of(name).expect("drawn");
+                let (icon, title, text) = (
+                    rect("page-icon"),
+                    rect("page-title"),
+                    rect("page-description"),
+                );
+                assert!(
+                    title.x > icon.x + icon.width
+                        && title.x + title.width <= text.x + text.width + 0.1,
+                    "{preset:?} {page:?} {title:?} {text:?}"
+                );
+                assert!((icon.y + icon.height / 2. - title.y - title.height / 2.).abs() < 1.);
+                assert_eq!(text.x, icon.x);
+                assert!(text.y > (icon.y + icon.height).max(title.y + title.height));
+                let (panel, content) = (rect("panel"), rect("page-body"));
+                let left = icon.x - panel.x;
+                let right = panel.x + panel.width - content.x - content.width;
+                assert!(
+                    (left - right).abs() < 1.,
+                    "{preset:?} {page:?} {left} {right}"
+                );
+            }
+        }
+    }
+}
