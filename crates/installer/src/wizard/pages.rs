@@ -12,7 +12,7 @@ use g1::uic::{
     popover_menu, progress_bar, search_input, text_field, theme_backdrop,
 };
 
-use super::{AI_CHOICES, BACK, CLOSE_MENU, LOCAL, LOCALES, LOG, Page, STRATA, Wizard};
+use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
 use crate::config::{Gpu, KEYBOARDS};
 use crate::machine::Security;
 use tess_ui::Appearance;
@@ -43,7 +43,6 @@ impl Wizard {
             Page::Disk => self.disk_page(),
             Page::Account => self.account(),
             Page::Drivers => self.drivers(),
-            Page::Ai => self.ai_page(),
             Page::Review => self.review(),
             Page::Installing => self.installing(),
             Page::Done => self.done(),
@@ -128,7 +127,7 @@ impl Wizard {
         let phase = match self.page {
             Page::Welcome | Page::Appearance | Page::Keyboard | Page::Region => 0,
             Page::Network => 1,
-            Page::Disk | Page::Account | Page::Drivers | Page::Ai => 2,
+            Page::Disk | Page::Account | Page::Drivers => 2,
             Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
         };
         let mut phases = row().gap(22.0);
@@ -227,11 +226,6 @@ impl Wizard {
                 LucideIcon::Monitor,
                 "Graphics",
                 "The drivers for your graphics hardware. What was found is already ticked.",
-            ),
-            Page::Ai => (
-                LucideIcon::Bot,
-                "AI assistant",
-                "Choose a server you trust. TessOS sends requests and approved tool results over plain HTTP. Testing sends a short greeting.",
             ),
             Page::Review => (
                 LucideIcon::ClipboardCheck,
@@ -666,139 +660,6 @@ impl Wizard {
         body
     }
 
-    fn ai_page(&mut self) -> Element {
-        let mut body = page();
-        for (i, (name, detail)) in AI_CHOICES.iter().enumerate() {
-            let item = choice(name, name, detail, i == self.ai, true);
-            if item.clicked() {
-                self.ai = i;
-            }
-            body = body.child(item);
-        }
-        if self.ai == LOCAL {
-            body = self.local_models(body);
-        }
-        if self.ai == STRATA {
-            let address = text_field(&mut self.endpoint);
-            let model = text_field(&mut self.model);
-            let submit = model.submitted();
-            let test = btn_secondary("Test connection")
-                .disabled(self.probe.is_some() || self.strata().is_err());
-            if test.clicked() || submit {
-                self.test_strata();
-            }
-            let mut controls = row().gap(12.0).align(Align::Center).child(test);
-            if self.problem().is_none() {
-                controls = controls.child(muted(if self.machine.is_simulated() {
-                    "Simulated connection succeeded."
-                } else {
-                    "The model answered."
-                }));
-            }
-            body = body
-                .child(field("Server IP and port", "", address))
-                .child(field("Model name", "", model))
-                .child(controls);
-        }
-        body
-    }
-
-    fn local_models(&mut self, mut body: Element) -> Element {
-        if self.catalog.is_none() {
-            self.read_catalog();
-        }
-        let search = text_field(&mut self.model_search);
-        let mut only_fitting = self.only_fitting;
-        let filter = checkbox("Only models that fit this computer", &mut only_fitting);
-        self.only_fitting = only_fitting;
-        body = body
-            .child(muted(
-                "The model is downloaded after the first start, and continues if it is interrupted.",
-            ))
-            .child(search)
-            .child(filter);
-        if let Some(model) = self.local() {
-            body = body.child(label(format!("Chosen: {}", model.model)).medium());
-        }
-        let ram = self.machine.ram_gb();
-        let wanted = self.model_search.text.to_lowercase();
-        let mut hidden = 0;
-        let mut shown = 0;
-        let mut family = "";
-        let mut list = column().gap(6.0);
-        for (i, model) in self.models.iter().enumerate() {
-            let text = format!("{} {} {}", model.title, model.model, model.about).to_lowercase();
-            if !wanted.split_whitespace().all(|word| text.contains(word)) {
-                continue;
-            }
-            if only_fitting && !self.fits(model, ram) {
-                hidden += 1;
-                continue;
-            }
-            shown += 1;
-            if model.title != family {
-                family = &model.title;
-                list = list.child(heading(family, 3));
-            }
-            let room = self.disk_holds(model);
-            let fit = if !room {
-                "too big for the disk".to_string()
-            } else if model.ram_gb > ram {
-                format!("needs {:.0} GB of memory", model.ram_gb)
-            } else {
-                model.words.clone()
-            };
-            let recommended = if model.recommended {
-                " · recommended"
-            } else {
-                ""
-            };
-            let selected = self.picked == Some(i);
-            let mut detail = format!("{:.1} GB · {fit}{recommended}", model.download_gb);
-            if selected {
-                detail = format!("{detail}. {}", model.about);
-            }
-            let key = format!("model {} {}", model.family, model.model);
-            let item = choice(&key, &model.model, &detail, selected, room);
-            if item.clicked() && room {
-                self.picked = Some(i);
-            }
-            list = list.child(item);
-        }
-        if shown == 0 {
-            list = list.child(muted("No models match."));
-        }
-        if hidden > 0 {
-            list = list.child(muted(&format!(
-                "{hidden} more hidden: too big or slow for this computer."
-            )));
-        }
-        body = body.child(list);
-        match &self.catalog {
-            None => body.child(muted(
-                "Reading Strata's larger models. This takes a minute.",
-            )),
-            Some(Err(error)) => {
-                let retry = btn_secondary("Try again");
-                let again = retry.clicked();
-                body = body
-                    .child(callout("Strata's larger models", error, Tone::Danger))
-                    .child(row().child(retry));
-                if again {
-                    self.read_catalog();
-                }
-                body
-            }
-            Some(Ok(catalog)) if !catalog.gpu => body.child(callout(
-                "Graphics memory unknown",
-                "Strata can read the card only with its driver running, which the new system has. \
-                 What fits above does not count the card.",
-                Tone::Accent,
-            )),
-            Some(Ok(_)) => body,
-        }
-    }
-
     fn review(&mut self) -> Element {
         let config = self.config();
         let disk = self.chosen_disk().map_or_else(
@@ -810,16 +671,6 @@ impl Wizard {
             "Mesa only".into()
         } else {
             drivers.join(", ")
-        };
-        let ai = match (&config.ai, self.local().filter(|_| config.local.is_some())) {
-            (_, Some(model)) => format!(
-                "On this computer · {} · {:.1} GB at first start",
-                model.model, model.download_gb
-            ),
-            (Some(settings), None) => {
-                format!("Strata · {} · {}", settings.model, settings.server)
-            }
-            (None, None) => "Decide later".into(),
         };
         let look = self.appearance;
         let look = format!(
@@ -850,8 +701,7 @@ impl Wizard {
                 },
             ))
             .child(kv_text("Computer name", &config.hostname))
-            .child(kv_text("Graphics", &drivers))
-            .child(kv_text("AI assistant", &ai));
+            .child(kv_text("Graphics", &drivers));
         page().child(summary).child(callout(
             "The disk will be erased",
             &format!("All files on {disk} are lost."),

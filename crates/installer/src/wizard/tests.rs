@@ -6,7 +6,6 @@ use g1::ui::{DrawCommand, DrawList, InputEvent, Key, MouseButton, Point, Size, T
 use g1::uic::ThemePreset;
 
 use super::*;
-use g1::ui::ElementId;
 
 fn wizard(fail: bool) -> Wizard {
     let mut machine = Machine::simulated(fail);
@@ -70,7 +69,7 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     w.user.set_text("alex");
     w.password.set("user secret");
     w.password_again.set("user secret");
-    for expected in [Page::Drivers, Page::Ai, Page::Review] {
+    for expected in [Page::Drivers, Page::Review] {
         w.next();
         assert_eq!(w.page, expected);
         frame(ui, w);
@@ -100,7 +99,6 @@ fn a_failure_leads_back_to_the_review_with_the_choices_kept() {
     assert!(w.install.error.contains("pacstrap"));
     w.back();
     assert_eq!(w.page, Page::Review);
-    w.back();
     w.back();
     assert_eq!(w.page, Page::Drivers);
     assert_eq!(w.user.text, "alex");
@@ -329,123 +327,5 @@ fn one_password_asks_for_no_other() {
     assert_eq!(w.problem(), None);
     let config = w.config();
     assert!(config.autologin && config.password == "disk secret");
-}
-
-#[test]
-fn strata_requires_an_answer_for_the_exact_server_and_model() {
-    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
-    w.enter(Page::Ai);
-    assert!(w.config().ai.is_none());
-    w.ai = STRATA;
-    for invalid in ["", "http://host:8080/v1", "127.0.0.1:0", "0.0.0.0:8080"] {
-        w.endpoint.set_text(invalid);
-        assert!(w.strata().is_err());
-    }
-    w.endpoint.set_text("10.0.2.2:8080");
-    assert!(w.strata().is_err());
-    w.model.set_text("Qwen4");
-    w.next();
-    assert_eq!(w.page, Page::Ai);
-    w.test_strata();
-    w.model.set_text("Other");
-    wait(&mut ui, &mut w, |w| w.probe.is_none());
-    assert!(w.problem().is_some());
-    w.model.set_text("Qwen4");
-    w.endpoint.set_text("10.0.2.2:9090");
-    assert!(w.problem().is_some());
-    w.endpoint.set_text("10.0.2.2:8080");
-    w.next();
-    assert_eq!(w.page, Page::Review);
-    assert_eq!(
-        w.config().ai.expect("settings").file(),
-        "provider=strata\nserver=10.0.2.2:8080\nmodel=Qwen4\n"
-    );
-    w.back();
-    assert_eq!(w.model.text, "Qwen4");
-    w.ai = AI_CHOICES.len() - 1;
-    assert!(w.config().ai.is_none());
-}
-
-#[test]
-fn failed_strata_test_allows_retry_or_skip() {
-    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(true));
-    w.enter(Page::Ai);
-    w.ai = STRATA;
-    w.endpoint.set_text("10.0.2.2:8080");
-    w.model.set_text("Qwen4");
-    w.test_strata();
-    wait(&mut ui, &mut w, |w| w.probe.is_none());
-    assert_eq!(w.problem(), Some("The simulated server did not answer."));
-    w.test_strata();
-    assert!(w.probe.is_some());
-    w.ai = AI_CHOICES.len() - 1;
-    w.next();
-    assert_eq!(w.page, Page::Review);
-    assert!(w.config().ai.is_none());
-}
-
-#[test]
-fn a_local_model_is_offered_at_once_and_must_fit() {
-    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
-    w.disks = w.machine.disks().expect("disks");
-    w.disk = Some("/dev/nvme0n1".into());
-    w.enter(Page::Ai);
-    w.ai = LOCAL;
-    frame(&mut ui, &mut w);
-    assert_eq!(w.problem(), None, "a small model needs no list");
-    assert_eq!(w.config().local.expect("choice").model, "Qwen3.5-4B");
-    wait(&mut ui, &mut w, |w| w.catalog.is_some());
-    let at = |w: &Wizard, name: &str| w.models.iter().position(|m| m.model == name);
-    assert!(!w.fits(&w.models[at(&w, "Q8_0").expect("big")], 32.0));
-    assert!(w.fits(&w.models[at(&w, "IQ2_XS").expect("swift")], 32.0));
-    w.picked = at(&w, "IQ2_XS");
-    assert_eq!(w.problem(), None);
-    let config = w.config();
-    assert_eq!(config.local.expect("choice").model, "IQ2_XS");
-    let ai = config.ai.expect("settings");
-    assert_eq!(ai.server.to_string(), "127.0.0.1:8080");
-    assert_eq!(ai.model, "swift-iq2_xs");
-    w.picked = at(&w, "Q8_0");
-    assert!(w.problem().is_some(), "4 TB does not fit");
-    w.ai = AI_CHOICES.len() - 1;
-    assert!(w.config().local.is_none() && w.config().ai.is_none());
-}
-
-#[test]
-fn an_unreadable_model_list_leaves_the_other_choices() {
-    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(true));
-    w.disks = w.machine.disks().expect("disks");
-    w.disk = Some("/dev/nvme0n1".into());
-    w.enter(Page::Ai);
-    w.ai = LOCAL;
-    frame(&mut ui, &mut w);
-    wait(&mut ui, &mut w, |w| w.catalog.is_some());
-    assert_eq!(w.problem(), None, "the small models are still offered");
-    w.ai = AI_CHOICES.len() - 1;
-    assert_eq!(w.problem(), None);
-}
-
-#[test]
-fn the_model_list_is_searched_and_leaves_out_what_does_not_fit() {
-    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
-    w.disks = w.machine.disks().expect("disks");
-    w.disk = Some("/dev/nvme0n1".into());
-    w.enter(Page::Ai);
-    w.ai = LOCAL;
-    frame(&mut ui, &mut w);
-    wait(&mut ui, &mut w, |w| w.catalog.is_some());
-    let shown = |ui: &mut Ui, w: &mut Wizard, key: &str| {
-        frame(ui, w);
-        frame(ui, w);
-        ui.rect_of(ElementId::new(key)).is_some()
-    };
-    let big = "model unsloth Q8_0";
-    let small = "model llama Qwen3.5-2B";
-    assert!(shown(&mut ui, &mut w, small));
-    assert!(!shown(&mut ui, &mut w, big));
-    w.only_fitting = false;
-    assert!(shown(&mut ui, &mut w, big));
-    w.model_search.set_text("qwen 3.8");
-    assert!(shown(&mut ui, &mut w, big));
-    assert!(!shown(&mut ui, &mut w, small));
+    assert!(config.ai.is_none() && config.local.is_none());
 }

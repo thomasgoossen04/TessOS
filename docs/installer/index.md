@@ -10,8 +10,8 @@ The live system boots into a graphical session with the wizard over the whole sc
 of Windows it shows one panel in the middle: the question on the left, the choices on the right, Back
 and Next below and the part of the setup above. The panel is
 titled as the theme titles a window. Its pages are
-welcome, appearance, keyboard, language and time zone, network, disk and encryption, account, graphics drivers,
-AI assistant and a review. Back keeps every choice. Erasing the disk is confirmed in a dialog that names its model, size and path.
+welcome, appearance, keyboard, language and time zone, network, disk and encryption, account,
+graphics drivers and a review. Back keeps every choice. Erasing the disk is confirmed in a dialog that names its model, size and path.
 Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
 review with the choices kept.
 
@@ -27,15 +27,6 @@ review with the choices kept.
   on gets NVIDIA's driver (`nvidia-open-dkms` with `nvidia-utils`, rebuilt for each new kernel),
   and nouveau stays out of the initramfs. Arch ships no NVIDIA driver for older cards, which use
   nouveau.
-- **A model on this computer** lists small models and Strata's, searchable and filtered to what the
-  computer runs well; the chosen one is downloaded after the first start. See
-  [the model on this computer](../strata/index.md).
-- Choose **Strata on another computer** to use an existing server on a trusted network. Enter its IP and port
-  (in the VM, `10.0.2.2:8080` for Strata on the host) and the model name, for example `Qwen4`.
-  **Test connection** asks the model for a short reply without tools. The wizard waits up to
-  30 seconds. Changing either value requires a successful test for that pair. The review shows
-  both values. **Decide later** skips testing and leaves [the agent](../agent/index.md) unconfigured.
-  In simulation the test uses a simulated reply, including a failure with `--simulate-failure`.
 - The three dots at the top right open a menu with "Open terminal"; `SUPER+Return` does the same. The
   terminal (Ghostty) floats over the wizard, moves by its title bar and resizes at its edges, or with
   `SUPER` and the left or right mouse button.

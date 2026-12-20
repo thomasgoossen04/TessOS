@@ -11,8 +11,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use tess_strata::Catalog;
-
 use crate::config::{Config, Gpu, Keyboard};
 use crate::install::{self, Progress};
 use crate::plan::{self, Ids, Step};
@@ -88,40 +86,6 @@ impl Machine {
 
     pub(crate) fn is_simulated(&self) -> bool {
         matches!(self, Machine::Simulated(_))
-    }
-
-    pub(crate) fn test_strata(&self, settings: &tess_agent::Strata) -> Result<(), &'static str> {
-        match self {
-            Machine::Real => settings.test_connection(),
-            Machine::Simulated(sim) if sim.fail => Err("The simulated server did not answer."),
-            Machine::Simulated(_) => Ok(()),
-        }
-    }
-
-    /// The models Strata offers for this machine. Downloads Strata the first time.
-    pub(crate) fn catalog(&self) -> Result<Catalog, String> {
-        match self {
-            Machine::Real => tess_strata::live_catalog(Path::new("/tmp/tess-strata")),
-            Machine::Simulated(sim) => {
-                std::thread::sleep(sim.pace * 4);
-                if sim.fail {
-                    Err("Simulated: could not download Strata.".into())
-                } else {
-                    Ok(simulated_catalog())
-                }
-            }
-        }
-    }
-
-    /// The memory of the machine in GB, as Strata counts it.
-    pub(crate) fn ram_gb(&self) -> f64 {
-        match self {
-            Machine::Real => std::fs::read_to_string("/proc/meminfo")
-                .ok()
-                .and_then(|info| memory_gb(&info))
-                .unwrap_or_default(),
-            Machine::Simulated(_) => 32.0,
-        }
     }
 
     pub(crate) fn disks(&self) -> Result<Vec<Disk>, String> {
@@ -372,36 +336,6 @@ fn parse_disks(list: &str) -> Vec<Disk> {
             })
         })
         .collect()
-}
-
-fn memory_gb(meminfo: &str) -> Option<f64> {
-    let line = meminfo.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
-    let kib: f64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
-    Some(kib / f64::from(1 << 20))
-}
-
-fn simulated_catalog() -> Catalog {
-    let model = |title: &str, family: &str, model: &str, download_gb, ram_gb, recommended| {
-        tess_strata::Model {
-            family: family.into(),
-            title: title.into(),
-            model: model.into(),
-            name: format!("{family}-{}", model.to_ascii_lowercase()),
-            about: "A made-up entry".into(),
-            download_gb,
-            ram_gb,
-            words: "fits".into(),
-            recommended,
-        }
-    };
-    Catalog {
-        gpu: true,
-        models: vec![
-            model("Swift 1.5", "swift", "IQ2_XS", 68.0, 19.0, true),
-            model("Qwen4 35B", "qwen4-35b-a3b", "Balanced", 25.2, 19.0, false),
-            model("Qwen 3.8", "unsloth", "Q8_0", 4000.0, 136.0, false),
-        ],
-    }
 }
 
 fn has_default_route(routes: &str) -> bool {

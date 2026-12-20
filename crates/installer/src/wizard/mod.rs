@@ -19,8 +19,6 @@ use crate::config::{Config, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
 use crate::plan::{PACKAGES_FROM, PACKAGES_TO};
-use tess_agent::Strata;
-use tess_strata::Catalog;
 use tess_ui::{Appearance, Packages, Secret};
 
 const BACK: Action = Action::new(1);
@@ -48,26 +46,6 @@ pub(crate) const LOCALES: &[(&str, &str)] = &[
     ("Svenska", "sv_SE.UTF-8"),
 ];
 
-const AI_CHOICES: [(&str, &str); 3] = [
-    (
-        "A model on this computer",
-        "Download it when the new system first starts.",
-    ),
-    (
-        "Strata on another computer",
-        "Connect to an existing model server.",
-    ),
-    ("Decide later", "Install without an AI connection."),
-];
-const LOCAL: usize = 0;
-const STRATA: usize = 1;
-/// What the system takes of a disk beside the model, in bytes, with room to work in.
-const SYSTEM_ROOM: u64 = 30_000_000_000;
-
-type Models = Result<Catalog, String>;
-
-type Probe = Result<(), &'static str>;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Welcome,
@@ -78,7 +56,6 @@ pub(crate) enum Page {
     Disk,
     Account,
     Drivers,
-    Ai,
     Review,
     Installing,
     Done,
@@ -86,7 +63,7 @@ pub(crate) enum Page {
 }
 
 /// The pages the owner walks through.
-const STEPS: [Page; 10] = [
+const STEPS: [Page; 9] = [
     Page::Welcome,
     Page::Appearance,
     Page::Keyboard,
@@ -95,7 +72,6 @@ const STEPS: [Page; 10] = [
     Page::Disk,
     Page::Account,
     Page::Drivers,
-    Page::Ai,
     Page::Review,
 ];
 
@@ -148,20 +124,6 @@ pub(crate) struct Wizard {
     show_secrets: bool,
     one_password: bool,
     gpus: [bool; 5],
-    ai: usize,
-    endpoint: TextField,
-    model: TextField,
-    catalog: Option<Models>,
-    catalog_job: Option<Receiver<Models>>,
-    /// The models on offer: the small ones, then what Strata's catalog adds.
-    models: Vec<tess_strata::Model>,
-    /// The chosen entry of `models`.
-    picked: Option<usize>,
-    model_search: TextField,
-    /// Leaves out the models this computer can't run well.
-    only_fitting: bool,
-    probe: Option<Receiver<(Strata, Probe)>>,
-    tested: Option<(Strata, Probe)>,
     confirming: bool,
     menu_open: bool,
     /// What the last choice in the menu came to, shown on the page it was made on.
@@ -221,17 +183,6 @@ impl Wizard {
             show_secrets: false,
             one_password: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
-            ai: AI_CHOICES.len() - 1,
-            endpoint: TextField::default().with_placeholder("192.168.1.10:8080"),
-            model: TextField::default().with_placeholder("Qwen4"),
-            catalog: None,
-            catalog_job: None,
-            models: tess_strata::small_models(),
-            picked: default_model(&tess_strata::small_models()),
-            model_search: TextField::default().with_placeholder("Search models"),
-            only_fitting: true,
-            probe: None,
-            tested: None,
             confirming: false,
             menu_open: false,
             notice: String::new(),
@@ -282,21 +233,6 @@ impl Wizard {
             }
             Page::Account if self.one_password => None,
             Page::Account => secret(&self.password, &self.password_again),
-            Page::Ai if self.ai == LOCAL => match self.local() {
-                None => Some("Choose a model."),
-                Some(model) if !self.disk_holds(model) => {
-                    Some("That model does not fit on the chosen disk.")
-                }
-                _ => None,
-            },
-            Page::Ai if self.ai == STRATA => match self.strata() {
-                Err(message) => Some(message),
-                Ok(_) if self.probe.is_some() => Some("Waiting for Strata…"),
-                Ok(settings) => match &self.tested {
-                    Some((tested, result)) if tested == &settings => result.err(),
-                    _ => Some("Test the connection to continue."),
-                },
-            },
             _ => None,
         }
     }
@@ -400,18 +336,8 @@ impl Wizard {
             keymap: self.keyboard().keymap.into(),
             gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
             appearance: self.appearance,
-            ai: match self.ai {
-                LOCAL => self.local().map(|model| Strata {
-                    server: ([127, 0, 0, 1], tess_strata::PORT).into(),
-                    model: model.name.clone(),
-                }),
-                STRATA => self.strata().ok(),
-                _ => None,
-            },
-            local: self
-                .local()
-                .filter(|_| self.ai == LOCAL)
-                .map(tess_strata::Model::choice),
+            ai: None,
+            local: None,
             kernel_params: String::new(),
             passphrase: self.passphrase.value().to_string(),
             password: if self.one_password {
@@ -421,65 +347,6 @@ impl Wizard {
             },
             autologin: self.one_password,
         }
-    }
-
-    /// The chosen model.
-    fn local(&self) -> Option<&tess_strata::Model> {
-        self.models.get(self.picked?)
-    }
-
-    /// Whether this computer can run `model` well. Strata's verdict counts only where it could
-    /// read a graphics card.
-    fn fits(&self, model: &tess_strata::Model, ram_gb: f64) -> bool {
-        let card = matches!(&self.catalog, Some(Ok(catalog)) if catalog.gpu);
-        self.disk_holds(model)
-            && model.ram_gb <= ram_gb
-            && !(card && model.words == "may run slower")
-    }
-
-    fn disk_holds(&self, model: &tess_strata::Model) -> bool {
-        let size = self.chosen_disk().map_or(0, |disk| disk.size);
-        model.download_gb * 1e9 + SYSTEM_ROOM as f64 <= size as f64
-    }
-
-    fn read_catalog(&mut self) {
-        if self.catalog_job.is_some() {
-            return;
-        }
-        let (send, receive) = channel();
-        let machine = self.machine.clone();
-        std::thread::spawn(move || drop(send.send(machine.catalog())));
-        self.catalog = None;
-        self.catalog_job = Some(receive);
-    }
-
-    fn strata(&self) -> Result<Strata, &'static str> {
-        let settings = Strata {
-            server: self
-                .endpoint
-                .text
-                .trim()
-                .parse()
-                .map_err(|_| "Enter an IP address and port, like 10.0.2.2:8080.")?,
-            model: self.model.text.trim().into(),
-        };
-        settings.check()?;
-        Ok(settings)
-    }
-
-    fn test_strata(&mut self) {
-        if self.ai != STRATA || self.probe.is_some() {
-            return;
-        }
-        let Ok(settings) = self.strata() else { return };
-        let machine = self.machine.clone();
-        let (send, receive) = channel();
-        std::thread::spawn(move || {
-            let result = machine.test_strata(&settings);
-            drop(send.send((settings, result)));
-        });
-        self.probe = Some(receive);
-        self.tested = None;
     }
 
     fn start_install(&mut self) {
@@ -499,28 +366,6 @@ impl Wizard {
 
     /// Takes in what the background threads have to say.
     fn poll(&mut self) {
-        match self.probe.as_ref().map(Receiver::try_recv) {
-            Some(Ok(result)) => {
-                self.probe = None;
-                self.tested = Some(result);
-            }
-            Some(Err(TryRecvError::Disconnected)) => self.probe = None,
-            Some(Err(TryRecvError::Empty)) | None => {}
-        }
-        match self.catalog_job.as_ref().map(Receiver::try_recv) {
-            Some(Ok(result)) => {
-                self.catalog_job = None;
-                if let Ok(catalog) = &result {
-                    self.models.extend(catalog.models.iter().cloned());
-                }
-                self.catalog = Some(result);
-            }
-            Some(Err(TryRecvError::Disconnected)) => {
-                self.catalog_job = None;
-                self.catalog = Some(Err("Reading the models stopped.".into()));
-            }
-            Some(Err(TryRecvError::Empty)) | None => {}
-        }
         match self.network_job.as_ref().map(Receiver::try_recv) {
             Some(Ok(NetworkEvent::Scanned(result))) => {
                 self.network_job = None;
@@ -616,7 +461,7 @@ impl View for Wizard {
         }
         self.poll();
         self.apply_keyboard();
-        if self.network_job.is_some() || self.install.events.is_some() || self.probe.is_some() {
+        if self.network_job.is_some() || self.install.events.is_some() {
             cx.request_redraw_after(Duration::from_millis(50));
         }
         // A cable may be plugged in at any time.
@@ -655,10 +500,4 @@ fn timezones() -> Vec<String> {
     zones.sort();
     zones.insert(0, "UTC".into());
     zones
-}
-
-fn default_model(models: &[tess_strata::Model]) -> Option<usize> {
-    models
-        .iter()
-        .position(|m| m.model == tess_strata::SMALL_DEFAULT)
 }
