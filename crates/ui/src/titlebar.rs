@@ -3,7 +3,6 @@
 use std::io;
 use std::path::Path;
 
-use g1::gpu::{Device, DeviceOptions};
 use g1::ui::{Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, column, div, label, row};
 use g1::uic::{
     LucideIcon, Material, ThemePreset, TitleStyle, Tone, UicTheme, apply_theme, card_header,
@@ -339,11 +338,8 @@ impl Appearance {
             g1::fs::write_atomic(dir.join(name), data).map_err(io::Error::other)
         };
 
-        let device = Device::open(DeviceOptions::default()).map_err(io::Error::other)?;
-        let draw = |name: &str, artwork, size| {
-            // One renderer for each image: g1 draws nothing, or half, once the size changes on
-            // some GPUs, such as a virtual machine's.
-            let mut renderer = ImageRenderer::with_device(&device).map_err(io::Error::other)?;
+        let mut renderer = ImageRenderer::new().map_err(io::Error::other)?;
+        let mut draw = |name: &str, artwork, size| {
             let mut ui = Ui::new(bar.theme.to_ui_theme());
             let image = renderer
                 .render(&mut ui, &mut Part(bar, artwork), size, SCALE)

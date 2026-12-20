@@ -88,8 +88,6 @@ For partial encryption, show a live unlock screen in the owner's theme before mo
 - More apps: system monitor, image viewer, text viewer, calculator.
 - More widgets: calendar, weather, media player, system stats, sticky notes. Widgets that show
   the wallpaper through their background need [transparent surfaces](docs/g1-wishlist.md#transparent-surfaces).
-- Reuse one `ImageRenderer` for the title bar background, buttons and ornaments in `tess-ui`.
-  Check that switching sizes on virgl in the VM draws each image in full.
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).
 - A safe-mode boot entry that starts a clean session.
 - Secret redaction before anything is sent to a cloud provider.

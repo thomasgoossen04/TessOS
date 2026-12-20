@@ -8,7 +8,8 @@ each app, so it has no package.
   and falls back to the installation theme. A seed is a named color or `#rrggbb`.
   `Appearance::theme` gives the g1-uic theme.
 - **Floating windows.** `Appearance::titlebar_preview` draws a sample [title bar](../titlebars/index.md)
-  in setup. `Appearance::write_titlebar` renders its parts for Hyprland.
+  in setup. `Appearance::write_titlebar` uses one `ImageRenderer` for the background,
+  buttons and ornaments it writes for Hyprland.
 - **The rest of the desktop.** `Appearance::apply_desktop` writes the theme for other programs into
   the owner's home and has running ones pick it up. See
   [the desktop theme](#the-desktop-theme).
