@@ -7,12 +7,13 @@ use std::sync::mpsc::Receiver;
 use g1::ui::{Cx, Element, column, label, row};
 use g1::uic::{
     Size, Tone, Variant, btn, callout, current_theme, muted, select_scrolling, settings_row,
-    settings_section, slider, switch_toggle,
+    settings_section, slider,
 };
 use tess_bar::Block;
 use tess_ui::keyboard::{KEYBOARDS, Keyboard};
 
 use crate::admin::{Admin, Outcome, Sudo};
+use crate::view::switch;
 use crate::work::{Job, Work};
 
 const SESSION: &str = "/etc/xdg/hypr/hyprland.lua";
@@ -253,6 +254,11 @@ impl InputPage {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn natural_scroll(&self) -> Option<bool> {
+        self.input.as_ref().map(|input| input.natural_scroll)
+    }
+
     pub(crate) fn refresh(&mut self, work: &Work) {
         let Some(home) = work.home.clone() else {
             self.input.get_or_insert_default();
@@ -468,17 +474,17 @@ fn mouse(input: &mut Input) -> Element {
             settings_row(
                 "Acceleration",
                 "Quick movements take the pointer further.",
-                switch_toggle("", &mut input.acceleration).id("input-acceleration"),
+                switch("input-acceleration", &mut input.acceleration),
             ),
             settings_row(
                 "Natural scrolling",
                 "The page follows the wheel's direction.",
-                switch_toggle("", &mut input.natural_scroll).id("input-natural"),
+                switch("input-natural", &mut input.natural_scroll),
             ),
             settings_row(
                 "Left-handed",
                 "Swaps the left and right button.",
-                switch_toggle("", &mut input.left_handed).id("input-left"),
+                switch("input-left", &mut input.left_handed),
             ),
         ],
     )
@@ -496,20 +502,16 @@ fn touchpad(input: &mut Input) -> Element {
         "Touchpad",
         "",
         vec![
-            settings_row(
-                "Tap to click",
-                "",
-                switch_toggle("", &mut input.tap).id("input-tap"),
-            ),
+            settings_row("Tap to click", "", switch("input-tap", &mut input.tap)),
             settings_row(
                 "Natural scrolling",
                 "The page follows your fingers.",
-                switch_toggle("", &mut input.pad_natural_scroll).id("input-pad-natural"),
+                switch("input-pad-natural", &mut input.pad_natural_scroll),
             ),
             settings_row(
                 "Off while typing",
                 "Ignores a palm on the touchpad.",
-                switch_toggle("", &mut input.pad_off_while_typing).id("input-pad-typing"),
+                switch("input-pad-typing", &mut input.pad_off_while_typing),
             ),
             settings_row("Scrolling speed", "", scrolls),
         ],

@@ -14,7 +14,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   search, which filters with `Page::matches`), `Page` with its title, icon, summary, search
   `keywords` and `--page` name, and the text of the pages that change nothing (`elsewhere`).
   A page's state is read again each time it is opened (`refresh`). `SIDEBAR + CONTENT_MIN` is the
-  window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`. The sidebar and page
+  window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`, and a switch that
+  needs its own id is `switch(id, on)`, since `.id(..)` on g1's switch stops its clicks. The sidebar and page
   are built in `ornate`, `app_shell` outside it, which keeps the theme's backdrop off; its
   background is `Appearance::window_fill`, see-through in Glass for Hyprland's blur, in a window
   that is always `transparent`.

@@ -4,11 +4,12 @@
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
-use g1::ui::{Element, ElementId, column, label, row};
-use g1::uic::{Tone, callout, muted, segmented, settings_row, settings_section, switch_toggle};
+use g1::ui::{Element, column, label, row};
+use g1::uic::{Tone, callout, muted, segmented, settings_row, settings_section};
 use tess_bar::{Edge, Preset, SetupPanels, preview};
 
 use crate::appearance::{pick, save_setup_state, write};
+use crate::view::switch;
 use crate::work::{Job, Work};
 
 pub(crate) struct BarPage {
@@ -158,11 +159,6 @@ impl BarPage {
         }
         settings_section("Taskbar and dock", "", rows)
     }
-}
-
-/// A switch that is found by `id`. Its own element keeps the id it takes clicks with.
-fn switch(id: &str, on: &mut bool) -> Element {
-    row().id(ElementId::new(id)).child(switch_toggle("", on))
 }
 
 fn edges(id: &str, edge: &mut Edge) -> Element {

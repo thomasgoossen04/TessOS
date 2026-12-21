@@ -5,7 +5,7 @@ use std::str::FromStr;
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
     UiIcon, app_shell, current_theme, empty_state, heading, muted, ornate, overline, search_input,
-    sidebar_item_ui_icon, ui_icon, ui_icon_muted,
+    sidebar_item_ui_icon, switch_toggle, ui_icon, ui_icon_muted,
 };
 use tess_ui::Appearance;
 
@@ -230,6 +230,11 @@ impl FromStr for Page {
                 format!("no page {name}; the pages are {}", names.join(", "))
             })
     }
+}
+
+/// A switch that is found by `id`. Its own element keeps the id it takes clicks with.
+pub(crate) fn switch(id: &str, on: &mut bool) -> Element {
+    row().id(ElementId::new(id)).child(switch_toggle("", on))
 }
 
 pub(crate) struct Settings {
@@ -550,6 +555,20 @@ mod tests {
         click(&mut ui, &mut settings, "bar-windows");
         assert_eq!(settings.bar.panels.matching_preset(), None);
         assert!(!settings.bar.panels.windows_in_bar);
+    }
+
+    #[test]
+    fn a_switch_on_the_keyboard_and_mouse_page_takes_a_click() {
+        let mut settings = simulated(Page::Input);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        assert_eq!(settings.input.natural_scroll(), Some(false));
+        // The switch is below the window until the page is scrolled.
+        ui.push_event(InputEvent::MouseMoved(Point::new(600.0, 400.0)));
+        ui.push_event(InputEvent::Scroll { x: 0.0, y: -8.0 });
+        frames(&mut ui, &mut settings, 60);
+        click(&mut ui, &mut settings, "input-natural");
+        assert_eq!(settings.input.natural_scroll(), Some(true));
     }
 
     #[test]
