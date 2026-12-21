@@ -272,6 +272,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-settings"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-bar",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-setup"
 version = "0.1.21"
 dependencies = [

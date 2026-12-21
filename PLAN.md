@@ -15,12 +15,6 @@ Notification popups with a history and do-not-disturb, and popups for volume, br
 Lock on idle and before suspend, screen off, and lock, log out, suspend, restart and shut down.
 - **Done when:** the VM locks on idle and unlocks only with the password.
 
-### System settings app: the window and its first pages
-`tess-settings`, opened from a cog on the bar and the start menu, with a page per area. Appearance,
-displays, sound and about work; the other pages are in place and say where their settings live now.
-- **Done when:** in the VM a theme, a display mode and the volume change from the app and survive a
-  reboot.
-
 ### Settings: appearance extras
 The wallpaper, refreshing the selected Oh My Bash prompt when it uses system colors (without
 changing the owner's choice of prompt theme), and the disk unlock theme, which needs the password.

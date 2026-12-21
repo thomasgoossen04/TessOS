@@ -1,0 +1,53 @@
+---
+name: tess-settings
+description: The system settings app - appearance, displays, sound, about and the pages of the other areas. Use when using or changing anything in crates/settings.
+---
+
+# tess-settings
+
+What each page does and the files it writes: [the docs](../../../docs/settings/index.md).
+
+## Modules
+
+- `src/main.rs`: the command line (`--simulate`, `--page <name>`) and the window.
+- `src/view.rs`: `Settings`, the `g1::ui::View`: the sidebar (`GROUPS`), `Page` with its title,
+  icon, summary and `--page` name, and the text of the pages that change nothing (`elsewhere`).
+  A page's state is read again each time it is opened (`refresh`).
+- `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
+  `Job::poll` takes a finished job's result.
+- `src/appearance.rs`: the Appearance page and `apply`: `theme.conf`, the window frame and title
+  bar plugin in `desktop.lua` (`tess_bar::set_window_frame`, `set_desktop_layout`),
+  `tess_ui::Appearance::apply_desktop`, then `hyprctl reload`.
+- `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, the try-then-keep flow
+  (`Stage`) and the displays block of `desktop.lua` (`tess_bar::set_displays_lua`).
+- `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
+  order and drops volume changes a later one replaces.
+- `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
+- `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session.
+- `files/tess-settings.desktop`: the menu entry, in the `Settings` category, which the start menu's
+  `settings` pin finds first.
+
+## Invariants
+
+- The UI thread never runs a command or touches the socket: everything goes through `Work` or the
+  sound worker.
+- Simulation reads and changes nothing on the computer; each page has a `sample`.
+- Lua sent to Hyprland or written to `desktop.lua` only holds values filtered to the characters
+  they need (`connector`, the mode digits), so a name can't break out of its string.
+- `desktop.lua` belongs to desktop setup and the bar too: change only the frame, the plugin line
+  and the displays block, and keep the rest. Setup carries the displays block over
+  (`tess_bar::displays_block`).
+- A display change is saved only after **Keep changes**.
+
+## Adding a page
+
+Add it to `Page` (all its `match`es), `Page::ALL` and a group in `GROUPS`, give it a module with
+`new`, `refresh`, `poll` and `render` like `sound.rs`, and wire those into `Settings`. Describe it
+in the docs' table. A page that the quick settings panel shares should keep its reading and
+changing apart from its drawing.
+
+## Changing it
+
+`cargo test -p tess-settings` covers the parsers, the Lua, every page in every theme and clicks on
+the sidebar and theme tiles. Preview with `cargo run -p tess-settings -- --simulate`. Test real
+changes in the VM; on an installed system `tess fork settings` builds a changed one.

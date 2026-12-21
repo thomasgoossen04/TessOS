@@ -20,6 +20,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [bar/](bar/index.md): `tess-bar`, the modular bar and taskbar widget.
 - [search/](search/index.md): `tess-search`, the Spotlight search widget (`Alt+Space`).
 - [clock/](clock/index.md): `tess-clock`, the clock widget.
+- [settings/](settings/index.md): `tess-settings`, the system settings app.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.
 - [g1-wishlist.md](g1-wishlist.md): the building blocks TessOS needs from goosestack-1.

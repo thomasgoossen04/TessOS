@@ -1,0 +1,55 @@
+//! `tess-settings`, the system settings app: a window with a page for each part of the system.
+//! The bar's cog and the start menu open it. See `docs/settings/index.md`.
+
+mod about;
+mod appearance;
+mod displays;
+mod hypr;
+mod sound;
+mod view;
+mod work;
+
+use g1::cli::Args;
+use g1::ui::{AppOptions, WindowOptions};
+use tess_ui::Appearance;
+
+use view::{Page, Settings};
+use work::Work;
+
+/// Change the appearance, displays, sound and the rest of TessOS.
+#[derive(Args)]
+struct Cli {
+    /// Show the app with sample data and change nothing on this computer.
+    simulate: bool,
+    /// The page to open: appearance, displays, sound, network, bluetooth, input, power, keybinds,
+    /// default-apps, widgets, ai or about.
+    page: Option<Page>,
+}
+
+fn main() -> Result<(), String> {
+    let cli = Cli::parse();
+    tess_ui::avoid_broken_vulkan()?;
+    let (home, look) = if cli.simulate {
+        (None, Appearance::default())
+    } else {
+        if !std::path::Path::new(tess_ui::THEME_FILE).is_file() {
+            return Err("Use --simulate outside an installed TessOS system.".into());
+        }
+        let home = std::env::var_os("HOME").ok_or("HOME is unset")?;
+        (Some(home.into()), Appearance::load())
+    };
+    let work = Work {
+        home,
+        waker: Default::default(),
+    };
+    let mut settings = Settings::new(work, look, cli.page.unwrap_or(Page::Appearance));
+    let options = AppOptions {
+        window: WindowOptions {
+            title: "Settings".into(),
+            size: (1000, 700),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    g1::ui::run(&mut settings, options).map_err(|e| e.to_string())
+}

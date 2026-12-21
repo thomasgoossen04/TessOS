@@ -1,0 +1,45 @@
+# Settings
+
+`tess-settings` is the system settings app: one window with a page for each part of the system.
+The cog on the [bar](../bar/index.md) (the `settings` module), the Settings button in the start
+menu's footer and the start menu's `settings` pin open it. `tess-settings --page sound` opens it
+on a page.
+
+## Try it
+
+`cargo run -p tess-settings -- --simulate` shows it with sample devices and changes nothing on the
+computer. On an installed system, run `tess-settings`.
+
+## Pages
+
+| Page | What it changes |
+|------|-----------------|
+| Appearance | The theme, light or dark, the accent color and the title bars |
+| Displays | Each monitor's resolution and refresh rate, scale and rotation |
+| Sound | The output and input device, their volume and mute |
+| About | Nothing: the computer, the kernel and the versions of the TessOS packages |
+
+Network, Bluetooth, keyboard and mouse, power, keybinds, default apps, widgets and AI have pages
+that say where those settings are found.
+
+### Appearance
+
+A choice applies at once, as [desktop setup](../setup/index.md) applies it. The app writes
+`~/.config/tessos/theme.conf`, gives the window frame in `~/.config/tessos/desktop.lua` the
+theme's shape, themes [GTK, Qt, the terminal and the title bars](../ui/index.md#the-desktop-theme)
+and reloads Hyprland. The bar and the app itself change with it. The disk unlock screen keeps the
+theme chosen in setup, since changing it needs the password.
+
+### Displays
+
+**Apply** gives the running session the new settings and shows a banner. **Keep changes** saves
+them; **Revert**, or 15 seconds without an answer, goes back, so a mode the screen can't show
+undoes itself. Kept settings are `hl.monitor` lines between the markers
+`-- tess-settings: displays` and `-- tess-settings: end of displays` at the end of `desktop.lua`,
+after the catch-all monitor rule of `hyprland.lua`. Desktop setup keeps the block when it writes
+the file again. Monitors are placed with `position = "auto"`.
+
+### Sound
+
+The app runs `wpctl` from WirePlumber, which keeps the default devices and volumes across reboots.
+Dragging a volume slider sends only the latest value.

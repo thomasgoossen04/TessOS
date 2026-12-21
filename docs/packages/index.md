@@ -23,6 +23,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `yay` | The AUR helper, from a pinned release |
 | `tess-strata` | [The model on this computer](../strata/index.md) |
 | `tess-installer` | [The installer](../installer/index.md) |
+| `tess-settings` | [The system settings app](../settings/index.md) |
 | `tess-setup` | [Desktop setup](../setup/index.md), wallpapers, `tess-boot-theme` and the `tess-unlock` initramfs hooks and binary |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-dev` | Development tools meta-package (`nodejs`, `npm`, `neovim`, `ripgrep`, `fd`, `github-cli`, `wl-clipboard`, `tmux`, `jq`, `rust`, `git`, `openssh`, `base-devel`) |

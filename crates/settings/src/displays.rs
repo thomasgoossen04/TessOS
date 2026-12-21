@@ -1,0 +1,446 @@
+//! The Displays page: each monitor's resolution and refresh rate, scale and rotation. A change
+//! applies to the running session and reverts unless the owner keeps it within
+//! [`CONFIRM`]; kept settings go into the displays block of `desktop.lua`.
+
+use std::path::Path;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use g1::llm::DeJson;
+use g1::ui::{Cx, Element, Justify, column, row};
+use g1::uic::{
+    Tone, banner, btn_primary, btn_secondary, callout, muted, select, settings_row,
+    settings_section,
+};
+
+use crate::work::{Job, Work};
+
+/// How long a change waits to be kept before it reverts.
+const CONFIRM: Duration = Duration::from_secs(15);
+
+const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+const ROTATIONS: [&str; 4] = ["Normal", "90°", "180°", "270°"];
+
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct RawMonitor {
+    #[nserde(default)]
+    name: String,
+    #[nserde(default)]
+    description: String,
+    #[nserde(default)]
+    width: i32,
+    #[nserde(default)]
+    height: i32,
+    #[nserde(default, rename = "refreshRate")]
+    refresh_rate: f32,
+    #[nserde(default)]
+    scale: f32,
+    #[nserde(default)]
+    transform: i32,
+    #[nserde(default, rename = "availableModes")]
+    available_modes: Vec<String>,
+    #[nserde(default)]
+    disabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Display {
+    /// The connector, such as `DP-1`.
+    pub(crate) name: String,
+    pub(crate) description: String,
+    /// `<width>x<height>@<rate>`, as Hyprland's `availableModes` lists it without `Hz`.
+    pub(crate) mode: String,
+    pub(crate) modes: Vec<String>,
+    pub(crate) scale: f32,
+    /// 0 to 3: the rotation in quarter turns.
+    pub(crate) transform: u8,
+}
+
+/// The enabled monitors of `j/monitors all`.
+fn parse_monitors(json: &str) -> Result<Vec<Display>, String> {
+    let raw: Vec<RawMonitor> = DeJson::deserialize_json(json)
+        .map_err(|e| format!("can't read Hyprland's monitors: {e}"))?;
+    Ok(raw
+        .into_iter()
+        .filter(|m| !m.disabled && !m.name.is_empty())
+        .map(|m| {
+            let mut modes: Vec<String> = Vec::new();
+            for mode in &m.available_modes {
+                let mode = mode.trim().trim_end_matches("Hz").to_owned();
+                if !modes.contains(&mode) {
+                    modes.push(mode);
+                }
+            }
+            let current = format!("{}x{}@{:.2}", m.width, m.height, m.refresh_rate);
+            if !modes.contains(&current) {
+                modes.insert(0, current.clone());
+            }
+            Display {
+                name: m.name,
+                description: m.description,
+                mode: current,
+                modes,
+                scale: if m.scale > 0.0 { m.scale } else { 1.0 },
+                transform: (m.transform & 3) as u8,
+            }
+        })
+        .collect())
+}
+
+/// Only characters a connector name has, so a name can't break out of its Lua string.
+fn connector(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
+        .collect()
+}
+
+/// The `hl.monitor` call that gives `display` its settings.
+pub(crate) fn monitor_lua(display: &Display) -> String {
+    let mode: String = display
+        .mode
+        .chars()
+        .filter(|c| c.is_ascii_digit() || "x@.".contains(*c))
+        .collect();
+    format!(
+        "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"auto\", scale = {}, transform = {} }})",
+        connector(&display.name),
+        display.scale,
+        display.transform.min(3),
+    )
+}
+
+fn displays_lua(displays: &[Display]) -> String {
+    displays.iter().map(|d| monitor_lua(d) + "\n").collect()
+}
+
+fn read() -> Result<Vec<Display>, String> {
+    parse_monitors(&crate::hypr::request("j/monitors all")?)
+}
+
+fn apply(displays: &[Display]) -> Result<(), String> {
+    for display in displays {
+        crate::hypr::eval(&monitor_lua(display))?;
+    }
+    Ok(())
+}
+
+fn save(home: &Path, displays: &[Display]) -> Result<(), String> {
+    let path = home.join(".config/tessos/desktop.lua");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    g1::fs::write_atomic(
+        &path,
+        tess_bar::set_displays_lua(&text, &displays_lua(displays)).as_bytes(),
+    )
+    .map_err(|e| format!("can't write {}: {e}", path.display()))
+}
+
+fn sample() -> Vec<Display> {
+    let modes = |list: &[&str]| list.iter().map(|m| (*m).to_owned()).collect::<Vec<_>>();
+    vec![
+        Display {
+            name: "DP-1".into(),
+            description: "Dell Inc. DELL U2720Q".into(),
+            mode: "3840x2160@60.00".into(),
+            modes: modes(&["3840x2160@60.00", "2560x1440@59.95", "1920x1080@60.00"]),
+            scale: 1.5,
+            transform: 0,
+        },
+        Display {
+            name: "HDMI-A-1".into(),
+            description: "Samsung Electric Company S24".into(),
+            mode: "1920x1080@60.00".into(),
+            modes: modes(&["1920x1080@60.00", "1920x1080@50.00", "1280x720@60.00"]),
+            scale: 1.0,
+            transform: 0,
+        },
+    ]
+}
+
+enum Stage {
+    Idle,
+    /// Changed in the session; reverts to `previous` at `until` unless kept.
+    Confirming {
+        previous: Vec<Display>,
+        until: Instant,
+    },
+}
+
+pub(crate) struct DisplaysPage {
+    /// As the system has them.
+    displays: Vec<Display>,
+    /// As the page shows them.
+    edits: Vec<Display>,
+    open: Vec<[bool; 3]>,
+    stage: Stage,
+    reading: Option<Receiver<Result<Vec<Display>, String>>>,
+    job: Option<Receiver<Result<(), String>>>,
+    error: String,
+    read_once: bool,
+}
+
+impl DisplaysPage {
+    pub(crate) fn new() -> DisplaysPage {
+        DisplaysPage {
+            displays: Vec::new(),
+            edits: Vec::new(),
+            open: Vec::new(),
+            stage: Stage::Idle,
+            reading: None,
+            job: None,
+            error: String::new(),
+            read_once: false,
+        }
+    }
+
+    pub(crate) fn refresh(&mut self, work: &Work) {
+        if self.reading.is_some() || matches!(self.stage, Stage::Confirming { .. }) {
+            return;
+        }
+        if work.simulated() {
+            if !self.read_once {
+                self.set(sample());
+            }
+            return;
+        }
+        self.reading = Some(work.spawn(read));
+    }
+
+    fn set(&mut self, displays: Vec<Display>) {
+        self.open = vec![[false; 3]; displays.len()];
+        self.edits = displays.clone();
+        self.displays = displays;
+        self.read_once = true;
+    }
+
+    pub(crate) fn poll(&mut self, cx: &mut Cx, work: &Work) {
+        match self.reading.poll() {
+            Some(Ok(displays)) => self.set(displays),
+            Some(Err(e)) => {
+                self.error = e;
+                self.read_once = true;
+            }
+            None => {}
+        }
+        if let Some(Err(e)) = self.job.poll() {
+            self.error = e;
+        }
+        if let Stage::Confirming { until, .. } = self.stage {
+            if Instant::now() >= until {
+                self.revert(work);
+            } else {
+                cx.request_redraw_after(Duration::from_millis(250));
+            }
+        }
+    }
+
+    fn try_out(&mut self, work: &Work) {
+        let previous = std::mem::replace(&mut self.displays, self.edits.clone());
+        self.stage = Stage::Confirming {
+            previous,
+            until: Instant::now() + CONFIRM,
+        };
+        self.error.clear();
+        if !work.simulated() {
+            let edits = self.edits.clone();
+            self.job = Some(work.spawn(move || apply(&edits)));
+        }
+    }
+
+    fn keep(&mut self, work: &Work) {
+        self.stage = Stage::Idle;
+        if let Some(home) = work.home.clone() {
+            let displays = self.displays.clone();
+            self.job = Some(work.spawn(move || save(&home, &displays)));
+        }
+    }
+
+    fn revert(&mut self, work: &Work) {
+        let Stage::Confirming { previous, .. } = std::mem::replace(&mut self.stage, Stage::Idle)
+        else {
+            return;
+        };
+        self.edits = previous.clone();
+        self.displays = previous.clone();
+        if !work.simulated() {
+            self.job = Some(work.spawn(move || apply(&previous)));
+        }
+    }
+
+    pub(crate) fn render(&mut self, work: &Work) -> Element {
+        let mut page = column().gap(24.0);
+        if !self.error.is_empty() {
+            page = page.child(callout("Displays", &self.error, Tone::Danger));
+        }
+        if let Stage::Confirming { until, .. } = self.stage {
+            let left = until.saturating_duration_since(Instant::now()).as_secs() + 1;
+            let keep = btn_primary("Keep changes");
+            let undo = btn_secondary("Revert");
+            if keep.clicked() {
+                self.keep(work);
+            } else if undo.clicked() {
+                self.revert(work);
+            }
+            page = page.child(banner(
+                &format!("Keep these display settings? They revert in {left} s."),
+                Tone::Warning,
+                Some(row().gap(8.0).child(undo).child(keep)),
+            ));
+        }
+        if self.edits.is_empty() {
+            let text = if self.read_once {
+                "Hyprland reports no displays."
+            } else {
+                "Reading the displays…"
+            };
+            return page.child(muted(text));
+        }
+        let confirming = matches!(self.stage, Stage::Confirming { .. });
+        for (i, display) in self.edits.iter_mut().enumerate() {
+            page = page.child(display_section(display, &mut self.open[i], i, confirming));
+        }
+        let changed = self.edits != self.displays;
+        let apply = btn_primary("Apply").disabled(!changed || confirming);
+        if apply.clicked() && changed && !confirming {
+            self.try_out(work);
+        }
+        page.child(row().justify(Justify::End).child(apply))
+    }
+}
+
+fn display_section(display: &mut Display, open: &mut [bool; 3], i: usize, locked: bool) -> Element {
+    let modes: Vec<String> = display.modes.iter().map(|m| pretty_mode(m)).collect();
+    let names: Vec<&str> = modes.iter().map(String::as_str).collect();
+    let mut mode = display
+        .modes
+        .iter()
+        .position(|m| *m == display.mode)
+        .unwrap_or(0);
+    let mode_list = select(
+        &format!("display-{i}-mode"),
+        &names,
+        &mut mode,
+        &mut open[0],
+    )
+    .width(240.0)
+    .disabled(locked);
+    if mode_list.changed() {
+        display.mode = display.modes[mode].clone();
+    }
+
+    let mut scales: Vec<f32> = SCALES.to_vec();
+    if !scales.iter().any(|s| (s - display.scale).abs() < 0.001) {
+        scales.push(display.scale);
+        scales.sort_by(f32::total_cmp);
+    }
+    let labels: Vec<String> = scales
+        .iter()
+        .map(|s| format!("{:.0}%", s * 100.0))
+        .collect();
+    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let mut scale = scales
+        .iter()
+        .position(|s| (s - display.scale).abs() < 0.001)
+        .unwrap_or(0);
+    let scale_list = select(
+        &format!("display-{i}-scale"),
+        &names,
+        &mut scale,
+        &mut open[1],
+    )
+    .width(120.0)
+    .disabled(locked);
+    if scale_list.changed() {
+        display.scale = scales[scale];
+    }
+
+    let mut rotation = usize::from(display.transform.min(3));
+    let rotation_list = select(
+        &format!("display-{i}-rotation"),
+        &ROTATIONS,
+        &mut rotation,
+        &mut open[2],
+    )
+    .width(120.0)
+    .disabled(locked);
+    if rotation_list.changed() {
+        display.transform = rotation as u8;
+    }
+
+    let title = if display.description.is_empty() {
+        display.name.clone()
+    } else {
+        format!("{} · {}", display.name, display.description)
+    };
+    settings_section(
+        &title,
+        "",
+        vec![
+            settings_row("Resolution", "And refresh rate.", mode_list),
+            settings_row("Scale", "Larger makes everything bigger.", scale_list),
+            settings_row("Rotation", "", rotation_list),
+        ],
+    )
+}
+
+/// `1920x1080@60.00` as `1920 × 1080 · 60 Hz`.
+fn pretty_mode(mode: &str) -> String {
+    let Some((size, rate)) = mode.split_once('@') else {
+        return mode.to_owned();
+    };
+    let size = size.replace('x', " × ");
+    let rate = rate.parse::<f32>().map_or(rate.to_owned(), |r| {
+        if (r - r.round()).abs() < 0.01 {
+            format!("{r:.0}")
+        } else {
+            format!("{r:.2}")
+        }
+    });
+    format!("{size} · {rate} Hz")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MONITORS: &str = r#"[{
+        "id": 0, "name": "DP-1", "description": "Dell Inc. DELL U2720Q",
+        "width": 3840, "height": 2160, "refreshRate": 59.99700, "x": 0, "y": 0,
+        "scale": 1.50, "transform": 0, "disabled": false,
+        "availableModes": ["3840x2160@60.00Hz", "3840x2160@60.00Hz", "1920x1080@60.00Hz"]
+    }, {
+        "id": 1, "name": "HDMI-A-1", "description": "", "width": 1920, "height": 1080,
+        "refreshRate": 60.0, "scale": 1.0, "transform": 1, "disabled": true,
+        "availableModes": []
+    }]"#;
+
+    #[test]
+    fn enabled_monitors_and_their_modes_are_read() {
+        let displays = parse_monitors(MONITORS).expect("monitors");
+        assert_eq!(displays.len(), 1);
+        let d = &displays[0];
+        assert_eq!(d.name, "DP-1");
+        assert_eq!(d.mode, "3840x2160@60.00");
+        assert_eq!(d.modes, ["3840x2160@60.00", "1920x1080@60.00"]);
+        assert_eq!((d.scale, d.transform), (1.5, 0));
+    }
+
+    #[test]
+    fn the_lua_names_the_monitor_and_cannot_be_broken_out_of() {
+        let mut d = sample().remove(0);
+        assert_eq!(
+            monitor_lua(&d),
+            "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@60.00\", position = \"auto\", scale = 1.5, transform = 0 })"
+        );
+        d.name = "DP-1\" }) os.execute(\"x".into();
+        d.mode = "1x1\"); bad".into();
+        let lua = monitor_lua(&d);
+        assert_eq!(lua.matches('"').count(), 6, "{lua}");
+    }
+
+    #[test]
+    fn modes_read_well() {
+        assert_eq!(pretty_mode("1920x1080@60.00"), "1920 × 1080 · 60 Hz");
+        assert_eq!(pretty_mode("2560x1440@59.95"), "2560 × 1440 · 59.95 Hz");
+    }
+}

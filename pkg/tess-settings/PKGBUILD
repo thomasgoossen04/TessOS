@@ -1,0 +1,23 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-settings
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/settings/Cargo.toml")
+pkgrel=1
+pkgdesc="The TessOS system settings app"
+arch=('x86_64')
+license=('MIT')
+depends=('adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
+    'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt6ct' 'tess-titlebars' 'vulkan-icd-loader'
+    'wayland' 'wireplumber')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-settings \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-settings" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/settings/files/tess-settings.desktop" \
+        -t "$pkgdir/usr/share/applications"
+}
