@@ -12,6 +12,9 @@ use crate::appearance::{pick, save_setup_state, write};
 use crate::view::switch;
 use crate::work::{Job, Work};
 
+/// The width of a mode's tile: its picture with room around it.
+pub(crate) const TILE: f32 = 184.0;
+
 pub(crate) struct BarPage {
     /// What the page shows and the owner chose.
     pub(crate) panels: SetupPanels,
@@ -93,8 +96,10 @@ impl BarPage {
 
     fn modes(&mut self) -> Element {
         let active = self.panels.matching_preset();
-        let mut tiles = row().gap(8.0).padding(12.0);
-        for preset in Preset::ALL {
+        // Two in a row, which fit the narrowest page: the pictures have a fixed size.
+        let mut tiles = column().gap(8.0).padding(12.0);
+        let mut line = row().gap(8.0);
+        for (i, preset) in Preset::ALL.into_iter().enumerate() {
             let tile = pick(
                 &format!("bar-mode {}", preset.label()),
                 active == Some(preset),
@@ -103,11 +108,17 @@ impl BarPage {
                     .child(preview::mini(SetupPanels::from_preset(preset)))
                     .child(label(preset.label()).text_size(12.0)),
             )
-            .padding(8.0);
+            .padding(8.0)
+            .align_center()
+            .width(TILE)
+            .shrink(0.0);
             if tile.clicked() {
                 self.panels = SetupPanels::from_preset(preset);
             }
-            tiles = tiles.child(tile);
+            line = line.child(tile);
+            if i % 2 == 1 {
+                tiles = tiles.child(std::mem::replace(&mut line, row().gap(8.0)));
+            }
         }
         settings_section(
             "Mode",

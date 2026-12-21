@@ -552,9 +552,35 @@ mod tests {
             Some(tess_bar::Preset::Windows)
         );
         assert!(ui.rect_of(ElementId::new("taskbar-edge")).is_none());
+        // The switch is below the window until the page is scrolled.
+        ui.push_event(InputEvent::MouseMoved(Point::new(600.0, 400.0)));
+        ui.push_event(InputEvent::Scroll { x: 0.0, y: -8.0 });
+        frames(&mut ui, &mut settings, 60);
         click(&mut ui, &mut settings, "bar-windows");
         assert_eq!(settings.bar.panels.matching_preset(), None);
         assert!(!settings.bar.panels.windows_in_bar);
+    }
+
+    #[test]
+    fn the_bar_modes_fit_the_narrowest_page() {
+        for preset in ThemePreset::ALL {
+            let mut settings = simulated(Page::Bar);
+            settings.appearance.look.preset = preset;
+            let mut ui = Ui::new(Theme::dark());
+            for _ in 0..3 {
+                let size = Size::new(SIDEBAR + CONTENT_MIN, 700.0);
+                ui.frame(&mut settings, size, 1.0, 1.0 / 60.0);
+            }
+            for mode in tess_bar::Preset::ALL {
+                let id = ElementId::new(&format!("bar-mode {}", mode.label()));
+                let tile = ui.rect_of(id).expect("a tile");
+                assert!(tile.width >= crate::bar::TILE - 0.5, "{preset:?}: {tile:?}");
+                assert!(
+                    tile.x + tile.width <= SIDEBAR + CONTENT_MIN - 28.0,
+                    "{preset:?}: {tile:?}"
+                );
+            }
+        }
     }
 
     #[test]
