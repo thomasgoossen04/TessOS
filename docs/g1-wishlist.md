@@ -23,6 +23,16 @@ backgrounds and buttons) clips the bottom of the smaller image under the OpenGL 
 widgets (`tess-search`, `tess-chat`, `tess-bar`) show through instead of clearing to opaque black
 in non-GPU VMs.
 
+## D-Bus
+
+### Answering calls while a call waits
+
+`Connection::call` queues the calls that arrive while it waits for its reply. Joining a Wi-Fi
+network calls iwd, which calls back into the agent that holds the passphrase before it answers, so
+`tess_bar::wifi` serves the agent on a second connection. iwd then asks the agent of the first
+program that registered one, not necessarily ours. A call that runs a handler for incoming calls
+while it waits would let one connection do both.
+
 ## Theme data
 
 ### A card's frame in g1-uic

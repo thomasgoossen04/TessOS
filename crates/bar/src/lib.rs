@@ -1,5 +1,11 @@
 //! Configuration for `tess-bar`, shared with `tess-setup` so first-login choices write the same
-//! `bar.conf` and `shell.conf` sections that the bar reads.
+//! `bar.conf` and `shell.conf` sections that the bar reads, and the Wi-Fi, wired and Bluetooth
+//! controls the bar's popups share with the settings app.
+
+pub mod bluetooth;
+mod props;
+pub mod wifi;
+pub mod wired;
 
 use std::collections::BTreeMap;
 

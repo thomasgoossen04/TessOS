@@ -101,7 +101,7 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   output device), right-click mutes, scroll changes the volume by `step` percent.
 - `network`: Ethernet and Wi-Fi status from `/sys/class/net` and `iwctl` (`show_name`). Click for
   the network popup, which lists Wi-Fi networks and joins one, asking for its passphrase when it
-  is new.
+  is new. It uses the library's `wifi` module, as Settings → Network does.
 - `battery`: battery level and charging status from `/sys/class/power_supply` (`always_show`);
   shows its percentage unless `display = icon`.
 - `settings`: a cog that opens the [settings app](../settings/index.md) (`tess-settings`, or a

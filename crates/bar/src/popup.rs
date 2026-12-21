@@ -21,7 +21,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use tess_bar::{BarConfig, BarMode, Edge, StartMenuConfig, StartMenuStyle};
+use tess_bar::{BarConfig, BarMode, Edge, StartMenuConfig, StartMenuStyle, wifi};
 use tess_ui::Appearance;
 
 /// Where the bar and the item that opened the popup are: `edge dock thickness margin-x margin-y
@@ -1408,112 +1408,16 @@ impl AudioPanel {
 
 // Network.
 
-/// A Wi-Fi network from `iwctl station <device> get-networks`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct WifiNetwork {
-    name: String,
-    security: String,
-    /// Out of 4.
-    signal: u8,
-    connected: bool,
-}
-
-/// Removes the terminal colors `iwctl` writes.
-fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-fn parse_networks(output: &str) -> Vec<WifiNetwork> {
-    let text = strip_ansi(output);
-    let mut rows = Vec::new();
-    let mut dashes = 0;
-    for line in text.lines() {
-        if line.trim_start().starts_with("----") {
-            dashes += 1;
-            continue;
-        }
-        if dashes < 2 || line.trim().is_empty() {
-            continue;
-        }
-        let connected = line.trim_start().starts_with('>');
-        let line = line.trim_start().trim_start_matches('>');
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        let [name @ .., security, signal] = parts.as_slice() else {
-            continue;
-        };
-        if name.is_empty() || !signal.chars().all(|c| c == '*') {
-            continue;
-        }
-        rows.push(WifiNetwork {
-            name: name.join(" "),
-            security: (*security).to_owned(),
-            signal: signal.len().min(4) as u8,
-            connected,
-        });
-    }
-    rows
-}
-
-fn known_networks() -> Vec<String> {
-    let out = Command::new("iwctl")
-        .args(["known-networks", "list"])
-        .output()
-        .map(|o| strip_ansi(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default();
-    let mut dashes = 0;
-    let mut names = Vec::new();
-    for line in out.lines() {
-        if line.trim_start().starts_with("----") {
-            dashes += 1;
-            continue;
-        }
-        if dashes < 2 {
-            continue;
-        }
-        // Name, security, then the last-connected time, which has spaces of its own.
-        let parts: Vec<&str> = line
-            .split("  ")
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .collect();
-        if let Some(name) = parts.first() {
-            names.push((*name).to_owned());
-        }
-    }
-    names
-}
-
-fn wifi_device() -> Option<String> {
-    std::fs::read_dir("/sys/class/net")
-        .ok()?
-        .flatten()
-        .find_map(|entry| {
-            entry
-                .path()
-                .join("wireless")
-                .is_dir()
-                .then(|| entry.file_name().to_string_lossy().into_owned())
-        })
-}
-
 struct NetworkScan {
     state: system::NetworkState,
-    device: Option<String>,
-    networks: Vec<WifiNetwork>,
-    known: Vec<String>,
+    wifi: Result<Option<wifi::Wifi>, String>,
+}
+
+fn snapshot_network() -> NetworkScan {
+    NetworkScan {
+        state: system::read_network(),
+        wifi: wifi::read(),
+    }
 }
 
 #[derive(Default)]
@@ -1522,34 +1426,11 @@ struct NetworkPanel {
     rx: Option<Receiver<NetworkScan>>,
     action: Option<Receiver<Result<(), String>>>,
     waker: Option<Waker>,
-    /// The network whose passphrase is being typed.
+    /// The object of the network whose passphrase is being typed.
     asking: Option<String>,
     passphrase: Option<TextField>,
     status: Option<String>,
     simulate: bool,
-}
-
-fn read_networks(dev: &str) -> Vec<WifiNetwork> {
-    Command::new("iwctl")
-        .args(["station", dev, "get-networks"])
-        .output()
-        .map(|o| parse_networks(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
-}
-
-fn snapshot_network(device: Option<String>) -> NetworkScan {
-    let networks = device.as_deref().map(read_networks).unwrap_or_default();
-    let known = if device.is_some() {
-        known_networks()
-    } else {
-        Vec::new()
-    };
-    NetworkScan {
-        state: system::read_network(),
-        device,
-        networks,
-        known,
-    }
 }
 
 impl NetworkPanel {
@@ -1574,33 +1455,31 @@ impl NetworkPanel {
                         wifi: true,
                         name: "TessNet".into(),
                     },
-                    device: Some("wlan0".into()),
-                    networks: parse_networks(
-                        "  Available networks\n----\n  Network name  Security  Signal\n----\n  > TessNet    psk    ****\n    Café Guest    open   **\n",
-                    ),
-                    known: vec!["TessNet".into()],
+                    wifi: Ok(Some(wifi::Wifi::sample())),
                 });
                 waker.wake();
                 return;
             }
-            let device = wifi_device();
-            if tx.send(snapshot_network(device.clone())).is_err() {
+            let first = snapshot_network();
+            let device = match &first.wifi {
+                Ok(Some(w)) if w.powered => Some(w.path.clone()),
+                _ => None,
+            };
+            if tx.send(first).is_err() {
                 return;
             }
             waker.wake();
-            if scan && let Some(dev) = device {
-                let _ = Command::new("iwctl")
-                    .args(["station", &dev, "scan"])
-                    .status();
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                if tx.send(snapshot_network(Some(dev))).is_ok() {
+            if scan && let Some(device) = device {
+                let _ = wifi::scan(&device);
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if tx.send(snapshot_network()).is_ok() {
                     waker.wake();
                 }
             }
         });
     }
 
-    fn run(&mut self, args: Vec<String>, done: &str) {
+    fn run(&mut self, job: impl FnOnce() -> Result<(), String> + Send + 'static, done: &str) {
         let Some(waker) = self.waker.clone() else {
             return;
         };
@@ -1608,19 +1487,7 @@ impl NetworkPanel {
         if self.simulate {
             return;
         }
-        self.action = Some(background(waker, move || {
-            let out = Command::new("iwctl")
-                .args(&args)
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                Ok(())
-            } else {
-                let err = strip_ansi(&String::from_utf8_lossy(&out.stdout))
-                    + &String::from_utf8_lossy(&out.stderr);
-                Err(err.trim().to_owned())
-            }
-        }));
+        self.action = Some(background(waker, job));
     }
 
     fn render(&mut self, cx: &mut Cx, colors: &ThemeColors, outcome: &mut Outcome) -> Element {
@@ -1690,11 +1557,18 @@ impl NetworkPanel {
             self.refresh(true);
             return body;
         }
-        let Some(device) = scan.device.clone() else {
-            return body.child(caption("This computer has no Wi-Fi.", colors));
+        let wifi = match &scan.wifi {
+            Ok(Some(wifi)) => wifi.clone(),
+            Ok(None) => return body.child(caption("This computer has no Wi-Fi.", colors)),
+            Err(e) => return body.child(caption(e, colors)),
         };
-        let networks = scan.networks.clone();
-        let known = scan.known.clone();
+        if !wifi.powered {
+            return body.child(caption(
+                "Wi-Fi is off. Settings → Network turns it on.",
+                colors,
+            ));
+        }
+        let networks = wifi.networks.clone();
         body = body.child(div().height(1.0).background(colors.line));
         if networks.is_empty() {
             body = body.child(caption("No Wi-Fi networks in range.", colors));
@@ -1707,7 +1581,7 @@ impl NetworkPanel {
                 2 | 3 => UiIcon::WifiHigh,
                 _ => UiIcon::Wifi,
             };
-            let secured = net.security != "open";
+            let secured = net.secured();
             let fg = if net.connected {
                 colors.accent
             } else {
@@ -1740,7 +1614,7 @@ impl NetworkPanel {
                 chosen = Some(net.clone());
             }
             list = list.child(item);
-            if self.asking.as_deref() == Some(net.name.as_str())
+            if self.asking.as_deref() == Some(net.path.as_str())
                 && let Some(field) = &mut self.passphrase
             {
                 if cx.focused() != field.id() {
@@ -1769,17 +1643,10 @@ impl NetworkPanel {
                 list = list.child(form);
                 if (join.clicked() || submit) && !field.text.is_empty() {
                     let pass = field.text.clone();
-                    let name = net.name.clone();
+                    let path = net.path.clone();
                     self.run(
-                        vec![
-                            "--passphrase".into(),
-                            pass,
-                            "station".into(),
-                            device.clone(),
-                            "connect".into(),
-                            name.clone(),
-                        ],
-                        &format!("Joining {name}…"),
+                        move || wifi::connect(&path, Some(&pass)),
+                        &format!("Joining {}…", net.name),
                     );
                 }
             }
@@ -1787,22 +1654,16 @@ impl NetworkPanel {
         body = body.child(list);
         if let Some(net) = chosen {
             if net.connected {
+                let device = wifi.path.clone();
+                self.run(move || wifi::disconnect(&device), "Disconnecting…");
+            } else if !net.secured() || net.known {
+                let path = net.path.clone();
                 self.run(
-                    vec!["station".into(), device.clone(), "disconnect".into()],
-                    "Disconnecting…",
-                );
-            } else if net.security == "open" || known.contains(&net.name) {
-                self.run(
-                    vec![
-                        "station".into(),
-                        device.clone(),
-                        "connect".into(),
-                        net.name.clone(),
-                    ],
+                    move || wifi::connect(&path, None),
                     &format!("Joining {}…", net.name),
                 );
             } else {
-                self.asking = Some(net.name.clone());
+                self.asking = Some(net.path.clone());
                 self.passphrase = Some(
                     TextField::new("")
                         .with_placeholder("Passphrase")
@@ -2292,28 +2153,6 @@ mod tests {
                 percent: 75,
                 muted: true,
             })
-        );
-    }
-
-    #[test]
-    fn reads_wifi_networks_from_iwctl() {
-        let out = "\u{1b}[1;37m                               Available networks\u{1b}[0m\n--------------------------------------------------------------------------------\n\u{1b}[1;90m      Network name                      Security            Signal\u{1b}[0m\n--------------------------------------------------------------------------------\n  \u{1b}[1;90m> \u{1b}[0m  Home Net                          psk                 ****\u{1b}[1;90m\u{1b}[0m\n      Café                              open                **\u{1b}[1;90m**\u{1b}[0m\n";
-        assert_eq!(
-            parse_networks(out),
-            vec![
-                WifiNetwork {
-                    name: "Home Net".into(),
-                    security: "psk".into(),
-                    signal: 4,
-                    connected: true
-                },
-                WifiNetwork {
-                    name: "Café".into(),
-                    security: "open".into(),
-                    signal: 4,
-                    connected: false
-                },
-            ]
         );
     }
 
