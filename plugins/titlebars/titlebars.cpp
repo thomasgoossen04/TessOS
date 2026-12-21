@@ -474,7 +474,18 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
             CBox    topStrip  = {winBox.x, winBox.y, winBox.w, std::min(winBox.h / 2.0, std::ceil(rounding * scale) + 2)};
             CRegion topDamage = topStrip;
             topDamage.intersect(ctx.m_data.damage);
-            if (!topDamage.empty() && inWindow.w >= 1 && inWindow.h >= 1) {
+            // A see-through window is blurred only inside its rounded shape, so its copied corners
+            // get the blur too. A blurred texture uses the stencil itself, so whole corner squares
+            // are copied, which repeats what the window draws inside its shape.
+            if (blur) {
+                const double side = topStrip.h;
+                for (const CBox& corner : {CBox{winBox.x, winBox.y, side, side}, CBox{winBox.x + winBox.w - side, winBox.y, side, side}}) {
+                    CRegion cornerDamage = corner;
+                    cornerDamage.intersect(topDamage);
+                    if (!cornerDamage.empty())
+                        g_pHyprOpenGL->renderTexture(ctx, tex, winBox, {.blur = true, .blurA = a, .damage = &cornerDamage, .surface = res, .a = a});
+                }
+            } else if (!topDamage.empty() && inWindow.w >= 1 && inWindow.h >= 1) {
                 glClearStencil(0);
                 glClear(GL_STENCIL_BUFFER_BIT);
                 g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, true);
