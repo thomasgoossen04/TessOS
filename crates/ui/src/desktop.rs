@@ -14,6 +14,24 @@ use crate::Appearance;
 /// only when its name changes, so each switch writes the one that isn't selected.
 const GTK_THEMES: [&str; 2] = ["tessos-a", "tessos-b"];
 
+/// Square window corners for programs that draw their own header bar, because Hyprland rounds every
+/// window. A corner such a program rounds itself is a hole under the title bar. The selectors
+/// outweigh adw-gtk3's; menus and tooltips keep their corners. Firefox takes the radius of its tabs
+/// bar from the header bar.
+const GTK3_CORNERS: &str = "\
+.background.background.background .titlebar,
+.background.background.background headerbar,
+.background.csd:not(.popup):not(tooltip) > decoration,
+messagedialog.background.csd.csd,
+window.csd.unified.unified:not(.solid-csd):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-bottom):not(.tiled-left):not(.tiled-right):not(.maximized),
+window.csd.unified.unified:not(.solid-csd):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-bottom):not(.tiled-left):not(.tiled-right):not(.maximized) > decoration {
+  border-radius: 0;
+}
+";
+
+/// The same for GTK 4 and libadwaita.
+const GTK4_CORNERS: &str = "window.csd { --window-radius: 0px; border-radius: 0; }\n";
+
 /// The name of the KDE color scheme.
 const KDE_SCHEME: &str = "TessOS";
 
@@ -286,18 +304,21 @@ impl Appearance {
         };
         let overrides = gtk_colors(&c);
         let theme = home.join(".local/share/themes").join(name);
-        for version in ["gtk-3.0", "gtk-4.0"] {
+        for (version, corners) in [("gtk-3.0", GTK3_CORNERS), ("gtk-4.0", GTK4_CORNERS)] {
             let import =
                 format!("@import url(\"file:///usr/share/themes/{base}/{version}/gtk.css\");");
             write(
                 &theme.join(version).join("gtk.css"),
-                &format!("{import}\n{overrides}"),
+                &format!("{import}\n{overrides}{corners}"),
             )?;
         }
 
         // libadwaita ignores the GTK theme and reads only the owner's stylesheet.
         let gtk4 = config.join("gtk-4.0");
-        write(&gtk4.join("tessos.css"), &overrides)?;
+        write(
+            &gtk4.join("tessos.css"),
+            &format!("{overrides}{GTK4_CORNERS}"),
+        )?;
         let user = gtk4.join("gtk.css");
         let css = read(&user)?;
         let import = "@import url(\"tessos.css\");";
@@ -478,6 +499,8 @@ mod tests {
         assert!(gtk3.contains("themes/adw-gtk3/gtk-3.0"));
         let gtk4 = file(&format!(".local/share/themes/{second}/gtk-4.0/gtk.css"));
         assert!(gtk4.contains("themes/adw-gtk3/gtk-4.0"));
+        assert!(gtk3.ends_with(GTK3_CORNERS));
+        assert!(file(".config/gtk-4.0/tessos.css").ends_with(GTK4_CORNERS));
 
         for version in [5, 6] {
             let conf = file(&format!(".config/qt{version}ct/qt{version}ct.conf"));

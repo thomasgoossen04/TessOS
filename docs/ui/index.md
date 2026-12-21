@@ -44,6 +44,10 @@ GTK reads a theme again only when its name changes, which is why there are two d
 session sets `QT_QPA_PLATFORMTHEME=qt6ct` for Qt; qt5ct answers to that name too. KDE's apps need
 `kdeglobals` because they read their own color scheme beside Qt's palette.
 
+Programs that draw their own header bar, such as Firefox and libadwaita's, get square window corners
+from the GTK theme. Hyprland rounds every window, and a corner the program rounds as well leaves a
+hole under the title bar.
+
 Browsers, Electron apps and Flatpaks learn light or dark from the desktop portal, whose GTK backend
 reads it from `gsettings`. The session sets the pointer to Adwaita, GTK's default, so it looks the
 same over Hyprland, Qt and X11 windows.

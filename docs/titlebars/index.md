@@ -69,4 +69,5 @@ An image file is `width height`, a newline and premultiplied BGRA rows, at twice
 `build.sh` compiles the plugin, for the package and for the hook. The package builds with the headers in `/usr/include/hyprland`. A machine without Hyprland downloads
 the current header packages into the build folder and checks their signatures; nothing is installed.
 
-A program that draws its own header bar, as libadwaita apps do, shows it below the title bar.
+A program that draws its own header bar, as libadwaita apps do, shows it below the title bar,
+with the square corners the [GTK theme](../ui/index.md#the-desktop-theme) gives it.
