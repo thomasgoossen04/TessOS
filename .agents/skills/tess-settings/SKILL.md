@@ -14,7 +14,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   search, which filters with `Page::matches`), `Page` with its title, icon, summary, search
   `keywords` and `--page` name, and the text of the pages that change nothing (`elsewhere`).
   A page's state is read again each time it is opened (`refresh`). `SIDEBAR + CONTENT_MIN` is the
-  window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`.
+  window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`. The sidebar and page
+  are built in `ornate`, `app_shell` outside it, which keeps the theme's backdrop off.
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page and `apply`: `theme.conf`, the window frame and title

@@ -383,11 +383,11 @@ impl View for Settings {
             self.refresh();
         }
         let page = self.page;
-        let root = ornate(|| {
-            let sidebar = self.sidebar();
-            let content = self.content();
-            app_shell(Some(sidebar), None, content, None, None)
-        });
+        // The parts are themed in full, but the shell is built outside `ornate` so the window has
+        // the theme's plain canvas instead of its decorative backdrop.
+        let sidebar = ornate(|| self.sidebar());
+        let content = ornate(|| self.content());
+        let root = app_shell(Some(sidebar), None, content, None, None);
         if self.page != page || self.appearance.look.theme() != theme {
             cx.request_redraw();
         }

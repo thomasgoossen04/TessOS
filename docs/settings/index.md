@@ -9,7 +9,8 @@ The sidebar groups the pages under Personal, Hardware and System; clicking a gro
 it. The search field above them keeps the pages whose name, description or keywords hold every
 word typed ("volume" finds Sound, "resolution" Displays) and unfolds their groups.
 
-The window is at least 752 by 480 pixels, so rows keep their text on one line; a tiling layout
+The window has the theme's plain background color, without its decorative backdrop (Glass's
+blurred glow, for one). The window is at least 752 by 480 pixels, so rows keep their text on one line; a tiling layout
 that makes it narrower cuts the page off at the right instead. Dropdowns show eight options and
 scroll the rest.
 
