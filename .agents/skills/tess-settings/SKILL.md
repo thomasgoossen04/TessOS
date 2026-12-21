@@ -62,6 +62,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   store (`tess-models list`). Changes go through `Admin`; `install_llama` adds the packages of the
   installer's `SERVER` list when they are missing, so keep `LLAMA_PACKAGES` the same.
 - `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
+- `src/hardware.rs`: the hardware on the About page as titled `(name, value)` rows. The readers take
+  text or a folder, so tests give them their own. Add no serial numbers.
 - `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session (one line);
   `save_block` writes a block of `desktop.lua`.
 - `files/tess-settings.desktop`: the menu entry, in the `Settings` category, which the start menu's

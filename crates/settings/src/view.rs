@@ -164,7 +164,7 @@ impl Page {
             Page::Widgets => "The clock, Spotlight and Tess.",
             Page::Updates => "System, TessOS and AUR package updates.",
             Page::Ai => "AI providers and the models on this computer.",
-            Page::About => "This computer and its TessOS.",
+            Page::About => "This computer's hardware and its TessOS.",
         }
     }
 
@@ -190,7 +190,9 @@ impl Page {
             Page::Widgets => "clock spotlight tess desktop",
             Page::Updates => "update upgrade packages pacman aur software store",
             Page::Ai => "tess strata models llm provider server local store",
-            Page::About => "system version computer hardware cpu memory kernel",
+            Page::About => {
+                "system version computer hardware cpu processor gpu graphics card motherboard mainboard bios memory ram disk ssd drive monitor battery kernel"
+            }
         }
     }
 

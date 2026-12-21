@@ -37,7 +37,7 @@ computer. On an installed system, run `tess-settings`.
 | Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
-| About | Nothing: the computer, the kernel and the versions of the TessOS packages |
+| About | Nothing: the computer's [hardware](#about), the kernel and the versions of the TessOS packages |
 
 Default apps and widgets have pages that say where those settings are found.
 
@@ -148,6 +148,17 @@ flag is the owner's own (see [the model on this computer](../strata/index.md#whi
 
 Below it are the provider in `/etc/tessos/ai.conf` (`tess-agent::Strata`) with a connection test,
 and the models and location of the shared store (`tess-models list`).
+
+### About
+
+The motherboard with its version and BIOS, the processor, the memory modules and free slots, the
+graphics cards with their memory and driver, the built-in drives, the monitors, the network adapters
+and a laptop's battery with its health. A part the computer lacks isn't shown, nor is what a maker
+left unfilled in the firmware ("Default string").
+
+It is all read without the password, from `/sys`, `/proc`, `lsblk`, `nvidia-smi` where NVIDIA's
+driver runs, and udev, which reads the memory modules from the firmware's tables at start. The names
+of PCI devices come from `hwdata`. Serial numbers are left out, so the page can be shared.
 
 ## The password dialog
 

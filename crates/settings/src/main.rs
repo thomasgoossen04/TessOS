@@ -8,6 +8,7 @@ mod appearance;
 mod bar;
 mod bluetooth;
 mod displays;
+mod hardware;
 mod hypr;
 mod input;
 mod keybinds;
