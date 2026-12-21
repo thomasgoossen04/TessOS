@@ -18,6 +18,7 @@ use crate::work::{Job, Work};
 /// How long a change waits to be kept before it reverts.
 const CONFIRM: Duration = Duration::from_secs(15);
 
+/// The scales on offer, each as the nearest one that fits the resolution.
 const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
 const ROTATIONS: [&str; 4] = ["Normal", "90°", "180°", "270°"];
 
@@ -79,13 +80,40 @@ fn parse_monitors(json: &str) -> Result<Vec<Display>, String> {
             Display {
                 name: m.name,
                 description: m.description,
+                // Hyprland reports two decimals, too few to give back.
+                scale: fitting_scale(&current, if m.scale > 0.0 { m.scale } else { 1.0 }),
                 mode: current,
                 modes,
-                scale: if m.scale > 0.0 { m.scale } else { 1.0 },
                 transform: (m.transform & 3) as u8,
             }
         })
         .collect())
+}
+
+/// The scale nearest to `wanted` that Hyprland accepts for `mode`: a multiple of 1/120 that divides
+/// the resolution into whole logical pixels. Hyprland reports any other as an error.
+fn fitting_scale(mode: &str, wanted: f32) -> f32 {
+    let size = mode.split('@').next().and_then(|size| {
+        let (w, h) = size.split_once('x')?;
+        Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?))
+    });
+    let Some((width, height)) = size else {
+        return wanted;
+    };
+    (60..=480)
+        .map(|steps| f64::from(steps) / 120.0)
+        .filter(|scale| (width / scale).fract() == 0.0 && (height / scale).fract() == 0.0)
+        .map(|scale| scale as f32)
+        .min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs()))
+        .unwrap_or(1.0)
+}
+
+/// The scales to choose from in `mode`, smallest first.
+fn scales(mode: &str) -> Vec<f32> {
+    let mut scales = SCALES.map(|scale| fitting_scale(mode, scale)).to_vec();
+    scales.sort_by(f32::total_cmp);
+    scales.dedup();
+    scales
 }
 
 /// Only characters a connector name has, so a name can't break out of its Lua string.
@@ -332,9 +360,10 @@ fn display_section(display: &mut Display, open: &mut [bool; 3], i: usize, locked
     .disabled(locked);
     if mode_list.changed() {
         display.mode = display.modes[mode].clone();
+        display.scale = fitting_scale(&display.mode, display.scale);
     }
 
-    let mut scales: Vec<f32> = SCALES.to_vec();
+    let mut scales = scales(&display.mode);
     if !scales.iter().any(|s| (s - display.scale).abs() < 0.001) {
         scales.push(display.scale);
         scales.sort_by(f32::total_cmp);
@@ -444,6 +473,42 @@ mod tests {
         d.mode = "1x1\"); bad".into();
         let lua = monitor_lua(&d);
         assert_eq!(lua.matches('"').count(), 6, "{lua}");
+    }
+
+    #[test]
+    fn scales_on_offer_give_whole_logical_pixels() {
+        let percent = |mode| {
+            scales(mode)
+                .iter()
+                .map(|s| (s * 100.0).round() as i32)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(percent("3840x2160@60.00"), [100, 125, 150, 167, 200, 300]);
+        assert_eq!(percent("2560x1440@59.95"), [100, 125, 160, 167, 200, 320]);
+        assert_eq!(percent("1366x768@60.00"), [100, 200]);
+        for (w, h) in [
+            (1280, 800),
+            (1920, 1080),
+            (1920, 1200),
+            (2256, 1504),
+            (2560, 1440),
+            (2560, 1600),
+            (2880, 1800),
+            (3440, 1440),
+            (3840, 1600),
+            (3840, 2160),
+            (5120, 1440),
+        ] {
+            for scale in scales(&format!("{w}x{h}@60.00")) {
+                // As Hyprland reads it back from the config: a float, in steps of 1/120.
+                let written: f32 = scale.to_string().parse().expect("scale");
+                let read = f64::from((written * 120.0).round()) / 120.0;
+                assert_eq!((f64::from(w) / read).fract(), 0.0, "{w}x{h} at {scale}");
+                assert_eq!((f64::from(h) / read).fract(), 0.0, "{w}x{h} at {scale}");
+            }
+        }
+        // 1.67 is what Hyprland reports for 5/3.
+        assert_eq!(fitting_scale("2560x1440@59.95", 1.67), 5.0 / 3.0);
     }
 
     #[test]

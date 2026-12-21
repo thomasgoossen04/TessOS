@@ -27,7 +27,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
   `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
   with the theme and runs `tess-boot-theme` through `Admin`.
-- `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, the try-then-keep flow
+- `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::set_displays_lua`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
   order and drops volume changes a later one replaces.

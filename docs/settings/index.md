@@ -27,7 +27,7 @@ computer. On an installed system, run `tess-settings`.
 | Page | What it changes |
 |------|-----------------|
 | Appearance | The theme, light or dark, the icon set, window opacity, the wallpaper, the accent color and the title bars |
-| Displays | Each monitor's resolution and refresh rate, scale and rotation |
+| Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others |
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
