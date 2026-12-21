@@ -31,12 +31,14 @@ computer. On an installed system, run `tess-settings`.
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
+| Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
+| Power | The power profile, and when the computer locks, turns its displays off and suspends |
+| Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer, the kernel and the versions of the TessOS packages |
 
-Keyboard and mouse, power, keybinds, default apps and widgets have pages that say where those
-settings are found.
+Default apps and widgets have pages that say where those settings are found.
 
 ### Appearance
 
@@ -89,6 +91,39 @@ BlueZ (`bluetooth.service`, `tess_bar::bluetooth`) over D-Bus, which anyone logg
 **Remove**. No pairing agent is registered, so BlueZ pairs the way a device without a screen or keys
 does: headphones, speakers, mice and most keyboards pair, a device that insists on a typed code
 doesn't.
+
+### Keyboard & mouse
+
+A change reaches the session at once and is kept as one `hl.config` line between
+`-- tess-settings: input` and `-- tess-settings: end of input` in `desktop.lua`. The layouts are the
+ones the [installer](../installer/index.md) offers.
+
+The login screen, the text console and the disk unlock screen belong to the whole computer, so
+they keep their layout until **Use this layout**, which asks for the password. It writes
+`/etc/tessos/greeter.lua`, `/etc/xdg/hypr/hyprland.lua` and `/etc/vconsole.conf` and rebuilds the
+initramfs, after which a disk passphrase is typed with the new layout. With full encryption GRUB
+takes the passphrase in the US layout whatever is chosen, so there the initramfs stays as it is.
+
+### Power
+
+The profiles come from power-profiles-daemon (`tess_bar::profiles`), which anyone logged in at the
+computer may switch and which keeps the choice across a restart. A computer offers only the
+profiles its hardware has.
+
+The times are listeners in `~/.config/tessos/hypridle.conf`, which starts as a copy of
+`/etc/tessos/hypridle.conf` and replaces it for [Hypridle](../shell/index.md#locking-and-idle).
+Listeners of the owner's own in that file stay.
+
+### Keybinds
+
+Each shortcut of the desktop can get other keys, be turned off or go back to its own keys. The
+owner's own shortcuts run a command. Keys that something else uses are refused with the name of
+what uses them, and so are keys without Super, Ctrl or Alt, except F1 to F12 and Print Screen.
+
+The page writes the changes between `-- tess-settings: keybinds` and
+`-- tess-settings: end of keybinds` in `desktop.lua` and reloads Hyprland: an `hl.unbind` for each
+changed shortcut of `hyprland.lua`, then an `hl.bind` for each new one. The keys are picked from a
+list instead of pressed, because Hyprland acts on a shortcut before an app sees it.
 
 ### AI
 

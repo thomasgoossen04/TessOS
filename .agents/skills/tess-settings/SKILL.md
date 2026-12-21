@@ -28,7 +28,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
   with the theme and runs `tess-boot-theme` through `Admin`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
-  (`Stage`) and the displays block of `desktop.lua` (`tess_bar::set_displays_lua`).
+  (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
   order and drops volume changes a later one replaces.
 - `src/admin.rs`: `Admin`, the password dialog over the whole window (`app_shell`'s overlay).
@@ -40,6 +40,16 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   the network's object (`row_button`) so a list that reorders keeps clicks on the right row.
 - `src/bluetooth.rs`: the Bluetooth page: `tess_bar::bluetooth`, read every three seconds while
   shown; a search holds its own thread for `SEARCH`, since BlueZ ends it with the connection.
+- `src/input.rs`: the Keyboard & mouse page: `Input`, one line of Lua that `eval` applies and the
+  input block keeps, read back with `Input::read`. Sliders apply while dragged and save when let go.
+  `set_computer` gives the login screen, console and initramfs the layout through `Admin`;
+  `tess_ui::keyboard` holds the layouts and the line in the system's Hyprland configs.
+- `src/power.rs`: the Power page: `tess_bar::profiles` and `tess_shell::idle::Times`. Saving the
+  times has Hyprland run `tess-shell idle`, which restarts Hypridle.
+- `src/keybinds.rs`: the Keybinds page: `ACTIONS` mirrors the shortcuts of
+  `crates/installer/files/hyprland.lua` (a test compares them), `Binds` is the keybinds block, whose
+  lines end in the action's id. A new shortcut in `hyprland.lua` gets an entry in `ACTIONS`, or in
+  `Keys::fixed` and `fixed` when it can't change.
 - `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
   button to open `tess-store`.
@@ -48,7 +58,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
   store (`tess-models list`). Changes go through `Admin`.
 - `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
-- `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session.
+- `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session (one line);
+  `save_block` writes a block of `desktop.lua`.
 - `files/tess-settings.desktop`: the menu entry, in the `Settings` category, which the start menu's
   `settings` pin finds first.
 
@@ -58,10 +69,11 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   sound worker.
 - Simulation reads and changes nothing on the computer; each page has a `sample`.
 - Lua sent to Hyprland or written to `desktop.lua` only holds values filtered to the characters
-  they need (`connector`, the mode digits), so a name can't break out of its string.
+  they need (`connector`, the mode digits, `xkb`) or is quoted (`quote`), so a name can't break out
+  of its string.
 - `desktop.lua` belongs to desktop setup and the bar too: change only the frame, the plugin line
-  and the displays block, and keep the rest. Setup carries the displays block over
-  (`tess_bar::displays_block`).
+  and the blocks (`tess_bar::Block`), and keep the rest. Setup carries the blocks over
+  (`tess_bar::keep_settings_blocks`).
 - A display change is saved only after **Keep changes**.
 - Anything that needs root goes through `Admin`; a page never runs `sudo` or asks for a password
   itself.

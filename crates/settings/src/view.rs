@@ -15,7 +15,10 @@ use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
 use crate::bluetooth::BluetoothPage;
 use crate::displays::DisplaysPage;
+use crate::input::InputPage;
+use crate::keybinds::KeybindsPage;
 use crate::network::NetworkPage;
+use crate::power::PowerPage;
 use crate::sound::SoundPage;
 use crate::updates::UpdatesPage;
 use crate::work::Work;
@@ -148,7 +151,7 @@ impl Page {
             Page::Network => "Wired and Wi-Fi connections.",
             Page::Bluetooth => "Pairing and connecting Bluetooth devices.",
             Page::Input => "Keyboard layout, mouse and touchpad.",
-            Page::Power => "Power profiles, idle and the power button.",
+            Page::Power => "The power profile, and when the computer locks and sleeps.",
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
             Page::DefaultApps => "Which app opens links and each kind of file.",
             Page::Widgets => "The bar, dock, clock, Spotlight and Tess.",
@@ -168,9 +171,11 @@ impl Page {
             Page::Sound => "audio volume mute speakers headphones microphone output input",
             Page::Network => "wifi wi-fi wireless ethernet internet connection",
             Page::Bluetooth => "pair devices headphones wireless",
-            Page::Input => "keyboard layout mouse touchpad trackpad pointer",
-            Page::Power => "battery suspend sleep idle shut down restart lock",
-            Page::Keybinds => "shortcuts keys hotkeys",
+            Page::Input => {
+                "keyboard layout language repeat mouse touchpad trackpad pointer speed acceleration scrolling tap left-handed"
+            }
+            Page::Power => "battery performance saver suspend sleep idle lock screen off timeout",
+            Page::Keybinds => "shortcuts keys hotkeys bindings command",
             Page::DefaultApps => "browser open with file types mime",
             Page::Widgets => "bar dock taskbar clock spotlight tess",
             Page::Updates => "update upgrade packages pacman aur software store",
@@ -192,15 +197,6 @@ impl Page {
     /// For the pages that change nothing yet: where these settings are today.
     fn elsewhere(self) -> &'static str {
         match self {
-            Page::Input => {
-                "The keyboard layout is the one chosen in the installer. Mouse and touchpad follow Hyprland's defaults, which ~/.config/tessos/desktop.lua can change."
-            }
-            Page::Power => {
-                "Lock, log out, suspend, restart and shut down are in the bar's power menu."
-            }
-            Page::Keybinds => {
-                "Super + Enter opens a terminal, Super + Q closes a window, Super + arrows move the focus, Alt + Space opens Spotlight and Super + T opens Tess. Bindings of your own go in ~/.config/tessos/desktop.lua."
-            }
             Page::DefaultApps => {
                 "The browser is chosen in desktop setup (run tess-setup). Other file types use xdg-mime."
             }
@@ -236,6 +232,9 @@ pub(crate) struct Settings {
     sound: SoundPage,
     network: NetworkPage,
     bluetooth: BluetoothPage,
+    input: InputPage,
+    power: PowerPage,
+    keybinds: KeybindsPage,
     updates: UpdatesPage,
     ai: AiPage,
     about: AboutPage,
@@ -257,6 +256,9 @@ impl Settings {
             sound: SoundPage::new(),
             network: NetworkPage::new(),
             bluetooth: BluetoothPage::new(),
+            input: InputPage::new(),
+            power: PowerPage::new(),
+            keybinds: KeybindsPage::new(),
             updates: UpdatesPage::new(),
             ai: AiPage::new(),
             about: AboutPage::new(),
@@ -354,6 +356,9 @@ impl Settings {
             Page::Sound => self.sound.render(),
             Page::Network => self.network.render(cx, &self.work),
             Page::Bluetooth => self.bluetooth.render(cx, &self.work),
+            Page::Input => self.input.render(cx, &mut self.admin),
+            Page::Power => self.power.render(&self.work),
+            Page::Keybinds => self.keybinds.render(&self.work),
             Page::Updates => self.updates.render(&self.work, &mut self.admin),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
@@ -387,6 +392,9 @@ impl Settings {
             Page::Ai => self.ai.refresh(&self.work),
             Page::Network => self.network.refresh(&self.work),
             Page::Bluetooth => self.bluetooth.refresh(&self.work),
+            Page::Input => self.input.refresh(&self.work),
+            Page::Power => self.power.refresh(&self.work),
+            Page::Keybinds => self.keybinds.refresh(&self.work),
             Page::Updates => self.updates.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
             _ => {}
@@ -405,6 +413,9 @@ impl View for Settings {
         self.ai.poll(&self.work);
         self.network.poll(&self.work);
         self.bluetooth.poll(&self.work);
+        self.input.poll(cx, &self.work);
+        self.power.poll(&self.work);
+        self.keybinds.poll();
         self.updates.poll(&self.work);
         self.about.poll();
         if self.shown != Some(self.page) {
@@ -628,5 +639,32 @@ mod tests {
             ui.rect_of(ElementId::new("bt-remove /sample/Mouse"))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_shortcut_changes_and_goes_back() {
+        let mut settings = simulated(Page::Keybinds);
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut settings, "keys-change close");
+        click_id(&mut ui, &mut settings, ElementId::new("keys-mods").child(2));
+        click(&mut ui, &mut settings, "keys-save");
+        assert_eq!(
+            settings.keybinds.keys_of("close").as_deref(),
+            Some("SUPER + CTRL + Q")
+        );
+        click(&mut ui, &mut settings, "keys-reset close");
+        assert_eq!(
+            settings.keybinds.keys_of("close").as_deref(),
+            Some("SUPER + Q")
+        );
+    }
+
+    #[test]
+    fn a_power_profile_is_chosen() {
+        let mut settings = simulated(Page::Power);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        assert!(ui.rect_of(ElementId::new("power-profile")).is_some());
+        assert!(ui.rect_of(ElementId::new("idle-lock").child(0)).is_some());
     }
 }

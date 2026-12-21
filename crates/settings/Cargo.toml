@@ -11,6 +11,7 @@ publish.workspace = true
 g1 = { workspace = true, features = ["fs", "llm", "ui", "uic"] }
 tess-agent = { workspace = true }
 tess-bar = { workspace = true }
+tess-shell = { workspace = true }
 tess-store = { workspace = true }
 tess-strata = { workspace = true }
 tess-ui = { workspace = true }

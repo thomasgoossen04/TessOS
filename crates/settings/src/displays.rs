@@ -12,6 +12,7 @@ use g1::uic::{
     Tone, banner, btn_primary, btn_secondary, callout, muted, select_scrolling, settings_row,
     settings_section,
 };
+use tess_bar::Block;
 
 use crate::work::{Job, Work};
 
@@ -154,13 +155,7 @@ fn apply(displays: &[Display]) -> Result<(), String> {
 }
 
 fn save(home: &Path, displays: &[Display]) -> Result<(), String> {
-    let path = home.join(".config/tessos/desktop.lua");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    g1::fs::write_atomic(
-        &path,
-        tess_bar::set_displays_lua(&text, &displays_lua(displays)).as_bytes(),
-    )
-    .map_err(|e| format!("can't write {}: {e}", path.display()))
+    crate::hypr::save_block(home, Block::Displays, &displays_lua(displays))
 }
 
 fn sample() -> Vec<Display> {

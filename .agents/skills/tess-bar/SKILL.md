@@ -16,11 +16,12 @@ The config format, built-in modules, custom script widgets and presets:
   the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers. The library also
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a
   passphrase agent on a second connection while the join waits), `bluetooth` (BlueZ over D-Bus, no
-  pairing agent), `wired` (`/sys/class/net` and `ip`) and `props` (reading `GetManagedObjects` and
+  pairing agent), `wired` (`/sys/class/net` and `ip`), `profiles`
+  (power-profiles-daemon) and `props` (reading `GetManagedObjects` and
   properties). Their calls block; callers run them off the UI thread. Each has a `sample` for
   simulation
   (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`, `set_window_frame`,
-  and the displays block of `tess-settings`: `set_displays_lua`, `displays_block`). `tess-setup`
+  and the blocks of `tess-settings`: `Block`, `keep_settings_blocks`). `tess-setup`
   and `tess-settings` use them too.
 - `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or

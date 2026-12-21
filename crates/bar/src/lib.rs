@@ -3,6 +3,7 @@
 //! controls the bar's popups share with the settings app.
 
 pub mod bluetooth;
+pub mod profiles;
 mod props;
 pub mod wifi;
 pub mod wired;
@@ -617,9 +618,19 @@ fn is_float_rule(line: &str) -> bool {
         && line.contains("float = true")
 }
 
+/// Where the value of `layout = "` starts in `line`, which `kb_layout` doesn't count as.
+fn layout_value(line: &str) -> Option<usize> {
+    let at = line.find("layout = \"")?;
+    (!line[..at].ends_with('_')).then_some(at + 10)
+}
+
 /// The layout a `desktop.lua` written by setup (or by [`set_desktop_layout`]) chooses.
 pub fn desktop_layout(text: &str) -> Option<Layout> {
-    if text.contains("layout = \"scrolling\"") {
+    let mut values = text
+        .lines()
+        .filter_map(|line| Some(&line[layout_value(line)?..]));
+    let value = values.next();
+    if value.is_some_and(|v| v.starts_with("scrolling\"")) {
         return Some(Layout::Scrolling);
     }
     let floating = text
@@ -628,7 +639,7 @@ pub fn desktop_layout(text: &str) -> Option<Layout> {
         .any(|line| !line.contains("enabled = false"));
     if floating {
         Some(Layout::Floating)
-    } else if text.contains("layout = \"") {
+    } else if value.is_some() {
         Some(Layout::Tiled)
     } else {
         None
@@ -645,11 +656,11 @@ pub fn set_desktop_layout(text: &str, layout: Layout, titlebars: bool) -> String
             continue;
         }
         if !replaced
-            && let Some(start) = line.find("layout = \"")
-            && let Some(len) = line[start + 10..].find('"')
+            && let Some(start) = layout_value(line)
+            && let Some(len) = line[start..].find('"')
         {
-            let end = start + 10 + len;
-            out.push_str(&line[..start + 10]);
+            let end = start + len;
+            out.push_str(&line[..start]);
             out.push_str(layout.hypr_layout());
             out.push_str(&line[end..]);
             out.push('\n');
@@ -672,50 +683,79 @@ pub fn set_desktop_layout(text: &str, layout: Layout, titlebars: bool) -> String
     out
 }
 
-/// The first line of the `desktop.lua` lines that `tess-settings` writes for the displays.
-pub const DISPLAYS_BEGIN: &str = "-- tess-settings: displays";
-/// The last line of them.
-pub const DISPLAYS_END: &str = "-- tess-settings: end of displays";
-
-/// Where the displays block of `text` starts and ends, its markers and last newline included.
-fn displays_range(text: &str) -> Option<(usize, usize)> {
-    let start = text.find(DISPLAYS_BEGIN)?;
-    let end = start + text[start..].find(DISPLAYS_END)? + DISPLAYS_END.len();
-    let end = if text[end..].starts_with('\n') {
-        end + 1
-    } else {
-        end
-    };
-    Some((start, end))
+/// The parts of `desktop.lua` that `tess-settings` writes, each between two marker lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    Displays,
+    Input,
+    Keybinds,
 }
 
-/// The displays block of `desktop.lua`, markers included, or `""` when it has none. Desktop setup
-/// carries it over when it writes the file again.
-pub fn displays_block(text: &str) -> &str {
-    displays_range(text).map_or("", |(start, end)| &text[start..end])
-}
+impl Block {
+    pub const ALL: [Block; 3] = [Block::Displays, Block::Input, Block::Keybinds];
 
-/// `text` with its displays block holding `lua` (`hl.monitor` lines), or without a block when `lua`
-/// is empty. A new block goes at the end, after the catch-all monitor rule of `hyprland.lua`.
-pub fn set_displays_lua(text: &str, lua: &str) -> String {
-    let (before, after) = match displays_range(text) {
-        Some((start, end)) => (&text[..start], &text[end..]),
-        None => (text, ""),
-    };
-    let mut out = before.to_owned();
-    if !lua.trim().is_empty() {
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push('\n');
+    fn name(self) -> &'static str {
+        match self {
+            Block::Displays => "displays",
+            Block::Input => "input",
+            Block::Keybinds => "keybinds",
         }
-        out.push_str(DISPLAYS_BEGIN);
-        out.push('\n');
-        out.push_str(lua.trim_end());
-        out.push('\n');
-        out.push_str(DISPLAYS_END);
-        out.push('\n');
     }
-    out.push_str(after);
-    out
+
+    fn begin(self) -> String {
+        format!("-- tess-settings: {}\n", self.name())
+    }
+
+    fn end(self) -> String {
+        format!("-- tess-settings: end of {}\n", self.name())
+    }
+
+    /// Where the block starts and ends in `text`, its markers included.
+    fn range(self, text: &str) -> Option<(usize, usize)> {
+        let start = text.find(&self.begin())?;
+        let end = self.end();
+        let at = start + text[start..].find(end.trim_end())? + end.len();
+        Some((start, at.min(text.len())))
+    }
+
+    /// The Lua between the markers, or `""` without a block.
+    pub fn lua(self, text: &str) -> &str {
+        self.range(text).map_or("", |(start, end)| {
+            let inner = &text[start + self.begin().len()..end];
+            inner
+                .rfind(self.end().trim_end())
+                .map_or(inner, |at| &inner[..at])
+        })
+    }
+
+    /// `text` with this block holding `lua`, or without the block when `lua` is empty. A new block
+    /// goes at the end, after everything it overrides.
+    pub fn set(self, text: &str, lua: &str) -> String {
+        let (before, after) = match self.range(text) {
+            Some((start, end)) => (&text[..start], &text[end..]),
+            None => (text, ""),
+        };
+        let mut out = before.to_owned();
+        if !lua.trim().is_empty() {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out += &self.begin();
+            out += lua.trim_end();
+            out.push('\n');
+            out += &self.end();
+        }
+        out.push_str(after);
+        out
+    }
+}
+
+/// The blocks `tess-settings` wrote in `from`, added to `text`. Desktop setup carries them over
+/// when it writes `desktop.lua` again.
+pub fn keep_settings_blocks(from: &str, text: &str) -> String {
+    Block::ALL.iter().fold(text.to_owned(), |text, block| {
+        block.set(&text, block.lua(from))
+    })
 }
 
 /// `text` with its window frame (the `hl.config` that sets `border_size`, as `tess-ui`'s
@@ -1305,19 +1345,33 @@ anchor = top
     }
 
     #[test]
-    fn the_displays_block_is_replaced_kept_and_removed() {
+    fn the_settings_blocks_are_replaced_kept_and_removed() {
         let base = "hl.config({ general = { layout = \"dwindle\" } })\n";
-        let one = set_displays_lua(base, "hl.monitor({ output = \"DP-1\" })\n");
+        let one = Block::Displays.set(base, "hl.monitor({ output = \"DP-1\" })\n");
         assert!(one.starts_with(base));
-        assert!(displays_block(&one).contains("DP-1"));
-        let two = set_displays_lua(&one, "hl.monitor({ output = \"HDMI-A-1\" })");
+        assert_eq!(
+            Block::Displays.lua(&one),
+            "hl.monitor({ output = \"DP-1\" })\n"
+        );
+        let input = "hl.config({ input = { kb_layout = \"de\" } })\n";
+        let two = Block::Input.set(&one, input);
+        let two = Block::Displays.set(&two, "hl.monitor({ output = \"HDMI-A-1\" })");
         assert!(!two.contains("DP-1") && two.contains("HDMI-A-1"));
-        assert_eq!(two.matches(DISPLAYS_BEGIN).count(), 1);
-        assert_eq!(set_displays_lua(&two, ""), base);
-        assert_eq!(displays_block(base), "");
-        // Desktop setup writes the file again and appends the block it had.
-        let again = format!("{base}{}", displays_block(&two));
-        assert_eq!(again, two);
+        assert_eq!(Block::Input.lua(&two), input);
+        assert_eq!(Block::Keybinds.lua(&two), "");
+        // Desktop setup writes the file again and keeps the blocks it had.
+        assert_eq!(keep_settings_blocks(&two, base), two);
+        let none = Block::Input.set(&Block::Displays.set(&two, ""), "");
+        assert_eq!(none, base);
+    }
+
+    #[test]
+    fn the_keyboard_layout_is_not_the_window_layout() {
+        let keyboard = "hl.config({ input = { kb_layout = \"de\" } })\n";
+        assert_eq!(desktop_layout(keyboard), None);
+        let set = set_desktop_layout(keyboard, Layout::Scrolling, false);
+        assert!(set.contains("kb_layout = \"de\""));
+        assert_eq!(desktop_layout(&set), Some(Layout::Scrolling));
     }
 
     #[test]
