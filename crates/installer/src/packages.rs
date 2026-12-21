@@ -29,6 +29,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "nano",
     "openssh",
     "plymouth",
+    "power-profiles-daemon",
     "rust",
     "snap-pac",
     "snapper",

@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The widget host of TessOS"
 arch=('x86_64')
 license=('MIT')
-depends=('coreutils' 'gcc-libs' 'glibc' 'hypridle' 'hyprland' 'hyprlock' 'pam' 'systemd' 'ttf-dejavu' 'wayland')
+depends=('coreutils' 'gcc-libs' 'glibc' 'hypridle' 'hyprland' 'hyprlock' 'pam' 'procps-ng' 'systemd' 'ttf-dejavu' 'wayland')
 backup=('etc/tessos/hypridle.conf' 'etc/pam.d/tess-lock')
 options=('!debug' '!lto')
 

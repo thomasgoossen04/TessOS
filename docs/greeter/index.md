@@ -20,7 +20,8 @@ user `greeter` (`/etc/greetd/config.toml`, `/etc/tessos/greeter.lua`, home
 `/var/lib/tess-greeter`). The keyboard starts in the password field. Once greetd accepts the
 password, the greeter asks it for the chosen session and exits, and greetd starts it.
 
-The keyboard layout is the one chosen during the installation.
+The keyboard layout is the one chosen during the installation or, later, in
+[Settings → Keyboard & mouse](../settings/index.md#keyboard--mouse).
 
 ## When it fails
 

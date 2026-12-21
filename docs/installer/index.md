@@ -86,6 +86,7 @@ enter the same characters with your desktop layout for sudo and subsequent login
 | AI | [tess-agent](../agent/index.md) runs from the owner’s terminal |
 | Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
 | Bluetooth | BlueZ, with `bluetooth.service` enabled |
+| Power | power-profiles-daemon, with `power-profiles-daemon.service` enabled |
 | User | one user in `wheel` with sudo; root is locked |
 | Session | greetd shows [the login screen](../greeter/index.md), then starts Hyprland |
 
@@ -105,13 +106,13 @@ snapshot entries beside it (`grub-btrfs.cfg`) are kept by grub-btrfs.
 At login Hyprland starts [desktop setup](../setup/index.md) with `tess-setup --startup`.
 It loads the owner’s layout and window colors from `~/.config/tessos/desktop.lua` when present.
 
-`/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout. `SUPER+Return` opens a terminal (Ghostty, the default; in a virtual machine
+`/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout, which `desktop.lua` can change. `SUPER+Return` opens a terminal (Ghostty, the default; in a virtual machine
 with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.
 `SUPER+1`…`9` shows a workspace, `SUPER+Shift+1`…`9` moves the focused window there and `SUPER+F`
 floats or tiles it. **Super+M** [minimizes the focused window](../titlebars/index.md#minimizing-a-window).
 
-The session starts [Hypridle](../shell/index.md#locking-and-idle) with the idle policy shipped
-by `tess-shell`. **Super+L** locks the session. **Super+P** opens the power menu.
+The session starts [Hypridle](../shell/index.md#locking-and-idle) with the owner's idle
+times or the ones `tess-shell` ships. **Super+L** locks the session. **Super+P** opens the power menu.
 
 The session starts [tess-notifications](../notifications/index.md), binds **Super+N** to
 notification history and connects the volume, brightness and playback keys.

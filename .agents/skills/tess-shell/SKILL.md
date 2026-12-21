@@ -16,6 +16,9 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   the fallback `files/hyprlock.conf` and the password-only PAM service in `files/tess-lock.pam`.
   Keep authentication in Hyprlock, block its signal unlock and require a positive lock status
   before menu suspend. See [locking](../../../docs/shell/index.md#locking-and-idle).
+- `src/idle.rs`: `tess-shell idle`, which becomes Hypridle in place of a running one, and `Times`,
+  which the settings app reads from and writes to a Hypridle config. The commands in the shipped
+  `files/hypridle.conf` are how `Times` recognizes its listeners; a test compares them.
 - `src/theme.rs`: `ThemeWatch` wakes an open view when the owner changes the theme. Keep widgets
   that reload in place out of the theme restart rule in `supervisor::wanted`.
 - `src/windows.rs` provides the bar and Spotlight with the original workspace number and the

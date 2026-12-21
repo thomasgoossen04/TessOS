@@ -3,6 +3,7 @@
 mod buttons;
 mod desktop;
 mod gpu;
+pub mod keyboard;
 mod packages;
 pub mod prompt;
 mod secret;

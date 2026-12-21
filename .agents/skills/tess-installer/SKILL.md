@@ -26,7 +26,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
 - `files/`: files copied into the installed system. The desktop `hyprland.lua` starts
   `tess-setup --startup` as the owner and loads the per-user desktop rules.
   Keep the Super+M binding in sync with the workspace prefix in `crates/shell/src/windows.rs`.
-  It starts Hypridle with the config shipped by `tess-shell` and binds Super+L and Super+P.
+  It starts Hypridle with `tess-shell idle` and binds Super+L and Super+P. A changed or new shortcut
+  goes into `ACTIONS` in `crates/settings/src/keybinds.rs` too.
   It starts [tess-notifications](../tess-notifications/SKILL.md) and binds history and media keys.
 
 The live system's session that opens the wizard is `iso/airootfs/etc/tessos/setup-session.lua`,

@@ -42,6 +42,7 @@ const SERVICES: &[&str] = &[
     "greetd.service",
     "grub-btrfsd.service",
     "iwd.service",
+    "power-profiles-daemon.service",
     "snapper-cleanup.timer",
     "systemd-networkd.service",
     "systemd-resolved.service",
@@ -408,18 +409,19 @@ fn snapshots(plan: &mut Plan, device: &str) {
 
 /// The login screen on the first terminal, and the owner's Hyprland session behind it.
 fn session(plan: &mut Plan, config: &Config) {
-    let mut keyboard = String::new();
-    if let Some(k) = config.keyboard().filter(|k| k.keymap != "us") {
-        keyboard = format!(
-            "hl.config({{ input = {{ kb_layout = \"{}\", kb_variant = \"{}\" }} }})\n",
-            k.layout, k.variant
-        );
-    }
+    let layout = |text: &str| match config.keyboard() {
+        Some(keyboard) => keyboard.set_in(text),
+        None => text.to_string(),
+    };
     plan.run(&["mkdir", "-p", "/mnt/etc/xdg/hypr"]);
-    let desktop = include_str!("../files/hyprland.lua").to_string() + &keyboard;
-    plan.write("/etc/xdg/hypr/hyprland.lua", desktop);
-    let greeter = include_str!("../files/greeter.lua").to_string() + &keyboard;
-    plan.write("/etc/tessos/greeter.lua", greeter);
+    plan.write(
+        "/etc/xdg/hypr/hyprland.lua",
+        layout(include_str!("../files/hyprland.lua")),
+    );
+    plan.write(
+        "/etc/tessos/greeter.lua",
+        layout(include_str!("../files/greeter.lua")),
+    );
     let mut greetd = "[terminal]\nvt = 1\n\n[default_session]\n\
          command = \"env HOME=/var/lib/tess-greeter start-hyprland -- -c /etc/tessos/greeter.lua\"\n\
          user = \"greeter\"\n"
@@ -524,10 +526,7 @@ mod tests {
         ));
         assert!(wrote("hyprland.lua", "tess-notifications history"));
         assert!(wrote("hyprland.lua", r#"("XCURSOR_THEME", "Adwaita")"#));
-        assert!(wrote(
-            "hyprland.lua",
-            "hypridle -c /etc/tessos/hypridle.conf"
-        ));
+        assert!(wrote("hyprland.lua", "tess-shell idle"));
         assert!(wrote(
             "hyprland.lua",
             r#""SUPER + L", hl.dsp.exec_cmd("tess-shell lock")"#

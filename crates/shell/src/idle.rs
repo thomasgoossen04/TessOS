@@ -1,0 +1,175 @@
+//! When the computer locks, turns its displays off and sleeps while nobody uses it. Hypridle does
+//! it; its config is the owner's file, or the one the package ships when there is none.
+
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+/// The config the package ships.
+pub const SYSTEM: &str = "/etc/tessos/hypridle.conf";
+
+const DISPLAYS_OFF: &str = "hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'";
+const DISPLAYS_ON: &str = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'";
+
+/// Seconds without input before each happens; 0 is never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Times {
+    pub lock: u32,
+    pub displays: u32,
+    pub suspend: u32,
+}
+
+impl Default for Times {
+    fn default() -> Times {
+        Times {
+            lock: 300,
+            displays: 600,
+            suspend: 0,
+        }
+    }
+}
+
+/// The owner's own config.
+pub fn user_file(home: &Path) -> PathBuf {
+    home.join(".config/tessos/hypridle.conf")
+}
+
+/// The value of `key` in a listener.
+fn value<'a>(listener: &'a str, key: &str) -> Option<&'a str> {
+    listener
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(k, _)| k.trim() == key)
+        .map(|(_, value)| value.trim())
+}
+
+/// The text outside the listeners, and each listener.
+fn split(text: &str) -> (String, Vec<String>) {
+    let (mut rest, mut listeners) = (String::new(), Vec::new());
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if !line.trim_start().starts_with("listener") {
+            rest += line;
+            rest.push('\n');
+            continue;
+        }
+        let mut listener = format!("{line}\n");
+        for line in lines.by_ref() {
+            listener += line;
+            listener.push('\n');
+            if line.trim() == "}" {
+                break;
+            }
+        }
+        listeners.push(listener);
+    }
+    (rest, listeners)
+}
+
+impl Times {
+    fn slot(&mut self, listener: &str) -> Option<&mut u32> {
+        match value(listener, "on-timeout")? {
+            "tess-shell lock" => Some(&mut self.lock),
+            "tess-shell suspend" => Some(&mut self.suspend),
+            DISPLAYS_OFF => Some(&mut self.displays),
+            _ => None,
+        }
+    }
+
+    /// The times a Hypridle config sets.
+    pub fn parse(text: &str) -> Times {
+        let mut times = Times {
+            lock: 0,
+            displays: 0,
+            suspend: 0,
+        };
+        for listener in split(text).1 {
+            let seconds = value(&listener, "timeout").and_then(|v| v.parse().ok());
+            if let (Some(slot), Some(seconds)) = (times.slot(&listener), seconds) {
+                *slot = seconds;
+            }
+        }
+        times
+    }
+
+    /// The Hypridle config `text` with these times. Listeners that do something else stay.
+    pub fn set_in(mut self, text: &str) -> String {
+        let (rest, listeners) = split(text);
+        let mut parts = vec![rest.trim_end().to_owned()];
+        for (seconds, command, resume) in [
+            (self.lock, "tess-shell lock", None),
+            (self.displays, DISPLAYS_OFF, Some(DISPLAYS_ON)),
+            (self.suspend, "tess-shell suspend", None),
+        ] {
+            if seconds == 0 {
+                continue;
+            }
+            let resume = resume.map_or(String::new(), |r| format!("    on-resume = {r}\n"));
+            parts.push(format!(
+                "listener {{\n    timeout = {seconds}\n    on-timeout = {command}\n{resume}}}"
+            ));
+        }
+        for listener in listeners {
+            if self.slot(&listener).is_none() {
+                parts.push(listener.trim_end().to_owned());
+            }
+        }
+        parts.join("\n\n") + "\n"
+    }
+}
+
+/// Becomes Hypridle, in place of one that runs already. Returns only if that fails.
+pub fn start(home: &Path) -> io::Error {
+    let own = user_file(home);
+    let config = if own.is_file() { own } else { SYSTEM.into() };
+    let uid = match std::fs::metadata("/proc/self") {
+        Ok(process) => process.uid().to_string(),
+        Err(e) => return e,
+    };
+    // Two of them would both answer the lock and idle events. `pkill` fails once none is left.
+    for _ in 0..40 {
+        let found = Command::new("pkill")
+            .args(["-u", &uid, "-x", "hypridle"])
+            .status();
+        if !found.is_ok_and(|status| status.success()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Command::new("hypridle").arg("-c").arg(config).exec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHIPPED: &str = include_str!("../files/hypridle.conf");
+
+    #[test]
+    fn the_shipped_config_has_the_default_times() {
+        assert_eq!(Times::parse(SHIPPED), Times::default());
+        assert_eq!(Times::default().set_in(SHIPPED), SHIPPED);
+    }
+
+    #[test]
+    fn times_change_and_the_rest_of_the_config_stays() {
+        let own = "listener {\n    timeout = 60\n    on-timeout = dim\n}\n";
+        let text = format!("{SHIPPED}\n{own}");
+        let times = Times {
+            lock: 0,
+            displays: 120,
+            suspend: 1800,
+        };
+        let set = times.set_in(&text);
+        assert_eq!(Times::parse(&set), times);
+        assert!(set.contains("before_sleep_cmd = tess-shell lock"));
+        assert!(set.contains(own));
+        assert!(!set.contains("on-timeout = tess-shell lock"));
+        assert_eq!(times.set_in(&set), set);
+        let back = Times::default().set_in(&set);
+        assert_eq!(Times::parse(&back), Times::default());
+    }
+}

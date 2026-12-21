@@ -22,6 +22,9 @@ What it offers and why: `docs/ui/index.md`.
   and `WindowFrame`, the shape of a theme's cards (radius, outline, shadow) as Hyprland config for
   `desktop.lua` and around setup's sample window. Its border widths mirror `g1::uic::card`'s.
   Keep the three window controls in sync with the plugin, including the Glass order.
+- `src/keyboard.rs`: the keyboard layouts that the installer and the settings app offer, with their
+  console and XKB names, and the line that sets one in the system's Hyprland configs (`set_in`). It
+  goes above the line that loads `desktop.lua`, which may choose another.
 - `src/secret.rs`: `Secret`, the password input.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
 - `src/gpu.rs`: `avoid_broken_vulkan`.

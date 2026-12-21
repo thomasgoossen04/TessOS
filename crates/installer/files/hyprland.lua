@@ -69,7 +69,7 @@ hl.layer_rule({
     ignore_alpha = 0.2,
 })
 hl.on("hyprland.start", function()
-    hl.exec_cmd("hypridle -c /etc/tessos/hypridle.conf")
+    hl.exec_cmd("tess-shell idle")
     hl.exec_cmd("tess-setup --startup")
     hl.exec_cmd("tess-shell")
     hl.exec_cmd("tess-notifications")

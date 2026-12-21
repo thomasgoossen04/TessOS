@@ -20,7 +20,7 @@ use tess_ui::Appearance;
 /// How long a change of the config or a widget's end may wait to be seen.
 const TICK: Duration = Duration::from_millis(200);
 
-const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend]";
+const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | idle]";
 
 /// A request to the running shell, and the call its answer goes to.
 type Request = (String, Call);
@@ -138,6 +138,13 @@ fn serve() -> Result<(), String> {
     }
 }
 
+/// Runs Hypridle in this process's place.
+fn idle() -> Result<(), String> {
+    let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
+    let error = tess_shell::idle::start(Path::new(&home));
+    Err(format!("can't start Hypridle: {error}"))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -146,6 +153,7 @@ fn main() -> ExitCode {
         ["toggle", name] => toggle(name),
         ["lock"] => lock::lock(),
         ["suspend"] => lock::suspend(),
+        ["idle"] => idle(),
         _ => Err(USAGE.into()),
     };
     match result {

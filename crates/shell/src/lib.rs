@@ -1,6 +1,7 @@
 //! What a widget and `tess-shell` agree on: where the widget goes, which the shell passes in the
 //! environment, and how a widget shows itself there.
 
+pub mod idle;
 mod theme;
 pub mod windows;
 pub use theme::ThemeWatch;

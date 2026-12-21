@@ -2,52 +2,7 @@
 
 use tess_ui::Appearance;
 
-/// A keyboard layout: what the console calls it and what Wayland (XKB) calls it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Keyboard {
-    pub name: &'static str,
-    pub keymap: &'static str,
-    pub layout: &'static str,
-    pub variant: &'static str,
-}
-
-/// The layouts offered. All type Latin letters, so a user name and a passphrase can be typed.
-pub(crate) const KEYBOARDS: &[Keyboard] = &[
-    keyboard("English (US)", "us", "us", ""),
-    keyboard("English (US, international)", "us-acentos", "us", "intl"),
-    keyboard("English (UK)", "uk", "gb", ""),
-    keyboard("English (Dvorak)", "dvorak", "us", "dvorak"),
-    keyboard("English (Colemak)", "colemak", "us", "colemak"),
-    keyboard("Belgian", "be-latin1", "be", ""),
-    keyboard("Danish", "dk-latin1", "dk", ""),
-    keyboard("Dutch", "nl", "nl", ""),
-    keyboard("Finnish", "fi", "fi", ""),
-    keyboard("French", "fr-latin1", "fr", ""),
-    keyboard("French (Switzerland)", "fr_CH-latin1", "ch", "fr"),
-    keyboard("German", "de-latin1", "de", ""),
-    keyboard("German (Switzerland)", "de_CH-latin1", "ch", ""),
-    keyboard("Italian", "it", "it", ""),
-    keyboard("Norwegian", "no-latin1", "no", ""),
-    keyboard("Polish", "pl", "pl", ""),
-    keyboard("Portuguese", "pt-latin1", "pt", ""),
-    keyboard("Portuguese (Brazil)", "br-abnt2", "br", ""),
-    keyboard("Spanish", "es", "es", ""),
-    keyboard("Swedish", "sv-latin1", "se", ""),
-];
-
-const fn keyboard(
-    name: &'static str,
-    keymap: &'static str,
-    layout: &'static str,
-    variant: &'static str,
-) -> Keyboard {
-    Keyboard {
-        name,
-        keymap,
-        layout,
-        variant,
-    }
-}
+pub(crate) use tess_ui::keyboard::{KEYBOARDS, Keyboard};
 
 pub(crate) use crate::packages::Gpu;
 
