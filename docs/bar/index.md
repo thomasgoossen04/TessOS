@@ -108,7 +108,9 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   custom `on_click`).
 - `power`: power button that opens the centered, themed power menu popup (`tess-bar power-menu`)
   with `1`–`5` shortcuts for Lock, Log out, Suspend, Restart and Shut down (or runs a custom
-  `on_click` command). Suspend, Restart and Shut down ask logind, which lets the active session
+  `on_click` command). **Super+P** opens the same menu. Lock and Suspend use
+  [the shell's session lock](../shell/index.md#locking-and-idle). Suspend requires confirmation
+  that the session is locked. Suspend, Restart and Shut down ask logind, which lets the active session
   do them through polkit (a dependency of the package). The menu closes once an action went
   through and otherwise shows why it failed.
 - `separator`, `spacer`: visual divider and flexible spacing.

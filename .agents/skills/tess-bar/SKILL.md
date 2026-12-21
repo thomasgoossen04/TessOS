@@ -41,7 +41,8 @@ The config format, built-in modules, custom script widgets and presets:
   with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down; its
   `ACTIONS` are shared with the start menu. Actions run on a thread; the menu closes on success
   and shows the command's error otherwise. `systemctl` power actions need polkit, which is why
-  the package depends on it.
+  the package depends on it. Lock and Suspend go through `tess-shell` so Suspend waits for
+  [lock confirmation](../../../docs/shell/index.md#locking-and-idle).
 - `src/view.rs`: the `g1::ui::View` of a bar or dock: modules, hover and wheel handling, app
   grouping for the dock, live reload of `bar.conf` and `theme.conf`, and the poll thread, which
   reads the current config from a shared `Mutex`.

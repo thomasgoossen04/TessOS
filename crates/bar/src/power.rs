@@ -31,7 +31,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         shortcut: "1",
         label: "Lock",
         icon: UiIcon::Lock,
-        command: "loginctl lock-session",
+        command: "tess-shell lock",
         danger: false,
     },
     PowerAction {
@@ -47,7 +47,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         shortcut: "3",
         label: "Suspend",
         icon: UiIcon::Moon,
-        command: "systemctl suspend",
+        command: "tess-shell suspend",
         danger: false,
     },
     PowerAction {
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(view.selected, 2);
         assert_eq!(
             view.status.as_deref(),
-            Some("Simulated: Suspend (systemctl suspend)")
+            Some("Simulated: Suspend (tess-shell suspend)")
         );
 
         assert_eq!(run_action("true"), Ok(()));

@@ -6,10 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Lock screen, idle and power menu
-Lock on idle and before suspend, screen off, and lock, log out, suspend, restart and shut down.
-- **Done when:** the VM locks on idle and unlocks only with the password.
-
 ### Settings: appearance extras
 Refreshing the selected Oh My Bash prompt when it uses system colors (without changing the owner's
 choice of prompt theme), and the disk unlock theme, which needs the password.
@@ -24,7 +20,6 @@ panel shares these controls.
 ### Settings: input, keybinds and power
 Keyboard layout, mouse and touchpad, the desktop's keybinds and power profiles and idle times.
 - **Done when:** each changes the system in the VM and survives a reboot.
-- **Needs:** Lock screen, idle and power menu (for the idle times).
 
 ### OLED protection for the bar and dock
 Reduce the time bright, static elements stay on an OLED display. Give each panel on each monitor

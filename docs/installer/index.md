@@ -109,5 +109,8 @@ with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+
 `SUPER+1`…`9` shows a workspace, `SUPER+Shift+1`…`9` moves the focused window there and `SUPER+F`
 floats or tiles it. **Super+M** [minimizes the focused window](../titlebars/index.md#minimizing-a-window).
 
+The session starts [Hypridle](../shell/index.md#locking-and-idle) with the idle policy shipped
+by `tess-shell`. **Super+L** locks the session. **Super+P** opens the power menu.
+
 The session starts [tess-notifications](../notifications/index.md), binds **Super+N** to
 notification history and connects the volume, brightness and playback keys.

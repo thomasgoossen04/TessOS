@@ -60,7 +60,32 @@ The bar and Spotlight share `tess_shell::windows`. It reads the original workspa
 `special:tess-minimized-<number>` and checks the window again in Hyprland when the owner
 [restores it](../titlebars/index.md#minimizing-a-window).
 
+## Locking and idle
+
+**Super+L** or `tess-shell lock` locks the session. **Super+P** opens the [power menu](../bar/index.md).
+Hypridle starts with Hyprland and reads `/etc/tessos/hypridle.conf`. It honors idle inhibitors,
+locks after five minutes of inactivity and turns the displays off after ten minutes.
+Input or waking from sleep powers them back on.
+
+The shell reads the theme for each lock and writes a Hyprlock palette and layout under
+`$XDG_RUNTIME_DIR`. The package supplies a fallback in `/usr/share/tessos/hyprlock.conf`.
+Hyprlock shows the clock, account name and password field on every monitor. It checks the
+account password through `/etc/pam.d/tess-lock`. The shell blocks Hyprlock's signal unlock
+and sets the grace period to zero. The shell never handles the password.
+
+The power menu runs `tess-shell suspend`. It asks logind to lock the session and waits up to
+eight seconds for Hypridle to report a lock over `org.freedesktop.ScreenSaver`. A missing
+confirmation cancels the request. For sleep initiated elsewhere, [Hypridle](https://wiki.hypr.land/hypr-ecosystem/user/hypridle/)
+starts the same locker and holds a delay inhibitor until the compositor reports a lock.
+[Logind limits that delay](https://man.archlinux.org/man/systemd-inhibit.1.en).
+
 ## Testing in the VM
+
+Press **Super+L**. Check that Escape, empty input and a wrong password leave the session
+locked and the account password unlocks it. Leave the VM idle for ten minutes and wake the
+displays. Check that both still show the lock. On a VM with suspend support, choose Suspend
+from **Super+P** and check that resume also requires the password.
+
 
 `cargo xtask vm --two-monitors` gives the machine a second monitor, which QEMU shows through
 **View → virtio-vga.1**.

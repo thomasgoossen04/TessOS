@@ -1,0 +1,218 @@
+//! Hyprlock uses the owner's palette. A menu suspend waits for Hypridle's lock event.
+
+use g1::dbus::{Connection, Kind, Value};
+use g1::fs::{FileLock, write_atomic};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+use tess_ui::Appearance;
+
+const FALLBACK: &str = "/usr/share/tessos/hyprlock.conf";
+const TEMPLATE: &str = include_str!("../files/hyprlock.conf");
+const LOCK_ARGS: &[&str] = &[
+    "--block-signal=USR1",
+    "/usr/bin/hyprlock",
+    "--grace",
+    "0",
+    "--config",
+];
+
+fn config(look: Appearance) -> String {
+    let c = look.theme().colors();
+    let mut text = String::new();
+    for (name, color) in [
+        ("canvas", c.canvas),
+        ("text", c.text),
+        ("accent", c.accent),
+        ("field", c.field),
+        ("danger", c.danger),
+    ] {
+        let hex = color.with_alpha(1.).to_hex();
+        text.push_str(&format!("${name} = rgb({})\n", &hex[1..]));
+    }
+    text.push_str(TEMPLATE.split_once("\n\n").expect("palette").1);
+    text
+}
+
+fn runtime(name: &str) -> Result<PathBuf, String> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    Ok(Path::new(&dir).join(format!("tess-{name}-{display}")))
+}
+
+pub(crate) fn lock() -> Result<(), String> {
+    let Some(_guard) = FileLock::try_exclusive(runtime("lock")?).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let path = runtime("hyprlock")?;
+    let file = if write_atomic(&path, config(Appearance::load()).as_bytes()).is_ok() {
+        path
+    } else {
+        PathBuf::from(FALLBACK)
+    };
+    let status = Command::new("/usr/bin/env")
+        .args(LOCK_ARGS)
+        .arg(file)
+        .status()
+        .map_err(|e| format!("can't start Hyprlock: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("Hyprlock failed: {status}"))
+    }
+}
+
+fn run(program: &str, action: &str) -> Result<(), String> {
+    let status = Command::new(program)
+        .arg(action)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} {action} failed: {status}"))
+    }
+}
+
+const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
+const PATH: &str = "/org/freedesktop/ScreenSaver";
+
+fn active(bus: &mut Connection) -> Result<bool, String> {
+    let reply = bus
+        .call(SCREENSAVER, PATH, SCREENSAVER, "GetActive", &[])
+        .map_err(|e| format!("Cannot verify the lock: {e}"))?;
+    match reply.as_slice() {
+        [Value::Bool(locked)] => Ok(*locked),
+        _ => Err("Invalid lock status".into()),
+    }
+}
+
+fn lock_before_suspend(
+    bus: &mut Connection,
+    timeout: Duration,
+    request: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    bus.call_timeout = Duration::from_secs(2);
+    bus.add_match(&format!("type='signal',sender='{SCREENSAVER}',path='{PATH}',interface='{SCREENSAVER}',member='ActiveChanged'"))
+        .map_err(|e| e.to_string())?;
+    request()?;
+    let end = Instant::now() + timeout;
+    if active(bus)? {
+        return Ok(());
+    }
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        let Ok(msg) = bus.receive_timeout(left) else {
+            break;
+        };
+        if msg.kind == Kind::Signal
+            && msg.interface == SCREENSAVER
+            && msg.member == "ActiveChanged"
+            && msg.body == [Value::Bool(true)]
+            && active(bus)?
+        {
+            return Ok(());
+        }
+    }
+    Err("No lock confirmation. Suspend cancelled.".into())
+}
+
+pub(crate) fn suspend() -> Result<(), String> {
+    let mut bus = Connection::session().map_err(|e| e.to_string())?;
+    lock_before_suspend(&mut bus, Duration::from_secs(8), || {
+        run("loginctl", "lock-session")
+    })?;
+    run("systemctl", "suspend")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_palettes_require_the_account_password() {
+        let themed = config(Appearance::default());
+        for text in [TEMPLATE, &themed] {
+            assert!(text.contains("pam:enabled = true"));
+            assert!(text.contains("pam:module = tess-lock"));
+            assert!(text.contains("fingerprint:enabled = false"));
+            assert!(text.contains("ignore_empty_input = true"));
+            assert!(text.contains("input-field {"));
+            assert_eq!(text.matches(" = rgb(").count(), 5);
+        }
+        let pam = include_str!("../files/tess-lock.pam");
+        assert!(pam.lines().any(|line| line == "auth required pam_unix.so"));
+        assert!(!pam.contains("nullok"));
+        assert!(LOCK_ARGS.contains(&"--block-signal=USR1"));
+        assert!(LOCK_ARGS.windows(2).any(|a| a == ["--grace", "0"]));
+    }
+
+    #[test]
+    fn idle_locks_before_powering_down_the_displays() {
+        let idle = include_str!("../files/hypridle.conf");
+        assert!(idle.contains("inhibit_sleep = 3"));
+        assert!(idle.contains("before_sleep_cmd = tess-shell lock"));
+        assert!(idle.contains("lock_cmd = tess-shell lock"));
+        assert!(!idle.contains("unlock_cmd"));
+        let listeners: Vec<_> = idle.split("listener {").skip(1).collect();
+        assert_eq!(listeners.len(), 2);
+        assert!(listeners[0].contains("timeout = 300"));
+        assert!(listeners[0].contains("on-timeout = tess-shell lock"));
+        assert!(listeners[1].contains("timeout = 600"));
+        assert!(
+            listeners[1]
+                .contains(r#"on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'"#)
+        );
+        assert!(
+            listeners[1]
+                .contains(r#"on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'"#)
+        );
+    }
+
+    #[test]
+    #[ignore = "requires dbus-run-session"]
+    fn suspend_requires_confirmation_on_a_private_bus() {
+        if std::env::var_os("TESS_LOCK_TEST_BUS").is_none() {
+            let status = Command::new("dbus-run-session")
+                .arg("--")
+                .arg(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "lock::tests::suspend_requires_confirmation_on_a_private_bus",
+                ])
+                .env("TESS_LOCK_TEST_BUS", "1")
+                .status()
+                .expect("private session");
+            assert!(status.success());
+            return;
+        }
+
+        let mut service = Connection::session().expect("service");
+        service.request_name(SCREENSAVER).expect("own name");
+        let server = std::thread::spawn(move || {
+            for (locked, signal) in [(false, false), (false, true), (true, false)] {
+                loop {
+                    let msg = service
+                        .receive_timeout(Duration::from_secs(3))
+                        .expect("query");
+                    if msg.kind != Kind::Call {
+                        continue;
+                    }
+                    assert_eq!(msg.path, PATH);
+                    assert_eq!(msg.member, "GetActive");
+                    service.reply(&msg, &[Value::Bool(locked)]).expect("reply");
+                    if signal {
+                        service
+                            .signal(PATH, SCREENSAVER, "ActiveChanged", &[Value::Bool(true)])
+                            .expect("signal");
+                    }
+                    break;
+                }
+            }
+        });
+        let mut bus = Connection::session().expect("client");
+        assert!(lock_before_suspend(&mut bus, Duration::ZERO, || Ok(())).is_err());
+        assert!(lock_before_suspend(&mut bus, Duration::from_secs(2), || Ok(())).is_ok());
+        server.join().expect("server");
+    }
+}

@@ -8,6 +8,8 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd(
 ))
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit())
+hl.bind("SUPER + L", hl.dsp.exec_cmd("tess-shell lock"))
+hl.bind("SUPER + P", hl.dsp.exec_cmd("tess-bar power-menu"))
 hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
 hl.bind("SUPER + T", hl.dsp.exec_cmd("tess-shell toggle tess"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("tess-notifications history"))
@@ -62,6 +64,7 @@ hl.layer_rule({
     ignore_alpha = 0.2,
 })
 hl.on("hyprland.start", function()
+    hl.exec_cmd("hypridle -c /etc/tessos/hypridle.conf")
     hl.exec_cmd("tess-setup --startup")
     hl.exec_cmd("tess-shell")
     hl.exec_cmd("tess-notifications")

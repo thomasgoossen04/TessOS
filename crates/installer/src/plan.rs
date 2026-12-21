@@ -522,6 +522,18 @@ mod tests {
             r#"hl.exec_cmd("tess-notifications")"#
         ));
         assert!(wrote("hyprland.lua", "tess-notifications history"));
+        assert!(wrote(
+            "hyprland.lua",
+            "hypridle -c /etc/tessos/hypridle.conf"
+        ));
+        assert!(wrote(
+            "hyprland.lua",
+            r#""SUPER + L", hl.dsp.exec_cmd("tess-shell lock")"#
+        ));
+        assert!(wrote(
+            "hyprland.lua",
+            r#""SUPER + P", hl.dsp.exec_cmd("tess-bar power-menu")"#
+        ));
         for key in [
             "XF86AudioRaiseVolume",
             "XF86MonBrightnessUp",

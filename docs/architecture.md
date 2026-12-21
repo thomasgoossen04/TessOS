@@ -22,6 +22,7 @@ enough. Audience: the owner first, shareable later.
 | Base | Arch Linux, rolling. Chosen over NixOS: AI agents know Arch well, editing and rebuilding app source fits it naturally, and the AI CLIs run without workarounds. Rollback comes from snapshots instead of generations. |
 | Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
 | Boot | UEFI and GRUB. [Partial encryption](installer/index.md#encryption) boots EFI copies of the kernel and initramfs for a live g1-uic unlock through g1-boot, with a text fallback. Full encryption keeps both inside LUKS2. Plain btrfs needs no unlock. Snapshots boot their own kernels through grub-btrfs. |
+| Session lock | [Hypridle and Hyprlock](shell/index.md#locking-and-idle) handle inactivity and Wayland session locking. The shell reads the desktop palette at lock time and checks Hypridle's lock status before a menu suspend. PAM checks the account password. |
 | Login | greetd with `tess-greeter`, TessOS's own login screen, in the chosen theme. |
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
 | Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives the [disk unlock screen](setup/index.md#disk-unlock), Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |

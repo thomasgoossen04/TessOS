@@ -4,6 +4,7 @@
 #![allow(clippy::print_stderr)]
 
 mod config;
+mod lock;
 mod supervisor;
 
 use g1::gpu::Monitors;
@@ -19,7 +20,7 @@ use tess_ui::Appearance;
 /// How long a change of the config or a widget's end may wait to be seen.
 const TICK: Duration = Duration::from_millis(200);
 
-const USAGE: &str = "usage: tess-shell [toggle <widget>]";
+const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend]";
 
 /// A request to the running shell, and the call its answer goes to.
 type Request = (String, Call);
@@ -143,6 +144,8 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => serve(),
         ["toggle", name] => toggle(name),
+        ["lock"] => lock::lock(),
+        ["suspend"] => lock::suspend(),
         _ => Err(USAGE.into()),
     };
     match result {

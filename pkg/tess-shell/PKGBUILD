@@ -6,7 +6,8 @@ pkgrel=1
 pkgdesc="The widget host of TessOS"
 arch=('x86_64')
 license=('MIT')
-depends=('gcc-libs' 'glibc' 'wayland')
+depends=('coreutils' 'gcc-libs' 'glibc' 'hypridle' 'hyprland' 'hyprlock' 'pam' 'systemd' 'ttf-dejavu' 'wayland')
+backup=('etc/tessos/hypridle.conf' 'etc/pam.d/tess-lock')
 options=('!debug' '!lto')
 
 build() {
@@ -15,5 +16,9 @@ build() {
 }
 
 package() {
+    local files="$_root/crates/shell/files"
+    install -Dm644 "$files/hypridle.conf" "$pkgdir/etc/tessos/hypridle.conf"
+    install -Dm644 "$files/hyprlock.conf" "$pkgdir/usr/share/tessos/hyprlock.conf"
+    install -Dm644 "$files/tess-lock.pam" "$pkgdir/etc/pam.d/tess-lock"
     install -Dm755 "$_root/target/release/tess-shell" -t "$pkgdir/usr/bin"
 }

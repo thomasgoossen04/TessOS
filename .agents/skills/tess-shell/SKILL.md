@@ -12,6 +12,10 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/lib.rs`: what widgets use: `Placement`, `placement`, `section`, `monitor`, `option`,
   `toggle_socket`, `listen_toggles`, `run` and `run_with`. The environment variables are the
   interface between the shell and a widget, whatever it is written in.
+- `src/lock.rs` handles `lock` and `suspend`. The shell package ships `files/hypridle.conf`,
+  the fallback `files/hyprlock.conf` and the password-only PAM service in `files/tess-lock.pam`.
+  Keep authentication in Hyprlock, block its signal unlock and require a positive lock status
+  before menu suspend. See [locking](../../../docs/shell/index.md#locking-and-idle).
 - `src/theme.rs`: `ThemeWatch` wakes an open view when the owner changes the theme. Keep widgets
   that reload in place out of the theme restart rule in `supervisor::wanted`.
 - `src/windows.rs` provides the bar and Spotlight with the original workspace number and the
@@ -36,6 +40,9 @@ size (see `crates/clock`), made as the `new-app` skill says. Surfaces are opaque
 its whole size.
 
 ## Changing it
+
+`cargo test -p tess-shell --bin tess-shell -- --ignored` tests lock confirmation on a private
+bus. Exercise locking, display power and sleep only in the VM.
 
 `cargo test -p tess-shell -p tess-clock`. On a development host that runs Hyprland, don't start the
 shell; try it in the VM. On an installed system, `tess fork shell` builds a changed one.
