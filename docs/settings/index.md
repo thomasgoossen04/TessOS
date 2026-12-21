@@ -29,11 +29,13 @@ computer. On an installed system, run `tess-settings`.
 | Appearance | The theme, light or dark, the icon set, window opacity, the wallpaper, the accent color and the title bars |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation |
 | Sound | The output and input device, their volume and mute |
+| Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
+| Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer, the kernel and the versions of the TessOS packages |
 
-Network, Bluetooth, keyboard and mouse, power, keybinds, default apps and widgets have pages that
-say where those settings are found.
+Keyboard and mouse, power, keybinds, default apps and widgets have pages that say where those
+settings are found.
 
 ### Appearance
 
@@ -67,6 +69,25 @@ the file again. Monitors are placed with `position = "auto"`.
 
 The app runs `wpctl` from WirePlumber, which keeps the default devices and volumes across reboots.
 Dragging a volume slider sends only the latest value.
+
+### Network
+
+Wi-Fi goes through iwd's D-Bus API (`tess_bar::wifi`), which the owner may use as a member of
+wheel, so nothing asks for the password. The page lists the networks in range, strongest first,
+with **Join**, **Disconnect** and, for known networks, **Forget**. Joining a secured network that
+iwd doesn't know asks for its passphrase in the row below it; iwd gets it through an agent, never on
+a command line, and keeps it. The wired ports (`tess_bar::wired`) show whether a cable is in and
+their address; systemd-networkd configures them with DHCP by itself. The page reads everything
+again every three seconds while it is shown.
+
+### Bluetooth
+
+BlueZ (`bluetooth.service`, `tess_bar::bluetooth`) over D-Bus, which anyone logged in may use.
+**Search** looks for devices for 20 seconds; devices in pairing mode appear once they have a name.
+**Pair** pairs, trusts and connects a device; paired devices have **Connect** or **Disconnect** and
+**Remove**. No pairing agent is registered, so BlueZ pairs the way a device without a screen or keys
+does: headphones, speakers, mice and most keyboards pair, a device that insists on a typed code
+doesn't.
 
 ### AI
 

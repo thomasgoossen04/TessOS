@@ -35,6 +35,11 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `Admin::ask(what, job)` returns a receiver for the job's `Outcome`; the job gets a `Sudo` that runs
   commands and writes files as root. It checks the password first and keeps itself open on a
   wrong one; cancelling closes the receiver without an outcome. Never runs a job in simulation.
+- `src/network.rs`: the Network page: `tess_bar::wifi` and `tess_bar::wired`, read every three
+  seconds while shown; the passphrase row under the network being joined. Row buttons get ids from
+  the network's object (`row_button`) so a list that reorders keeps clicks on the right row.
+- `src/bluetooth.rs`: the Bluetooth page: `tess_bar::bluetooth`, read every three seconds while
+  shown; a search holds its own thread for `SEARCH`, since BlueZ ends it with the connection.
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
   while shown) with the download's progress and speed, the model list (`llama_models`), the games
   switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model

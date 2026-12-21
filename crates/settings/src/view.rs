@@ -13,7 +13,9 @@ use crate::about::AboutPage;
 use crate::admin::Admin;
 use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
+use crate::bluetooth::BluetoothPage;
 use crate::displays::DisplaysPage;
+use crate::network::NetworkPage;
 use crate::sound::SoundPage;
 use crate::work::Work;
 
@@ -179,12 +181,6 @@ impl Page {
     /// For the pages that change nothing yet: where these settings are today.
     fn elsewhere(self) -> &'static str {
         match self {
-            Page::Network => {
-                "The network button on the bar lists Wi-Fi networks and joins them. iwctl in a terminal does the rest."
-            }
-            Page::Bluetooth => {
-                "Pair and connect devices with bluetoothctl in a terminal, or ask Tess (Super + T)."
-            }
             Page::Input => {
                 "The keyboard layout is the one chosen in the installer. Mouse and touchpad follow Hyprland's defaults, which ~/.config/tessos/desktop.lua can change."
             }
@@ -227,6 +223,8 @@ pub(crate) struct Settings {
     pub(crate) appearance: AppearancePage,
     pub(crate) displays: DisplaysPage,
     sound: SoundPage,
+    network: NetworkPage,
+    bluetooth: BluetoothPage,
     ai: AiPage,
     about: AboutPage,
     /// The password dialog, floating over every page.
@@ -245,6 +243,8 @@ impl Settings {
             appearance: AppearancePage::new(look),
             displays: DisplaysPage::new(),
             sound: SoundPage::new(),
+            network: NetworkPage::new(),
+            bluetooth: BluetoothPage::new(),
             ai: AiPage::new(),
             about: AboutPage::new(),
             admin: Admin::new(),
@@ -339,6 +339,8 @@ impl Settings {
             Page::Appearance => self.appearance.render(&mut self.admin),
             Page::Displays => self.displays.render(&self.work),
             Page::Sound => self.sound.render(),
+            Page::Network => self.network.render(cx, &self.work),
+            Page::Bluetooth => self.bluetooth.render(cx, &self.work),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
             other => empty_state(
@@ -369,6 +371,8 @@ impl Settings {
             Page::Displays => self.displays.refresh(&self.work),
             Page::Sound => self.sound.refresh(&self.work),
             Page::Ai => self.ai.refresh(&self.work),
+            Page::Network => self.network.refresh(&self.work),
+            Page::Bluetooth => self.bluetooth.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
             _ => {}
         }
@@ -384,6 +388,8 @@ impl View for Settings {
         self.displays.poll(cx, &self.work);
         self.sound.poll(&self.work);
         self.ai.poll(&self.work);
+        self.network.poll(&self.work);
+        self.bluetooth.poll(&self.work);
         self.about.poll();
         if self.shown != Some(self.page) {
             self.shown = Some(self.page);
@@ -587,5 +593,24 @@ mod tests {
         assert_eq!(outcome, Ok("Simulated: Do a thing.".into()));
         frames(&mut ui, &mut settings, 2);
         assert!(!settings.admin.asking());
+    }
+
+    #[test]
+    fn a_secured_network_asks_for_its_passphrase_and_devices_pair() {
+        let mut settings = simulated(Page::Network);
+        let mut ui = Ui::new(Theme::dark());
+        let passphrase = ElementId::new("Join network").child(1);
+        frames(&mut ui, &mut settings, 2);
+        assert!(ui.rect_of(passphrase).is_none());
+        click(&mut ui, &mut settings, "wifi-join /sample/Neighbours");
+        assert!(ui.rect_of(passphrase).is_some());
+
+        let mut settings = simulated(Page::Bluetooth);
+        click(&mut ui, &mut settings, "bt-pair /sample/Speaker");
+        frames(&mut ui, &mut settings, 2);
+        assert!(
+            ui.rect_of(ElementId::new("bt-remove /sample/Mouse"))
+                .is_some()
+        );
     }
 }

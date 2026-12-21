@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Settings: network and Bluetooth
-Wi-Fi (`iwctl`), wired connections and Bluetooth pairing (BlueZ over `g1::dbus`). The quick settings
-panel shares these controls.
-- **Done when:** the VM joins a Wi-Fi network and pairs a Bluetooth device from the app.
-
 ### Settings: input, keybinds and power
 Keyboard layout, mouse and touchpad, the desktop's keybinds and power profiles and idle times.
 - **Done when:** each changes the system in the VM and survives a reboot.
