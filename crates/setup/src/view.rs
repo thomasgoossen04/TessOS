@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 use tess_bar::{Edge, Preset};
-use tess_ui::{Appearance, Packages, Secret, Titlebar, custom_seed};
+use tess_ui::{Appearance, Packages, Titlebar, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
 
@@ -56,7 +56,7 @@ pub(crate) struct Wizard {
     error: String,
     done: bool,
     preview: Option<String>,
-    password: Secret,
+    password: TextField,
     focus_password: bool,
     install: Option<Install>,
 }
@@ -98,7 +98,9 @@ impl Wizard {
             error: String::new(),
             done: false,
             preview: None,
-            password: Secret::new("Account password"),
+            password: TextField::default()
+                .with_placeholder("Account password")
+                .with_secret(),
             focus_password: false,
             install: None,
         }
@@ -175,20 +177,20 @@ impl Wizard {
 
     fn cancel(&mut self) {
         self.preview = None;
-        self.password.set("");
+        self.password.set_text("");
         self.error.clear();
         self.focus_password = false;
     }
 
     fn finish(&mut self) {
-        if self.job.is_some() || self.password.value().is_empty() {
+        if self.job.is_some() || self.password.text.is_empty() {
             return;
         }
         let Some(preview) = self.preview.take() else {
             return;
         };
-        let password = self.password.value().to_owned();
-        self.password.set("");
+        let password = self.password.text.clone();
+        self.password.set_text("");
         if let Some(home) = self.home.clone() {
             let choices = self.choices.clone();
             self.install = Some(Install::default());
@@ -1355,10 +1357,10 @@ impl Wizard {
     fn confirmation(&mut self, cx: &mut Cx) -> Element {
         let simulation = self.home.is_none();
         if self.focus_password {
-            cx.focus(self.password.field().id());
+            cx.focus(self.password.id());
             self.focus_password = false;
         }
-        let input = self.password.input(false);
+        let input = text_field(&mut self.password);
         let submitted = input.submitted();
         let packages = self.preview.as_deref().unwrap_or_default();
         let explanation = if simulation {
@@ -1372,7 +1374,7 @@ impl Wizard {
         } else {
             "Authenticate and apply"
         })
-        .disabled(self.password.value().is_empty());
+        .disabled(self.password.text.is_empty());
         let mut panel = card()
             .id("confirmation")
             .full_width()
@@ -1691,7 +1693,7 @@ mod tests {
             }
             ui.push_event(InputEvent::Text(text.into()));
             frame(&mut ui, &mut wizard);
-            assert_eq!(wizard.password.value(), text);
+            assert_eq!(wizard.password.text, text);
             assert_eq!(wizard.choices.serialize_json(), saved);
             ui.frame(&mut wizard, Size::new(1120., 780.), 1., 1. / 60.)
                 .commands
@@ -1810,16 +1812,16 @@ mod tests {
         assert!(wizard.choices.theme.contains("#456789"));
         click(&mut ui, &mut wizard, "Review and apply");
         assert!(wizard.preview.is_some());
-        wizard.password.set("sample");
+        wizard.password.set_text("sample");
         click(&mut ui, &mut wizard, "Cancel");
-        assert!(wizard.password.value().is_empty() && wizard.preview.is_none());
+        assert!(wizard.password.text.is_empty() && wizard.preview.is_none());
         click(&mut ui, &mut wizard, "Review and apply");
         click(&mut ui, &mut wizard, "Finish preview");
         assert!(!wizard.done);
-        wizard.password.set("wrong");
+        wizard.password.set_text("wrong");
         click(&mut ui, &mut wizard, "Finish preview");
-        assert!(!wizard.error.is_empty() && wizard.password.value().is_empty());
-        wizard.password.set("sample");
+        assert!(!wizard.error.is_empty() && wizard.password.text.is_empty());
+        wizard.password.set_text("sample");
         click(&mut ui, &mut wizard, "Finish preview");
         for _ in 0..1000 {
             if wizard.done {

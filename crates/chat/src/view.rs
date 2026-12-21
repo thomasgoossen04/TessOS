@@ -12,7 +12,7 @@ use g1::uic::{
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tess_ui::{Appearance, Secret};
+use tess_ui::Appearance;
 
 const FEED_ID: ElementId = ElementId::new("tess-chat-feed");
 const HISTORY_ID: ElementId = ElementId::new("tess-chat-history");
@@ -23,7 +23,7 @@ pub(crate) struct ChatView {
     overrides: crate::ThemeOverrides,
     agent: Arc<AgentHandle>,
     prompt: TextField,
-    password: Secret,
+    password: TextField,
     show_password: bool,
     show_history: bool,
     window_expanded: bool,
@@ -51,7 +51,9 @@ impl ChatView {
             theme_watch: Default::default(),
             agent,
             prompt,
-            password: Secret::new("Account password for sudo"),
+            password: TextField::default()
+                .with_placeholder("Account password for sudo")
+                .with_secret(),
             show_password: false,
             show_history: false,
             window_expanded,
@@ -157,8 +159,8 @@ impl View for ChatView {
 
         // Focus the password field when a sudo approval is open, otherwise keep the prompt focused.
         if let Some((_, true)) = approval_info {
-            if cx.focused() != self.password.field().id() {
-                cx.focus(self.password.field().id());
+            if cx.focused() != self.password.id() {
+                cx.focus(self.password.id());
             }
         } else if cx.focused() != self.prompt.id() {
             cx.focus(self.prompt.id());
@@ -570,6 +572,7 @@ impl View for ChatView {
                     if toggle_btn.clicked() {
                         clicked_toggle_pw = true;
                     }
+                    self.password.secret = !self.show_password;
                     approval_card = approval_card.child(
                         row()
                             .align(Align::Center)
@@ -578,7 +581,7 @@ impl View for ChatView {
                                 div()
                                     .grow(1.0)
                                     .min_width(0.0)
-                                    .child(self.password.input(self.show_password)),
+                                    .child(text_field(&mut self.password)),
                             )
                             .child(toggle_btn),
                     );
@@ -672,8 +675,8 @@ impl View for ChatView {
             && let Some(pending) = st.pending_approval.take()
         {
             let pw = if pending.needs_sudo {
-                let value = self.password.value().to_owned();
-                self.password.set("");
+                let value = self.password.text.clone();
+                self.password.set_text("");
                 Some(value)
             } else {
                 None
@@ -684,7 +687,7 @@ impl View for ChatView {
             && let Ok(mut st) = self.agent.state.lock()
             && let Some(pending) = st.pending_approval.take()
         {
-            self.password.set("");
+            self.password.set_text("");
             pending.decline();
         }
         if submit || clicked_send {

@@ -19,7 +19,7 @@ use crate::config::{Config, Encryption, Gpu, KEYBOARDS, Keyboard, valid_hostname
 use crate::install::Progress;
 use crate::machine::{Disk, Machine, Security, Wifi};
 use crate::plan::{PACKAGES_FROM, PACKAGES_TO};
-use tess_ui::{Appearance, Packages, Secret};
+use tess_ui::{Appearance, Packages};
 
 const BACK: Action = Action::new(1);
 const CLOSE_MENU: Action = Action::new(2);
@@ -108,7 +108,7 @@ pub(crate) struct Wizard {
     networks: Vec<Wifi>,
     scanned: bool,
     network: Option<String>,
-    network_password: Secret,
+    network_password: TextField,
     network_job: Option<Receiver<NetworkEvent>>,
     joining: bool,
     network_error: String,
@@ -116,12 +116,12 @@ pub(crate) struct Wizard {
     disk_error: String,
     disk: Option<String>,
     encryption: Encryption,
-    passphrase: Secret,
-    passphrase_again: Secret,
+    passphrase: TextField,
+    passphrase_again: TextField,
     user: TextField,
     hostname: TextField,
-    password: Secret,
-    password_again: Secret,
+    password: TextField,
+    password_again: TextField,
     show_secrets: bool,
     one_password: bool,
     gpus: [bool; 5],
@@ -168,7 +168,9 @@ impl Wizard {
             networks: Vec::new(),
             scanned: false,
             network: None,
-            network_password: Secret::new("Wi-Fi password"),
+            network_password: TextField::default()
+                .with_placeholder("Wi-Fi password")
+                .with_secret(),
             network_job: None,
             joining: false,
             network_error: String::new(),
@@ -176,12 +178,20 @@ impl Wizard {
             disk_error: String::new(),
             disk: None,
             encryption: Encryption::default(),
-            passphrase: Secret::new("Disk passphrase"),
-            passphrase_again: Secret::new("Disk passphrase again"),
+            passphrase: TextField::default()
+                .with_placeholder("Disk passphrase")
+                .with_secret(),
+            passphrase_again: TextField::default()
+                .with_placeholder("Disk passphrase again")
+                .with_secret(),
             user: TextField::default().with_placeholder("alex"),
             hostname: TextField::new("tessos"),
-            password: Secret::new("Password"),
-            password_again: Secret::new("Password again"),
+            password: TextField::default()
+                .with_placeholder("Password")
+                .with_secret(),
+            password_again: TextField::default()
+                .with_placeholder("Password again")
+                .with_secret(),
             show_secrets: false,
             one_password: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
@@ -199,8 +209,8 @@ impl Wizard {
     }
 
     fn reset_passphrase(&mut self) {
-        self.passphrase.set("");
-        self.passphrase_again.set("");
+        self.passphrase.set_text("");
+        self.passphrase_again.set_text("");
         self.one_password = false;
         self.show_secrets = false;
     }
@@ -227,10 +237,10 @@ impl Wizard {
 
     /// Why the current page can't be left forwards, if it can't.
     fn problem(&self) -> Option<&'static str> {
-        let secret = |first: &Secret, again: &Secret| {
-            if first.value().is_empty() {
+        let secret = |first: &TextField, again: &TextField| {
+            if first.text.is_empty() {
                 Some("Choose one and type it twice.")
-            } else if first.value() != again.value() {
+            } else if first.text != again.text {
                 Some("The two do not match.")
             } else {
                 None
@@ -245,7 +255,7 @@ impl Wizard {
             }
             Page::Encryption if self.encryption.enabled() => {
                 secret(&self.passphrase, &self.passphrase_again)
-                    .or_else(|| self.encryption.passphrase_problem(self.passphrase.value()))
+                    .or_else(|| self.encryption.passphrase_problem(&self.passphrase.text))
             }
             Page::Account if !valid_user(&self.user.text) => {
                 Some("The user name is lower case letters, digits, - and _, and not root.")
@@ -327,7 +337,7 @@ impl Wizard {
         else {
             return;
         };
-        let password = self.network_password.value().to_string();
+        let password = self.network_password.text.clone();
         let short = network.security == Security::Psk && !(8..=63).contains(&password.len());
         if short && !(self.machine.is_simulated() && password == "wrong") {
             self.network_error = "A Wi-Fi password has 8 to 63 characters.".into();
@@ -362,11 +372,11 @@ impl Wizard {
             ai: None,
             local: None,
             kernel_params: String::new(),
-            passphrase: self.passphrase.value().to_string(),
+            passphrase: self.passphrase.text.clone(),
             password: if self.one_password {
-                self.passphrase.value().to_string()
+                self.passphrase.text.clone()
             } else {
-                self.password.value().to_string()
+                self.password.text.clone()
             },
             autologin: self.one_password,
         }

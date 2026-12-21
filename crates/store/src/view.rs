@@ -12,13 +12,13 @@ use g1::ui::{
 use g1::uic::{
     Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, btn, current_theme,
     dialog_card, empty_state, heading, modal_backdrop, muted, ornate, panel_frame, search_input,
-    segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, toast_layer, ui_icon,
+    segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, text_field, toast_layer, ui_icon,
     ui_icon_muted,
 };
 use tess_store::catalog::{self, Category, FeaturedApp};
 use tess_store::pacman::{InstalledPkg, PkgSource, SearchResult, UpdateReport};
 use tess_store::updates_ui::{render_update_report, source_tone};
-use tess_ui::{Appearance, Secret};
+use tess_ui::Appearance;
 
 use crate::work::{Event, Worker};
 
@@ -158,7 +158,7 @@ pub(crate) struct AppStore {
     busy: Option<String>,
     pending_auth: Option<PendingAction>,
     auth_open: bool,
-    secret: Secret,
+    secret: TextField,
     auth_error: Option<String>,
 
     toasts: Toasts,
@@ -198,7 +198,9 @@ impl AppStore {
             busy: None,
             pending_auth: None,
             auth_open: false,
-            secret: Secret::new("Account password"),
+            secret: TextField::default()
+                .with_placeholder("Account password")
+                .with_secret(),
             auth_error: None,
             toasts,
         }
@@ -279,7 +281,7 @@ impl AppStore {
             self.pending_auth = Some(action);
             self.auth_open = true;
             self.auth_error = None;
-            self.secret.set("");
+            self.secret.set_text("");
         }
     }
 
@@ -1040,7 +1042,7 @@ impl AppStore {
             let submit_key = cx.key_presses().iter().any(|press| press.key == Key::Enter);
             let cancel = btn("Cancel", Variant::Outline, Size::Md);
             let confirm = btn("Authenticate", Variant::Primary, Size::Md);
-            let mut body = column().gap(8.0).child(self.secret.input(false));
+            let mut body = column().gap(8.0).child(text_field(&mut self.secret));
             if let Some(err) = &self.auth_error {
                 body = body.child(
                     label(err)
@@ -1051,15 +1053,15 @@ impl AppStore {
             if cancel.clicked() {
                 self.auth_open = false;
                 self.pending_auth = None;
-                self.secret.set("");
+                self.secret.set_text("");
             } else if confirm.clicked() || submit_key {
-                let pw = self.secret.value().to_string();
+                let pw = self.secret.text.clone();
                 if pw.is_empty() {
                     self.auth_error = Some("Enter your account password.".into());
                 } else {
                     self.auth_open = false;
                     self.pending_auth = None;
-                    self.secret.set("");
+                    self.secret.set_text("");
                     self.dispatch_action(pending.clone(), Some(pw));
                 }
             }
@@ -1075,7 +1077,7 @@ impl AppStore {
             );
             if !self.auth_open {
                 self.pending_auth = None;
-                self.secret.set("");
+                self.secret.set_text("");
             }
             layers.push(dlg);
         }

@@ -38,6 +38,9 @@ Give panels of your own `surface_fill` and `surface_blur`, so a theme's material
 Draw icons as `UiIcon` with `ui_icon`, `ui_icon_muted`, `ui_icon_styled`, `ui_icon_button` or
 `sidebar_item_ui_icon`, never `LucideIcon`, so they follow the owner's icon set, and set the theme each frame with `tess_ui::use_theme`.
 
+Password inputs are `TextField::default().with_secret()` drawn with `text_field`; a "Show" button
+switches the field's `secret`.
+
 ## When g1 is missing something
 
 1. Try `cargo g1 search` with other words. It may exist under another name.

@@ -73,7 +73,7 @@ on the serial console.
 
 Pitfalls:
 
-- The password input and the OpenGL fallback are `tess-ui`'s.
+- The password inputs are g1's secret `TextField`; the OpenGL fallback is `tess-ui`'s.
 - The keyboard page uses the USB HID country hint when available. Only full encryption switches
   disk entry to US (`typing_keyboard`). Partial runs `tess-unlock` with the selected XKB layout
   and variant before `encrypt`, which provides text fallback. Keep Plymouth out of that image.

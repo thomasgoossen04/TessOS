@@ -2,8 +2,8 @@
 //! of Windows, with the question on the left, the choices on the right and Back and Next below.
 
 use g1::ui::{
-    Align, Color, Cx, Element, ElementId, Justify, Visual, column, div, label, row, scroll_y,
-    spacer,
+    Align, Color, Cx, Element, ElementId, Justify, TextField, Visual, column, div, label, row,
+    scroll_y, spacer,
 };
 use g1::uic::{
     Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog,
@@ -490,7 +490,7 @@ impl Wizard {
         }
         if chosen != self.network {
             self.network = chosen;
-            self.network_password.set("");
+            self.network_password.set_text("");
             self.network_error.clear();
         }
         body = body.child(list);
@@ -502,7 +502,7 @@ impl Wizard {
         if let Some(security) = security {
             let mut submit = false;
             if security == Security::Psk {
-                let input = self.network_password.input(self.show_secrets);
+                let input = secret_field(&mut self.network_password, self.show_secrets);
                 submit = input.submitted();
                 body = body
                     .child(input)
@@ -609,8 +609,8 @@ impl Wizard {
             )
         };
         body = body.child(muted(&hint));
-        let first = self.passphrase.input(self.show_secrets);
-        let again = self.passphrase_again.input(self.show_secrets);
+        let first = secret_field(&mut self.passphrase, self.show_secrets);
+        let again = secret_field(&mut self.passphrase_again, self.show_secrets);
         let submit = again.submitted();
         body = body
             .child(field("Disk passphrase", "", first))
@@ -644,8 +644,8 @@ impl Wizard {
                  signing in again and for sudo.",
             ));
         }
-        let first = self.password.input(self.show_secrets);
-        let again = self.password_again.input(self.show_secrets);
+        let first = secret_field(&mut self.password, self.show_secrets);
+        let again = secret_field(&mut self.password_again, self.show_secrets);
         let submit = again.submitted();
         body = body
             .child(field("Password", "", first))
@@ -865,6 +865,12 @@ fn theme_tile(look: Appearance, selected: bool) -> Element {
     } else {
         item.border(1.0, colors.border)
     }
+}
+
+/// A password's input, readable when `shown`.
+fn secret_field(field: &mut TextField, shown: bool) -> Element {
+    field.secret = !shown;
+    text_field(field)
 }
 
 /// An accent color to choose.

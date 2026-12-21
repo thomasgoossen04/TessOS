@@ -12,7 +12,7 @@ use g1::uic::{
     Tone, btn_primary, callout, card, card_header, field, ornate, select, text_field,
     theme_backdrop,
 };
-use tess_ui::{Appearance, Secret};
+use tess_ui::Appearance;
 
 use crate::accounts::{self, Session};
 use crate::greetd::log_in;
@@ -28,7 +28,7 @@ struct Greeter {
     session: usize,
     user_open: bool,
     session_open: bool,
-    password: Secret,
+    password: TextField,
     attempt: Option<Receiver<Result<(), String>>>,
     error: String,
     focused: bool,
@@ -75,7 +75,9 @@ impl Greeter {
             session: 0,
             user_open: false,
             session_open: false,
-            password: Secret::new("Password"),
+            password: TextField::default()
+                .with_placeholder("Password")
+                .with_secret(),
             attempt: None,
             error: String::new(),
             focused: false,
@@ -95,12 +97,12 @@ impl Greeter {
     }
 
     fn submit(&mut self) {
-        if self.attempt.is_some() || self.password.value().is_empty() {
+        if self.attempt.is_some() || self.password.text.is_empty() {
             return;
         }
         let (send, result) = channel();
         let user = self.users.get(self.user).unwrap_or(&self.typed_user.text);
-        let (user, password) = (user.clone(), self.password.value().to_string());
+        let (user, password) = (user.clone(), self.password.text.clone());
         let Some(session) = self.sessions.get(self.session).cloned() else {
             return;
         };
@@ -129,7 +131,7 @@ impl Greeter {
             Some(Ok(Err(e))) => {
                 self.attempt = None;
                 self.error = e;
-                self.password.set("");
+                self.password.set_text("");
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 self.attempt = None;
@@ -152,7 +154,7 @@ impl Greeter {
         };
         let names: Vec<&str> = self.sessions.iter().map(|s| s.name.as_str()).collect();
         let session = select("session", &names, &mut self.session, &mut self.session_open);
-        let password = self.password.input(false);
+        let password = text_field(&mut self.password);
         let submitted = typed || password.submitted();
         let busy = self.attempt.is_some();
         let enter = btn_primary(if busy { "Logging in…" } else { "Log in" }).disabled(busy);
@@ -181,7 +183,7 @@ impl View for Greeter {
         // The password is what is typed here, so it has the keyboard from the start.
         if !self.focused {
             self.focused = true;
-            cx.focus(self.password.field().id());
+            cx.focus(self.password.id());
             cx.request_redraw();
         }
         ornate(|| {
@@ -242,7 +244,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(2));
             }
             assert!(greeter.error.starts_with("Wrong"), "{preset:?}");
-            assert_eq!(greeter.password.value(), "");
+            assert_eq!(greeter.password.text, "");
         }
     }
 

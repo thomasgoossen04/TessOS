@@ -14,7 +14,7 @@ when you bring it back.
 - **Shared agent loop & approvals**: uses `tess-agent`'s `Conversation` and `Action` library. Each
   root snapshot, package install, inspection shell command, file read or file replacement pauses
   for an inline approval card. Privileged actions (`snapper`, `pacman`) request the owner's account
-  password in a masked `tess_ui::Secret` field and pipe it once to `sudo -k -S`. Declining an
+  password in a secret `TextField` and pipe it once to `sudo -k -S`. Declining an
   action makes no changes.
 - **Persistent sessions**: `[tess]` sets `persistent = true` in `~/.config/tessos/shell.conf`.
   Closing the window keeps the process and active conversation running; pressing `Super+T` sends a

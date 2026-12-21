@@ -20,7 +20,7 @@ What it offers and why: `docs/store/index.md`.
 - `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
   updates and live theme reloads (`Appearance::load()`).
 - `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Search, virtualized
-  Installed table, Updates, floating `tess_ui::Secret` password modal, status bar and toasts).
+  Installed table, Updates, floating secret `TextField` password modal, status bar and toasts).
 - `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
 
 ## Invariants

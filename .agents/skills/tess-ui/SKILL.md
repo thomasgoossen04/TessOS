@@ -1,6 +1,6 @@
 ---
 name: tess-ui
-description: What the TessOS apps' interfaces share - reading the chosen theme, the password input with dots, and falling back to OpenGL. Use when using or changing anything in crates/ui.
+description: What the TessOS apps' interfaces share - reading the chosen theme and falling back to OpenGL. Use when using or changing anything in crates/ui.
 ---
 
 # tess-ui
@@ -25,7 +25,6 @@ What it offers and why: `docs/ui/index.md`.
 - `src/keyboard.rs`: the keyboard layouts that the installer and the settings app offer, with their
   console and XKB names, and the line that sets one in the system's Hyprland configs (`set_in`). It
   goes above the line that loads `desktop.lua`, which may choose another.
-- `src/secret.rs`: `Secret`, the password input.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
 - `src/gpu.rs`: `avoid_broken_vulkan`.
 - `src/prompt.rs`: the Oh My Bash prompt: the themes of `files/prompts.txt`, their colors, the
@@ -40,10 +39,8 @@ What it offers and why: `docs/ui/index.md`.
   Commands belong in `apply_desktop`.
 - The files of the owner that it touches keep their other settings, and icons, fonts and color
   schemes the owner chose stay.
-- `Secret` draws nothing of the password itself.
 
 ## Changing it
 
-`cargo test -p tess-ui`; the password input is tested through the installer's wizard
-(`cargo test -p tess-installer`) and the greeter. The installer, greeter and desktop setup link this library.
+`cargo test -p tess-ui`. The installer, greeter and desktop setup link this library.
 Bump their versions when it changes.

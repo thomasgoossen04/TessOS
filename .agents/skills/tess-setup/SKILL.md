@@ -46,7 +46,7 @@ thread. Validate persisted values before indexing lists or building commands. Gi
 individual package names after `--`. Preview the transaction with pacman (and `tess-aur check` plus
 `/usr/local/bin/yay -Si --aur` for AUR packages) and recheck the resolved list before applying it
 with default answers. Block AUR packages flagged by `tess-aur check` so they are reviewed manually.
-The masked `Secret` belongs to the view alone. Clear it on cancellation or submission. Pass its
+The secret `TextField` belongs to the view alone. Clear it on cancellation or submission. Pass its
 value only through sudo’s stdin pipe on password prompts. Keep it out of arguments, environment,
 saved choices, notes and errors.
 Write completion only after a successful transaction. Preserve previous setup files when

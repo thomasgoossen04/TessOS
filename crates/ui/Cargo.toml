@@ -1,6 +1,6 @@
 [package]
 name = "tess-ui"
-description = "What the TessOS apps' interfaces share: the chosen theme, password input and GPU start."
+description = "What the TessOS apps' interfaces share: the chosen theme and GPU start."
 version = "0.1.15"
 edition.workspace = true
 rust-version.workspace = true

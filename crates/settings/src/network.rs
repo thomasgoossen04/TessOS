@@ -6,13 +6,13 @@
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use g1::ui::{Cx, Element, Key, column, row};
+use g1::ui::{Cx, Element, Key, TextField, column, row};
 use g1::uic::{
     Size, Tone, Variant, badge, btn, callout, muted, settings_row, settings_section, switch_toggle,
+    text_field,
 };
 use tess_bar::wifi::{self, Wifi};
 use tess_bar::wired::{self, Port};
-use tess_ui::Secret;
 
 use crate::work::{Job, Work};
 
@@ -55,7 +55,7 @@ pub(crate) struct NetworkPage {
     notice: Option<(Tone, String)>,
     /// The network whose passphrase is being typed, by its object.
     asking: Option<(String, String)>,
-    passphrase: Secret,
+    passphrase: TextField,
     shown: bool,
     focus: bool,
 }
@@ -70,7 +70,9 @@ impl NetworkPage {
             doing: String::new(),
             notice: None,
             asking: None,
-            passphrase: Secret::new("Passphrase"),
+            passphrase: TextField::default()
+                .with_placeholder("Passphrase")
+                .with_secret(),
             shown: false,
             focus: false,
         }
@@ -251,7 +253,7 @@ impl NetworkPage {
                 if join.clicked() {
                     if network.secured() && !network.known {
                         self.asking = Some((network.path.clone(), network.name.clone()));
-                        self.passphrase.set("");
+                        self.passphrase.set_text("");
                         self.shown = false;
                         self.focus = true;
                     } else {
@@ -277,7 +279,7 @@ impl NetworkPage {
 
     fn passphrase_row(&mut self, cx: &mut Cx, work: &Work) -> Element {
         if self.focus {
-            cx.focus(self.passphrase.field().id());
+            cx.focus(self.passphrase.id());
             self.focus = false;
         }
         let submit = cx.key_presses().iter().any(|press| press.key == Key::Enter);
@@ -293,24 +295,25 @@ impl NetworkPage {
         let cancel = btn("Cancel", Variant::Ghost, Size::Sm);
         if cancel.clicked() {
             self.asking = None;
-            self.passphrase.set("");
+            self.passphrase.set_text("");
         } else if (join.clicked() || submit)
-            && !self.passphrase.value().is_empty()
+            && !self.passphrase.text.is_empty()
             && let Some((path, name)) = self.asking.clone()
         {
-            let passphrase = self.passphrase.value().to_owned();
-            self.passphrase.set("");
+            let passphrase = self.passphrase.text.clone();
+            self.passphrase.set_text("");
             self.run(work, format!("Joining {name}…"), move || {
                 wifi::connect(&path, Some(&passphrase))
             });
         }
+        self.passphrase.secret = !self.shown;
         settings_row(
             "Passphrase",
             "iwd keeps it, so the network joins by itself next time.",
             row()
                 .gap(8.0)
                 .align_center()
-                .child(self.passphrase.input(self.shown).width(200.0))
+                .child(text_field(&mut self.passphrase).width(200.0))
                 .child(toggle)
                 .child(join)
                 .child(cancel),

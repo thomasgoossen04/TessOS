@@ -43,11 +43,11 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     w.back();
     wait(ui, w, |w| w.scanned);
     w.network = Some("Tessellate".into());
-    w.network_password.set("wrong");
+    w.network_password.set_text("wrong");
     w.join();
     wait(ui, w, |w| w.network_job.is_none());
     assert!(!w.online && !w.network_error.is_empty());
-    w.network_password.set("correct horse");
+    w.network_password.set_text("correct horse");
     w.join();
     wait(ui, w, |w| w.online);
     w.next();
@@ -57,15 +57,15 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     w.disk = Some("/dev/nvme0n1".into());
     w.next();
     assert_eq!(w.page, Page::Encryption);
-    w.passphrase.set("disk secret");
-    w.passphrase_again.set("disk secre");
+    w.passphrase.set_text("disk secret");
+    w.passphrase_again.set_text("disk secre");
     w.next();
     assert_eq!(w.page, Page::Encryption);
-    w.passphrase_again.set("disk secret");
+    w.passphrase_again.set_text("disk secret");
     w.next();
     w.user.set_text("alex");
-    w.password.set("user secret");
-    w.password_again.set("user secret");
+    w.password.set_text("user secret");
+    w.password_again.set_text("user secret");
     for expected in [Page::Drivers, Page::Review] {
         w.next();
         assert_eq!(w.page, expected);
@@ -175,7 +175,7 @@ fn click_password(w: &mut Wizard) -> Ui {
     for _ in 0..3 {
         frame(&mut ui, w);
     }
-    let rect = ui.rect_of(w.network_password.field().id()).expect("drawn");
+    let rect = ui.rect_of(w.network_password.id()).expect("drawn");
     let zoomed = |v: f32| v * 1.1;
     let at = Point::new(zoomed(rect.x + 20.0), zoomed(rect.y + rect.height / 2.0));
     for event in [
@@ -190,13 +190,12 @@ fn click_password(w: &mut Wizard) -> Ui {
     ui
 }
 
-/// Sends one input and returns where the cursor is drawn afterwards.
-fn send(ui: &mut Ui, w: &mut Wizard, event: InputEvent) -> f32 {
+/// Sends one input and returns the cursor's place in the password afterwards.
+fn send(ui: &mut Ui, w: &mut Wizard, event: InputEvent) -> usize {
     ui.push_event(event);
     frame(ui, w);
     frame(ui, w);
-    let caret = w.network_password.field().id().child(9);
-    ui.rect_of(caret).expect("a cursor").x
+    w.network_password.cursor()
 }
 
 fn key(key: Key) -> InputEvent {
@@ -207,18 +206,18 @@ fn key(key: Key) -> InputEvent {
 fn typing_key_by_key_keeps_the_order_and_moves_the_cursor() {
     let mut w = wizard(false);
     let mut ui = click_password(&mut w);
-    let at: Vec<f32> = ["a", "é", "c"]
+    let at: Vec<usize> = ["a", "é", "c"]
         .into_iter()
         .map(|c| send(&mut ui, &mut w, InputEvent::Text(c.into())))
         .collect();
-    assert_eq!(w.network_password.value(), "aéc");
-    assert!(at[1] - at[0] > 9.0 && at[2] - at[1] > 9.0, "{at:?}");
+    assert_eq!(w.network_password.text, "aéc");
+    assert_eq!(at, [1, 3, 4]);
     let left = send(&mut ui, &mut w, key(Key::Left));
-    assert!(at[2] - left > 9.0, "{left} {at:?}");
+    assert_eq!(left, 3);
     send(&mut ui, &mut w, InputEvent::Text("x".into()));
     send(&mut ui, &mut w, key(Key::Backspace));
     send(&mut ui, &mut w, key(Key::Backspace));
-    assert_eq!(w.network_password.value(), "ac");
+    assert_eq!(w.network_password.text, "ac");
 }
 
 #[test]
@@ -232,6 +231,22 @@ fn a_typed_password_is_never_drawn_as_itself() {
     };
     assert_eq!(typed("abcdefgh", false), typed("stuvwxyz", false));
     assert_ne!(typed("abcdefgh", true), typed("stuvwxyz", true));
+}
+
+#[test]
+fn a_password_shown_and_hidden_again_is_masked() {
+    let hidden = |text: &str| {
+        let mut w = wizard(false);
+        let mut ui = click_password(&mut w);
+        ui.push_event(InputEvent::Text(text.into()));
+        frame(&mut ui, &mut w);
+        for shown in [true, false] {
+            w.show_secrets = shown;
+            frame(&mut ui, &mut w);
+        }
+        glyphs(&frame(&mut ui, &mut w))
+    };
+    assert_eq!(hidden("abcdefgh"), hidden("stuvwxyz"));
 }
 
 #[test]
@@ -321,7 +336,7 @@ fn one_password_asks_for_no_other() {
     let mut w = wizard(false);
     w.page = Page::Account;
     w.user.set_text("alex");
-    w.passphrase.set("disk secret");
+    w.passphrase.set_text("disk secret");
     assert!(w.problem().is_some());
     w.one_password = true;
     assert_eq!(w.problem(), None);
@@ -334,19 +349,19 @@ fn one_password_asks_for_no_other() {
 fn disabling_encryption_drops_disk_secrets_and_requires_a_login() {
     let mut w = wizard(false);
     w.page = Page::Encryption;
-    w.passphrase.set("disk secret");
-    w.passphrase_again.set("disk secret");
+    w.passphrase.set_text("disk secret");
+    w.passphrase_again.set_text("disk secret");
     w.one_password = true;
     w.set_encryption(Encryption::None);
-    assert!(w.passphrase.value().is_empty() && w.passphrase_again.value().is_empty());
+    assert!(w.passphrase.text.is_empty() && w.passphrase_again.text.is_empty());
     assert!(!w.one_password);
     w.next();
     assert_eq!(w.page, Page::Account);
     w.user.set_text("alex");
     w.disk = Some("/dev/vda".into());
     assert!(w.problem().is_some());
-    w.password.set("login");
-    w.password_again.set("login");
+    w.password.set_text("login");
+    w.password_again.set_text("login");
     assert_eq!(w.problem(), None);
     let mut config = w.config();
     assert_eq!(config.check(), Ok(()));
@@ -355,8 +370,8 @@ fn disabling_encryption_drops_disk_secrets_and_requires_a_login() {
     w.back();
     w.set_encryption(Encryption::Partial);
     assert!(w.problem().is_some());
-    w.passphrase.set("café");
-    w.passphrase_again.set("café");
+    w.passphrase.set_text("café");
+    w.passphrase_again.set_text("café");
     assert!(w.problem().is_some());
 }
 

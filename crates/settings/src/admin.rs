@@ -6,9 +6,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use g1::ui::{Cx, Element, Key, column, label, row};
-use g1::uic::{Size, Variant, btn, current_theme, dialog_card, modal_backdrop, muted};
-use tess_ui::Secret;
+use g1::ui::{Cx, Element, Key, TextField, column, label, row};
+use g1::uic::{Size, Variant, btn, current_theme, dialog_card, modal_backdrop, muted, text_field};
 
 use crate::work::{Job, Work};
 
@@ -90,7 +89,7 @@ struct Request {
 
 pub(crate) struct Admin {
     request: Option<Request>,
-    secret: Secret,
+    secret: TextField,
     shown: bool,
     /// Cleared by Escape or a click beside the dialog.
     open: bool,
@@ -104,7 +103,9 @@ impl Admin {
     pub(crate) fn new() -> Admin {
         Admin {
             request: None,
-            secret: Secret::new("Account password"),
+            secret: TextField::default()
+                .with_placeholder("Account password")
+                .with_secret(),
             shown: false,
             open: false,
             checking: None,
@@ -127,7 +128,7 @@ impl Admin {
             job: Box::new(job),
             answer,
         });
-        self.secret.set("");
+        self.secret.set_text("");
         self.shown = false;
         self.open = true;
         self.checking = None;
@@ -139,7 +140,7 @@ impl Admin {
     /// The password input, for tests.
     #[cfg(test)]
     pub(crate) fn field(&self) -> g1::ui::ElementId {
-        self.secret.field().id()
+        self.secret.id()
     }
 
     pub(crate) fn asking(&self) -> bool {
@@ -149,7 +150,7 @@ impl Admin {
     fn close(&mut self) {
         self.request = None;
         self.checking = None;
-        self.secret.set("");
+        self.secret.set_text("");
     }
 
     /// The dialog, over the whole window, while a page waits for it. In simulation the job is
@@ -174,14 +175,14 @@ impl Admin {
                 }
                 Err(e) => {
                     self.error = Some(e);
-                    self.secret.set("");
+                    self.secret.set_text("");
                     self.focus = true;
                 }
             }
         }
         let request = self.request.as_ref()?;
         if self.focus {
-            cx.focus(self.secret.field().id());
+            cx.focus(self.secret.id());
             self.focus = false;
         }
         let checking = self.checking.is_some();
@@ -204,7 +205,8 @@ impl Admin {
         if cancel.clicked() {
             self.open = false;
         }
-        let input = self.secret.input(self.shown).grow(1.0);
+        self.secret.secret = !self.shown;
+        let input = text_field(&mut self.secret).grow(1.0);
         let mut body = column()
             .gap(8.0)
             .child(row().gap(8.0).align_center().child(input).child(toggle));
@@ -229,7 +231,7 @@ impl Admin {
             return None;
         }
         if submit && !checking {
-            let password = self.secret.value().to_owned();
+            let password = self.secret.text.clone();
             self.error = None;
             let simulated = work.simulated();
             self.checking = Some(work.spawn(move || {

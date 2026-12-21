@@ -16,7 +16,7 @@ Usage, persistent toggle behavior and action approval flow: [the docs](../../../
   live streaming into shared `SessionState`, `Cancel` support and approval channel woken via
   `Cx::waker()`.
 - `src/view.rs`: `g1::ui::View` rendering the compact spotlight prompt, expanding to the full chat
-  window with history sidebar and inline action approval cards (`tess_ui::Secret` for sudo).
+  window with history sidebar and inline action approval cards (secret `TextField` for sudo).
 - `src/main.rs`: persistent `tess-shell` widget loop (`listen_toggles`), `--simulate`, `--real`,
   `--host`, `--port`, `--model`, `--theme`, `--light`/`--dark`.
 
@@ -27,7 +27,7 @@ Usage, persistent toggle behavior and action approval flow: [the docs](../../../
 - Closing or toggling the window hides it while keeping the background session alive; `Super+T`
   (`tess-shell toggle tess`) forwards `"toggle"` over `TESS_TOGGLE_SOCK` and wakes the view with
   `Cx::waker()`.
-- Sudo passwords go into `tess_ui::Secret` and are cleared immediately after sending to the worker.
+- Sudo passwords go into a secret `TextField` and are cleared immediately after sending to the worker.
 
 Each open widget view owns a `tess_shell::ThemeWatch`. Apply explicit theme and mode overrides
 after refresh and leave the simulation controls independent.

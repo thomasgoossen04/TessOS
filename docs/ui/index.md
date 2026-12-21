@@ -20,8 +20,6 @@ each app, so it has no package.
   [the desktop theme](#the-desktop-theme).
 - **Package progress.** `Packages` reads pacman's lines and says how far a transaction is, for the
   progress bars of the installer and desktop setup.
-- **Password input.** `Secret` shows dots. It keeps the password in a text input drawn in no colour
-  and draws dots, cursor and selection over it, because g1 has no password input.
 - **OpenGL where Vulkan can't start.** `avoid_broken_vulkan` starts the program again with the Vulkan
   drivers hidden when none of them works, as in a virtual machine, so that g1 falls back to OpenGL.
   An app calls it before it opens a window.
