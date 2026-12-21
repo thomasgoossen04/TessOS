@@ -1,0 +1,437 @@
+//! The window without a display: clicks and keys go in, and the files on disk show what they did.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use g1::ui::{
+    Cx, Element, ElementId, InputEvent, Key, MouseButton, Point, Rect, Size, Theme, Ui, View,
+};
+use g1::uic::ThemePreset;
+use tess_ui::Appearance;
+
+use super::menu::Menu;
+use super::{Act, Files, Where, list};
+use crate::entry::Entry;
+use crate::pick::{Filter, Pick, Request};
+use crate::settings::Settings;
+
+const SIZE: Size = Size::new(1100.0, 720.0);
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let dir = std::env::temp_dir().join(format!("tess-files-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("Holiday/Rome")).expect("a folder");
+        for (name, text) in [("a.txt", "one"), ("b.txt", "two"), ("notes.md", "three")] {
+            fs::write(dir.join(name), text).expect("a file");
+        }
+        fs::write(dir.join(".secret"), "").expect("a file");
+        Dir(dir)
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Window {
+    ui: Ui,
+    app: Files,
+    zoom: f32,
+}
+
+/// Tells how much the theme magnifies the window.
+struct Probe<'a>(&'a mut Files, &'a mut f32);
+
+impl View for Probe<'_> {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        *self.1 = cx.zoom();
+        self.0.render(cx)
+    }
+}
+
+impl Window {
+    fn open(dir: &Path, request: Option<Request>) -> Window {
+        let mut app = Files::new(dir, Vec::new(), request);
+        app.settings = Settings::default();
+        app.look = Appearance::default();
+        app.meaning.on = false;
+        let mut window = Window {
+            ui: Ui::new(Theme::dark()),
+            app,
+            zoom: 1.0,
+        };
+        window.until(|app| !app.here().loading);
+        window
+    }
+
+    fn frame(&mut self) {
+        self.ui.frame(
+            &mut Probe(&mut self.app, &mut self.zoom),
+            SIZE,
+            1.0,
+            1.0 / 60.0,
+        );
+    }
+
+    fn until(&mut self, done: impl Fn(&Files) -> bool) {
+        for _ in 0..500 {
+            self.frame();
+            if done(&self.app) {
+                // One to show it and one to know where it is.
+                self.frame();
+                self.frame();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("it never happened");
+    }
+
+    fn act(&mut self, act: Act) {
+        self.app.acts.push(act);
+        self.frame();
+        self.frame();
+    }
+
+    fn rect(&self, id: ElementId) -> Rect {
+        self.ui.rect_of(id).expect("it is on screen")
+    }
+
+    fn point(&mut self, id: ElementId) -> Point {
+        let rect = self.rect(id);
+        Point::new(rect.x + rect.width * 0.4, rect.y + rect.height * 0.5)
+    }
+
+    fn move_to(&mut self, at: Point) {
+        let at = Point::new(at.x * self.zoom, at.y * self.zoom);
+        self.mouse(InputEvent::MouseMoved(at));
+    }
+
+    fn mouse(&mut self, event: InputEvent) {
+        self.ui.push_event(event);
+        self.frame();
+    }
+
+    fn press(&mut self, at: Point) {
+        self.move_to(at);
+        self.mouse(InputEvent::MouseDown(MouseButton::Left));
+    }
+
+    fn click(&mut self, id: impl Into<ElementId>) {
+        let at = self.point(id.into());
+        self.press(at);
+        self.mouse(InputEvent::MouseUp(MouseButton::Left));
+        self.frame();
+    }
+
+    fn file(&self, name: &str) -> ElementId {
+        let found = self.app.here().shown.iter().find(|e| e.name == name);
+        list::item_id(found.expect("it is listed"))
+    }
+
+    fn drag(&mut self, from: Point, to: Point) {
+        self.press(from);
+        self.move_to(Point::new(from.x + 12.0, from.y));
+        self.move_to(to);
+        self.frame();
+        self.mouse(InputEvent::MouseUp(MouseButton::Left));
+        self.frame();
+    }
+
+    fn key(&mut self, key: Key) {
+        self.ui
+            .push_event(InputEvent::KeyDown { key, repeat: false });
+        self.ui.push_event(InputEvent::KeyUp(key));
+        self.frame();
+        self.frame();
+    }
+
+    fn hold(&mut self, key: Key) {
+        self.ui
+            .push_event(InputEvent::KeyDown { key, repeat: false });
+        self.frame();
+    }
+
+    fn release(&mut self, key: Key) {
+        self.mouse(InputEvent::KeyUp(key));
+    }
+
+    fn with(&mut self, held: Key, key: Key) {
+        self.hold(held);
+        self.key(key);
+        self.release(held);
+    }
+
+    fn text(&mut self, text: &str) {
+        self.ui.push_event(InputEvent::Text(text.into()));
+        self.frame();
+        self.frame();
+    }
+
+    fn selected(&self) -> Vec<String> {
+        self.app.here().chosen().map(|e| e.name.clone()).collect()
+    }
+}
+
+#[test]
+fn draws_everything_in_every_theme() {
+    let dir = Dir::new("themes");
+    for preset in ThemePreset::ALL {
+        let mut window = Window::open(&dir.0, None);
+        window.app.look = Appearance {
+            preset,
+            ..Default::default()
+        };
+        window.app.settings.preview = true;
+        window.app.add_tab(dir.at("Holiday"));
+        window.app.show_tab(0);
+        for grid in [false, true] {
+            window.app.settings.grid = grid;
+            window.until(|app| !app.here().loading);
+            window.app.point_at(1, false);
+            window.frame();
+            window.frame();
+        }
+        let path = dir.at("a.txt");
+        for menu in [
+            Menu::Files,
+            Menu::Folder,
+            Menu::Place(dir.0.clone()),
+            Menu::TrashCan,
+            Menu::Sort,
+        ] {
+            window.act(Act::Menu(menu));
+            assert!(window.ui.rect_of("files-menu").is_some());
+            window.app.menu = None;
+        }
+        for act in [
+            Act::Rename,
+            Act::NewFolder,
+            Act::NewFile,
+            Act::Compress,
+            Act::Delete,
+            Act::EmptyTrash,
+            Act::Connect,
+            Act::Meaning,
+            Act::OpenWith(path.clone()),
+            Act::Properties(path.clone()),
+        ] {
+            window.act(act);
+            window.until(|app| app.dialog.is_some());
+            assert!(window.ui.rect_of("files-dialog").is_some());
+            window.app.dialog = None;
+        }
+    }
+}
+
+#[test]
+fn folders_open_and_lead_back() {
+    let dir = Dir::new("open");
+    let mut window = Window::open(&dir.0, None);
+    let names: Vec<&str> = window
+        .app
+        .here()
+        .shown
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    assert_eq!(names, ["Holiday", "a.txt", "b.txt", "notes.md"]);
+    let holiday = window.file("Holiday");
+    window.click(holiday);
+    window.click(holiday);
+    window.until(|app| !app.here().loading);
+    assert_eq!(window.app.here().folder(), Some(&*dir.at("Holiday")));
+    window.click("files-back");
+    window.until(|app| !app.here().loading);
+    assert_eq!(window.app.here().folder(), Some(&*dir.0));
+    assert_eq!(window.selected(), ["Holiday"]);
+}
+
+#[test]
+fn the_keys_choose_files() {
+    let dir = Dir::new("keys");
+    let mut window = Window::open(&dir.0, None);
+    window.key(Key::Down);
+    window.key(Key::Down);
+    assert_eq!(window.selected(), ["a.txt"]);
+    window.with(Key::Shift, Key::Down);
+    assert_eq!(window.selected(), ["a.txt", "b.txt"]);
+    window.text("no");
+    assert_eq!(window.selected(), ["notes.md"]);
+    window.with(Key::Ctrl, Key::A);
+    assert_eq!(window.selected().len(), 4);
+    window.with(Key::Ctrl, Key::I);
+    assert!(window.selected().is_empty());
+}
+
+#[test]
+fn a_new_name_is_typed_and_undone() {
+    let dir = Dir::new("rename");
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("a.txt");
+    window.click(file);
+    window.key(Key::F2);
+    window.text("first");
+    window.key(Key::Enter);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "first.txt"));
+    assert_eq!(fs::read(dir.at("first.txt")).expect("the file"), b"one");
+    window.with(Key::Ctrl, Key::Z);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "a.txt"));
+}
+
+#[test]
+fn files_are_dragged_into_folders() {
+    let dir = Dir::new("drag");
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("a.txt");
+    window.click(file);
+    window.hold(Key::Ctrl);
+    let other = window.file("b.txt");
+    window.click(other);
+    window.release(Key::Ctrl);
+    assert_eq!(window.selected(), ["a.txt", "b.txt"]);
+    let folder = window.file("Holiday");
+    let (from, to) = (window.point(file), window.point(folder));
+    window.drag(from, to);
+    window.until(|app| app.here().shown.len() == 2);
+    assert!(dir.at("Holiday/a.txt").exists() && dir.at("Holiday/b.txt").exists());
+    assert!(!dir.at("a.txt").exists());
+}
+
+#[test]
+fn a_rectangle_selects_what_it_touches() {
+    let dir = Dir::new("band");
+    let mut window = Window::open(&dir.0, None);
+    let (first, second) = (window.file("a.txt"), window.file("b.txt"));
+    let area = window.rect(ElementId::new(list::SCROLL));
+    let (first, second) = (window.rect(first), window.rect(second));
+    let from = Point::new(first.x + 40.0, area.bottom() - 20.0);
+    window.press(from);
+    let to = Point::new(first.x + 90.0, second.y + 4.0);
+    window.move_to(to);
+    window.frame();
+    assert_eq!(window.selected(), ["b.txt", "notes.md"]);
+    window.mouse(InputEvent::MouseUp(MouseButton::Left));
+    window.frame();
+    assert_eq!(window.selected(), ["b.txt", "notes.md"]);
+}
+
+#[test]
+fn a_search_finds_names_below() {
+    let dir = Dir::new("find");
+    let mut window = Window::open(&dir.0, None);
+    window.with(Key::Ctrl, Key::F);
+    window.text("rome");
+    window.until(|app| !app.here().searching && !app.here().shown.is_empty());
+    assert_eq!(window.app.here().shown[0].path, dir.at("Holiday/Rome"));
+    window.key(Key::Escape);
+    window.frame();
+    assert_eq!(window.app.here().shown.len(), 4);
+}
+
+#[test]
+fn deleting_asks_first() {
+    let dir = Dir::new("delete");
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("a.txt");
+    window.click(file);
+    window.act(Act::Delete);
+    window.key(Key::Escape);
+    window.frame();
+    assert!(window.app.dialog.is_none() && dir.at("a.txt").exists());
+    window.act(Act::Delete);
+    window.click("files-dialog-yes");
+    window.until(|app| app.here().shown.len() == 3);
+    assert!(!dir.at("a.txt").exists() && dir.at("b.txt").exists());
+}
+
+fn request(pick: Pick) -> Request {
+    Request {
+        pick,
+        title: "Pick one".into(),
+        accept: String::new(),
+        multiple: false,
+        name: "a.txt".into(),
+        folder: String::new(),
+        filters: vec![Filter {
+            name: "Text".into(),
+            globs: vec!["*.txt".into()],
+            mimes: Vec::new(),
+        }],
+        filter: 0,
+        choices: Vec::new(),
+        files: Vec::new(),
+    }
+}
+
+#[test]
+fn a_picker_gives_the_file_that_was_chosen() {
+    let dir = Dir::new("pick");
+    let mut window = Window::open(&dir.0, Some(request(Pick::Open)));
+    // The notes don't fit the filter.
+    assert_eq!(window.app.here().shown.len(), 3);
+    let file = window.file("b.txt");
+    window.click(file);
+    window.click("files-accept");
+    assert!(window.ui.close_requested());
+    assert_eq!(
+        window.app.answer.files,
+        [crate::paths::uri(&dir.at("b.txt"))]
+    );
+}
+
+#[test]
+fn a_picker_asks_before_a_file_is_replaced() {
+    let dir = Dir::new("save");
+    let mut window = Window::open(&dir.0, Some(request(Pick::Save)));
+    window.click("files-accept");
+    window.frame();
+    assert!(!window.ui.close_requested() && window.app.dialog.is_some());
+    window.click("files-dialog-yes");
+    assert!(window.ui.close_requested());
+    assert_eq!(
+        window.app.answer.files,
+        [crate::paths::uri(&dir.at("a.txt"))]
+    );
+}
+
+#[test]
+fn a_folder_with_very_many_files_stays_quick() {
+    let dir = Dir::new("many");
+    let mut window = Window::open(&dir.0, None);
+    let first = Entry::read(&dir.at("a.txt")).expect("the file");
+    let many = (0..50_000).map(|n| Entry {
+        path: dir.at(&format!("{n}.txt")),
+        name: format!("{n}.txt"),
+        lower: format!("{n}.txt"),
+        ..first.clone()
+    });
+    window.app.here_mut().shown = many.collect();
+    window.app.point_at(49_999, false);
+    let start = std::time::Instant::now();
+    for _ in 0..10 {
+        window.frame();
+    }
+    assert!(start.elapsed() < Duration::from_secs(2));
+    let last = list::item_id(&window.app.here().shown[49_999]);
+    assert!(window.rect(last).bottom() * window.zoom <= SIZE.height);
+}
+
+#[test]
+fn the_trash_opens() {
+    let dir = Dir::new("trash");
+    let mut window = Window::open(&dir.0, None);
+    window.act(Act::Go(Where::Trash));
+    window.until(|app| !app.here().loading);
+    assert!(window.ui.rect_of("files-empty").is_some());
+}

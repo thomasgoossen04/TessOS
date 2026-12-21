@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Browse, copy, find and open files
+Exec=tess-files %U
+Icon=system-file-manager
+Categories=System;FileManager;
+MimeType=inode/directory;
+Keywords=folders;browse;explorer;finder;usb;drive;trash;network;share;

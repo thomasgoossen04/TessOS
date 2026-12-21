@@ -52,3 +52,22 @@ Hiding and showing a window while keeping its device and renderer alive, and sup
 popups (`xdg_popup` / grab-based click-outside dismissal) sized to the panel itself, would avoid
 cold-starting a GPU context and redrawing a full-screen transparent surface on every popup open
 and pointer move.
+
+### Files dragged between programs
+
+`g1-ui` has no drag and drop between windows, so files are dragged inside `tess-files` only. It
+needs to offer and take `text/uri-list` as a Wayland drag source and target, with the action
+(copy or move) and an image under the pointer.
+
+### Clipboard types
+
+The clipboard of `g1-ui` is text. `tess-files` runs `wl-copy` and `wl-paste` for
+`text/uri-list`, `x-special/gnome-copied-files` and pictures. Offering and reading bytes under
+several MIME types at once would replace them.
+
+## System calls
+
+### Local time and free space
+
+`tess-files` declares `localtime_r` and `statvfs` itself to show local dates and the space left
+on a drive. `g1::fs` and a small time function could hold both.

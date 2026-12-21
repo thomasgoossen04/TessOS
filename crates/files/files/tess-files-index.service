@@ -1,0 +1,13 @@
+[Unit]
+Description=Search of the owner's files by meaning
+ConditionPathExists=%E/tessos/files-meaning
+
+[Service]
+ExecStart=/usr/bin/tess-files --index
+Restart=on-failure
+RestartSec=10
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,387 @@
+//! Files and folders as the lists show them: reading a folder, sorting, kinds and sizes.
+
+use std::cmp::Ordering;
+use std::fs;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use g1::uic::UiIcon;
+
+use crate::sys;
+
+/// What a file is, by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Kind {
+    Folder,
+    Document,
+    Sheet,
+    Text,
+    Code,
+    Image,
+    Video,
+    Audio,
+    Archive,
+    Program,
+    Other,
+}
+
+const KINDS: [(Kind, &[&str]); 9] = [
+    (
+        Kind::Document,
+        &[
+            "pdf", "doc", "docx", "odt", "rtf", "epub", "ppt", "pptx", "odp", "djvu", "mobi",
+        ],
+    ),
+    (Kind::Sheet, &["xls", "xlsx", "ods", "csv", "tsv"]),
+    (
+        Kind::Text,
+        &[
+            "txt", "md", "markdown", "log", "rst", "tex", "org", "adoc", "srt", "nfo",
+        ],
+    ),
+    (
+        Kind::Code,
+        &[
+            "rs", "c", "h", "cpp", "hpp", "cc", "py", "js", "ts", "tsx", "jsx", "java", "kt", "go",
+            "rb", "php", "lua", "sh", "bash", "zsh", "fish", "html", "htm", "css", "scss", "json",
+            "toml", "yaml", "yml", "xml", "ini", "conf", "cfg", "sql", "swift", "cs", "zig", "nix",
+            "vim", "diff", "patch", "desktop", "service",
+        ],
+    ),
+    (
+        Kind::Image,
+        &[
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "avif", "heic",
+            "heif", "jxl", "ico", "qoi",
+        ],
+    ),
+    (
+        Kind::Video,
+        &[
+            "mp4", "mkv", "webm", "mov", "avi", "m4v", "mpg", "mpeg", "wmv", "flv", "ogv",
+        ],
+    ),
+    (
+        Kind::Audio,
+        &[
+            "mp3", "flac", "ogg", "opus", "wav", "m4a", "aac", "wma", "mid",
+        ],
+    ),
+    (
+        Kind::Archive,
+        &[
+            "zip", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "7z", "rar", "iso", "cpio",
+            "jar", "deb", "rpm",
+        ],
+    ),
+    (Kind::Program, &["appimage", "exe", "msi", "bin", "run"]),
+];
+
+impl Kind {
+    pub(crate) fn of(name: &str) -> Kind {
+        let Some((stem, ext)) = name.rsplit_once('.') else {
+            return Kind::Other;
+        };
+        if stem.is_empty() {
+            return Kind::Other;
+        }
+        let ext = ext.to_ascii_lowercase();
+        KINDS
+            .iter()
+            .find(|(_, list)| list.contains(&ext.as_str()))
+            .map_or(Kind::Other, |(kind, _)| *kind)
+    }
+
+    pub(crate) fn icon(self) -> UiIcon {
+        match self {
+            Kind::Folder => UiIcon::Folder,
+            Kind::Document => UiIcon::FileText,
+            Kind::Sheet => UiIcon::FileSpreadsheet,
+            Kind::Text => UiIcon::FileText,
+            Kind::Code => UiIcon::FileCode,
+            Kind::Image => UiIcon::Image,
+            Kind::Video => UiIcon::FileVideo,
+            Kind::Audio => UiIcon::FileAudio,
+            Kind::Archive => UiIcon::FileArchive,
+            Kind::Program => UiIcon::Package,
+            Kind::Other => UiIcon::File,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Kind::Folder => "Folder",
+            Kind::Document => "Document",
+            Kind::Sheet => "Spreadsheet",
+            Kind::Text => "Text",
+            Kind::Code => "Code",
+            Kind::Image => "Image",
+            Kind::Video => "Video",
+            Kind::Audio => "Audio",
+            Kind::Archive => "Archive",
+            Kind::Program => "Program",
+            Kind::Other => "File",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Entry {
+    pub(crate) path: PathBuf,
+    pub(crate) name: String,
+    pub(crate) lower: String,
+    pub(crate) kind: Kind,
+    /// Whether it is a folder, also through a link.
+    pub(crate) dir: bool,
+    pub(crate) link: bool,
+    pub(crate) size: u64,
+    /// Seconds since 1970.
+    pub(crate) modified: i64,
+    pub(crate) mode: u32,
+    /// Shown under the name in search results and the trash: where it is, or was.
+    pub(crate) note: String,
+}
+
+impl Entry {
+    pub(crate) fn read(path: &Path) -> io::Result<Entry> {
+        let own = fs::symlink_metadata(path)?;
+        let link = own.is_symlink();
+        let data = if link {
+            fs::metadata(path).unwrap_or(own)
+        } else {
+            own
+        };
+        let name = path
+            .file_name()
+            .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+            .into_owned();
+        let kind = if data.is_dir() {
+            Kind::Folder
+        } else {
+            Kind::of(&name)
+        };
+        Ok(Entry {
+            path: path.to_owned(),
+            lower: name.to_lowercase(),
+            name,
+            kind,
+            dir: data.is_dir(),
+            link,
+            size: if data.is_dir() { 0 } else { data.len() },
+            modified: data.mtime(),
+            mode: data.mode(),
+            note: String::new(),
+        })
+    }
+
+    pub(crate) fn hidden(&self) -> bool {
+        self.name.starts_with('.')
+    }
+
+    /// The name up to its extension, which renaming selects.
+    pub(crate) fn stem_len(&self) -> usize {
+        if self.dir {
+            return self.name.len();
+        }
+        split_name(&self.name).0.len()
+    }
+}
+
+/// The name and its extension with the dot, keeping `.tar.gz` and its like together.
+pub(crate) fn split_name(name: &str) -> (&str, &str) {
+    let Some(dot) = name.rfind('.').filter(|dot| *dot > 0) else {
+        return (name, "");
+    };
+    let stem = &name[..dot];
+    let dot = match stem.rfind('.') {
+        Some(tar) if tar > 0 && stem[tar..].eq_ignore_ascii_case(".tar") => tar,
+        _ => dot,
+    };
+    name.split_at(dot)
+}
+
+/// Everything in `dir`. An entry that goes away meanwhile is left out.
+pub(crate) fn list(dir: &Path) -> io::Result<Vec<Entry>> {
+    Ok(fs::read_dir(dir)?
+        .flatten()
+        .filter_map(|e| Entry::read(&e.path()).ok())
+        .collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SortBy {
+    Name,
+    Size,
+    Kind,
+    Modified,
+}
+
+impl SortBy {
+    pub(crate) const ALL: [SortBy; 4] =
+        [SortBy::Name, SortBy::Size, SortBy::Kind, SortBy::Modified];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            SortBy::Name => "Name",
+            SortBy::Size => "Size",
+            SortBy::Kind => "Type",
+            SortBy::Modified => "Modified",
+        }
+    }
+}
+
+/// Sorts folders first, then by `by`, with the name deciding between equals.
+pub(crate) fn sort(entries: &mut [Entry], by: SortBy, descending: bool) {
+    entries.sort_by(|a, b| {
+        let order = match by {
+            SortBy::Name => natural(&a.lower, &b.lower),
+            SortBy::Size => a.size.cmp(&b.size),
+            SortBy::Kind => a.kind.cmp(&b.kind),
+            SortBy::Modified => a.modified.cmp(&b.modified),
+        };
+        let order = if descending { order.reverse() } else { order };
+        b.dir
+            .cmp(&a.dir)
+            .then(order)
+            .then_with(|| natural(&a.lower, &b.lower))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+}
+
+/// Compares names with the numbers in them as numbers, so `9.jpg` comes before `10.jpg`.
+fn natural(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a, b);
+    loop {
+        let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+            let (left, rest_a) = a.split_at(digits(a));
+            let (right, rest_b) = b.split_at(digits(b));
+            let (left, right) = (left.trim_start_matches('0'), right.trim_start_matches('0'));
+            let order = left.len().cmp(&right.len()).then_with(|| left.cmp(right));
+            if order != Ordering::Equal {
+                return order;
+            }
+            (a, b) = (rest_a, rest_b);
+        } else {
+            if x != y {
+                return x.cmp(&y);
+            }
+            (a, b) = (&a[x.len_utf8()..], &b[y.len_utf8()..]);
+        }
+    }
+}
+
+pub(crate) fn size_text(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 999.5 && unit + 1 < UNITS.len() {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 || value >= 99.5 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+pub(crate) fn date_text(seconds: i64, now: i64) -> String {
+    let then = sys::local(seconds);
+    let today = sys::local(now);
+    let time = format!("{:02}:{:02}", then.hour, then.minute);
+    let day = |l: sys::Local| (l.year, l.month, l.day);
+    if day(then) == day(today) {
+        return format!("Today {time}");
+    }
+    if day(then) == day(sys::local(now - 86_400)) {
+        return format!("Yesterday {time}");
+    }
+    let month = MONTHS[(then.month - 1).clamp(0, 11) as usize];
+    if then.year == today.year {
+        format!("{} {month} {time}", then.day)
+    } else {
+        format!("{} {month} {}", then.day, then.year)
+    }
+}
+
+/// `rwxr-xr-x`.
+pub(crate) fn mode_text(mode: u32) -> String {
+    (0..9)
+        .map(|bit| {
+            if mode & (0o400 >> bit) != 0 {
+                ['r', 'w', 'x'][bit % 3]
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_in_names_sort_as_numbers() {
+        let mut names = ["img10.png", "img9.png", "img009b.png", "a", "Ünal", "img"];
+        names.sort_by(|a, b| natural(a, b));
+        assert_eq!(
+            names,
+            ["a", "img", "img9.png", "img009b.png", "img10.png", "Ünal"]
+        );
+        assert_eq!(natural("a1", "a01"), Ordering::Equal);
+    }
+
+    #[test]
+    fn names_split_before_their_extension() {
+        assert_eq!(split_name("photo.jpg"), ("photo", ".jpg"));
+        assert_eq!(split_name("src.tar.gz"), ("src", ".tar.gz"));
+        assert_eq!(split_name(".bashrc"), (".bashrc", ""));
+        assert_eq!(split_name("README"), ("README", ""));
+        assert_eq!(split_name(".tar.gz"), (".tar", ".gz"));
+    }
+
+    #[test]
+    fn sizes_and_permissions_read_well() {
+        assert_eq!(size_text(0), "0 B");
+        assert_eq!(size_text(1500), "1.5 KB");
+        assert_eq!(size_text(999_999), "1.0 MB");
+        assert_eq!(size_text(132_000_000), "132 MB");
+        assert_eq!(mode_text(0o100754), "rwxr-xr--");
+        assert_eq!(Kind::of("Photo.JPG"), Kind::Image);
+        assert_eq!(Kind::of(".zip"), Kind::Other);
+    }
+
+    #[test]
+    fn folders_come_first_either_way() {
+        let entry = |name: &str, dir: bool, size: u64| Entry {
+            path: name.into(),
+            name: name.into(),
+            lower: name.into(),
+            kind: if dir { Kind::Folder } else { Kind::of(name) },
+            dir,
+            link: false,
+            size,
+            modified: 0,
+            mode: 0,
+            note: String::new(),
+        };
+        let mut all = [
+            entry("a", false, 1),
+            entry("z", true, 0),
+            entry("b", false, 2),
+        ];
+        sort(&mut all, SortBy::Size, true);
+        let names: Vec<&str> = all.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["z", "b", "a"]);
+    }
+}

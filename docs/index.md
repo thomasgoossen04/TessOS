@@ -23,6 +23,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [notifications/](notifications/index.md) covers notification history, Do not disturb and media keys.
 - [settings/](settings/index.md): `tess-settings`, the system settings app.
 - [store/](store/index.md): `tess-store`, the app store and shared package/update logic.
+- [files/](files/index.md): `tess-files`, the file browser and the file picker of other apps.
 - [tasks/](tasks/index.md): `tess-tasks`, the task manager and system monitor.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.

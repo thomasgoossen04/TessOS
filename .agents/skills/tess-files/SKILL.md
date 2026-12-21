@@ -1,0 +1,68 @@
+---
+name: tess-files
+description: The TessOS file browser (Super+F), the file picker of other apps, and search by meaning with a small model on the processor. Use when using or changing anything in crates/files.
+---
+
+# tess-files
+
+What it offers and why: `docs/files/index.md`.
+
+## Modules
+
+- `src/main.rs`: the command line. One program is the window, the picker (`--picker`), two D-Bus
+  services (`--portal`, `--manager`) and the search by meaning (`--index`).
+- `src/view/mod.rs`: `Files`, the window's state: tabs, `Act` (everything the owner can do, whether
+  from a button, menu or key), keys, opening, searching, dropping.
+- `src/view/`: `list.rs` (rows, tiles, selecting), `bars.rs` (tabs, toolbar, search, preview,
+  status, picker), `side.rs` (sidebar, running operations), `menu.rs`, `dialogs.rs`, `tests.rs`.
+- `src/work.rs`: `Work::run` runs a job on a thread; the job sends back closures that change `Files`.
+- `src/entry.rs`: a file as the lists show it, sorting, and sizes and dates in words.
+- `src/ops.rs`: every change to files (`Op`), its progress, and the steps that undo it.
+- `src/trash.rs`, `src/places.rs`, `src/clipboard.rs`: the freedesktop trash, the bookmarks GTK
+  programs share, and files on the clipboard through `wl-clipboard`.
+- `src/apps.rs`: file types, `.desktop` files, default programs, the terminal.
+- `src/drives.rs` (udisks over D-Bus), `src/shares.rs` (gvfs through `gio`).
+- `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`.
+- `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.
+  `src/index.rs`: the background program that reads files and answers searches by meaning.
+- `src/portal.rs`: `org.freedesktop.impl.portal.FileChooser` and `org.freedesktop.FileManager1`.
+  `src/pick.rs`: what goes between the portal and a picker's window.
+- `src/settings.rs`, `src/paths.rs`, `src/sys.rs`: `files.conf`, paths and their names, libc calls.
+- `files/`: what the package installs beside the binary.
+
+## How it's built
+
+- `render` never touches a disk or waits for a program. Buttons push an `Act`; after the frame is
+  built `Files::act` runs it, and anything slow goes through `Work::run`.
+- Each tab has an id and each search its own `stop`, so an answer for a folder or query the owner has
+  left is dropped.
+- The lists build only what is on screen, at places `list::Layout` works out from the file count.
+- One thread lists the open folder every second and reloads the theme. Shares are asked every ten.
+- The portal starts `tess-files --picker` per request, writes a `pick::Request` to its stdin and reads
+  a `pick::Answer` from its stdout. Nothing else may print there.
+- The index listens on `$XDG_RUNTIME_DIR/tessos/files-index.sock` for its own user only.
+  `~/.config/tessos/files-meaning` marks it as on, and `tess-files-index.service` starts it at login.
+- `llama-server` listens on the loopback address only, with `--device none`, and dies with its parent.
+
+## Invariants
+
+- Nothing is replaced or deleted without the owner choosing it. Copies are written to a `.part` file
+  and renamed, and a move across drives deletes the original only after the copy is complete.
+- `ops.rs` refuses to delete, move or trash the root, the home folder and the system's folders.
+- Files that look like they hold secrets are never read by the index (`index.rs`).
+- The model is pinned by commit, size and SHA-256 in `engine.rs`. Another model gives other numbers,
+  so changing it also needs a new index file.
+- The picker's window title (`PICKER_TITLE`) is matched by a rule in
+  `crates/installer/files/hyprland.lua` that lets it float.
+
+## Changing it
+
+- `cargo test -p tess-files` runs everything, including clicks, keys and drags in a window without a
+  display. Tests set `Files::settings` directly: `Act`s that change settings write the owner's file.
+- `cargo run -p tess-files` opens the window on any Linux desktop.
+- Text is only sent to a focused element, so the list takes the focus whenever nothing else has it.
+- `ui_icon_button` gives its element an id of its own; add `.id(..)` to find it in a test.
+- Don't pass `llama-server` flags that only some versions have. Unknown flags stop it from starting.
+- `Super+F` is bound in `crates/installer/files/hyprland.lua` and listed in
+  `crates/settings/src/keybinds.rs`; a test there keeps the two the same.
+- A new program it calls goes into `pkg/tess-files/PKGBUILD`.

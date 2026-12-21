@@ -26,6 +26,7 @@ dependencies = [
  "g1-ipc",
  "g1-llm",
  "g1-proc",
+ "g1-store",
  "g1-ui",
  "g1-uic",
 ]
@@ -86,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "g1-gpu"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "g1-core",
  "g1-gpu-macros",
@@ -165,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "g1-uic"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "g1-core",
  "g1-gpu",
@@ -234,6 +235,15 @@ version = "0.1.3"
 dependencies = [
  "g1",
  "tess-shell",
+ "tess-ui",
+]
+
+[[package]]
+name = "tess-files"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-store",
  "tess-ui",
 ]
 

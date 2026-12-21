@@ -1,0 +1,81 @@
+# File browser (`tess-files`)
+
+`tess-files` manages the owner's files and is the file picker other programs open. `Super+F` opens
+it. It works without any AI; [search by meaning](#search-by-meaning) is a setting the owner turns on.
+
+## Browsing
+
+Folders show as a list with columns or as a grid with previews (`Ctrl+1`, `Ctrl+2`), in tabs
+(`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`). The sidebar holds the owner's folders, the trash, bookmarks, drives
+and network shares. The path can be clicked, or typed after `Ctrl+L`. `Space` shows a preview of the
+selected file and `Ctrl+H` the hidden files. Typing a name selects the first file that starts
+with it.
+
+Files are selected with clicks, `Ctrl`, `Shift`, the arrows or a rectangle drawn beside them.
+Dragging moves them to a folder, a tab's path or the sidebar, and copies them with `Ctrl` held.
+Files can be cut, copied and pasted between `tess-files` and other programs; pasting a picture
+makes a file of it.
+
+View, order, hidden files, preview and sidebar are kept in `~/.config/tessos/files.conf`.
+
+## Changing files
+
+Copying, moving, compressing and the like run in the background, with their progress and a button to
+stop them in the sidebar. `Ctrl+Z` undoes them, except for what was deleted or replaced. When names are
+taken the window asks whether to keep both, replace or skip.
+
+`Delete` moves files to the trash that other Linux programs share, on the drive the files are on. A
+drive that can't have a trash is asked about before anything is deleted there.
+
+*Open with* lists the programs made for a file first, and can make one of them the default. Defaults
+are the ones `xdg-mime` keeps.
+
+## Drives and servers
+
+Drives come from udisks. Clicking one mounts it, after asking for the passphrase of an encrypted one,
+and ejecting writes everything out and turns the drive's power off. The drives of the system itself
+are left out.
+
+*Connect to a server* takes Windows shares, SFTP, FTP, WebDAV and NFS addresses, such as
+`smb://nas/photos`. gvfs connects them and shows them as folders, so every program can open their
+files. NFS needs the `gvfs-nfs` package. Passwords are not kept.
+
+## Search
+
+`Ctrl+F` finds files by name in the open folder and those below it, or in the whole home folder with
+*Everywhere*. `*.pdf` matches a pattern and `type:image` a kind of file. Folders that programs
+make, such as `node_modules`, are passed over.
+
+### Search by meaning
+
+A small AI model finds files by what they are about: *holiday plans* also finds a list of hotels.
+What it finds comes under the files found by name. The owner turns it on from the search bar or the
+menu at the right of the toolbar, which installs `llama-cpp` and downloads the model.
+
+| | |
+|-|-|
+| Model | IBM Granite Embedding 107M multilingual, 8 bits, 121 MB, Apache 2.0 |
+| Runs on | The processor, with about 0.5 GB in memory while it is on |
+| Reads | Names, places and the start of the text of files in the home folder |
+| Keeps | `~/.local/share/tessos/files-index.g1s`, readable by the owner only |
+
+Granite was chosen over larger models because it finds the right file in several languages, is quick
+enough without a graphics card, and leaves that card to games and to
+[the model of the computer](../strata/index.md).
+
+Nothing leaves the computer. Files whose names suggest keys or passwords are known by name only.
+Turning it off stops the model, and *Turn off and delete* also removes the model and everything
+it learned.
+
+## The file picker
+
+Programs that use the desktop portal get `tess-files` to open, save and choose folders, with the
+kinds of files and choices the program offers. "Show in folder" in other programs opens a window with
+the file selected.
+
+## Command line
+
+| Command | What it does |
+|---------|--------------|
+| `tess-files [folder]` | Opens a window |
+| `tess-files --select <files>` | Opens their folder with them selected |

@@ -1,0 +1,128 @@
+//! The sidebar's folders: the owner's own ones and their bookmarks, which GTK's programs share.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use g1::uic::UiIcon;
+
+use crate::paths;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Place {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) icon: UiIcon,
+}
+
+const OWN: [(&str, &str, UiIcon); 6] = [
+    ("DESKTOP", "Desktop", UiIcon::Monitor),
+    ("DOCUMENTS", "Documents", UiIcon::FileText),
+    ("DOWNLOAD", "Downloads", UiIcon::Download),
+    ("MUSIC", "Music", UiIcon::Music),
+    ("PICTURES", "Pictures", UiIcon::Image),
+    ("VIDEOS", "Videos", UiIcon::Film),
+];
+
+/// Home and those of the owner's folders that exist.
+pub(crate) fn own() -> Vec<Place> {
+    let dirs = fs::read_to_string(paths::config().join("user-dirs.dirs")).unwrap_or_default();
+    let home = paths::home();
+    let mut places = vec![Place {
+        name: "Home".into(),
+        path: home.clone(),
+        icon: UiIcon::Home,
+    }];
+    places.extend(OWN.iter().filter_map(|(key, name, icon)| {
+        let path = user_dir(&dirs, key, &home).unwrap_or_else(|| home.join(name));
+        (path != home && path.is_dir()).then(|| Place {
+            name: (*name).into(),
+            path,
+            icon: *icon,
+        })
+    }));
+    places
+}
+
+/// Reads `XDG_DOCUMENTS_DIR="$HOME/Documents"`.
+fn user_dir(dirs: &str, key: &str, home: &Path) -> Option<PathBuf> {
+    let start = format!("XDG_{key}_DIR=");
+    let value = dirs
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(&start))?
+        .trim_matches('"');
+    match value.strip_prefix("$HOME") {
+        Some(rest) => Some(home.join(rest.trim_matches('/'))),
+        None => value.starts_with('/').then(|| value.into()),
+    }
+}
+
+fn file() -> PathBuf {
+    paths::config().join("gtk-3.0/bookmarks")
+}
+
+pub(crate) fn bookmarks() -> Vec<Place> {
+    parse(&fs::read_to_string(file()).unwrap_or_default())
+}
+
+fn parse(text: &str) -> Vec<Place> {
+    text.lines()
+        .filter_map(|line| {
+            let (uri, name) = line.split_once(' ').unwrap_or((line, ""));
+            let path = paths::from_uri(uri)?;
+            Some(Place {
+                name: if name.is_empty() {
+                    path.file_name()?.to_string_lossy().into_owned()
+                } else {
+                    name.into()
+                },
+                path,
+                icon: UiIcon::Bookmark,
+            })
+        })
+        .collect()
+}
+
+/// Adds or removes a bookmark, keeping the other lines as they are, also those of servers.
+pub(crate) fn toggle_bookmark(path: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(file()).unwrap_or_default();
+    g1::fs::write_atomic(file(), toggled(&text, path).as_bytes()).map_err(|e| e.to_string())
+}
+
+fn toggled(text: &str, path: &Path) -> String {
+    let is = |line: &str| {
+        let uri = line.split(' ').next().unwrap_or_default();
+        paths::from_uri(uri).as_deref() == Some(path)
+    };
+    let mut lines: Vec<String> = text.lines().filter(|l| !is(l)).map(str::to_owned).collect();
+    if lines.len() == text.lines().count() {
+        lines.push(paths::uri(path));
+    }
+    lines.iter().map(|l| format!("{l}\n")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bookmarks_keep_what_other_programs_wrote() {
+        let text = "file:///srv/My%20Work Work\nsmb://nas/x\n";
+        let places = parse(text);
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].path, Path::new("/srv/My Work"));
+        assert_eq!(places[0].name, "Work");
+        let added = toggled(text, Path::new("/a"));
+        assert_eq!(added, format!("{text}file:///a\n"));
+        assert_eq!(toggled(&added, Path::new("/a")), text);
+    }
+
+    #[test]
+    fn own_folders_can_be_elsewhere() {
+        let dirs = "# x\nXDG_MUSIC_DIR=\"$HOME/Sound\"\nXDG_VIDEOS_DIR=\"/data/v\"\n";
+        let home = Path::new("/home/me");
+        let at = |key| user_dir(dirs, key, home);
+        assert_eq!(at("MUSIC"), Some("/home/me/Sound".into()));
+        assert_eq!(at("VIDEOS"), Some("/data/v".into()));
+        assert_eq!(at("DESKTOP"), None);
+    }
+}
