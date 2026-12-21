@@ -6,6 +6,12 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Widgets follow theme changes at once
+The bar reloads `theme.conf` when it changes, but the clock, Spotlight and Tess read it only when
+they start, so a theme or icon set chosen in settings reaches them at the next login.
+- **Done when:** changing the theme in settings changes the clock, Spotlight and Tess in the VM
+  without logging out.
+
 ### Notifications and on-screen display
 Notification popups with a history and do-not-disturb, and popups for volume, brightness and media.
 - Serve `org.freedesktop.Notifications` on the session bus with `g1::dbus`.
