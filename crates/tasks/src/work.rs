@@ -71,7 +71,6 @@ pub(crate) struct ChartPalette {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ChartSpec {
     pub active: bool,
-    pub selected: ResourceKind,
     pub cpu_per_core: bool,
     pub palette: ChartPalette,
 }
@@ -449,81 +448,69 @@ pub(crate) fn render_all_charts(snap: &Snapshot, spec: &ChartSpec) -> HashMap<St
         );
     }
 
-    match &spec.selected {
-        ResourceKind::Cpu => {
-            if spec.cpu_per_core {
-                let style = ChartStyle {
-                    width: 180,
-                    height: 76,
-                    background: pal.field.with_alpha(0.45),
-                    grid: pal.line,
-                    primary: pal.cpu,
-                    secondary: None,
-                    grid_rows: 2,
-                    grid_cols: 4,
-                    stroke: 1.8,
-                };
-                for (i, hist) in snap.cpu.per_core_history.iter().enumerate() {
-                    map.insert(format!("core-{i}"), render_chart(hist, None, 100.0, style));
-                }
-            } else {
-                map.insert(
-                    "main-cpu".into(),
-                    render_chart(&snap.cpu.history, None, 100.0, main_style(pal.cpu, None)),
-                );
-            }
-        }
-        ResourceKind::Memory => {
-            map.insert(
-                "main-mem".into(),
-                render_chart(&snap.mem.history, None, 100.0, main_style(pal.mem, None)),
-            );
-        }
-        ResourceKind::Disk(name) => {
-            if let Some(d) = snap.disks.iter().find(|d| d.name == *name) {
-                let peak = d
-                    .read_history
-                    .iter()
-                    .chain(&d.write_history)
-                    .copied()
-                    .fold(10.0_f32, f32::max);
-                map.insert(
-                    format!("main-disk-{}", d.name),
-                    render_chart(
-                        &d.read_history,
-                        Some(&d.write_history),
-                        peak,
-                        main_style(pal.disk, Some(pal.mem)),
-                    ),
-                );
-            }
-        }
-        ResourceKind::Network(name) => {
-            if let Some(n) = snap.nets.iter().find(|n| n.name == *name) {
-                let peak = n
-                    .rx_history
-                    .iter()
-                    .chain(&n.tx_history)
-                    .copied()
-                    .fold(16.0_f32, f32::max);
-                map.insert(
-                    format!("main-net-{}", n.name),
-                    render_chart(
-                        &n.rx_history,
-                        Some(&n.tx_history),
-                        peak,
-                        main_style(pal.net, Some(pal.mem)),
-                    ),
-                );
-            }
-        }
-        ResourceKind::Gpu(id) => {
-            if let Some(g) = snap.gpus.iter().find(|g| g.id == *id) {
-                map.insert(
-                    format!("main-gpu-{}", g.id),
-                    render_chart(&g.history, None, 100.0, main_style(pal.gpu, None)),
-                );
-            }
+    // Pre-render all resource main charts so switching tiles is instantaneous.
+    map.insert(
+        "main-cpu".into(),
+        render_chart(&snap.cpu.history, None, 100.0, main_style(pal.cpu, None)),
+    );
+    map.insert(
+        "main-mem".into(),
+        render_chart(&snap.mem.history, None, 100.0, main_style(pal.mem, None)),
+    );
+    for d in &snap.disks {
+        let peak = d
+            .read_history
+            .iter()
+            .chain(&d.write_history)
+            .copied()
+            .fold(10.0_f32, f32::max);
+        map.insert(
+            format!("main-disk-{}", d.name),
+            render_chart(
+                &d.read_history,
+                Some(&d.write_history),
+                peak,
+                main_style(pal.disk, Some(pal.mem)),
+            ),
+        );
+    }
+    for n in &snap.nets {
+        let peak = n
+            .rx_history
+            .iter()
+            .chain(&n.tx_history)
+            .copied()
+            .fold(16.0_f32, f32::max);
+        map.insert(
+            format!("main-net-{}", n.name),
+            render_chart(
+                &n.rx_history,
+                Some(&n.tx_history),
+                peak,
+                main_style(pal.net, Some(pal.mem)),
+            ),
+        );
+    }
+    for g in &snap.gpus {
+        map.insert(
+            format!("main-gpu-{}", g.id),
+            render_chart(&g.history, None, 100.0, main_style(pal.gpu, None)),
+        );
+    }
+    if spec.cpu_per_core {
+        let style = ChartStyle {
+            width: 180,
+            height: 76,
+            background: pal.field.with_alpha(0.45),
+            grid: pal.line,
+            primary: pal.cpu,
+            secondary: None,
+            grid_rows: 2,
+            grid_cols: 4,
+            stroke: 1.8,
+        };
+        for (i, hist) in snap.cpu.per_core_history.iter().enumerate() {
+            map.insert(format!("core-{i}"), render_chart(hist, None, 100.0, style));
         }
     }
 

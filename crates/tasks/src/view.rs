@@ -274,7 +274,6 @@ impl TaskManager {
     fn sync_chart_spec(&mut self, theme: &UicTheme) {
         let spec = ChartSpec {
             active: self.page == Page::Performance,
-            selected: self.selected_resource.clone(),
             cpu_per_core: self.cpu_per_core,
             palette: chart_palette(theme),
         };
@@ -2112,6 +2111,19 @@ impl View for TaskManager {
         self.sync_chart_spec(&theme);
 
         let page_before = self.page;
+        let resource_before = self.selected_resource.clone();
+        let per_core_before = self.cpu_per_core;
+        let pid_before = self.selected_pid;
+        let svc_before = self.selected_service.clone();
+        let sort_before = (self.sort_col, self.sort_desc);
+        let filters_before = (
+            self.proc_filter,
+            self.svc_scope_filter,
+            self.svc_state_filter,
+        );
+        let collapsed_before = self.sidebar_collapsed;
+        let confirm_before = self.confirm_open;
+
         let sidebar = ornate(|| self.sidebar());
         let content = ornate(|| self.content(cx));
         let bottom = ornate(|| self.bottom_bar());
@@ -2120,7 +2132,22 @@ impl View for TaskManager {
         let root = app_shell(Some(sidebar), None, content, Some(bottom), overlay)
             .background(self.look.window_fill());
 
-        if self.page != page_before {
+        let ui_changed = self.page != page_before
+            || self.selected_resource != resource_before
+            || self.cpu_per_core != per_core_before
+            || self.selected_pid != pid_before
+            || self.selected_service != svc_before
+            || (self.sort_col, self.sort_desc) != sort_before
+            || (
+                self.proc_filter,
+                self.svc_scope_filter,
+                self.svc_state_filter,
+            ) != filters_before
+            || self.sidebar_collapsed != collapsed_before
+            || self.confirm_open != confirm_before;
+
+        if ui_changed {
+            self.sync_chart_spec(&theme);
             cx.request_redraw();
         }
         root
