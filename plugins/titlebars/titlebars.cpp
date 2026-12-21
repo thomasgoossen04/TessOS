@@ -618,7 +618,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
             addBar(window);
     }
 
-    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.8"};
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.9"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
