@@ -5,7 +5,7 @@ use std::str::FromStr;
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
     LucideIcon, app_shell, apply_theme, current_theme, empty_state, heading, icon, icon_muted,
-    muted, ornate, overline, search_input, sidebar_item,
+    muted, ornate, overline, search_input, sidebar_item_icon,
 };
 use tess_ui::Appearance;
 
@@ -30,6 +30,14 @@ pub(crate) enum Page {
     Ai,
     About,
 }
+
+/// The narrowest the page beside the sidebar gets, so rows never squeeze their text. With the
+/// sidebar it is the window's minimum width.
+pub(crate) const CONTENT_MIN: f32 = 520.0;
+/// The most options a dropdown shows before it scrolls.
+pub(crate) const MENU_ROWS: usize = 8;
+/// The sidebar's width.
+pub(crate) const SIDEBAR: f32 = 232.0;
 
 /// The sidebar's groups, in order.
 const GROUPS: [(&str, &[Page]); 3] = [
@@ -284,7 +292,13 @@ impl Settings {
                 continue;
             }
             for page in shown {
-                let item = sidebar_item(page.slug(), page.title(), self.page == page, "");
+                let item = sidebar_item_icon(
+                    page.slug(),
+                    page.glyph(),
+                    page.title(),
+                    self.page == page,
+                    "",
+                );
                 if item.clicked() {
                     self.page = page;
                 }
@@ -295,7 +309,7 @@ impl Settings {
             groups = groups.child(column().padding(10.0).child(muted("No settings match.")));
         }
         column()
-            .width(232.0)
+            .width(SIDEBAR)
             .full_height()
             .padding(12.0)
             .gap(8.0)
@@ -329,6 +343,7 @@ impl Settings {
         column()
             .padding(28.0)
             .gap(20.0)
+            .min_width(CONTENT_MIN)
             .max_width(780.0)
             .child(
                 row()

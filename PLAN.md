@@ -63,13 +63,6 @@ default apps for common file types, using existing tools.
 
 ## Blocked
 
-### Settings: scrolling dropdowns, a minimum size and sidebar icons
-The title bar dropdown in Appearance runs past the window, a narrow window wraps text a letter per
-line, and the sidebar's pages have no icons.
-- **Done when:** the title bar list scrolls, the window can't be made narrower than its content
-  and every page in the sidebar has its icon.
-- **Needs:** [a scrolling `select`, a minimum window size and icons in `sidebar_item`](docs/g1-wishlist.md#components-and-windows).
-
 ## Later
 
 - The desktop simulator draws its own copy of the bar, dock and popups. Move `tess-bar`'s view

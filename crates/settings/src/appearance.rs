@@ -6,8 +6,8 @@ use std::sync::mpsc::Receiver;
 
 use g1::ui::{Element, ElementId, TextField, Visual, column, div, label, row};
 use g1::uic::{
-    Mode, Seed, ThemePreset, Tone, callout, current_theme, segmented, select, settings_row,
-    settings_section, text_field,
+    Mode, Seed, ThemePreset, Tone, callout, current_theme, segmented, select_scrolling,
+    settings_row, settings_section, text_field,
 };
 use tess_ui::{Appearance, Titlebar, custom_seed};
 
@@ -184,7 +184,14 @@ impl AppearancePage {
             .iter()
             .position(|(_, titlebar)| *titlebar == self.look.titlebar)
             .unwrap_or(0);
-        let list = select("titlebars", &names, &mut index, &mut self.titlebar_open).width(180.0);
+        let list = select_scrolling(
+            "titlebars",
+            &names,
+            &mut index,
+            &mut self.titlebar_open,
+            crate::view::MENU_ROWS,
+        )
+        .width(180.0);
         if list.changed() {
             self.look.titlebar = choices[index].1;
         }

@@ -47,6 +47,7 @@ fn main() -> Result<(), String> {
         window: WindowOptions {
             title: "Settings".into(),
             size: (1000, 700),
+            min_size: Some(((view::SIDEBAR + view::CONTENT_MIN) as u32, 480)),
             ..Default::default()
         },
         ..Default::default()

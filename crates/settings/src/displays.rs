@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use g1::llm::DeJson;
 use g1::ui::{Cx, Element, Justify, column, row};
 use g1::uic::{
-    Tone, banner, btn_primary, btn_secondary, callout, muted, select, settings_row,
+    Tone, banner, btn_primary, btn_secondary, callout, muted, select_scrolling, settings_row,
     settings_section,
 };
 
@@ -316,11 +316,12 @@ fn display_section(display: &mut Display, open: &mut [bool; 3], i: usize, locked
         .iter()
         .position(|m| *m == display.mode)
         .unwrap_or(0);
-    let mode_list = select(
+    let mode_list = select_scrolling(
         &format!("display-{i}-mode"),
         &names,
         &mut mode,
         &mut open[0],
+        crate::view::MENU_ROWS,
     )
     .width(240.0)
     .disabled(locked);
@@ -342,11 +343,12 @@ fn display_section(display: &mut Display, open: &mut [bool; 3], i: usize, locked
         .iter()
         .position(|s| (s - display.scale).abs() < 0.001)
         .unwrap_or(0);
-    let scale_list = select(
+    let scale_list = select_scrolling(
         &format!("display-{i}-scale"),
         &names,
         &mut scale,
         &mut open[1],
+        crate::view::MENU_ROWS,
     )
     .width(120.0)
     .disabled(locked);
@@ -355,11 +357,12 @@ fn display_section(display: &mut Display, open: &mut [bool; 3], i: usize, locked
     }
 
     let mut rotation = usize::from(display.transform.min(3));
-    let rotation_list = select(
+    let rotation_list = select_scrolling(
         &format!("display-{i}-rotation"),
         &ROTATIONS,
         &mut rotation,
         &mut open[2],
+        crate::view::MENU_ROWS,
     )
     .width(120.0)
     .disabled(locked);

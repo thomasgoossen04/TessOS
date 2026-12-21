@@ -9,6 +9,10 @@ The sidebar groups the pages under Personal, Hardware and System; clicking a gro
 it. The search field above them keeps the pages whose name, description or keywords hold every
 word typed ("volume" finds Sound, "resolution" Displays) and unfolds their groups.
 
+The window is at least 752 by 480 pixels, so rows keep their text on one line; a tiling layout
+that makes it narrower cuts the page off at the right instead. Dropdowns show eight options and
+scroll the rest.
+
 ## Try it
 
 `cargo run -p tess-settings -- --simulate` shows it with sample devices and changes nothing on the

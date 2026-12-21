@@ -6,7 +6,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use g1::ui::{Element, label, row};
 use g1::uic::{
-    Tone, callout, current_theme, select, settings_row, settings_section, slider, switch_toggle,
+    Tone, callout, current_theme, select_scrolling, settings_row, settings_section, slider,
+    switch_toggle,
 };
 
 use crate::work::{Job, Work};
@@ -332,7 +333,14 @@ fn channel_section(
     }
     let names: Vec<&str> = channel.devices.iter().map(|d| d.name.as_str()).collect();
     let mut index = channel.devices.iter().position(|d| d.default).unwrap_or(0);
-    let device = select(&format!("{id}-device"), &names, &mut index, open).width(260.0);
+    let device = select_scrolling(
+        &format!("{id}-device"),
+        &names,
+        &mut index,
+        open,
+        crate::view::MENU_ROWS,
+    )
+    .width(260.0);
     if device.changed() {
         for (i, d) in channel.devices.iter_mut().enumerate() {
             d.default = i == index;
