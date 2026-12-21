@@ -10,6 +10,7 @@
 #include <hyprland/src/desktop/state/ViewState.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
@@ -27,6 +28,7 @@
 #include <hyprland/src/render/decorations/DecorationPositioner.hpp>
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
+#include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 
 #include <cairo/cairo.h>
@@ -162,6 +164,18 @@ SP<Render::ITexture> texture(SImage& image) {
     return image.texture;
 }
 
+bool decorated(PHLWINDOW window) {
+    return validMapped(window) && window->m_ruleApplicator->decorate().valueOrDefault();
+}
+
+// Whether CTopCorners squares this window's top corners, and not the bar's pass. A window that is
+// blurred needs it: Hyprland lays the blur over whatever is under the window, so on the soft edge
+// of the rounding a copy from under the window shows the blur as an arc.
+bool cornersGoOver(Render::CRenderContext& ctx, PHLWINDOW window, float a, const Render::SWindowRenderPresentation& presentation) {
+    static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
+    return style.blur && *blurOn && style.fill.a * a < 1.F && !ctx.m_renderingSnapshot && !window->effects().hasActiveTransformers() && window->shouldBlur(presentation);
+}
+
 class CTitleBar : public IHyprWindowDecoration {
   public:
     CTitleBar(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {
@@ -237,7 +251,7 @@ class CTitleBar : public IHyprWindowDecoration {
         return box;
     }
 
-    void render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a);
+    void render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a, bool cornersOver);
 
     WP<CTitleBar> m_self;
 
@@ -394,10 +408,10 @@ class CTitleBar : public IHyprWindowDecoration {
 
 class CTitleBarPass : public IPassElement {
   public:
-    CTitleBarPass(CTitleBar* bar, float a) : m_bar(bar), m_a(a) {}
+    CTitleBarPass(CTitleBar* bar, float a, bool cornersOver) : m_bar(bar), m_a(a), m_cornersOver(cornersOver) {}
 
     std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
-        m_bar->render(ctx, ctx.m_data.pMonitor.lock(), m_a);
+        m_bar->render(ctx, ctx.m_data.pMonitor.lock(), m_a, m_cornersOver);
         return {};
     }
     bool needsLiveBlur(Render::CRenderContext&) override {
@@ -424,16 +438,118 @@ class CTitleBarPass : public IPassElement {
   private:
     CTitleBar* m_bar;
     float      m_a;
+    bool       m_cornersOver;
 };
 
-void CTitleBar::draw(Render::CRenderContext& ctx, PHLMONITOR, const float& a, const Render::SWindowRenderPresentation&) {
+void CTitleBar::draw(Render::CRenderContext& ctx, PHLMONITOR, const float& a, const Render::SWindowRenderPresentation& presentation) {
     const auto window = m_window.lock();
-    if (!validMapped(window) || !window->m_ruleApplicator->decorate().valueOrDefault())
+    if (!decorated(window))
         return;
-    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CTitleBarPass>(this, a));
+    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CTitleBarPass>(this, a, cornersGoOver(ctx, window, a, presentation)));
 }
 
-void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a) {
+// One of the window's surfaces again, without rounding and only inside a corner.
+class CCornerPass : public CSurfacePassElement {
+  public:
+    // `corner` is in the monitor's logical coordinates.
+    CCornerPass(const SRenderData& data, const CBox& corner) : CSurfacePassElement(data), m_corner(corner) {}
+
+    std::optional<CBox> boundingBox(Render::CRenderContext&) override {
+        return m_corner;
+    }
+    // It covers the corner only, so the window under it must not be skipped.
+    CRegion opaqueRegion(Render::CRenderContext&) override {
+        return {};
+    }
+    // The window itself tells the program whether its surface was shown.
+    void discard(Render::CRenderContext&) override {}
+    const char* passName() override {
+        return "CTessCornerPass";
+    }
+
+  private:
+    CBox m_corner;
+};
+
+// Draws the top corners of a blurred window again over it, square. Hyprland blurs what was behind
+// the window before it was drawn, so they get the color of the rest of the window.
+class CTopCorners : public IHyprWindowDecoration {
+  public:
+    CTopCorners(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {}
+
+    SDecorationPositioningInfo getPositioningInfo() override {
+        SDecorationPositioningInfo info;
+        info.policy = DECORATION_POSITION_ABSOLUTE;
+        info.edges  = DECORATION_EDGE_TOP;
+        return info;
+    }
+    void onPositioningReply(const SDecorationPositioningReply&) override {}
+    eDecorationType getDecorationType() override {
+        return DECORATION_CUSTOM;
+    }
+    eDecorationLayer getDecorationLayer() override {
+        return DECORATION_LAYER_OVER;
+    }
+    uint64_t getDecorationFlags() override {
+        return DECORATION_NON_SOLID;
+    }
+    std::string getDisplayName() override {
+        return "TessTopCorners";
+    }
+    // The window's own damage covers it.
+    void updateWindow(PHLWINDOW) override {}
+    void damageEntire() override {}
+
+    void draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& a, const Render::SWindowRenderPresentation& presentation) override {
+        const auto window = m_window.lock();
+        if (!decorated(window) || !window->wlSurface() || !window->wlSurface()->resource() || !cornersGoOver(ctx, window, a, presentation))
+            return;
+        const double rounding = window->presentation().rounding();
+        if (rounding <= 0)
+            return;
+
+        // As IHyprRenderer::renderWindow fills it, without the rounding.
+        const auto size = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+        CSurfacePassElement::SRenderData data;
+        data.pMonitor = monitor;
+        data.pos      = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) + presentation.workspaceOffset + presentation.floatingOffset;
+        data.w        = std::max(size.x, 5.0);
+        data.h        = std::max(size.y, 5.0);
+        data.pWindow  = window;
+        data.decorate = true;
+        data.alpha    = window->m_ruleApplicator->opaque().valueOrDefault() ? 1.F : presentation.alpha;
+        data.fadeAlpha             = presentation.fadeAlpha;
+        data.blur                  = true;
+        data.workspacePresentation = presentation;
+
+        const double scale = monitor->m_scale;
+        const double side  = std::min({rounding + 2 / scale, data.w / 2, data.h / 2});
+        const auto   at    = data.pos - monitor->m_position;
+        for (const double x : {at.x, at.x + data.w - side}) {
+            const CBox corner{x, at.y, side, side};
+            // Whole pixels, starting where the window's do.
+            data.clipBox        = corner.copy().scale(scale).round();
+            data.surfaceCounter = 0;
+            window->wlSurface()->resource()->breadthfirst(
+                [&](SP<CWLSurfaceResource> surface, const Vector2D& offset, void*) {
+                    if (!surface->m_current.texture || surface->m_current.size.x < 1 || surface->m_current.size.y < 1)
+                        return;
+                    data.localPos    = offset;
+                    data.texture     = surface->m_current.texture;
+                    data.surface     = surface;
+                    data.mainSurface = surface == window->wlSurface()->resource();
+                    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CCornerPass>(data, corner));
+                    data.surfaceCounter++;
+                },
+                nullptr);
+        }
+    }
+
+  private:
+    PHLWINDOWREF m_window;
+};
+
+void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a, bool cornersOver) {
     const auto   window = m_window.lock();
     const double scale  = monitor->m_scale;
     const auto   global = boxGlobal();
@@ -464,7 +580,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     // top-right corner cutouts with the window's own textures so the content meets the bar with
     // square top corners while keeping rounded bottom corners. Pass topDamage explicitly because
     // renderRect and renderTexture overwrite GL scissor per damage rect.
-    if (radius > 0 && window->wlSurface() && window->wlSurface()->exists()) {
+    if (!cornersOver && radius > 0 && window->wlSurface() && window->wlSurface()->exists()) {
         if (const auto res = window->wlSurface()->resource()) {
             const auto pos       = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
             const auto size      = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
@@ -502,20 +618,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
             CBox    topStrip  = {winBox.x, winBox.y, winBox.w, std::min(winBox.h / 2.0, std::ceil(rounding * scale) + 2)};
             CRegion topDamage = topStrip;
             topDamage.intersect(ctx.m_data.damage);
-            // A see-through window is blurred only inside its rounded shape, so its copied corners
-            // get the blur too. A blurred texture uses the stencil itself, so whole corner squares
-            // are copied, which repeats what the window draws inside its shape.
-            if (blur) {
-                const double side = topStrip.h;
-                for (const CBox& corner : {CBox{winBox.x, winBox.y, side, side}, CBox{winBox.x + winBox.w - side, winBox.y, side, side}}) {
-                    CRegion cornerDamage = corner;
-                    cornerDamage.intersect(topDamage);
-                    if (cornerDamage.empty())
-                        continue;
-                    for (const auto& [surface, box] : layers)
-                        g_pHyprOpenGL->renderTexture(ctx, surface->m_current.texture, box, {.blur = true, .blurA = a, .damage = &cornerDamage, .surface = surface, .a = a});
-                }
-            } else if (!topDamage.empty() && inWindow.w >= 1 && inWindow.h >= 1) {
+            if (!topDamage.empty() && inWindow.w >= 1 && inWindow.h >= 1) {
                 glClearStencil(0);
                 glClear(GL_STENCIL_BUFFER_BIT);
                 g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, true);
@@ -614,6 +717,7 @@ void addBar(PHLWINDOW window) {
     bar->m_self = bar;
     bars.emplace_back(bar);
     HyprlandAPI::addWindowDecoration(handle, window, std::move(bar));
+    HyprlandAPI::addWindowDecoration(handle, window, makeShared<CTopCorners>(window));
 }
 
 } // namespace
@@ -651,6 +755,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
 APICALL EXPORT void PLUGIN_EXIT() {
     listeners.clear();
     g_pHyprRenderer->context().m_pass.removeAllOfType("CTitleBarPass");
+    g_pHyprRenderer->context().m_pass.removeAllOfType("CTessCornerPass");
     for (const auto& monitor : State::monitorState()->monitors())
         monitor->m_scheduledRecalc = true;
     style = {};

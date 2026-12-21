@@ -39,7 +39,8 @@ Run `hyprctl reload` to pick up regenerated artwork.
   `shadow = { enabled = false }`.
 
 - **The plugin** (`plugins/titlebars/titlebars.cpp`, package `tess-titlebars`) draws the bar and
-  title and handles the mouse. Setup's `desktop.lua` loads it in the floating layout only, and the
+  title and handles the mouse. It also squares the top corners of the window, which Hyprland
+  rounds, so the content meets the bar in a straight line. Setup's `desktop.lua` loads it in the floating layout only, and the
   bar's layout button loads and unloads it as it switches layouts.
 - **The look** is rendered by `tess-ui` into `~/.config/tessos/titlebar/`. The plugin reads it when
   it loads and on every `hyprctl reload`.

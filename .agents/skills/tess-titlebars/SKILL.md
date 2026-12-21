@@ -22,10 +22,11 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   `rounding()` scissored to the bar so its lower corners stay square, then fills the window's top
   corner cutouts with the textures of the window's own surfaces under a stencil so the content meets
   the bar squarely (Hyprland 0.57 rounds a window's four corners alike). It draws every subsurface
-  too, placed as Hyprland's `getTexBox` does: Firefox's main surface is empty, its content is above. With a blurred `fill` the window
-  is see-through and Hyprland blurs it only inside its rounded shape, so whole corner squares are
-  copied with `renderTexture`'s blur instead; that blur uses the stencil itself, so it can't run
-  under the plugin's. A translucent `fill` with `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
+  too, placed as Hyprland's `getTexBox` does: Firefox's main surface is empty, its content is above. A blurred window can't be
+  filled from below: Hyprland lays its blur over what is there, which shows as an arc on the soft
+  edge of the rounding. For those (`cornersGoOver`) `CTopCorners`, a decoration above the window,
+  draws the corners of every surface again as unrounded surface pass elements (`CCornerPass`),
+  which Hyprland blurs with what was behind the window before it was drawn. A translucent `fill` with `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
 - The frame around windows (`tess_ui::WindowFrame`: rounding, border, shadows off) is Hyprland
   config in setup's `desktop.lua`, not plugin code.
 - Check the top corners with Firefox and a terminal, in Glass and in an opaque theme.
