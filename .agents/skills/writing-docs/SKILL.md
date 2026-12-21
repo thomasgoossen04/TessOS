@@ -14,7 +14,7 @@ Every doc and comment describes the thing as it is: **what** it is, **why** it i
 
 ## Comments in code
 
-Follow g1's rules (`vendor/g1/.agents/skills/writing-docs/SKILL.md`): a `//!` overview at the top of
+Follow g1's rules (`cargo g1 skill writing-docs`): a `//!` overview at the top of
 each file, `///` on items only when the name and signature don't say enough, no other comments except
 `// SAFETY:` above `unsafe` blocks.
 

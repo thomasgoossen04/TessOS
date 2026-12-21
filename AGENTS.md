@@ -12,7 +12,8 @@ booted and rolled back to.
   design and every decision made so far. `docs/g1-wishlist.md`: what TessOS needs from g1.
 - `crates/<app>/` (`tess-<app>`): the TessOS apps, all Rust on g1.
 - `vendor/g1`: goosestack-1, the Rust building blocks all code here uses (symlink to `~/Dev/g1`).
-  g1 is developed elsewhere; never change it from here.
+  g1 is developed elsewhere; never change it from here. Look it up with `cargo g1` instead of opening
+  its files: run `cargo g1 skill` before the first Rust of a session; see `using-g1`.
 - `xtask/`: the repo's tooling (`cargo xtask check`), plain Rust with no dependencies.
 - `deps.allow`: external crates TessOS itself adds, each with a reason (g1's own are allowed through
   `vendor/g1/deps.allow`).

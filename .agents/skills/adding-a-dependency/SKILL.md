@@ -11,7 +11,7 @@ use g1, or write it here.
 
 ## Policy
 
-TessOS follows g1's rules (`vendor/g1/.agents/skills/adding-a-dependency/SKILL.md`): external crates
+TessOS follows g1's rules (`cargo g1 skill adding-a-dependency`): external crates
 only for what shouldn't be reinvented (cryptography, thin OS or graphics bindings, huge proven
 algorithms); never async runtimes, `serde`, `syn`/`quote`/`proc-macro2`, `anyhow`/`thiserror` or
 convenience frameworks. If the need is general-purpose, it probably belongs in g1: add it to
