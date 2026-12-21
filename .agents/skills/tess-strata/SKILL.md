@@ -14,6 +14,10 @@ What it does and the files and service it uses: `docs/strata/index.md`.
   `tess-installer` uses it.
 - `src/games.rs`: whether a game runs (Steam's `SteamGameId`, `gamemoderun`'s preload, or the flag
   file in `/run/user/<uid>`).
+- `src/status.rs`: what the model is doing for the apps that show it (Settings' AI page): the
+  service's state, the bytes downloaded (files under the model's folder whose path holds its
+  repository's name, not following the Hugging Face cache's links), whether the server answers and
+  the last `Error:` line of the journal. It runs commands, so callers run it off their UI thread.
 - `src/catalog.py`: run with Strata's Python to print the list.
 - `src/main.rs`: what the service runs: `llama-server` for a model of `LLAMA_MODELS`, otherwise
   Strata, and it keeps running to watch for games. Either way it writes `strata-ready` once the
@@ -25,6 +29,7 @@ The installer writes `/etc/tessos/strata.conf` and `/etc/tessos/ai.conf` and ena
 
 ## Invariants
 
+- `main` returns its errors, which print as `Error: "…"`; `status` shows that line as why it failed.
 - The name in `ai.conf` is the one the server serves: `Catalog.model_name_of` for Strata, the
   `--alias` for a model of llama.cpp.
 - The choice's parts are single arguments: `Choice::check` rejects anything that reads as an option.

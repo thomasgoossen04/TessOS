@@ -2,6 +2,7 @@
 //! its model list, and the model the owner chose.
 
 pub mod games;
+pub mod status;
 
 use g1::llm::DeJson;
 use std::os::unix::fs::chown;

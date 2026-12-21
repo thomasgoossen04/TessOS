@@ -34,7 +34,10 @@ installation, so a failed download cannot stop it.
 
 ## On the installed system
 
-[Desktop setup](../setup/index.md) shows the download as its first step.
+The [AI page of Settings](../settings/index.md#ai) shows what the model is doing: the download with
+its progress, loading, ready, paused for a game, or why it failed. `tess_strata::status::read` reads
+that from the service's state, the size of the files downloaded so far, whether the server answers
+and the service's last `Error:` line in the journal.
 
 The service runs as the owner. For a model of llama.cpp it runs `llama-server`, which downloads the
 model from Hugging Face into `/var/lib/tessos/models/llama.cpp` and serves it on this computer only.

@@ -8,6 +8,19 @@ pub fn flag(uid: u32) -> PathBuf {
     PathBuf::from(format!("/run/user/{uid}/tessos-games"))
 }
 
+/// Sets or clears the flag.
+pub fn set(flag: &Path, on: bool) -> Result<(), String> {
+    let done = if on {
+        std::fs::write(flag, "")
+    } else {
+        match std::fs::remove_file(flag) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        }
+    };
+    done.map_err(|e| format!("can't change {}: {e}", flag.display()))
+}
+
 /// Whether the flag is set or a game runs among the processes this user can read.
 pub fn playing(flag: &Path) -> bool {
     if flag.exists() {
@@ -59,8 +72,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tess-strata-games-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let flag = dir.join("tessos-games");
-        std::fs::write(&flag, "").expect("flag");
+        set(&flag, true).expect("on");
         assert!(playing(&flag));
+        set(&flag, false).expect("off");
+        set(&flag, false).expect("off twice");
+        assert!(!flag.exists());
         std::fs::remove_dir_all(&dir).expect("clean");
         assert_eq!(super::flag(1000), Path::new("/run/user/1000/tessos-games"));
     }

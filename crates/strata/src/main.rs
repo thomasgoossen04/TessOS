@@ -4,13 +4,11 @@
 //! Strata stops until the game has ended.
 
 use g1::cli::Args;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
-use tess_strata::{CHOICE, Choice, LlamaModel, PORT, games};
+use tess_strata::{CHOICE, Choice, LlamaModel, PORT, games, status};
 
 /// `DATA` as `srv-tessos.mount` shows it. Strata keeps no model files under `/var/lib`.
 const SERVED: &str = "/srv/tessos/models/strata";
@@ -83,20 +81,6 @@ fn llama_args(model: &LlamaModel, playing: bool) -> Vec<String> {
     args
 }
 
-/// Whether the server answers that its model is loaded.
-fn healthy(address: SocketAddr) -> bool {
-    let wait = Duration::from_secs(2);
-    let ask = || -> std::io::Result<bool> {
-        let mut stream = TcpStream::connect_timeout(&address, wait)?;
-        stream.set_read_timeout(Some(wait))?;
-        stream.write_all(b"GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
-        let mut answer = [0; 12];
-        stream.read_exact(&mut answer)?;
-        Ok(answer.ends_with(b" 200"))
-    };
-    ask().unwrap_or(false)
-}
-
 /// The server of the chosen model, started again whenever a game starts or ends.
 struct Server<'a> {
     choice: &'a Choice,
@@ -113,7 +97,6 @@ impl Server<'_> {
         let mut playing = games::playing(self.flag);
         loop {
             let mut server = self.start_llama(model, playing)?;
-            let address = SocketAddr::from(([127, 0, 0, 1], PORT));
             let failed = |e: std::io::Error| format!("can't watch llama-server: {e}");
             let mut answered = false;
             loop {
@@ -124,7 +107,7 @@ impl Server<'_> {
                         Err(format!("llama-server failed ({status})"))
                     };
                 }
-                if !answered && healthy(address) {
+                if !answered && status::answers(true) {
                     std::fs::write(self.marker, self.text).map_err(|e| e.to_string())?;
                     answered = true;
                 }
@@ -191,19 +174,6 @@ fn run(command: &mut Command, what: &str) -> Result<(), String> {
     }
 }
 
-/// Sets or clears the flag that gives the graphics card to a game.
-fn set_games(flag: &Path, on: &str) -> Result<(), String> {
-    let done = match on {
-        "on" => std::fs::write(flag, ""),
-        "off" => match std::fs::remove_file(flag) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            done => done,
-        },
-        _ => return Err("--games takes on or off".into()),
-    };
-    done.map_err(|e| format!("can't change {}: {e}", flag.display()))
-}
-
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
     let uid = std::fs::metadata("/proc/self")
@@ -211,7 +181,10 @@ fn main() -> Result<(), String> {
         .uid();
     let flag = games::flag(uid);
     if let Some(on) = cli.games {
-        return set_games(&flag, &on);
+        return match on.as_str() {
+            "on" | "off" => games::set(&flag, on == "on"),
+            _ => Err("--games takes on or off".into()),
+        };
     }
     let text = std::fs::read_to_string(CHOICE).map_err(|e| format!("can't read {CHOICE}: {e}"))?;
     let choice = Choice::parse(&text)?;
@@ -268,13 +241,6 @@ mod tests {
         assert!(args.contains(":UD-Q4_K_M --no-mmproj --alias qwen3.6-35b-a3b "));
         assert!(args.ends_with(" --cpu-moe"));
         assert!(llama_args(qwen, true).join(" ").ends_with(" --device none"));
-        let flag = std::env::temp_dir().join(format!("tess-strata-flag-{}", std::process::id()));
-        set_games(&flag, "on").expect("on");
-        assert!(games::playing(&flag));
-        set_games(&flag, "off").expect("off");
-        set_games(&flag, "off").expect("off twice");
-        assert!(!flag.exists());
-        assert!(set_games(&flag, "yes").is_err());
     }
 
     #[test]
