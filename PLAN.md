@@ -15,13 +15,32 @@ Notification popups with a history and do-not-disturb, and popups for volume, br
 Lock on idle and before suspend, screen off, and lock, log out, suspend, restart and shut down.
 - **Done when:** the VM locks on idle and unlocks only with the password.
 
-### System settings app
-Displays, network, Bluetooth, audio, input, power, default apps, appearance, keybinds, widgets, AI
-providers and models.
-- Appearance changes also refresh the selected Oh My Bash prompt when it uses system colors,
-  without changing the owner’s choice of theme.
-- **Done when:** each page changes the system and the change survives a reboot. Split it by page
-  when it is taken up.
+### System settings app: the window and its first pages
+`tess-settings`, opened from a cog on the bar and the start menu, with a page per area. Appearance,
+displays, sound and about work; the other pages are in place and say where their settings live now.
+- **Done when:** in the VM a theme, a display mode and the volume change from the app and survive a
+  reboot.
+
+### Settings: appearance extras
+The wallpaper, refreshing the selected Oh My Bash prompt when it uses system colors (without
+changing the owner's choice of prompt theme), and the disk unlock theme, which needs the password.
+- **Done when:** changing the theme in settings changes the prompt colors and the unlock screen in
+  the VM.
+
+### Settings: network and Bluetooth
+Wi-Fi (`iwctl`), wired connections and Bluetooth pairing (BlueZ over `g1::dbus`). The quick settings
+panel shares these controls.
+- **Done when:** the VM joins a Wi-Fi network and pairs a Bluetooth device from the app.
+
+### Settings: input, keybinds and power
+Keyboard layout, mouse and touchpad, the desktop's keybinds and power profiles and idle times.
+- **Done when:** each changes the system in the VM and survives a reboot.
+- **Needs:** Lock screen, idle and power menu (for the idle times).
+
+### Settings: default apps, widgets, AI providers and models
+Default apps per file type, turning widgets on and off with their settings, and the AI provider and
+models (`tess-models`, `tess-strata`).
+- **Done when:** each page changes the system in the VM and the change survives a reboot.
 
 ### Quick settings panel
 Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
