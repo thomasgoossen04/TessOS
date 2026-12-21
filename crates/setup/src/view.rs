@@ -407,7 +407,7 @@ impl Wizard {
         if self.choices.layout == 0 {
             body = body.child(self.titlebars(cx));
         }
-        body.child(callout("Desktop shortcuts", "Super + Enter opens a terminal. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
+        body.child(callout("Desktop shortcuts", "Super + Enter opens a terminal and Super + F your files. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
     }
 
     /// Which theme floating windows take their title bars from, or none.

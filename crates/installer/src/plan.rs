@@ -537,6 +537,10 @@ mod tests {
         ));
         assert!(wrote(
             "hyprland.lua",
+            r#""SUPER + F", hl.dsp.exec_cmd("tess-files")"#
+        ));
+        assert!(wrote(
+            "hyprland.lua",
             r#""CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks")"#
         ));
         for key in [

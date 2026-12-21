@@ -35,7 +35,7 @@ hl.env("XCURSOR_SIZE", "24")
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
     hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))
 end
--- SUPER+1..9 shows a workspace, SUPER+Shift+1..9 moves the window there, SUPER+F floats it.
+-- SUPER+1..9 shows a workspace, SUPER+Shift+1..9 moves the window there, SUPER+Shift+F floats it.
 for i = 1, 9 do
     hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
     hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
@@ -46,11 +46,13 @@ hl.bind("SUPER + M", function()
         hl.dispatch(hl.dsp.window.move({ window = w, workspace = "special:tess-minimized-" .. w.workspace.id, follow = false }))
     end
 end)
-hl.bind("SUPER + F", hl.dsp.window.float({ action = "toggle" }))
+hl.bind("SUPER + SHIFT + F", hl.dsp.window.float({ action = "toggle" }))
+hl.bind("SUPER + F", hl.dsp.exec_cmd("tess-files"))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
 hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
+hl.window_rule({ match = { title = "^Choose files · Files$" }, float = true, center = true })
 hl.curve("snappy", { type = "bezier", points = { {0.2, 0.9}, {0.2, 1.0} } })
 hl.animation({ leaf = "global",        enabled = true, speed = 2.0, bezier = "snappy" })
 hl.animation({ leaf = "windows",       enabled = true, speed = 1.6, bezier = "snappy", style = "popin 90%" })

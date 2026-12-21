@@ -36,12 +36,6 @@ Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and 
 the bar. It shares its controls with the settings app.
 - **Done when:** each control works from the panel in the VM.
 
-### File browser
-Browse, copy, move, trash, search, thumbnails, open with, removable drives and network shares. It
-also serves as the file picker other apps open.
-It should also have an option to install a small embedded model to make searching AI powered (preferably CPU run and stored in RAM)
-- **Done when:** the human manages files and a USB drive with it in the VM.
-
 ### Snapshots and updates app
 Lists snapshots with what changed, rolls back, installs updates and shows which apps are forked.
 - **Done when:** an update is installed and rolled back from the app in the VM.
@@ -51,8 +45,8 @@ Region and window capture with annotation, a searchable clipboard history, and A
 - **Done when:** each works from its keybind in the VM.
 
 ### Desktop plumbing
-Polkit agent, XDG portals (screen sharing, file picker), keyring, removable drive mounting and
-default apps for common file types, using existing tools.
+Polkit agent, screen sharing through the portal, keyring and default apps for common file types,
+using existing tools.
 - **Done when:** in the VM a browser shares the screen, a program gets a password prompt and every
   common file type opens.
 

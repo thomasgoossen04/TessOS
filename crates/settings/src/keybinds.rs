@@ -25,7 +25,7 @@ struct Action {
 }
 
 /// The shortcuts of `crates/installer/files/hyprland.lua` that can change, with its dispatchers.
-const ACTIONS: [Action; 11] = [
+const ACTIONS: [Action; 12] = [
     Action {
         id: "terminal",
         title: "Open a terminal",
@@ -45,6 +45,12 @@ const ACTIONS: [Action; 11] = [
         lua: r#"hl.dsp.exec_cmd("tess-shell toggle tess")"#,
     },
     Action {
+        id: "files",
+        title: "Files",
+        keys: "SUPER + F",
+        lua: r#"hl.dsp.exec_cmd("tess-files")"#,
+    },
+    Action {
         id: "close",
         title: "Close the window",
         keys: "SUPER + Q",
@@ -59,7 +65,7 @@ const ACTIONS: [Action; 11] = [
     Action {
         id: "float",
         title: "Float or tile the window",
-        keys: "SUPER + F",
+        keys: "SUPER + SHIFT + F",
         lua: r#"hl.dsp.window.float({ action = "toggle" })"#,
     },
     Action {
@@ -634,7 +640,7 @@ mod tests {
         assert!(lua.rfind("hl.unbind(") < lua.find("hl.bind("));
         assert!(lua.contains("hl.unbind(\"SUPER + Q\")"));
         assert!(lua.contains("hl.bind(\"SUPER + W\", hl.dsp.window.close())"));
-        assert!(!lua.contains("hl.bind(\"SUPER + F\""));
+        assert!(!lua.contains("hl.bind(\"SUPER + SHIFT + F\""));
     }
 
     #[test]
