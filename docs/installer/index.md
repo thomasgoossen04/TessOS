@@ -108,3 +108,6 @@ It loads the owner’s layout and window colors from `~/.config/tessos/desktop.l
 with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.
 `SUPER+1`…`9` shows a workspace, `SUPER+Shift+1`…`9` moves the focused window there and `SUPER+F`
 floats or tiles it.
+
+The session starts [tess-notifications](../notifications/index.md), binds **Super+N** to
+notification history and connects the volume, brightness and playback keys.

@@ -10,6 +10,16 @@ hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit())
 hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
 hl.bind("SUPER + T", hl.dsp.exec_cmd("tess-shell toggle tess"))
+hl.bind("SUPER + N", hl.dsp.exec_cmd("tess-notifications history"))
+for key, action in pairs({
+    XF86AudioRaiseVolume = "volume-up", XF86AudioLowerVolume = "volume-down",
+    XF86AudioMute = "mute", XF86AudioMicMute = "mic-mute",
+    XF86MonBrightnessUp = "brighter", XF86MonBrightnessDown = "dimmer",
+    XF86AudioPlay = "play-pause", XF86AudioPause = "pause", XF86AudioStop = "stop",
+    XF86AudioPrev = "previous", XF86AudioNext = "next",
+}) do
+    hl.bind(key, hl.dsp.exec_cmd("tess-notifications " .. action))
+end
 
 -- Qt apps take their colors from qt6ct, which follows the TessOS theme.
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
@@ -41,13 +51,14 @@ hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "sn
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" })
 hl.animation({ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" })
 hl.layer_rule({
-    match = { namespace = "^tess-(search|chat|bar|taskbar|power|popup|clock)$" },
+    match = { namespace = "^tess-(search|chat|bar|taskbar|power|popup|clock|notifications)$" },
     blur = true,
     ignore_alpha = 0.2,
 })
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
     hl.exec_cmd("tess-shell")
+    hl.exec_cmd("tess-notifications")
 end)
 local desktop = os.getenv("HOME") .. "/.config/tessos/desktop.lua"
 local file = io.open(desktop, "r")

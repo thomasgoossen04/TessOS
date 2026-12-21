@@ -76,6 +76,10 @@ one widget is forked, rebuilt or crashes alone. This costs more memory than one 
 every widget, which would rebuild the whole desktop for any change. The built-in widgets
 [follow theme and icon changes](shell/index.md#behaviour) in place so open sessions survive.
 
+Hyprland starts one [notification service](notifications/index.md) per session. It owns
+`org.freedesktop.Notifications` on the session bus and keeps history in memory. Media key
+commands share its overlay and run device controls in separate processes.
+
 Tess is the name of the AI agent that configures, customizes and fixes the system. Its widget opens
 with `Super+T` as a spotlight-like input and becomes a chat window after the first prompt.
 

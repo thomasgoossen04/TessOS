@@ -508,6 +508,7 @@ mod tests {
         assert!(argvs(&steps).iter().any(|a| {
             a.starts_with("pacstrap -K -C /etc/tessos/install.conf /mnt ")
                 && a.contains(" tess-agent ")
+                && a.contains(" tess-notifications ")
         }));
         let wrote = |end: &str, part: &str| {
             steps.iter().any(|step| {
@@ -516,6 +517,18 @@ mod tests {
             })
         };
         assert!(wrote("hyprland.lua", "kb_layout = \"de\""));
+        assert!(wrote(
+            "hyprland.lua",
+            r#"hl.exec_cmd("tess-notifications")"#
+        ));
+        assert!(wrote("hyprland.lua", "tess-notifications history"));
+        for key in [
+            "XF86AudioRaiseVolume",
+            "XF86MonBrightnessUp",
+            "XF86AudioPlay",
+        ] {
+            assert!(wrote("hyprland.lua", key));
+        }
         let contents = steps
             .iter()
             .find_map(|step| match step {

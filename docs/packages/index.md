@@ -15,6 +15,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-bar` | [The modular bar and taskbar widget](../bar/index.md) |
 | `tess-search` | [The Spotlight search widget](../search/index.md) |
 | `tess-clock` | [The clock widget](../clock/index.md) |
+| `tess-notifications` | [Notifications and media keys](../notifications/index.md) |
 | `tess-source` | The source of TessOS and g1, in `/usr/share/tessos/source` |
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-models` | [The model store](../models/index.md) |

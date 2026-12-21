@@ -1,0 +1,16 @@
+[package]
+name = "tess-notifications"
+description = "Desktop notifications, history and media key feedback."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["dbus", "ui", "uic"] }
+tess-shell = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

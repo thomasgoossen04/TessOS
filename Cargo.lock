@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "tess-bar"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "g1",
  "tess-shell",
@@ -260,6 +260,15 @@ name = "tess-models"
 version = "0.1.0"
 dependencies = [
  "g1",
+]
+
+[[package]]
+name = "tess-notifications"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-shell",
+ "tess-ui",
 ]
 
 [[package]]

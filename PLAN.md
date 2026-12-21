@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Notifications and on-screen display
-Notification popups with a history and do-not-disturb, and popups for volume, brightness and media.
-- Serve `org.freedesktop.Notifications` on the session bus with `g1::dbus`.
-- **Done when:** `notify-send` and the media keys show popups in the VM.
-
 ### Lock screen, idle and power menu
 Lock on idle and before suspend, screen off, and lock, log out, suspend, restart and shut down.
 - **Done when:** the VM locks on idle and unlocks only with the password.

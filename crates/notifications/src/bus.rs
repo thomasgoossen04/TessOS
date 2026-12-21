@@ -1,0 +1,250 @@
+//! Notification service and the desktop's private controls on the session bus.
+
+use crate::state::{Notice, Osd, Panel, State};
+use g1::dbus::{Connection, Error, Kind, Result, Value};
+use std::time::Instant;
+
+const NAME: &str = "org.freedesktop.Notifications";
+const PATH: &str = "/org/freedesktop/Notifications";
+const CONTROL: &str = "org.tessos.Notifications";
+
+pub(crate) fn control(member: &str, body: &[Value]) -> Result<()> {
+    Connection::session()?.call(NAME, PATH, CONTROL, member, body)?;
+    Ok(())
+}
+
+fn transient(hints: &[Value]) -> bool {
+    hints.iter().any(|entry| {
+        let Value::Entry(pair) = entry else {return false};
+        matches!(&**pair, (Value::String(key), Value::Variant(v)) if key == "transient" && matches!(**v, Value::Bool(true) | Value::I32(1)))
+    })
+}
+
+fn dispatch(
+    state: &mut State,
+    interface: &str,
+    member: &str,
+    body: &[Value],
+) -> std::result::Result<Vec<Value>, &'static str> {
+    use Value::{Array, I32, String as Text, U32};
+    let now = Instant::now();
+    match (interface, member, body) {
+        (NAME, "GetServerInformation", []) => {
+            return Ok(["TessOS", "TessOS", env!("CARGO_PKG_VERSION"), "1.2"]
+                .map(|s| Text(s.into()))
+                .into());
+        }
+        (NAME, "GetCapabilities", []) => {
+            return Ok(vec![Array("s".into(), vec![Text("body".into())])]);
+        }
+        (
+            NAME,
+            "Notify",
+            [
+                Text(app),
+                U32(id),
+                Text(_),
+                Text(summary),
+                Text(body),
+                Array(actions, _),
+                Array(dict, hints),
+                I32(timeout),
+            ],
+        ) if actions == "s" && dict == "{sv}" => {
+            let notice = Notice::new(*id, app, summary, body, transient(hints), *timeout, now);
+            return Ok(vec![U32(state.notify(notice))]);
+        }
+        (NAME, "CloseNotification", [U32(id)]) => {
+            if !state.close(*id, 3) {
+                return Err("InvalidArgs");
+            }
+        }
+        ("org.freedesktop.DBus.Introspectable", "Introspect", []) => {
+            return Ok(vec![Text(include_str!("notifications.xml").into())]);
+        }
+        ("org.freedesktop.DBus.Peer", "Ping", []) => {}
+        (CONTROL, "History", []) => {
+            state.history = !state.history;
+            state.dismiss_all();
+        }
+        (CONTROL, "Quiet", []) => {
+            state.quiet = !state.quiet;
+            if state.quiet {
+                state.dismiss_all();
+            }
+        }
+        (CONTROL, "Clear", []) => state.clear(),
+        (CONTROL, "Dismiss", [U32(id)]) => {
+            state.close(*id, 2);
+        }
+        (CONTROL, "Display", [Text(kind), Text(text), I32(percent)]) => {
+            state.display(
+                Osd {
+                    kind: kind.chars().take(20).collect(),
+                    text: text.chars().take(150).collect(),
+                    percent: u32::try_from(*percent).ok(),
+                },
+                now,
+            );
+        }
+        (NAME, "GetCapabilities" | "GetServerInformation" | "Notify" | "CloseNotification", _) => {
+            return Err("InvalidArgs");
+        }
+        _ => return Err("UnknownMethod"),
+    }
+    Ok(Vec::new())
+}
+
+pub(crate) fn serve(mut bus: Connection, mut publish: impl FnMut(Option<Panel>)) -> Result<()> {
+    let mut state = State::default();
+    loop {
+        state.expire(Instant::now());
+        for (id, reason) in state.closed.drain(..) {
+            bus.signal(
+                PATH,
+                NAME,
+                "NotificationClosed",
+                &[Value::U32(id), Value::U32(reason)],
+            )?;
+        }
+        publish(state.panel());
+        let msg = match state.deadline() {
+            Some(end) => match bus.receive_timeout(end.saturating_duration_since(Instant::now())) {
+                Err(Error::Timeout) => continue,
+                result => result?,
+            },
+            None => bus.receive()?,
+        };
+        if msg.kind != Kind::Call {
+            continue;
+        }
+        let result = if msg.path == PATH {
+            dispatch(&mut state, &msg.interface, &msg.member, &msg.body)
+        } else {
+            Err("UnknownObject")
+        };
+        match result {
+            Ok(reply) => bus.reply(&msg, &reply)?,
+            Err(name) => {
+                bus.reply_error(&msg, &format!("org.freedesktop.DBus.Error.{name}"), name)?
+            }
+        }
+    }
+}
+
+pub(crate) fn connect() -> Result<Connection> {
+    let mut bus = Connection::session()?;
+    bus.request_name(NAME)?;
+    Ok(bus)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{process::Command, sync::mpsc, time::Duration};
+
+    #[test]
+    fn rejects_bad_signatures_and_ignores_unknown_methods() {
+        let mut state = State::default();
+        assert_eq!(
+            dispatch(&mut state, NAME, "Notify", &[]),
+            Err("InvalidArgs")
+        );
+        assert_eq!(
+            dispatch(&mut state, NAME, "Quiet", &[]),
+            Err("UnknownMethod")
+        );
+        assert!(!state.quiet);
+    }
+
+    #[test]
+    #[ignore = "requires dbus-run-session and notify-send"]
+    fn notify_send_on_private_bus() {
+        if std::env::var_os("TESS_TEST_PRIVATE_BUS").is_none() {
+            let status = Command::new("dbus-run-session")
+                .arg("--")
+                .arg(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "bus::tests::notify_send_on_private_bus",
+                ])
+                .env("TESS_TEST_PRIVATE_BUS", "1")
+                .status()
+                .expect("session");
+            assert!(status.success());
+            return;
+        }
+        let connection = connect().expect("own name");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            serve(connection, |panel| {
+                let _ = tx.send(panel);
+            })
+            .expect("serve");
+        });
+        let result = Command::new("notify-send")
+            .args(["-p", "-t", "0", "Private test", "Hello"])
+            .output()
+            .expect("notify-send");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let id = String::from_utf8(result.stdout)
+            .expect("stdout")
+            .trim()
+            .parse::<u32>()
+            .expect("id");
+        let popup = loop {
+            if let Some(Panel::Popup(n)) = rx.recv_timeout(Duration::from_secs(2)).expect("popup") {
+                break n;
+            }
+        };
+        assert_eq!(popup.id, id);
+        assert_eq!(popup.summary, "Private test");
+        assert_eq!(popup.body, "Hello");
+        let mut client = Connection::session().expect("client");
+        client.add_match("type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'").expect("match");
+        client
+            .call(NAME, PATH, NAME, "CloseNotification", &[Value::U32(id)])
+            .expect("close");
+        loop {
+            let msg = client
+                .receive_timeout(Duration::from_secs(2))
+                .expect("signal");
+            if msg.member == "NotificationClosed" {
+                assert_eq!(msg.body, [Value::U32(id), Value::U32(3)]);
+                break;
+            }
+        }
+        let result = Command::new("notify-send")
+            .args(["-t", "100", "-e", "Transient"])
+            .status()
+            .expect("notify-send");
+        assert!(result.success());
+        loop {
+            let msg = client
+                .receive_timeout(Duration::from_secs(2))
+                .expect("expiry");
+            if msg.member == "NotificationClosed" {
+                assert!(matches!(
+                    msg.body.as_slice(),
+                    [Value::U32(_), Value::U32(1)]
+                ));
+                break;
+            }
+        }
+        control("Quiet", &[]).expect("quiet");
+        control("History", &[]).expect("history");
+        loop {
+            if let Some(Panel::History(items, quiet)) =
+                rx.recv_timeout(Duration::from_secs(2)).expect("history")
+            {
+                assert!(items.is_empty() && quiet);
+                break;
+            }
+        }
+    }
+}
