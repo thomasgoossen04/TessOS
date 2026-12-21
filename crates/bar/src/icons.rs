@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// Rasterized large enough to stay sharp at twice a dock icon's logical size.
 const ICON_PX: u32 = 64;
@@ -42,6 +43,7 @@ pub(crate) struct IconCache {
     apps: HashMap<String, DesktopApp>,
     /// Every app once, by name.
     sorted: Vec<DesktopApp>,
+    apps_version: u64,
     resolved: HashMap<String, Option<Image>>,
     pending: HashSet<String>,
     tx: Option<Sender<String>>,
@@ -62,13 +64,42 @@ impl IconCache {
                 return;
             }
             waker.wake();
-            while let Ok(key) = req_rx.recv() {
+            let search_dirs = icon_search_dirs();
+            let cache_dir = icon_cache_dir();
+            let mut last_wake = Instant::now();
+            let mut dirty = false;
+            loop {
+                let key = if dirty {
+                    match req_rx.try_recv() {
+                        Ok(key) => key,
+                        Err(TryRecvError::Empty) => {
+                            waker.wake();
+                            last_wake = Instant::now();
+                            match req_rx.recv() {
+                                Ok(key) => key,
+                                Err(_) => break,
+                            }
+                        }
+                        Err(TryRecvError::Disconnected) => break,
+                    }
+                } else {
+                    match req_rx.recv() {
+                        Ok(key) => key,
+                        Err(_) => break,
+                    }
+                };
                 let name = icon_name_for(&lookup, &key);
-                let image = find_icon_file(&name).and_then(|path| rasterize_icon(&path, ICON_PX));
+                let image = find_icon_file_in(&name, &search_dirs)
+                    .and_then(|path| rasterize_icon_cached(&path, ICON_PX, cache_dir.as_deref()));
                 if res_tx.send(Loaded::Icon(key, image)).is_err() {
                     break;
                 }
-                waker.wake();
+                dirty = true;
+                if last_wake.elapsed() >= Duration::from_millis(32) {
+                    waker.wake();
+                    dirty = false;
+                    last_wake = Instant::now();
+                }
             }
         });
         self.tx = Some(req_tx);
@@ -85,6 +116,7 @@ impl IconCache {
                 Loaded::Apps(apps) => {
                     self.sorted = sorted_apps(&apps);
                     self.apps = apps;
+                    self.apps_version = self.apps_version.wrapping_add(1);
                 }
                 Loaded::Icon(key, image) => {
                     self.pending.remove(&key);
@@ -92,6 +124,11 @@ impl IconCache {
                 }
             }
         }
+    }
+
+    /// Increments whenever the scanned `.desktop` app list updates.
+    pub(crate) fn apps_version(&self) -> u64 {
+        self.apps_version
     }
 
     /// The icon of an app class, desktop id or icon name.
@@ -295,15 +332,8 @@ fn strip_field_codes(exec: &str) -> String {
         .join(" ")
 }
 
-/// Finds an icon by name or path in the user's and the system's icon themes.
-pub(crate) fn find_icon_file(name: &str) -> Option<PathBuf> {
-    let direct = Path::new(name);
-    if direct.is_absolute() {
-        return direct.is_file().then(|| direct.to_path_buf());
-    }
-    if name.is_empty() || name.contains('/') {
-        return None;
-    }
+/// Collects the existing icon theme directories once so lookups skip missing trees.
+fn icon_search_dirs() -> Vec<PathBuf> {
     let mut bases = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
         bases.push(PathBuf::from(&home).join(".local/share/icons"));
@@ -316,31 +346,117 @@ pub(crate) fn find_icon_file(name: &str) -> Option<PathBuf> {
         "16x16",
     ];
     let kinds = ["apps", "status", "devices", "places", "categories", "panel"];
+    let mut dirs = Vec::new();
     for base in &bases {
+        if !base.is_dir() {
+            continue;
+        }
         for theme in themes {
+            let theme_dir = base.join(theme);
+            if !theme_dir.is_dir() {
+                continue;
+            }
             for size in sizes {
+                let size_dir = theme_dir.join(size);
+                if !size_dir.is_dir() {
+                    continue;
+                }
                 for kind in kinds {
-                    for ext in ["svg", "png"] {
-                        let candidate = base
-                            .join(theme)
-                            .join(size)
-                            .join(kind)
-                            .join(format!("{name}.{ext}"));
-                        if candidate.is_file() {
-                            return Some(candidate);
-                        }
+                    let kind_dir = size_dir.join(kind);
+                    if kind_dir.is_dir() {
+                        dirs.push(kind_dir);
                     }
                 }
             }
         }
     }
-    for ext in ["svg", "png", "xpm"] {
-        let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{name}.{ext}"));
-        if pixmap.is_file() {
-            return Some(pixmap);
+    dirs
+}
+
+fn find_icon_file_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let direct = Path::new(name);
+    if direct.is_absolute() {
+        return direct.is_file().then(|| direct.to_path_buf());
+    }
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    for dir in dirs {
+        for ext in ["svg", "png"] {
+            let candidate = dir.join(format!("{name}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let pixmaps = Path::new("/usr/share/pixmaps");
+    if pixmaps.is_dir() {
+        for ext in ["svg", "png", "xpm"] {
+            let pixmap = pixmaps.join(format!("{name}.{ext}"));
+            if pixmap.is_file() {
+                return Some(pixmap);
+            }
         }
     }
     None
+}
+
+/// Finds an icon by name or path in the user's and the system's icon themes.
+#[allow(dead_code)]
+pub(crate) fn find_icon_file(name: &str) -> Option<PathBuf> {
+    find_icon_file_in(name, &icon_search_dirs())
+}
+
+fn icon_cache_dir() -> Option<PathBuf> {
+    if let Some(cache) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(cache).join("tessos/icons"));
+    }
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join(".cache/tessos/icons"))
+}
+
+fn cache_filename(path: &Path, px: u32) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    feed(path.as_os_str().as_encoded_bytes());
+    feed(&px.to_le_bytes());
+    feed(&meta.len().to_le_bytes());
+    feed(&modified.as_secs().to_le_bytes());
+    feed(&modified.subsec_nanos().to_le_bytes());
+    Some(format!("{hash:016x}-{px}.rgba"))
+}
+
+fn rasterize_icon_cached(path: &Path, px: u32, cache_dir: Option<&Path>) -> Option<Image> {
+    let expected = (px as usize) * (px as usize) * 4;
+    let cached_path = cache_dir.and_then(|dir| Some(dir.join(cache_filename(path, px)?)));
+    if let Some(ref cached) = cached_path
+        && let Ok(bytes) = fs::read(cached)
+        && bytes.len() == expected
+    {
+        return Some(Image::from_rgba(px, px, bytes));
+    }
+    let image = rasterize_icon(path, px)?;
+    if let Some(cached) = cached_path
+        && let Some(dir) = cached.parent()
+        && fs::create_dir_all(dir).is_ok()
+    {
+        let tmp = cached.with_extension(format!("{}.tmp", std::process::id()));
+        if fs::write(&tmp, image.pixels()).is_ok() {
+            let _ = fs::rename(&tmp, &cached);
+        }
+    }
+    Some(image)
 }
 
 pub(crate) fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
@@ -543,5 +659,34 @@ Icon=ignored
         assert_eq!(fallback_app_glyph("firefox"), UiIcon::Globe);
         assert_eq!(fallback_app_glyph("org.gnome.Nautilus"), UiIcon::Folder);
         assert_eq!(fallback_app_glyph("unknown-app"), UiIcon::AppWindow);
+    }
+
+    #[test]
+    fn finds_icons_in_existing_dirs_and_reuses_rgba_cache() {
+        let root = std::env::temp_dir().join(format!("tess-bar-icons-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let icons_dir = root.join("icons");
+        let cache_dir = root.join("cache");
+        fs::create_dir_all(&icons_dir).expect("icons dir");
+        fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let icon = icons_dir.join("demo.png");
+        fs::write(&icon, b"not-a-real-png").expect("icon");
+        assert_eq!(
+            find_icon_file_in("demo", std::slice::from_ref(&icons_dir)),
+            Some(icon.clone())
+        );
+        assert_eq!(
+            find_icon_file_in("missing", std::slice::from_ref(&icons_dir)),
+            None
+        );
+
+        let key = cache_filename(&icon, 2).expect("cache key");
+        let pixels = vec![0xaa; 2 * 2 * 4];
+        fs::write(cache_dir.join(&key), &pixels).expect("cache write");
+        let loaded = rasterize_icon_cached(&icon, 2, Some(&cache_dir)).expect("cached image");
+        assert_eq!(loaded.pixels(), pixels.as_slice());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

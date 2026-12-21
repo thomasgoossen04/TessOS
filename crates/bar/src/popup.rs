@@ -18,7 +18,9 @@ use g1::uic::{
 };
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use tess_bar::{BarConfig, BarMode, Edge, StartMenuConfig, StartMenuStyle};
 use tess_ui::Appearance;
 
@@ -231,14 +233,21 @@ fn state_path() -> Option<PathBuf> {
 
 /// Closes the open popup, if any, and says which it was.
 fn close_open() -> Option<String> {
-    let text = std::fs::read_to_string(state_path()?).ok()?;
+    let path = state_path()?;
+    let text = std::fs::read_to_string(&path).ok()?;
     let (pid, tag) = text.trim().split_once(' ')?;
     let pid: u32 = pid.parse().ok()?;
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     if comm.trim() != "tess-bar" {
         return None;
     }
-    let _ = Command::new("kill").arg(pid.to_string()).status();
+    let _ = std::fs::remove_file(&path);
+    let _ = Command::new("kill")
+        .arg(pid.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
     Some(tag.to_owned())
 }
 
@@ -310,15 +319,17 @@ impl View for PopupView {
         tess_ui::use_theme(cx, theme);
         if !self.started {
             self.started = true;
-            self.icons.start(cx.waker());
             match &mut self.content {
+                Content::Start(_) => self.icons.start(cx.waker()),
                 Content::Audio(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Network(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Tray(menu) => menu.start(cx.waker()),
                 _ => {}
             }
         }
-        self.icons.poll();
+        if matches!(self.content, Content::Start(_)) {
+            self.icons.poll();
+        }
         for press in cx.key_presses() {
             if press.key == Key::Escape {
                 cx.close();
@@ -563,6 +574,11 @@ struct StartMenu {
     query: TextField,
     selected: usize,
     user: String,
+    apps_version: u64,
+    apps: Vec<DesktopApp>,
+    pinned: Vec<DesktopApp>,
+    cached_query: String,
+    found: Vec<DesktopApp>,
 }
 
 impl StartMenu {
@@ -572,6 +588,55 @@ impl StartMenu {
             query: TextField::new("").with_placeholder("Search apps"),
             selected: 0,
             user: user_name(),
+            apps_version: u64::MAX,
+            apps: Vec::new(),
+            pinned: Vec::new(),
+            cached_query: String::new(),
+            found: Vec::new(),
+        }
+    }
+
+    fn sync_cache(&mut self, icons: &IconCache, query: &str) {
+        let version = icons.apps_version();
+        let apps_changed = self.apps_version != version;
+        if apps_changed {
+            self.apps_version = version;
+            self.apps = icons.all_apps().to_vec();
+            self.pinned = self
+                .config
+                .pinned
+                .iter()
+                .filter_map(|pin| icons.resolve_pin(pin))
+                .collect();
+        }
+        if apps_changed || self.cached_query != query {
+            self.cached_query.clear();
+            self.cached_query.push_str(query);
+            self.found = if query.is_empty() {
+                Vec::new()
+            } else {
+                let mut found: Vec<(u8, DesktopApp)> = self
+                    .apps
+                    .iter()
+                    .filter_map(|app| {
+                        let name = app.name.to_lowercase();
+                        let score = if name.starts_with(query) {
+                            0
+                        } else if name.split_whitespace().any(|w| w.starts_with(query)) {
+                            1
+                        } else if name.contains(query) {
+                            2
+                        } else if app.exec.to_lowercase().contains(query) {
+                            3
+                        } else {
+                            return None;
+                        };
+                        Some((score, app.clone()))
+                    })
+                    .collect();
+                found.sort_by_key(|(score, _)| *score);
+                found.into_iter().map(|(_, app)| app).collect()
+            };
         }
     }
 
@@ -583,45 +648,17 @@ impl StartMenu {
         outcome: &mut Outcome,
         simulate: bool,
     ) -> Element {
-        let apps = icons.all_apps().to_vec();
-        let pinned: Vec<DesktopApp> = self
-            .config
-            .pinned
-            .iter()
-            .filter_map(|pin| icons.resolve_pin(pin))
-            .collect();
         let query = self.query.text.trim().to_lowercase();
-        let found: Vec<DesktopApp> = if query.is_empty() {
-            Vec::new()
-        } else {
-            let mut found: Vec<(u8, DesktopApp)> = apps
-                .iter()
-                .filter_map(|app| {
-                    let name = app.name.to_lowercase();
-                    let score = if name.starts_with(&query) {
-                        0
-                    } else if name.split_whitespace().any(|w| w.starts_with(&query)) {
-                        1
-                    } else if name.contains(&query) {
-                        2
-                    } else if app.exec.to_lowercase().contains(&query) {
-                        3
-                    } else {
-                        return None;
-                    };
-                    Some((score, app.clone()))
-                })
-                .collect();
-            found.sort_by_key(|(score, _)| *score);
-            found.into_iter().map(|(_, app)| app).collect()
-        };
-        self.selected = self.selected.min(found.len().saturating_sub(1));
+        self.sync_cache(icons, &query);
+        self.selected = self.selected.min(self.found.len().saturating_sub(1));
         for press in cx.key_presses() {
             match press.key {
-                Key::Down => self.selected = (self.selected + 1).min(found.len().saturating_sub(1)),
+                Key::Down => {
+                    self.selected = (self.selected + 1).min(self.found.len().saturating_sub(1))
+                }
                 Key::Up => self.selected = self.selected.saturating_sub(1),
                 Key::Enter => {
-                    if let Some(app) = found.get(self.selected) {
+                    if let Some(app) = self.found.get(self.selected) {
                         launch(&app.exec, simulate);
                         outcome.close = true;
                     } else if !query.is_empty() && !simulate {
@@ -635,7 +672,7 @@ impl StartMenu {
         }
 
         if self.config.style == StartMenuStyle::Mac {
-            return self.render_list(icons, &pinned, colors, outcome, simulate);
+            return self.render_list(icons, colors, outcome, simulate);
         }
 
         let mut body = column().gap(14.0);
@@ -653,7 +690,7 @@ impl StartMenu {
         if query.is_empty() {
             body = body.child(caption("Pinned", colors));
             let mut grid = column().gap(6.0);
-            for chunk in pinned.chunks(6) {
+            for chunk in self.pinned.chunks(6) {
                 let mut line = row().gap(6.0);
                 for app in chunk {
                     let tile = div()
@@ -683,7 +720,7 @@ impl StartMenu {
                 }
                 grid = grid.child(line);
             }
-            if pinned.is_empty() {
+            if self.pinned.is_empty() {
                 grid = grid.child(caption(
                     "Pin apps with `pinned` under [start_menu] in bar.conf",
                     colors,
@@ -691,14 +728,15 @@ impl StartMenu {
             }
             body = body.child(grid);
             body = body.child(caption("All apps", colors));
-            body = body.child(self.app_list("all", icons, &apps, None, colors, outcome, simulate));
-        } else if found.is_empty() {
+            body = body
+                .child(self.app_list("all", icons, &self.apps, None, colors, outcome, simulate));
+        } else if self.found.is_empty() {
             body = body.child(caption("No app matches. Enter opens Spotlight.", colors));
         } else {
             body = body.child(self.app_list(
                 "found",
                 icons,
-                &found,
+                &self.found,
                 Some(self.selected),
                 colors,
                 outcome,
@@ -810,7 +848,6 @@ impl StartMenu {
     fn render_list(
         &mut self,
         icons: &mut IconCache,
-        pinned: &[DesktopApp],
         colors: &ThemeColors,
         outcome: &mut Outcome,
         simulate: bool,
@@ -821,7 +858,7 @@ impl StartMenu {
                 .padding_xy(10.0, 6.0)
                 .child(title(&self.config.title, colors)),
         );
-        for app in pinned {
+        for app in &self.pinned {
             let icon = app_icon(icons, app, 20.0, colors.text);
             let item = menu_row(
                 &format!("pin-{}", app.exec),
@@ -1110,9 +1147,10 @@ struct Sink {
     default: bool,
 }
 
-/// The `Sinks:` of the `Audio` part of `wpctl status`.
-fn parse_sinks(status: &str) -> Vec<Sink> {
+/// The `Sinks:` of the `Audio` part of `wpctl status`, and the default sink's volume when shown.
+fn parse_sinks_and_default(status: &str) -> (Vec<Sink>, Option<system::AudioState>) {
     let mut sinks = Vec::new();
+    let mut default_audio = None;
     let mut in_audio = false;
     let mut in_sinks = false;
     for line in status.lines() {
@@ -1144,6 +1182,20 @@ fn parse_sinks(status: &str) -> Vec<Sink> {
         let Ok(id) = id.trim().parse() else {
             continue;
         };
+        if default
+            && let Some((_, vol_part)) = rest.split_once("[vol:")
+            && let Some(inner) = vol_part.split(']').next()
+            && let Some(level) = inner
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<f32>().ok())
+        {
+            default_audio = Some(system::AudioState {
+                available: true,
+                percent: (level * 100.0).round().clamp(0.0, 200.0) as u32,
+                muted: inner.contains("MUTED"),
+            });
+        }
         let name = rest
             .split(" [vol:")
             .next()
@@ -1152,7 +1204,12 @@ fn parse_sinks(status: &str) -> Vec<Sink> {
             .to_owned();
         sinks.push(Sink { id, name, default });
     }
-    sinks
+    (sinks, default_audio)
+}
+
+#[cfg(test)]
+fn parse_sinks(status: &str) -> Vec<Sink> {
+    parse_sinks_and_default(status).0
 }
 
 #[derive(Default)]
@@ -1161,6 +1218,8 @@ struct AudioPanel {
     sinks: Vec<Sink>,
     volume: f32,
     sent: f32,
+    pending_volume: Arc<AtomicI32>,
+    volume_tx: Option<Sender<()>>,
     rx: Option<Receiver<(system::AudioState, Vec<Sink>)>>,
     waker: Option<Waker>,
     simulate: bool,
@@ -1170,6 +1229,7 @@ impl AudioPanel {
     fn start(&mut self, waker: Waker, simulate: bool) {
         self.simulate = simulate;
         self.waker = Some(waker.clone());
+        self.pending_volume.store(-1, Ordering::Relaxed);
         self.load(waker);
     }
 
@@ -1201,8 +1261,33 @@ impl AudioPanel {
                 .output()
                 .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
                 .unwrap_or_default();
-            (system::read_audio(), parse_sinks(&status))
+            let (sinks, parsed) = parse_sinks_and_default(&status);
+            let state = parsed.unwrap_or_else(system::read_audio);
+            (state, sinks)
         }));
+    }
+
+    fn set_volume_async(&mut self, percent: f32) {
+        self.pending_volume
+            .store(percent.round().clamp(0.0, 150.0) as i32, Ordering::SeqCst);
+        let tx = self.volume_tx.get_or_insert_with(|| {
+            let (tx, rx) = mpsc::channel::<()>();
+            let pending = Arc::clone(&self.pending_volume);
+            std::thread::spawn(move || {
+                while rx.recv().is_ok() {
+                    while rx.try_recv().is_ok() {}
+                    let target = pending.swap(-1, Ordering::SeqCst);
+                    if target >= 0 {
+                        let value = format!("{:.2}", target as f32 / 100.0);
+                        let _ = Command::new("wpctl")
+                            .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &value])
+                            .status();
+                    }
+                }
+            });
+            tx
+        });
+        let _ = tx.send(());
     }
 
     fn render(&mut self, colors: &ThemeColors, outcome: &mut Outcome) -> Element {
@@ -1255,12 +1340,7 @@ impl AudioPanel {
         if (self.volume - self.sent).abs() >= 1.0 {
             self.sent = self.volume;
             if !self.simulate {
-                let value = format!("{:.2}", self.volume / 100.0);
-                std::thread::spawn(move || {
-                    let _ = Command::new("wpctl")
-                        .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &value])
-                        .status();
-                });
+                self.set_volume_async(self.volume);
             }
         }
         let mut body = column()
@@ -1449,6 +1529,29 @@ struct NetworkPanel {
     simulate: bool,
 }
 
+fn read_networks(dev: &str) -> Vec<WifiNetwork> {
+    Command::new("iwctl")
+        .args(["station", dev, "get-networks"])
+        .output()
+        .map(|o| parse_networks(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+fn snapshot_network(device: Option<String>) -> NetworkScan {
+    let networks = device.as_deref().map(read_networks).unwrap_or_default();
+    let known = if device.is_some() {
+        known_networks()
+    } else {
+        Vec::new()
+    };
+    NetworkScan {
+        state: system::read_network(),
+        device,
+        networks,
+        known,
+    }
+}
+
 impl NetworkPanel {
     fn start(&mut self, waker: Waker, simulate: bool) {
         self.simulate = simulate;
@@ -1461,9 +1564,11 @@ impl NetworkPanel {
             return;
         };
         let simulate = self.simulate;
-        self.rx = Some(background(waker, move || {
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        std::thread::spawn(move || {
             if simulate {
-                return NetworkScan {
+                let _ = tx.send(NetworkScan {
                     state: system::NetworkState {
                         online: true,
                         wifi: true,
@@ -1474,36 +1579,25 @@ impl NetworkPanel {
                         "  Available networks\n----\n  Network name  Security  Signal\n----\n  > TessNet    psk    ****\n    Café Guest    open   **\n",
                     ),
                     known: vec!["TessNet".into()],
-                };
+                });
+                waker.wake();
+                return;
             }
             let device = wifi_device();
-            let networks = device
-                .as_ref()
-                .map(|dev| {
-                    if scan {
-                        let _ = Command::new("iwctl")
-                            .args(["station", dev, "scan"])
-                            .status();
-                        std::thread::sleep(std::time::Duration::from_secs(2));
-                    }
-                    Command::new("iwctl")
-                        .args(["station", dev, "get-networks"])
-                        .output()
-                        .map(|o| parse_networks(&String::from_utf8_lossy(&o.stdout)))
-                        .unwrap_or_default()
-                })
-                .unwrap_or_default();
-            NetworkScan {
-                state: system::read_network(),
-                known: if device.is_some() {
-                    known_networks()
-                } else {
-                    Vec::new()
-                },
-                device,
-                networks,
+            if tx.send(snapshot_network(device.clone())).is_err() {
+                return;
             }
-        }));
+            waker.wake();
+            if scan && let Some(dev) = device {
+                let _ = Command::new("iwctl")
+                    .args(["station", &dev, "scan"])
+                    .status();
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if tx.send(snapshot_network(Some(dev))).is_ok() {
+                    waker.wake();
+                }
+            }
+        });
     }
 
     fn run(&mut self, args: Vec<String>, done: &str) {
@@ -1531,8 +1625,13 @@ impl NetworkPanel {
 
     fn render(&mut self, cx: &mut Cx, colors: &ThemeColors, outcome: &mut Outcome) -> Element {
         let _ = outcome;
-        if let Some(scan) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.scan = Some(scan);
+        if let Some(rx) = &self.rx {
+            while let Ok(scan) = rx.try_recv() {
+                self.scan = Some(scan);
+                if self.status.as_deref() == Some("Scanning…") {
+                    self.status = None;
+                }
+            }
         }
         if let Some(result) = self.action.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.action = None;
@@ -1587,7 +1686,7 @@ impl NetworkPanel {
                 .child(rescan.clone()),
         );
         if rescan.clicked() {
-            self.scan = None;
+            self.status = Some("Scanning…".into());
             self.refresh(true);
             return body;
         }
@@ -2160,8 +2259,9 @@ mod tests {
     #[test]
     fn reads_sinks_from_wpctl_status() {
         let status = "PipeWire 'pipewire-0' [1.2.7]\n └─ Clients:\n        33. WirePlumber\n\nAudio\n ├─ Devices:\n │      42. Built-in Audio                      [alsa]\n │  \n ├─ Sinks:\n │  *   48. Built-in Audio Analog Stereo        [vol: 0.40]\n │      51. USB Headset                         [vol: 1.00 MUTED]\n │  \n ├─ Sources:\n │  *   49. Built-in Audio Analog Stereo        [vol: 1.00]\n\nVideo\n ├─ Sinks:\n │      70. Fake                                [vol: 1.00]\n";
+        let (sinks, audio) = parse_sinks_and_default(status);
         assert_eq!(
-            parse_sinks(status),
+            sinks,
             vec![
                 Sink {
                     id: 48,
@@ -2174,6 +2274,24 @@ mod tests {
                     default: false
                 },
             ]
+        );
+        assert_eq!(
+            audio,
+            Some(system::AudioState {
+                available: true,
+                percent: 40,
+                muted: false,
+            })
+        );
+        assert_eq!(parse_sinks(status), sinks);
+        let muted = "Audio\n ├─ Sinks:\n │  *   51. USB Headset [vol: 0.75 MUTED]\n";
+        assert_eq!(
+            parse_sinks_and_default(muted).1,
+            Some(system::AudioState {
+                available: true,
+                percent: 75,
+                muted: true,
+            })
         );
     }
 

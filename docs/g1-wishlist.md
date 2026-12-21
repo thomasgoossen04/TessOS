@@ -31,3 +31,14 @@ in non-GPU VMs.
 the border width that `g1::uic::card` chooses per material. A public `UicTheme::card_border_width`
 (or a `card_frame` with width, color, radius and shadows) would keep the windows in step with
 cards when a material changes.
+
+## Windowing and popups
+
+### Reusable windows and popups without a full-screen scrim
+
+`g1::ui::run` opens and destroys the GPU device, surface and renderer on each run, and layer-shell
+popups (`tess-bar popup`) use a full-monitor transparent overlay so clicking outside closes them.
+Hiding and showing a window while keeping its device and renderer alive, and supporting Wayland
+popups (`xdg_popup` / grab-based click-outside dismissal) sized to the panel itself, would avoid
+cold-starting a GPU context and redrawing a full-screen transparent surface on every popup open
+and pointer move.
