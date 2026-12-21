@@ -140,7 +140,8 @@ The local model comes first: what it is doing, read every two seconds while the 
 (`tess_strata::status`), with the download's progress, speed and time left, and why it failed, from
 the service's journal. The model list is `tess_strata::llama_models()`: the small models and the
 mixtures of experts that keep their experts in memory. A model that needs more memory than the
-computer has is marked. **Use this model** writes `/etc/tessos/strata.conf` and `ai.conf`, then
+computer has is marked. **Use this model** installs `llama-cpp` and `ggml-vulkan` if there is no
+`llama-server`, as **Start** and **Restart** do, then writes `/etc/tessos/strata.conf` and `ai.conf`,
 enables and restarts `tess-strata@<user>.service`. The **Games** switch sets the flag that gives the
 graphics card to a game that Steam or `gamemoderun` didn't start; it needs no password, since the
 flag is the owner's own (see [the model on this computer](../strata/index.md#while-a-game-runs)).

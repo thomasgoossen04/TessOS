@@ -105,8 +105,13 @@ impl Change {
                 strata.server, strata.model
             ),
             Change::UseLocal { choice, .. } => format!(
-                "Run {} on this computer: write /etc/tessos/strata.conf and start its service.",
-                choice.model
+                "Run {} on this computer: {}write /etc/tessos/strata.conf and start its service.",
+                choice.model,
+                if choice.small() {
+                    "install llama.cpp if it is missing, "
+                } else {
+                    ""
+                }
             ),
             Change::Service(verb) => format!(
                 "{} the local model's service.",
@@ -136,6 +141,7 @@ impl Change {
                 };
                 strata.check().map_err(str::to_owned)?;
                 choice.check().map_err(str::to_owned)?;
+                install_llama(sudo, choice)?;
                 sudo.write_file(tess_strata::CHOICE, &choice.file())?;
                 sudo.write_file(tess_agent::CONFIG, &strata.file())?;
                 sudo.run("/usr/bin/systemctl", &["enable", &unit])?;
@@ -146,6 +152,11 @@ impl Change {
                 ))
             }
             Change::Service(verb) => {
+                if *verb != "stop"
+                    && let Some(choice) = saved_choice()
+                {
+                    install_llama(sudo, &choice)?;
+                }
                 sudo.run("/usr/bin/systemctl", &[verb, &unit])?;
                 Ok(match *verb {
                     "stop" => "Stopped the local model.".into(),
@@ -718,6 +729,51 @@ impl AiPage {
     }
 }
 
+/// What serves the models of llama.cpp on any maker's card. The installer adds them only when a
+/// model is chosen there.
+const LLAMA_PACKAGES: [&str; 2] = ["llama-cpp", "ggml-vulkan"];
+
+/// The packages to install before `llama-server` can serve. One the owner built or got elsewhere
+/// is left alone, as pacman's would conflict with it.
+fn missing_packages(server: bool, installed: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    if server && !installed(LLAMA_PACKAGES[0]) {
+        return Vec::new();
+    }
+    LLAMA_PACKAGES
+        .into_iter()
+        .filter(|package| !installed(package))
+        .collect()
+}
+
+/// Installs llama.cpp if `choice` needs it and it is missing.
+fn install_llama(sudo: &crate::admin::Sudo, choice: &Choice) -> Result<(), String> {
+    if !choice.small() {
+        return Ok(());
+    }
+    let installed = |package: &str| {
+        Command::new("/usr/bin/pacman")
+            .args(["-Q", "--", package])
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    let missing = missing_packages(Path::new("/usr/bin/llama-server").exists(), installed);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let args = [&["-S", "--needed", "--noconfirm", "--"], missing.as_slice()].concat();
+    sudo.run("/usr/bin/pacman", &args).map_err(|e| {
+        format!(
+            "Could not install llama.cpp, which runs the model. Install the updates on the \
+             Updates page and try again. {e}"
+        )
+    })
+}
+
+fn saved_choice() -> Option<Choice> {
+    let text = std::fs::read_to_string(tess_strata::CHOICE).ok()?;
+    Choice::parse(&text).ok()
+}
+
 fn user() -> String {
     std::env::var("USER").unwrap_or_else(|_| "root".into())
 }
@@ -728,9 +784,7 @@ fn uid() -> u32 {
 
 fn read_snapshot() -> AiSnapshot {
     let provider = Strata::load_saved().ok().flatten();
-    let local_choice = std::fs::read_to_string(tess_strata::CHOICE)
-        .ok()
-        .and_then(|text| Choice::parse(&text).ok());
+    let local_choice = saved_choice();
     let (store_location, store_models) = read_model_store();
     let ram_gb = std::fs::read_to_string("/proc/meminfo")
         .ok()
@@ -853,6 +907,17 @@ Models are on the system drive at /var/lib/tessos/models.
         page.server.set_text("127.0.0.1:8080");
         page.model.set_text("");
         assert!(page.parsed_provider().is_err());
+    }
+
+    #[test]
+    fn llama_cpp_is_installed_when_it_is_missing() {
+        assert_eq!(missing_packages(false, |_| false), LLAMA_PACKAGES);
+        assert_eq!(
+            missing_packages(true, |p| p == "llama-cpp"),
+            ["ggml-vulkan"]
+        );
+        assert!(missing_packages(true, |_| true).is_empty());
+        assert!(missing_packages(true, |_| false).is_empty(), "the owner's");
     }
 
     #[test]

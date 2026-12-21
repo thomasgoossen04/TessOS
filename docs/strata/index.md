@@ -41,7 +41,8 @@ and the service's last `Error:` line in the journal.
 
 The service runs as the owner. For a model of llama.cpp it runs `llama-server`, which downloads the
 model from Hugging Face into `/var/lib/tessos/models/llama.cpp` and serves it on this computer only.
-The installer adds `llama-cpp` and `ggml-vulkan` for it, so that any maker's graphics card is used.
+The installer, or Settings when the model is chosen later, adds `llama-cpp` and `ggml-vulkan` for
+it, so that any maker's graphics card is used.
 
 For a Strata model, the first time it installs Strata in `~/.local/share/strata` and runs
 `strata launch`, which fetches the engine for the card and the model into

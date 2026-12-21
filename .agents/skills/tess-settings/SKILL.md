@@ -59,7 +59,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
   while shown) with the download's progress and speed, the model list (`llama_models`), the games
   switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
-  store (`tess-models list`). Changes go through `Admin`.
+  store (`tess-models list`). Changes go through `Admin`; `install_llama` adds the packages of the
+  installer's `SERVER` list when they are missing, so keep `LLAMA_PACKAGES` the same.
 - `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
 - `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session (one line);
   `save_block` writes a block of `desktop.lua`.
