@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+Comment=Processes, performance, startup services and system resources
+Exec=tess-tasks
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Keywords=task;manager;processes;cpu;memory;ram;gpu;disk;network;performance;kill;monitor;

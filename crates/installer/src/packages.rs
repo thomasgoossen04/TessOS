@@ -47,6 +47,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "tess-setup",
     "tess-shell",
     "tess-strata",
+    "tess-tasks",
     "ttf-dejavu",
     "vulkan-icd-loader",
     "yay",

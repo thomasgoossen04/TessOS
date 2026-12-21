@@ -83,7 +83,7 @@ default apps for common file types, using existing tools.
   Keep keys readable by the owner only and verify the configured provider answers after reboot.
 - Add `claude -p`, `agy -p`, codex and hosted OpenAI-compatible endpoints to `tess-agent`
   with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
-- More apps: system monitor, image viewer, text viewer, calculator.
+- More apps: image viewer, text viewer, calculator.
 - More widgets: calendar, weather, media player, system stats, sticky notes. Widgets that show
   the wallpaper through their background can use `WindowOptions::transparent`.
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).

@@ -534,6 +534,10 @@ mod tests {
             "hyprland.lua",
             r#""SUPER + P", hl.dsp.exec_cmd("tess-bar power-menu")"#
         ));
+        assert!(wrote(
+            "hyprland.lua",
+            r#""CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks")"#
+        ));
         for key in [
             "XF86AudioRaiseVolume",
             "XF86MonBrightnessUp",

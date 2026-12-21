@@ -1,0 +1,2225 @@
+//! The Task Manager window: sidebar navigation, Processes, Performance, Services and Details.
+
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::time::{Duration, Instant};
+
+use g1::ui::{
+    Align, Color, Cx, Element, ElementId, Image, Justify, TextField, View, Visual, column, div,
+    image, label, row, spacer,
+};
+use g1::uic::{
+    Size, ToastPosition, Toasts, Tone, UiIcon, UicTheme, Variant, alert_dialog, app_shell, badge,
+    btn, current_theme, empty_state, heading, kv_text, muted, ornate, overline, panel_frame,
+    progress_bar, search_input, segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar,
+    toast_layer, tone_color, tone_surface, tone_text, ui_icon, ui_icon_muted,
+};
+use tess_ui::Appearance;
+
+use crate::chart::{ChartStyle, render_chart};
+use crate::format;
+use crate::sample::{ProcessRow, Snapshot};
+use crate::sys::{RawService, ServiceAction, ServiceScope, Signal};
+use crate::work::{Event, Speed, Worker};
+
+/// Minimum width of the main content area.
+pub(crate) const CONTENT_MIN: f32 = 640.0;
+/// Width of the expanded navigation sidebar.
+pub(crate) const SIDEBAR_WIDTH: f32 = 216.0;
+/// Width of the collapsed icon-only sidebar.
+const SIDEBAR_COLLAPSED: f32 = 58.0;
+/// Maximum process rows rendered before offering "Show all".
+const PROCESS_PAGE_LIMIT: usize = 150;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Page {
+    Processes,
+    Performance,
+    Services,
+    Details,
+}
+
+impl Page {
+    pub(crate) const ALL: [Page; 4] = [
+        Page::Processes,
+        Page::Performance,
+        Page::Services,
+        Page::Details,
+    ];
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Page::Processes => "Processes",
+            Page::Performance => "Performance",
+            Page::Services => "Services",
+            Page::Details => "Details",
+        }
+    }
+
+    pub(crate) fn slug(self) -> &'static str {
+        match self {
+            Page::Processes => "processes",
+            Page::Performance => "performance",
+            Page::Services => "services",
+            Page::Details => "details",
+        }
+    }
+
+    fn icon(self) -> UiIcon {
+        match self {
+            Page::Processes => UiIcon::Layers,
+            Page::Performance => UiIcon::Activity,
+            Page::Services => UiIcon::Server,
+            Page::Details => UiIcon::ListOrdered,
+        }
+    }
+}
+
+impl FromStr for Page {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Page::ALL
+            .into_iter()
+            .find(|p| p.slug() == s)
+            .ok_or_else(|| {
+                let valid: Vec<&str> = Page::ALL.iter().map(|p| p.slug()).collect();
+                format!("unknown page '{s}'; expected one of {}", valid.join(", "))
+            })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SortCol {
+    Name,
+    Pid,
+    User,
+    Status,
+    Nice,
+    Threads,
+    Cpu,
+    Memory,
+    Disk,
+    Virtual,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ResourceKind {
+    Cpu,
+    Memory,
+    Disk(String),
+    Network(String),
+    Gpu(String),
+}
+
+struct PendingConfirm {
+    pid: u32,
+    name: String,
+    signal: Signal,
+}
+
+struct ChartCache {
+    generation: u64,
+    theme_sig: (u32, u32, u32),
+    images: HashMap<String, Image>,
+}
+
+impl ChartCache {
+    fn new() -> ChartCache {
+        ChartCache {
+            generation: 0,
+            theme_sig: (0, 0, 0),
+            images: HashMap::new(),
+        }
+    }
+
+    fn invalidate_if_needed(&mut self, generation: u64, theme: &UicTheme) {
+        let sig = (
+            color_key(theme.palette.accent),
+            color_key(theme.palette.surface),
+            color_key(theme.palette.line),
+        );
+        if self.generation != generation || self.theme_sig != sig {
+            self.generation = generation;
+            self.theme_sig = sig;
+            self.images.clear();
+        }
+    }
+
+    fn get_or_render(&mut self, key: &str, f: impl FnOnce() -> Image) -> Image {
+        if let Some(img) = self.images.get(key) {
+            return img.clone();
+        }
+        let img = f();
+        self.images.insert(key.to_string(), img.clone());
+        img
+    }
+}
+
+fn color_key(c: Color) -> u32 {
+    let r = (c.r.clamp(0.0, 1.0) * 255.0) as u32;
+    let g = (c.g.clamp(0.0, 1.0) * 255.0) as u32;
+    let b = (c.b.clamp(0.0, 1.0) * 255.0) as u32;
+    let a = (c.a.clamp(0.0, 1.0) * 255.0) as u32;
+    (r << 24) | (g << 16) | (b << 8) | a
+}
+
+pub(crate) struct TaskManager {
+    simulate: bool,
+    look: Appearance,
+    last_theme_check: Instant,
+    worker: Worker,
+    waker_sent: bool,
+
+    page: Page,
+    sidebar_collapsed: bool,
+    speed: Speed,
+
+    snapshot: Option<Snapshot>,
+    services: Vec<RawService>,
+    services_loaded: bool,
+
+    // Processes & Details state
+    proc_search: TextField,
+    proc_filter: usize, // 0 = User & apps, 1 = All, 2 = Active CPU
+    sort_col: SortCol,
+    sort_desc: bool,
+    selected_pid: Option<u32>,
+    show_all_procs: bool,
+
+    // Performance state
+    selected_resource: ResourceKind,
+    cpu_per_core: bool,
+    charts: ChartCache,
+
+    // Services state
+    svc_search: TextField,
+    svc_scope_filter: usize, // 0 = All, 1 = User, 2 = System
+    svc_state_filter: usize, // 0 = All, 1 = Active, 2 = Failed
+    selected_service: Option<(String, ServiceScope)>,
+
+    // Overlays
+    confirm: Option<PendingConfirm>,
+    confirm_open: bool,
+    toasts: Toasts,
+}
+
+impl TaskManager {
+    pub(crate) fn new(simulate: bool, look: Appearance, page: Page) -> TaskManager {
+        let speed = Speed::Normal;
+        let worker = Worker::spawn(simulate, speed);
+        let mut toasts = Toasts::default();
+        toasts.position = ToastPosition::BottomRight;
+        TaskManager {
+            simulate,
+            look,
+            last_theme_check: Instant::now(),
+            worker,
+            waker_sent: false,
+            page,
+            sidebar_collapsed: false,
+            speed,
+            snapshot: None,
+            services: Vec::new(),
+            services_loaded: false,
+            proc_search: TextField::default().with_placeholder("Search name, PID, user or command"),
+            proc_filter: 0,
+            sort_col: SortCol::Cpu,
+            sort_desc: true,
+            selected_pid: None,
+            show_all_procs: false,
+            selected_resource: ResourceKind::Cpu,
+            cpu_per_core: false,
+            charts: ChartCache::new(),
+            svc_search: TextField::default()
+                .with_placeholder("Filter services by unit or description"),
+            svc_scope_filter: 0,
+            svc_state_filter: 0,
+            selected_service: None,
+            confirm: None,
+            confirm_open: false,
+            toasts,
+        }
+    }
+
+    fn poll_worker(&mut self, cx: &mut Cx) {
+        if !self.waker_sent {
+            self.worker.set_waker(cx.waker());
+            self.waker_sent = true;
+        }
+        for ev in self.worker.drain() {
+            match ev {
+                Event::Snapshot(snap) => {
+                    self.snapshot = Some(*snap);
+                    cx.request_redraw();
+                }
+                Event::Services(list) => {
+                    self.services = list;
+                    self.services_loaded = true;
+                    cx.request_redraw();
+                }
+                Event::ActionResult { ok, title, message } => {
+                    self.toasts.push(
+                        title,
+                        message,
+                        if ok { Tone::Success } else { Tone::Danger },
+                    );
+                    cx.request_redraw();
+                }
+            }
+        }
+        if self.page == Page::Services && !self.services_loaded {
+            self.services_loaded = true;
+            self.worker.refresh_services();
+        }
+        // Periodically reload TessOS theme file so live theme switches apply immediately.
+        if !self.simulate && self.last_theme_check.elapsed() >= Duration::from_secs(2) {
+            self.last_theme_check = Instant::now();
+            let fresh = Appearance::load();
+            if fresh != self.look {
+                self.look = fresh;
+                cx.request_redraw();
+            }
+        }
+    }
+
+    fn sidebar(&mut self) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let width = if self.sidebar_collapsed {
+            SIDEBAR_COLLAPSED
+        } else {
+            SIDEBAR_WIDTH
+        };
+
+        let toggle = sidebar_toggle("tasks-sidebar-toggle", &mut self.sidebar_collapsed);
+
+        let header = if self.sidebar_collapsed {
+            row().justify(Justify::Center).child(toggle)
+        } else {
+            row()
+                .gap(8.0)
+                .align_center()
+                .padding_xy(6.0, 4.0)
+                .child(ui_icon(UiIcon::Activity, 20.0))
+                .child(heading("Task Manager", 3).grow(1.0))
+                .child(toggle)
+        };
+
+        let mut nav = column().gap(4.0);
+        for page in Page::ALL {
+            let active = self.page == page;
+            if self.sidebar_collapsed {
+                let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.16));
+                let item = row()
+                    .id(ElementId::new(&format!("nav-mini-{}", page.slug())))
+                    .height(t.dense(36.0))
+                    .justify(Justify::Center)
+                    .align_center()
+                    .rounded((t.style.radius - 1.0).max(0.0))
+                    .background(if active { sel_bg } else { Color::TRANSPARENT })
+                    .hover(Visual::background(if active { sel_bg } else { p.field }))
+                    .focusable()
+                    .child(if active {
+                        ui_icon(page.icon(), 18.0)
+                    } else {
+                        ui_icon_muted(page.icon(), 18.0)
+                    });
+                if item.clicked() {
+                    self.page = page;
+                }
+                nav = nav.child(item);
+            } else {
+                let count_badge = match (page, &self.snapshot) {
+                    (Page::Processes, Some(s)) => {
+                        let n = s.processes.iter().filter(|pr| !pr.is_kernel).count();
+                        n.to_string()
+                    }
+                    (Page::Services, _) if !self.services.is_empty() => {
+                        self.services.len().to_string()
+                    }
+                    _ => String::new(),
+                };
+                let item = sidebar_item_ui_icon(
+                    page.slug(),
+                    page.icon(),
+                    page.title(),
+                    active,
+                    &count_badge,
+                );
+                if item.clicked() {
+                    self.page = page;
+                }
+                nav = nav.child(item);
+            }
+        }
+
+        let footer = if self.sidebar_collapsed {
+            let paused = self.speed == Speed::Paused;
+            let b = row()
+                .id(ElementId::new("sidebar-pause-mini"))
+                .height(32.0)
+                .justify(Justify::Center)
+                .align_center()
+                .rounded((t.style.radius - 1.0).max(0.0))
+                .hover(Visual::background(p.field))
+                .focusable()
+                .child(ui_icon_muted(
+                    if paused { UiIcon::Play } else { UiIcon::Pause },
+                    16.0,
+                ));
+            if b.clicked() {
+                let next = if paused { Speed::Normal } else { Speed::Paused };
+                self.speed = next;
+                self.worker.set_speed(next);
+            }
+            b
+        } else {
+            let mut speed_col = column().gap(6.0).child(overline("UPDATE SPEED"));
+            let mut speed_btns = column().gap(3.0);
+            for sp in Speed::ALL {
+                let active = self.speed == sp;
+                let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.14));
+                let item = row()
+                    .id(ElementId::new(&format!("speed-{}", sp.label())))
+                    .height(t.dense(26.0))
+                    .padding_xy(8.0, 0.0)
+                    .gap(6.0)
+                    .align_center()
+                    .rounded((t.style.radius - 2.0).max(0.0))
+                    .background(if active { sel_bg } else { Color::TRANSPARENT })
+                    .hover(Visual::background(if active { sel_bg } else { p.field }))
+                    .focusable()
+                    .child(label(sp.label()).text_size(12.0).text_color(if active {
+                        p.text
+                    } else {
+                        p.muted
+                    }));
+                if item.clicked() && self.speed != sp {
+                    self.speed = sp;
+                    self.worker.set_speed(sp);
+                }
+                speed_btns = speed_btns.child(item);
+            }
+            let refresh = btn("Refresh now", Variant::Outline, Size::Sm);
+            if refresh.clicked() {
+                self.worker.refresh_now();
+                if self.page == Page::Services {
+                    self.worker.refresh_services();
+                }
+            }
+            speed_col = speed_col.child(speed_btns).child(refresh);
+            speed_col
+        };
+
+        column()
+            .width(width)
+            .full_height()
+            .padding(10.0)
+            .gap(10.0)
+            .background(t.surface_fill())
+            .backdrop_blur(t.surface_blur())
+            .child(header)
+            .child(nav)
+            .child(spacer())
+            .child(footer)
+    }
+
+    fn content(&mut self) -> Element {
+        let snap = self.snapshot.clone();
+        let Some(snap) = snap else {
+            return column().padding(32.0).child(empty_state(
+                "Reading system telemetry",
+                "Collecting CPU, memory, disk, network and process counters.",
+                None,
+            ));
+        };
+
+        match self.page {
+            Page::Processes => self.render_processes(&snap, false),
+            Page::Performance => self.render_performance(&snap),
+            Page::Services => self.render_services(),
+            Page::Details => self.render_processes(&snap, true),
+        }
+    }
+
+    fn render_processes(&mut self, snap: &Snapshot, details_mode: bool) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+
+        let search = search_input("tasks-proc-search", &mut self.proc_search, "");
+        let query = self.proc_search.text.trim().to_lowercase();
+
+        let filter_el = if !details_mode {
+            let seg = segmented(
+                "proc-filter-seg",
+                &["Apps & user", "All", "Active"],
+                self.proc_filter,
+            );
+            if let Some(idx) = seg.selected() {
+                self.proc_filter = idx;
+                self.show_all_procs = false;
+            }
+            Some(seg)
+        } else {
+            None
+        };
+
+        // Filter & sort processes.
+        let mut rows: Vec<&ProcessRow> = snap
+            .processes
+            .iter()
+            .filter(|pr| {
+                if !details_mode {
+                    match self.proc_filter {
+                        0 => !pr.is_kernel && (pr.user == snap.current_user || pr.rss_bytes > 0),
+                        2 => !pr.is_kernel && (pr.cpu_pct >= 0.1 || pr.state == 'R'),
+                        _ => true,
+                    }
+                } else {
+                    true
+                }
+            })
+            .filter(|pr| {
+                if query.is_empty() {
+                    return true;
+                }
+                pr.name.to_lowercase().contains(&query)
+                    || pr.cmdline.to_lowercase().contains(&query)
+                    || pr.user.to_lowercase().contains(&query)
+                    || pr.pid.to_string().contains(&query)
+            })
+            .collect();
+
+        sort_processes(&mut rows, self.sort_col, self.sort_desc);
+
+        let selected_proc = self
+            .selected_pid
+            .and_then(|pid| snap.processes.iter().find(|pr| pr.pid == pid));
+
+        // Action buttons for the selected process.
+        let mut actions = row().gap(6.0).align_center();
+        if let Some(sel) = selected_proc {
+            let end_btn = btn("End task", Variant::Outline, Size::Sm);
+            if end_btn.clicked() {
+                if sel.user == "root" || sel.pid <= 2 {
+                    self.request_confirm(sel.pid, sel.name.clone(), Signal::Term);
+                } else {
+                    self.worker
+                        .send_signal(sel.pid, sel.name.clone(), Signal::Term);
+                }
+            }
+            let kill_btn = btn("Force kill", Variant::Danger, Size::Sm);
+            if kill_btn.clicked() {
+                self.request_confirm(sel.pid, sel.name.clone(), Signal::Kill);
+            }
+            let is_stopped = sel.state == 'T' || sel.state == 't';
+            let pause_btn = btn(
+                if is_stopped { "Resume" } else { "Suspend" },
+                Variant::Ghost,
+                Size::Sm,
+            );
+            if pause_btn.clicked() {
+                let sig = if is_stopped {
+                    Signal::Cont
+                } else {
+                    Signal::Stop
+                };
+                self.worker.send_signal(sel.pid, sel.name.clone(), sig);
+            }
+            actions = actions.child(end_btn).child(kill_btn).child(pause_btn);
+        } else {
+            actions = actions.child(muted("Select a process to manage it"));
+        }
+
+        let title = if details_mode { "Details" } else { "Processes" };
+        let subtitle = if details_mode {
+            "All system and kernel processes with scheduling and memory counters."
+        } else {
+            "Live CPU, memory and disk usage per process. Click a column header to sort."
+        };
+
+        let mut toolbar = row().gap(10.0).align_center().child(search.grow(1.0));
+        if let Some(f) = filter_el {
+            toolbar = toolbar.child(f.shrink(0.0));
+        }
+        toolbar = toolbar.child(actions.shrink(0.0));
+
+        // Build sortable table header.
+        let header = if details_mode {
+            self.details_header()
+        } else {
+            self.processes_header(snap)
+        };
+
+        let total_matches = rows.len();
+        let limit = if self.show_all_procs {
+            total_matches
+        } else {
+            PROCESS_PAGE_LIMIT.min(total_matches)
+        };
+
+        let mut body = column();
+        if rows.is_empty() {
+            body = body.child(column().padding(24.0).child(empty_state(
+                "No matching processes",
+                "Try clearing the search query or switching the process filter.",
+                None,
+            )));
+        } else {
+            for (idx, pr) in rows.iter().take(limit).enumerate() {
+                let selected = self.selected_pid == Some(pr.pid);
+                let row_el = if details_mode {
+                    self.details_row(pr, idx % 2 == 1, selected)
+                } else {
+                    self.process_row(pr, idx % 2 == 1, selected)
+                };
+                if row_el.clicked() {
+                    self.selected_pid = Some(pr.pid);
+                }
+                body = body.child(row_el);
+            }
+            if total_matches > limit {
+                let more_btn = btn(
+                    &format!("Show all {total_matches} processes"),
+                    Variant::Outline,
+                    Size::Sm,
+                );
+                if more_btn.clicked() {
+                    self.show_all_procs = true;
+                }
+                body = body.child(row().padding(12.0).justify(Justify::Center).child(more_btn));
+            }
+        }
+
+        let table = panel_frame(
+            column()
+                .full_width()
+                .background(t.surface_fill())
+                .backdrop_blur(t.surface_blur())
+                .border(bw, t.panel_border())
+                .rounded(t.style.panel_radius)
+                .clip()
+                .child(header)
+                .child(div().full_width().height(bw).background(p.line))
+                .child(body),
+        );
+
+        let mut page = column()
+            .padding(20.0)
+            .gap(14.0)
+            .min_width(CONTENT_MIN)
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(ui_icon(
+                        if details_mode {
+                            UiIcon::ListOrdered
+                        } else {
+                            UiIcon::Layers
+                        },
+                        22.0,
+                    ))
+                    .child(heading(title, 1))
+                    .child(spacer())
+                    .child(badge(&format!("{total_matches} shown"), Tone::Neutral)),
+            )
+            .child(muted(subtitle))
+            .child(toolbar);
+
+        if let Some(sel) = selected_proc {
+            let inspector = panel_frame(
+                row()
+                    .full_width()
+                    .padding_xy(14.0, 10.0)
+                    .gap(14.0)
+                    .align_center()
+                    .background(t.surface_fill())
+                    .backdrop_blur(t.surface_blur())
+                    .border(bw, t.panel_border())
+                    .rounded(t.style.panel_radius)
+                    .child(
+                        column()
+                            .gap(2.0)
+                            .grow(1.0)
+                            .child(
+                                row()
+                                    .gap(8.0)
+                                    .align_center()
+                                    .child(
+                                        label(&sel.name)
+                                            .text_size(13.0)
+                                            .text_color(p.text)
+                                            .medium(),
+                                    )
+                                    .child(badge(&format!("PID {}", sel.pid), Tone::Accent))
+                                    .child(badge(sel.state_label(), state_tone(sel.state)))
+                                    .child(muted(&format!(
+                                        "User: {}  •  PPID: {}  •  Threads: {}  •  Nice: {}",
+                                        sel.user, sel.ppid, sel.threads, sel.nice
+                                    ))),
+                            )
+                            .child(
+                                label(&sel.cmdline)
+                                    .text_size(11.5)
+                                    .text_color(p.muted)
+                                    .truncate(),
+                            ),
+                    ),
+            );
+            page = page.child(inspector);
+        }
+
+        page.child(table)
+    }
+
+    fn sort_header_cell(
+        &mut self,
+        id: &str,
+        text: &str,
+        sub: Option<&str>,
+        col: SortCol,
+        width: f32,
+    ) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let active = self.sort_col == col;
+        let mut inner = column().gap(1.0);
+        if let Some(s) = sub {
+            inner = inner.child(
+                label(s)
+                    .text_size(13.5)
+                    .text_color(if active {
+                        tone_text(&t, Tone::Accent)
+                    } else {
+                        p.text
+                    })
+                    .medium()
+                    .nowrap(),
+            );
+        }
+        let mut title_row = row().gap(4.0).align_center().child(
+            label(text)
+                .text_size(11.5)
+                .text_color(if active { p.text } else { p.muted })
+                .medium()
+                .truncate(),
+        );
+        if active {
+            title_row = title_row.child(ui_icon(
+                if self.sort_desc {
+                    UiIcon::ChevronDown
+                } else {
+                    UiIcon::ChevronUp
+                },
+                12.0,
+            ));
+        }
+        inner = inner.child(title_row);
+
+        let mut cell = row()
+            .id(ElementId::new(id))
+            .padding_xy(6.0, 6.0)
+            .align_center()
+            .rounded((t.style.radius - 2.0).max(0.0))
+            .hover(Visual::background(p.field))
+            .focusable()
+            .child(inner);
+        cell = if width > 0.0 {
+            cell.width(width).shrink(0.0)
+        } else {
+            cell.grow(1.0)
+        };
+        if cell.clicked() {
+            if self.sort_col == col {
+                self.sort_desc = !self.sort_desc;
+            } else {
+                self.sort_col = col;
+                self.sort_desc = !matches!(col, SortCol::Name | SortCol::User | SortCol::Status);
+            }
+        }
+        cell
+    }
+
+    fn processes_header(&mut self, snap: &Snapshot) -> Element {
+        let t = current_theme();
+        let cpu_tot = format::percent(snap.cpu.total_pct);
+        let mem_tot = format::percent(snap.mem.pct);
+        let disk_tot_bps: f64 = snap.disks.iter().map(|d| d.read_bps + d.write_bps).sum();
+        let disk_tot = format::bytes_per_sec(disk_tot_bps);
+
+        let c_name = self.sort_header_cell("hdr-name", "Name", None, SortCol::Name, 0.0);
+        let c_status = self.sort_header_cell("hdr-status", "Status", None, SortCol::Status, 86.0);
+        let c_cpu = self.sort_header_cell("hdr-cpu", "CPU", Some(&cpu_tot), SortCol::Cpu, 82.0);
+        let c_mem =
+            self.sort_header_cell("hdr-mem", "Memory", Some(&mem_tot), SortCol::Memory, 102.0);
+        let c_disk =
+            self.sort_header_cell("hdr-disk", "Disk", Some(&disk_tot), SortCol::Disk, 96.0);
+        let c_pid = self.sort_header_cell("hdr-pid", "PID", None, SortCol::Pid, 68.0);
+
+        row()
+            .padding_xy(8.0, 4.0)
+            .gap(6.0)
+            .align_center()
+            .background(t.palette.field.with_alpha(0.65))
+            .child(c_name)
+            .child(c_status)
+            .child(c_cpu)
+            .child(c_mem)
+            .child(c_disk)
+            .child(c_pid)
+    }
+
+    fn process_row(&self, pr: &ProcessRow, striped: bool, selected: bool) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+        let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.18));
+        let base_bg = if selected {
+            sel_bg
+        } else if striped {
+            p.field.with_alpha(0.32)
+        } else {
+            Color::TRANSPARENT
+        };
+
+        let cpu_bg = heat_color(&t, pr.cpu_pct, 8.0, 30.0);
+        let mem_bg = heat_color(&t, pr.mem_pct, 6.0, 20.0);
+
+        let r = row()
+            .id(ElementId::new(&format!("proc-row-{}", pr.pid)))
+            .height(t.dense(32.0))
+            .padding_xy(8.0, 0.0)
+            .gap(6.0)
+            .align_center()
+            .shrink(0.0)
+            .background(base_bg)
+            .hover(Visual::background(if selected { sel_bg } else { p.field }))
+            .focusable()
+            .child(
+                row()
+                    .grow(1.0)
+                    .gap(8.0)
+                    .align_center()
+                    .padding_xy(6.0, 0.0)
+                    .child(ui_icon_muted(
+                        if pr.is_kernel {
+                            UiIcon::Cpu
+                        } else {
+                            UiIcon::AppWindow
+                        },
+                        14.0,
+                    ))
+                    .child(
+                        label(&pr.name)
+                            .text_size(12.5)
+                            .text_color(p.text)
+                            .medium()
+                            .truncate(),
+                    ),
+            )
+            .child(
+                row().width(86.0).shrink(0.0).padding_xy(6.0, 0.0).child(
+                    label(pr.state_label())
+                        .text_size(11.5)
+                        .text_color(tone_text(&t, state_tone(pr.state)))
+                        .truncate(),
+                ),
+            )
+            .child(
+                row()
+                    .width(82.0)
+                    .full_height()
+                    .shrink(0.0)
+                    .padding_xy(8.0, 0.0)
+                    .align_center()
+                    .background(cpu_bg)
+                    .child(
+                        label(format::percent(pr.cpu_pct))
+                            .text_size(12.5)
+                            .text_color(p.text)
+                            .nowrap(),
+                    ),
+            )
+            .child(
+                row()
+                    .width(102.0)
+                    .full_height()
+                    .shrink(0.0)
+                    .padding_xy(8.0, 0.0)
+                    .align_center()
+                    .background(mem_bg)
+                    .child(
+                        label(format::mem_compact(pr.rss_bytes))
+                            .text_size(12.5)
+                            .text_color(p.text)
+                            .nowrap(),
+                    ),
+            )
+            .child(
+                row().width(96.0).shrink(0.0).padding_xy(8.0, 0.0).child(
+                    label(format::bytes_per_sec(pr.disk_bps))
+                        .text_size(12.0)
+                        .text_color(if pr.disk_bps > 1024.0 {
+                            p.text
+                        } else {
+                            p.muted
+                        })
+                        .nowrap(),
+                ),
+            )
+            .child(
+                row().width(68.0).shrink(0.0).padding_xy(6.0, 0.0).child(
+                    label(pr.pid.to_string())
+                        .text_size(12.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                ),
+            );
+
+        column()
+            .shrink(0.0)
+            .child(
+                div()
+                    .full_width()
+                    .height(bw)
+                    .background(p.line.with_alpha(0.5)),
+            )
+            .child(r)
+    }
+
+    fn details_header(&mut self) -> Element {
+        let t = current_theme();
+        let c_name = self.sort_header_cell("dh-name", "Name", None, SortCol::Name, 0.0);
+        let c_pid = self.sort_header_cell("dh-pid", "PID", None, SortCol::Pid, 64.0);
+        let c_user = self.sort_header_cell("dh-user", "User", None, SortCol::User, 82.0);
+        let c_state = self.sort_header_cell("dh-state", "Status", None, SortCol::Status, 76.0);
+        let c_nice = self.sort_header_cell("dh-nice", "Nice", None, SortCol::Nice, 48.0);
+        let c_thr = self.sort_header_cell("dh-thr", "Threads", None, SortCol::Threads, 64.0);
+        let c_cpu = self.sort_header_cell("dh-cpu", "CPU", None, SortCol::Cpu, 64.0);
+        let c_mem = self.sort_header_cell("dh-mem", "RSS", None, SortCol::Memory, 88.0);
+        let c_virt = self.sort_header_cell("dh-virt", "Virtual", None, SortCol::Virtual, 88.0);
+
+        row()
+            .padding_xy(8.0, 4.0)
+            .gap(4.0)
+            .align_center()
+            .background(t.palette.field.with_alpha(0.65))
+            .child(c_name)
+            .child(c_pid)
+            .child(c_user)
+            .child(c_state)
+            .child(c_nice)
+            .child(c_thr)
+            .child(c_cpu)
+            .child(c_mem)
+            .child(c_virt)
+    }
+
+    fn details_row(&self, pr: &ProcessRow, striped: bool, selected: bool) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+        let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.18));
+        let base_bg = if selected {
+            sel_bg
+        } else if striped {
+            p.field.with_alpha(0.32)
+        } else {
+            Color::TRANSPARENT
+        };
+
+        let cell = |txt: &str, w: f32, col: Color| {
+            label(txt)
+                .width(w)
+                .shrink(0.0)
+                .padding_xy(6.0, 0.0)
+                .text_size(12.0)
+                .text_color(col)
+                .truncate()
+        };
+
+        let r = row()
+            .id(ElementId::new(&format!("det-row-{}", pr.pid)))
+            .height(t.dense(30.0))
+            .padding_xy(8.0, 0.0)
+            .gap(4.0)
+            .align_center()
+            .shrink(0.0)
+            .background(base_bg)
+            .hover(Visual::background(if selected { sel_bg } else { p.field }))
+            .focusable()
+            .child(
+                label(&pr.name)
+                    .grow(1.0)
+                    .padding_xy(6.0, 0.0)
+                    .text_size(12.5)
+                    .text_color(p.text)
+                    .truncate(),
+            )
+            .child(cell(&pr.pid.to_string(), 64.0, p.muted))
+            .child(cell(&pr.user, 82.0, p.muted))
+            .child(cell(
+                pr.state_label(),
+                76.0,
+                tone_text(&t, state_tone(pr.state)),
+            ))
+            .child(cell(&pr.nice.to_string(), 48.0, p.muted))
+            .child(cell(&pr.threads.to_string(), 64.0, p.muted))
+            .child(cell(&format::percent(pr.cpu_pct), 64.0, p.text))
+            .child(cell(&format::mem_compact(pr.rss_bytes), 88.0, p.text))
+            .child(cell(&format::mem_compact(pr.vsize_bytes), 88.0, p.muted));
+
+        column()
+            .shrink(0.0)
+            .child(
+                div()
+                    .full_width()
+                    .height(bw)
+                    .background(p.line.with_alpha(0.5)),
+            )
+            .child(r)
+    }
+
+    fn render_performance(&mut self, snap: &Snapshot) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+        self.charts.invalidate_if_needed(snap.generation, &t);
+
+        let accent_cpu = p.accent;
+        let accent_mem = p.secondary;
+        let accent_disk = tone_color(&t, Tone::Success);
+        let accent_net = tone_color(&t, Tone::Warning);
+        let accent_gpu = tone_color(&t, Tone::Danger);
+
+        // Left resource picker list.
+        let mut res_list = column().gap(6.0).width(224.0).shrink(0.0);
+
+        let cpu_thumb = self.thumb_chart(
+            "thumb-cpu",
+            &snap.cpu.history,
+            None,
+            100.0,
+            accent_cpu,
+            None,
+        );
+        res_list = res_list.child(self.resource_tile(
+            "res-cpu",
+            "CPU",
+            &format!(
+                "{}  {}",
+                format::percent(snap.cpu.total_pct),
+                format::freq_mhz(snap.cpu.freq_mhz)
+            ),
+            accent_cpu,
+            cpu_thumb,
+            ResourceKind::Cpu,
+        ));
+
+        let mem_thumb = self.thumb_chart(
+            "thumb-mem",
+            &snap.mem.history,
+            None,
+            100.0,
+            accent_mem,
+            None,
+        );
+        res_list = res_list.child(self.resource_tile(
+            "res-mem",
+            "Memory",
+            &format!(
+                "{}/{} ({})",
+                format::bytes(snap.mem.used),
+                format::bytes(snap.mem.total),
+                format::percent(snap.mem.pct)
+            ),
+            accent_mem,
+            mem_thumb,
+            ResourceKind::Memory,
+        ));
+
+        for d in &snap.disks {
+            let thumb = self.thumb_chart(
+                &format!("thumb-disk-{}", d.name),
+                &d.active_history,
+                None,
+                100.0,
+                accent_disk,
+                None,
+            );
+            res_list = res_list.child(self.resource_tile(
+                &format!("res-disk-{}", d.name),
+                &format!("Disk ({})", d.name),
+                &format!("{} active", format::percent(d.active_pct)),
+                accent_disk,
+                thumb,
+                ResourceKind::Disk(d.name.clone()),
+            ));
+        }
+
+        for n in &snap.nets {
+            let peak = n
+                .rx_history
+                .iter()
+                .chain(&n.tx_history)
+                .copied()
+                .fold(10.0_f32, f32::max);
+            let thumb = self.thumb_chart(
+                &format!("thumb-net-{}", n.name),
+                &n.rx_history,
+                Some(&n.tx_history),
+                peak,
+                accent_net,
+                Some(accent_mem),
+            );
+            let title = if n.is_wireless {
+                format!("Wi-Fi ({})", n.name)
+            } else {
+                format!("Ethernet ({})", n.name)
+            };
+            res_list = res_list.child(self.resource_tile(
+                &format!("res-net-{}", n.name),
+                &title,
+                &format!(
+                    "R: {}  S: {}",
+                    format::bits_per_sec(n.rx_bps),
+                    format::bits_per_sec(n.tx_bps)
+                ),
+                accent_net,
+                thumb,
+                ResourceKind::Network(n.name.clone()),
+            ));
+        }
+
+        for (i, g) in snap.gpus.iter().enumerate() {
+            let thumb = self.thumb_chart(
+                &format!("thumb-gpu-{}", g.id),
+                &g.history,
+                None,
+                100.0,
+                accent_gpu,
+                None,
+            );
+            let sub = if let Some(temp) = g.temp_c {
+                format!("{}  {temp:.0}°C", format::percent(g.util_pct))
+            } else {
+                format::percent(g.util_pct)
+            };
+            res_list = res_list.child(self.resource_tile(
+                &format!("res-gpu-{}", g.id),
+                &format!("GPU {i}"),
+                &sub,
+                accent_gpu,
+                thumb,
+                ResourceKind::Gpu(g.id.clone()),
+            ));
+        }
+
+        // Right detail panel.
+        let detail = match self.selected_resource.clone() {
+            ResourceKind::Cpu => self.render_cpu_detail(snap, accent_cpu),
+            ResourceKind::Memory => self.render_mem_detail(snap, accent_mem),
+            ResourceKind::Disk(name) => {
+                if let Some(d) = snap.disks.iter().find(|d| d.name == name) {
+                    self.render_disk_detail(d, accent_disk, accent_mem)
+                } else {
+                    self.render_cpu_detail(snap, accent_cpu)
+                }
+            }
+            ResourceKind::Network(name) => {
+                if let Some(n) = snap.nets.iter().find(|n| n.name == name) {
+                    self.render_net_detail(n, accent_net, accent_mem)
+                } else {
+                    self.render_cpu_detail(snap, accent_cpu)
+                }
+            }
+            ResourceKind::Gpu(id) => {
+                if let Some(g) = snap.gpus.iter().find(|g| g.id == id) {
+                    self.render_gpu_detail(g, accent_gpu)
+                } else {
+                    self.render_cpu_detail(snap, accent_cpu)
+                }
+            }
+        };
+
+        column()
+            .padding(20.0)
+            .gap(16.0)
+            .min_width(CONTENT_MIN)
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(ui_icon(UiIcon::Activity, 22.0))
+                    .child(heading("Performance", 1)),
+            )
+            .child(
+                row().gap(16.0).align(Align::Start).child(res_list).child(
+                    panel_frame(
+                        column()
+                            .grow(1.0)
+                            .padding(18.0)
+                            .gap(14.0)
+                            .background(t.surface_fill())
+                            .backdrop_blur(t.surface_blur())
+                            .border(bw, t.panel_border())
+                            .rounded(t.style.panel_radius)
+                            .child(detail),
+                    )
+                    .grow(1.0),
+                ),
+            )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resource_tile(
+        &mut self,
+        id: &str,
+        title: &str,
+        subtitle: &str,
+        accent: Color,
+        thumb: Image,
+        kind: ResourceKind,
+    ) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+        let active = self.selected_resource == kind;
+        let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.16));
+
+        let tile = row()
+            .id(ElementId::new(id))
+            .full_width()
+            .padding_xy(10.0, 8.0)
+            .gap(10.0)
+            .align_center()
+            .rounded(t.style.panel_radius)
+            .background(if active { sel_bg } else { t.surface_fill() })
+            .backdrop_blur(t.surface_blur())
+            .border(bw, if active { accent } else { t.panel_border() })
+            .hover(Visual::background(if active { sel_bg } else { p.field }))
+            .focusable()
+            .child(
+                div()
+                    .width(3.0)
+                    .height(34.0)
+                    .rounded(999.0)
+                    .background(if active { accent } else { Color::TRANSPARENT })
+                    .shrink(0.0),
+            )
+            .child(
+                div()
+                    .border(1.0, p.line)
+                    .rounded(4.0)
+                    .clip()
+                    .shrink(0.0)
+                    .child(image(&thumb).size(60.0, 36.0)),
+            )
+            .child(
+                column()
+                    .gap(2.0)
+                    .grow(1.0)
+                    .child(
+                        label(title)
+                            .text_size(13.0)
+                            .text_color(p.text)
+                            .medium()
+                            .truncate(),
+                    )
+                    .child(
+                        label(subtitle)
+                            .text_size(11.0)
+                            .text_color(p.muted)
+                            .truncate(),
+                    ),
+            );
+        if tile.clicked() {
+            self.selected_resource = kind;
+        }
+        tile
+    }
+
+    fn thumb_chart(
+        &mut self,
+        key: &str,
+        primary: &[f32],
+        secondary: Option<&[f32]>,
+        max_val: f32,
+        primary_col: Color,
+        secondary_col: Option<Color>,
+    ) -> Image {
+        let t = current_theme();
+        let style = ChartStyle {
+            width: 120,
+            height: 72,
+            background: t.palette.field.with_alpha(0.55),
+            grid: t.palette.line,
+            primary: primary_col,
+            secondary: secondary_col,
+            grid_rows: 2,
+            grid_cols: 3,
+            stroke: 2.0,
+        };
+        self.charts
+            .get_or_render(key, || render_chart(primary, secondary, max_val, style))
+    }
+
+    fn main_chart(
+        &mut self,
+        key: &str,
+        primary: &[f32],
+        secondary: Option<&[f32]>,
+        max_val: f32,
+        primary_col: Color,
+        secondary_col: Option<Color>,
+    ) -> Element {
+        let t = current_theme();
+        let bw = t.style.border_width.max(1.0);
+        let style = ChartStyle {
+            width: 640,
+            height: 210,
+            background: t.palette.field.with_alpha(0.45),
+            grid: t.palette.line,
+            primary: primary_col,
+            secondary: secondary_col,
+            grid_rows: 4,
+            grid_cols: 10,
+            stroke: 2.2,
+        };
+        let img = self
+            .charts
+            .get_or_render(key, || render_chart(primary, secondary, max_val, style));
+        div()
+            .full_width()
+            .border(bw, primary_col.with_alpha(0.55))
+            .rounded(t.style.radius)
+            .clip()
+            .child(image(&img).full_width().height(210.0))
+    }
+
+    fn render_cpu_detail(&mut self, snap: &Snapshot, accent: Color) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let mode_seg = segmented(
+            "cpu-graph-mode",
+            &["Overall", "Logical processors"],
+            usize::from(self.cpu_per_core),
+        );
+        if let Some(idx) = mode_seg.selected() {
+            self.cpu_per_core = idx == 1;
+        }
+
+        let graph_area = if self.cpu_per_core && !snap.cpu.per_core_history.is_empty() {
+            let cols = if snap.cpu.per_core_history.len() <= 4 {
+                2
+            } else {
+                4
+            };
+            let mut grid = column().gap(8.0);
+            for chunk in snap.cpu.per_core_history.chunks(cols).enumerate() {
+                let (row_idx, cores) = chunk;
+                let mut r = row().gap(8.0).full_width();
+                for (c_idx, hist) in cores.iter().enumerate() {
+                    let core_no = row_idx * cols + c_idx;
+                    let pct = snap.cpu.per_core_pct.get(core_no).copied().unwrap_or(0.0);
+                    let style = ChartStyle {
+                        width: 180,
+                        height: 76,
+                        background: p.field.with_alpha(0.45),
+                        grid: p.line,
+                        primary: accent,
+                        secondary: None,
+                        grid_rows: 2,
+                        grid_cols: 4,
+                        stroke: 1.8,
+                    };
+                    let img = self.charts.get_or_render(&format!("core-{core_no}"), || {
+                        render_chart(hist, None, 100.0, style)
+                    });
+                    r = r.child(
+                        column()
+                            .grow(1.0)
+                            .gap(3.0)
+                            .child(
+                                row()
+                                    .justify(Justify::SpaceBetween)
+                                    .child(
+                                        label(format!("CPU {core_no}"))
+                                            .text_size(11.0)
+                                            .text_color(p.muted),
+                                    )
+                                    .child(
+                                        label(format::percent(pct))
+                                            .text_size(11.0)
+                                            .text_color(p.text)
+                                            .medium(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .full_width()
+                                    .border(1.0, accent.with_alpha(0.45))
+                                    .rounded(4.0)
+                                    .clip()
+                                    .child(image(&img).full_width().height(64.0)),
+                            ),
+                    );
+                }
+                grid = grid.child(r);
+            }
+            grid
+        } else {
+            let chart = self.main_chart("main-cpu", &snap.cpu.history, None, 100.0, accent, None);
+            column()
+                .gap(4.0)
+                .child(
+                    row()
+                        .justify(Justify::SpaceBetween)
+                        .child(muted("% Utilization"))
+                        .child(muted("100%")),
+                )
+                .child(chart)
+                .child(
+                    row()
+                        .justify(Justify::SpaceBetween)
+                        .child(muted("60 seconds"))
+                        .child(muted("0")),
+                )
+        };
+
+        let big_stats = row()
+            .gap(20.0)
+            .child(metric_big(
+                "Utilization",
+                &format::percent(snap.cpu.total_pct),
+            ))
+            .child(metric_big("Speed", &format::freq_mhz(snap.cpu.freq_mhz)))
+            .child(metric_big("Processes", &snap.total_processes.to_string()))
+            .child(metric_big("Threads", &snap.total_threads.to_string()))
+            .child(metric_big("Up time", &format::uptime(snap.cpu.uptime_secs)));
+
+        let details = row()
+            .gap(24.0)
+            .child(
+                column()
+                    .gap(6.0)
+                    .grow(1.0)
+                    .child(kv_text("Cores", &snap.cpu.physical_cores.to_string()))
+                    .child(kv_text(
+                        "Logical processors",
+                        &snap.cpu.logical_cores.to_string(),
+                    ))
+                    .child(kv_text("Running", &snap.cpu.procs_running.to_string())),
+            )
+            .child(
+                column()
+                    .gap(6.0)
+                    .grow(1.0)
+                    .child(kv_text(
+                        "Load average",
+                        &format!(
+                            "{:.2}, {:.2}, {:.2}",
+                            snap.cpu.load_avg[0], snap.cpu.load_avg[1], snap.cpu.load_avg[2]
+                        ),
+                    ))
+                    .child(kv_text(
+                        "Context switches",
+                        &format!("{}/s", snap.cpu.context_switches_per_sec),
+                    )),
+            );
+
+        column()
+            .gap(14.0)
+            .child(
+                row()
+                    .align_center()
+                    .gap(12.0)
+                    .child(heading("CPU", 2))
+                    .child(muted(&snap.cpu.model).grow(1.0))
+                    .child(mode_seg.shrink(0.0)),
+            )
+            .child(graph_area)
+            .child(big_stats)
+            .child(details)
+    }
+
+    fn render_mem_detail(&mut self, snap: &Snapshot, accent: Color) -> Element {
+        let chart = self.main_chart("main-mem", &snap.mem.history, None, 100.0, accent, None);
+        let frac = if snap.mem.total > 0 {
+            snap.mem.used as f32 / snap.mem.total as f32
+        } else {
+            0.0
+        };
+        let swap_str = if snap.mem.swap_total > 0 {
+            format!(
+                "{} / {}",
+                format::bytes(snap.mem.swap_used),
+                format::bytes(snap.mem.swap_total)
+            )
+        } else {
+            "None".into()
+        };
+
+        column()
+            .gap(14.0)
+            .child(
+                row()
+                    .align_center()
+                    .justify(Justify::SpaceBetween)
+                    .child(heading("Memory", 2))
+                    .child(muted(&format::bytes(snap.mem.total))),
+            )
+            .child(
+                column()
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(muted("Memory usage"))
+                            .child(muted(&format::bytes(snap.mem.total))),
+                    )
+                    .child(chart)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(muted("60 seconds"))
+                            .child(muted("0")),
+                    ),
+            )
+            .child(
+                column()
+                    .gap(4.0)
+                    .child(muted("Memory composition"))
+                    .child(progress_bar(frac, Tone::Accent)),
+            )
+            .child(
+                row()
+                    .gap(20.0)
+                    .child(metric_big("In use", &format::bytes(snap.mem.used)))
+                    .child(metric_big("Available", &format::bytes(snap.mem.available)))
+                    .child(metric_big("Cached", &format::bytes(snap.mem.cached)))
+                    .child(metric_big("Buffers", &format::bytes(snap.mem.buffers))),
+            )
+            .child(
+                column()
+                    .gap(6.0)
+                    .child(kv_text("Total RAM", &format::bytes(snap.mem.total)))
+                    .child(kv_text("Swap used", &swap_str)),
+            )
+    }
+
+    fn render_disk_detail(
+        &mut self,
+        d: &crate::sample::DiskStats,
+        read_col: Color,
+        write_col: Color,
+    ) -> Element {
+        let peak_mb = d
+            .read_history
+            .iter()
+            .chain(&d.write_history)
+            .copied()
+            .fold(10.0_f32, f32::max);
+        let chart = self.main_chart(
+            &format!("main-disk-{}", d.name),
+            &d.read_history,
+            Some(&d.write_history),
+            peak_mb,
+            read_col,
+            Some(write_col),
+        );
+        let subtitle = if d.model.is_empty() {
+            format::bytes(d.capacity_bytes)
+        } else {
+            format!("{}  •  {}", d.model, format::bytes(d.capacity_bytes))
+        };
+
+        column()
+            .gap(14.0)
+            .child(
+                row()
+                    .align_center()
+                    .justify(Justify::SpaceBetween)
+                    .child(heading(&format!("Disk ({})", d.name), 2))
+                    .child(muted(&subtitle)),
+            )
+            .child(
+                column()
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(legend_pair("Read", read_col, "Write", write_col))
+                            .child(muted(&format!("{peak_mb:.0} MB/s"))),
+                    )
+                    .child(chart)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(muted("60 seconds"))
+                            .child(muted("0")),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(20.0)
+                    .child(metric_big("Active time", &format::percent(d.active_pct)))
+                    .child(metric_big("Read speed", &format::bytes_per_sec(d.read_bps)))
+                    .child(metric_big(
+                        "Write speed",
+                        &format::bytes_per_sec(d.write_bps),
+                    )),
+            )
+            .child(
+                column()
+                    .gap(6.0)
+                    .child(kv_text("Device", &format!("/dev/{}", d.name)))
+                    .child(kv_text("Capacity", &format::bytes(d.capacity_bytes))),
+            )
+    }
+
+    fn render_net_detail(
+        &mut self,
+        n: &crate::sample::NetStats,
+        rx_col: Color,
+        tx_col: Color,
+    ) -> Element {
+        let peak_kb = n
+            .rx_history
+            .iter()
+            .chain(&n.tx_history)
+            .copied()
+            .fold(16.0_f32, f32::max);
+        let chart = self.main_chart(
+            &format!("main-net-{}", n.name),
+            &n.rx_history,
+            Some(&n.tx_history),
+            peak_kb,
+            rx_col,
+            Some(tx_col),
+        );
+        let kind = if n.is_wireless { "Wi-Fi" } else { "Ethernet" };
+        let link = n
+            .link_mbps
+            .map(|m| format!("{m} Mbps"))
+            .unwrap_or_else(|| "—".into());
+
+        column()
+            .gap(14.0)
+            .child(
+                row()
+                    .align_center()
+                    .justify(Justify::SpaceBetween)
+                    .child(heading(&format!("{kind} ({})", n.name), 2))
+                    .child(badge(
+                        if n.up { "Connected" } else { "Disconnected" },
+                        if n.up { Tone::Success } else { Tone::Neutral },
+                    )),
+            )
+            .child(
+                column()
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(legend_pair("Receive", rx_col, "Send", tx_col))
+                            .child(muted(&format::bits_per_sec(peak_kb as f64 * 1024.0))),
+                    )
+                    .child(chart)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(muted("60 seconds"))
+                            .child(muted("0")),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(20.0)
+                    .child(metric_big("Receive", &format::bits_per_sec(n.rx_bps)))
+                    .child(metric_big("Send", &format::bits_per_sec(n.tx_bps)))
+                    .child(metric_big("Link speed", &link)),
+            )
+            .child(
+                column()
+                    .gap(6.0)
+                    .child(kv_text("Adapter", &n.name))
+                    .child(kv_text("Connection type", kind)),
+            )
+    }
+
+    fn render_gpu_detail(&mut self, g: &crate::sample::GpuStats, accent: Color) -> Element {
+        let chart = self.main_chart(
+            &format!("main-gpu-{}", g.id),
+            &g.history,
+            None,
+            100.0,
+            accent,
+            None,
+        );
+        let vram_frac = if g.vram_total > 0 {
+            g.vram_used as f32 / g.vram_total as f32
+        } else {
+            0.0
+        };
+        let vram_str = if g.vram_total > 0 {
+            format!(
+                "{} / {}",
+                format::bytes(g.vram_used),
+                format::bytes(g.vram_total)
+            )
+        } else {
+            "—".into()
+        };
+        let temp_str = g
+            .temp_c
+            .map(|c| format!("{c:.0}°C"))
+            .unwrap_or_else(|| "—".into());
+        let power_str = g
+            .power_w
+            .map(|w| format!("{w:.1} W"))
+            .unwrap_or_else(|| "—".into());
+
+        column()
+            .gap(14.0)
+            .child(
+                row()
+                    .align_center()
+                    .justify(Justify::SpaceBetween)
+                    .child(heading("GPU", 2))
+                    .child(muted(&g.name)),
+            )
+            .child(
+                column()
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(muted("3D / Compute utilization"))
+                            .child(muted("100%")),
+                    )
+                    .child(chart)
+                    .child(
+                        row()
+                            .justify(Justify::SpaceBetween)
+                            .child(muted("60 seconds"))
+                            .child(muted("0")),
+                    ),
+            )
+            .child(
+                column()
+                    .gap(4.0)
+                    .child(muted(&format!("Dedicated GPU memory ({vram_str})")))
+                    .child(progress_bar(vram_frac, Tone::Danger)),
+            )
+            .child(
+                row()
+                    .gap(20.0)
+                    .child(metric_big("Utilization", &format::percent(g.util_pct)))
+                    .child(metric_big("Temperature", &temp_str))
+                    .child(metric_big("Power draw", &power_str)),
+            )
+    }
+
+    fn render_services(&mut self) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+
+        let search = search_input("tasks-svc-search", &mut self.svc_search, "");
+        let query = self.svc_search.text.trim().to_lowercase();
+
+        let scope_seg = segmented(
+            "svc-scope",
+            &["All", "User", "System"],
+            self.svc_scope_filter,
+        );
+        if let Some(i) = scope_seg.selected() {
+            self.svc_scope_filter = i;
+        }
+        let state_seg = segmented(
+            "svc-state",
+            &["All", "Active", "Failed"],
+            self.svc_state_filter,
+        );
+        if let Some(i) = state_seg.selected() {
+            self.svc_state_filter = i;
+        }
+
+        let filtered: Vec<&RawService> = self
+            .services
+            .iter()
+            .filter(|s| match self.svc_scope_filter {
+                1 => s.scope == ServiceScope::User,
+                2 => s.scope == ServiceScope::System,
+                _ => true,
+            })
+            .filter(|s| match self.svc_state_filter {
+                1 => s.active == "active",
+                2 => s.active == "failed",
+                _ => true,
+            })
+            .filter(|s| {
+                query.is_empty()
+                    || s.unit.to_lowercase().contains(&query)
+                    || s.description.to_lowercase().contains(&query)
+            })
+            .collect();
+
+        let mut actions = row().gap(6.0).align_center();
+        if let Some((unit, scope)) = self.selected_service.clone() {
+            let start = btn("Start", Variant::Outline, Size::Sm);
+            if start.clicked() {
+                self.worker
+                    .control_service(unit.clone(), scope, ServiceAction::Start);
+            }
+            let stop = btn("Stop", Variant::Danger, Size::Sm);
+            if stop.clicked() {
+                self.worker
+                    .control_service(unit.clone(), scope, ServiceAction::Stop);
+            }
+            let restart = btn("Restart", Variant::Ghost, Size::Sm);
+            if restart.clicked() {
+                self.worker
+                    .control_service(unit, scope, ServiceAction::Restart);
+            }
+            actions = actions.child(start).child(stop).child(restart);
+        } else {
+            actions = actions.child(muted("Select a service to control it"));
+        }
+
+        let refresh_btn = btn("Reload", Variant::Outline, Size::Sm);
+        if refresh_btn.clicked() {
+            self.worker.refresh_services();
+        }
+
+        let header = row()
+            .height(t.dense(32.0))
+            .padding_xy(12.0, 0.0)
+            .gap(10.0)
+            .align_center()
+            .background(p.field.with_alpha(0.65))
+            .child(
+                label("Unit")
+                    .width(220.0)
+                    .shrink(0.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            )
+            .child(
+                label("Scope")
+                    .width(68.0)
+                    .shrink(0.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            )
+            .child(
+                label("Status")
+                    .width(96.0)
+                    .shrink(0.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            )
+            .child(
+                label("Description")
+                    .grow(1.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            );
+
+        let mut list = column();
+        if filtered.is_empty() {
+            list = list.child(column().padding(24.0).child(empty_state(
+                "No matching services",
+                "Try clearing the filter or clicking Reload.",
+                None,
+            )));
+        } else {
+            let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.18));
+            for (idx, s) in filtered.iter().take(200).enumerate() {
+                let selected = self
+                    .selected_service
+                    .as_ref()
+                    .is_some_and(|(u, sc)| u == &s.unit && *sc == s.scope);
+                let bg = if selected {
+                    sel_bg
+                } else if idx % 2 == 1 {
+                    p.field.with_alpha(0.32)
+                } else {
+                    Color::TRANSPARENT
+                };
+                let tone = match s.active.as_str() {
+                    "active" => Tone::Success,
+                    "failed" => Tone::Danger,
+                    "activating" | "reloading" => Tone::Warning,
+                    _ => Tone::Neutral,
+                };
+                let scope_label = match s.scope {
+                    ServiceScope::User => "User",
+                    ServiceScope::System => "System",
+                };
+                let row_el = row()
+                    .id(ElementId::new(&format!("svc-{scope_label}-{}", s.unit)))
+                    .height(t.dense(34.0))
+                    .padding_xy(12.0, 0.0)
+                    .gap(10.0)
+                    .align_center()
+                    .shrink(0.0)
+                    .background(bg)
+                    .hover(Visual::background(if selected { sel_bg } else { p.field }))
+                    .focusable()
+                    .child(
+                        label(&s.unit)
+                            .width(220.0)
+                            .shrink(0.0)
+                            .text_size(12.5)
+                            .text_color(p.text)
+                            .medium()
+                            .truncate(),
+                    )
+                    .child(
+                        label(scope_label)
+                            .width(68.0)
+                            .shrink(0.0)
+                            .text_size(12.0)
+                            .text_color(p.muted),
+                    )
+                    .child(row().width(96.0).shrink(0.0).child(badge(&s.sub, tone)))
+                    .child(
+                        label(&s.description)
+                            .grow(1.0)
+                            .text_size(12.0)
+                            .text_color(p.muted)
+                            .truncate(),
+                    );
+                if row_el.clicked() {
+                    self.selected_service = Some((s.unit.clone(), s.scope));
+                }
+                list = list.child(
+                    column()
+                        .shrink(0.0)
+                        .child(
+                            div()
+                                .full_width()
+                                .height(bw)
+                                .background(p.line.with_alpha(0.5)),
+                        )
+                        .child(row_el),
+                );
+            }
+        }
+
+        let table = panel_frame(
+            column()
+                .full_width()
+                .background(t.surface_fill())
+                .backdrop_blur(t.surface_blur())
+                .border(bw, t.panel_border())
+                .rounded(t.style.panel_radius)
+                .clip()
+                .child(header)
+                .child(div().full_width().height(bw).background(p.line))
+                .child(list),
+        );
+
+        column()
+            .padding(20.0)
+            .gap(14.0)
+            .min_width(CONTENT_MIN)
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(ui_icon(UiIcon::Server, 22.0))
+                    .child(heading("Services", 1))
+                    .child(spacer())
+                    .child(badge(&format!("{} units", filtered.len()), Tone::Neutral))
+                    .child(refresh_btn),
+            )
+            .child(muted("Systemd user and system services."))
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(search.grow(1.0))
+                    .child(scope_seg.shrink(0.0))
+                    .child(state_seg.shrink(0.0)),
+            )
+            .child(actions)
+            .child(table)
+    }
+
+    fn bottom_bar(&self) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let Some(snap) = &self.snapshot else {
+            return status_bar(vec![muted("Starting...")], vec![]);
+        };
+        let mut left = vec![
+            label(format!("Processes: {}", snap.total_processes))
+                .text_size(11.5)
+                .text_color(p.muted),
+            label(format!("Threads: {}", snap.total_threads))
+                .text_size(11.5)
+                .text_color(p.muted),
+            label(format!("Up time: {}", format::uptime(snap.cpu.uptime_secs)))
+                .text_size(11.5)
+                .text_color(p.muted),
+        ];
+        if self.simulate {
+            left.push(badge("Simulated", Tone::Warning));
+        }
+        if self.speed == Speed::Paused {
+            left.push(badge("Paused", Tone::Neutral));
+        }
+        let right = vec![
+            label(format!("CPU {}", format::percent(snap.cpu.total_pct)))
+                .text_size(11.5)
+                .text_color(p.text)
+                .medium(),
+            label(format!("Memory {}", format::percent(snap.mem.pct)))
+                .text_size(11.5)
+                .text_color(p.text)
+                .medium(),
+        ];
+        status_bar(left, right)
+    }
+
+    fn request_confirm(&mut self, pid: u32, name: String, signal: Signal) {
+        self.confirm = Some(PendingConfirm { pid, name, signal });
+        self.confirm_open = true;
+    }
+
+    fn overlay(&mut self) -> Option<Element> {
+        let mut layers = Vec::new();
+        if self.confirm_open
+            && let Some(pending) = &self.confirm
+        {
+            let pid = pending.pid;
+            let name = pending.name.clone();
+            let signal = pending.signal;
+            let title = format!("{} {}?", signal.name(), name);
+            let desc = format!(
+                "Send {} to {} (PID {}). Unsaved data in this process may be lost.",
+                signal.name(),
+                name,
+                pid
+            );
+            let dlg = alert_dialog(
+                "tasks-confirm-signal",
+                &title,
+                &desc,
+                if signal == Signal::Kill {
+                    "Force kill"
+                } else {
+                    "End task"
+                },
+                true,
+                &mut self.confirm_open,
+            );
+            if dlg.changed() {
+                self.worker.send_signal(pid, name, signal);
+            }
+            if !self.confirm_open {
+                self.confirm = None;
+            }
+            layers.push(dlg);
+        }
+        if !self.toasts.is_empty() {
+            layers.push(toast_layer(&mut self.toasts));
+        }
+        if layers.is_empty() {
+            None
+        } else {
+            Some(div().absolute(0.0, 0.0).full_size().children(layers))
+        }
+    }
+}
+
+impl View for TaskManager {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        self.poll_worker(cx);
+        let theme = self.look.theme();
+        tess_ui::use_theme(cx, theme);
+
+        let page_before = self.page;
+        let sidebar = ornate(|| self.sidebar());
+        let content = ornate(|| self.content());
+        let bottom = ornate(|| self.bottom_bar());
+        let overlay = ornate(|| self.overlay());
+
+        let root = app_shell(Some(sidebar), None, content, Some(bottom), overlay)
+            .background(self.look.window_fill());
+
+        if self.page != page_before {
+            cx.request_redraw();
+        }
+        root
+    }
+}
+
+fn metric_big(title: &str, value: &str) -> Element {
+    let t = current_theme();
+    let p = &t.palette;
+    column()
+        .gap(2.0)
+        .child(label(title).text_size(11.5).text_color(p.muted))
+        .child(label(value).text_size(19.0).text_color(p.text).medium())
+}
+
+fn legend_pair(a_label: &str, a_col: Color, b_label: &str, b_col: Color) -> Element {
+    let dot = |col: Color| {
+        div()
+            .size(8.0, 8.0)
+            .rounded(999.0)
+            .background(col)
+            .shrink(0.0)
+    };
+    row()
+        .gap(12.0)
+        .align_center()
+        .child(
+            row()
+                .gap(5.0)
+                .align_center()
+                .child(dot(a_col))
+                .child(muted(a_label)),
+        )
+        .child(
+            row()
+                .gap(5.0)
+                .align_center()
+                .child(dot(b_col))
+                .child(muted(b_label)),
+        )
+}
+
+fn heat_color(t: &UicTheme, value: f32, warn: f32, high: f32) -> Color {
+    if value >= high {
+        tone_surface(t, Tone::Danger)
+    } else if value >= warn {
+        tone_surface(t, Tone::Warning)
+    } else if value >= 1.5 {
+        t.palette.accent.with_alpha(0.08)
+    } else {
+        Color::TRANSPARENT
+    }
+}
+
+fn state_tone(state: char) -> Tone {
+    match state {
+        'R' => Tone::Success,
+        'D' => Tone::Warning,
+        'Z' => Tone::Danger,
+        'T' | 't' => Tone::Accent,
+        _ => Tone::Neutral,
+    }
+}
+
+fn sort_processes(rows: &mut [&ProcessRow], col: SortCol, desc: bool) {
+    rows.sort_by(|a, b| {
+        let ord = match col {
+            SortCol::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortCol::Pid => a.pid.cmp(&b.pid),
+            SortCol::User => a.user.cmp(&b.user),
+            SortCol::Status => a.state_label().cmp(b.state_label()),
+            SortCol::Nice => a.nice.cmp(&b.nice),
+            SortCol::Threads => a.threads.cmp(&b.threads),
+            SortCol::Cpu => a.cpu_pct.total_cmp(&b.cpu_pct),
+            SortCol::Memory => a.rss_bytes.cmp(&b.rss_bytes),
+            SortCol::Disk => a.disk_bps.total_cmp(&b.disk_bps),
+            SortCol::Virtual => a.vsize_bytes.cmp(&b.vsize_bytes),
+        };
+        let ord = if desc { ord.reverse() } else { ord };
+        ord.then_with(|| a.pid.cmp(&b.pid))
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use g1::ui::{InputEvent, MouseButton, Point, Size as UiSize, Theme, Ui};
+    use g1::uic::ThemePreset;
+
+    const WIN: UiSize = UiSize::new(1120.0, 720.0);
+
+    fn wait_snapshot(ui: &mut Ui, app: &mut TaskManager) {
+        for _ in 0..30 {
+            ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+            if app.snapshot.is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("worker did not deliver initial snapshot");
+    }
+
+    fn click(ui: &mut Ui, app: &mut TaskManager, id: &str) {
+        struct Probe<'a>(&'a mut TaskManager, f32);
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                let root = self.0.render(cx);
+                self.1 = cx.zoom();
+                root
+            }
+        }
+        let mut probe = Probe(app, 1.0);
+        ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
+        let zoom = probe.1;
+        let rect = ui.rect_of(ElementId::new(id)).expect("element present");
+        let pt = Point::new(
+            (rect.x + rect.width * 0.5) * zoom,
+            (rect.y + rect.height * 0.5) * zoom,
+        );
+        ui.push_event(InputEvent::MouseMoved(pt));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+        ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+    }
+
+    #[test]
+    fn renders_all_pages_in_every_theme() {
+        for preset in ThemePreset::ALL {
+            let look = Appearance {
+                preset,
+                ..Default::default()
+            };
+            let mut ui = Ui::new(Theme::dark());
+            let mut app = TaskManager::new(true, look, Page::Processes);
+            wait_snapshot(&mut ui, &mut app);
+            for page in Page::ALL {
+                app.page = page;
+                ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+                ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+            }
+        }
+    }
+
+    #[test]
+    fn switches_to_performance_and_selects_memory() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = TaskManager::new(true, Appearance::default(), Page::Performance);
+        wait_snapshot(&mut ui, &mut app);
+        ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+
+        click(&mut ui, &mut app, "res-mem");
+        assert_eq!(app.selected_resource, ResourceKind::Memory);
+    }
+
+    #[test]
+    fn parses_page_cli_names() {
+        assert_eq!("processes".parse::<Page>(), Ok(Page::Processes));
+        assert_eq!("performance".parse::<Page>(), Ok(Page::Performance));
+        assert_eq!("services".parse::<Page>(), Ok(Page::Services));
+        assert_eq!("details".parse::<Page>(), Ok(Page::Details));
+        assert!("unknown".parse::<Page>().is_err());
+    }
+}

@@ -13,6 +13,7 @@ hl.bind("SUPER + P", hl.dsp.exec_cmd("tess-bar power-menu"))
 hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
 hl.bind("SUPER + T", hl.dsp.exec_cmd("tess-shell toggle tess"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("tess-notifications history"))
+hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks"))
 for key, action in pairs({
     XF86AudioRaiseVolume = "volume-up", XF86AudioLowerVolume = "volume-down",
     XF86AudioMute = "mute", XF86AudioMicMute = "mic-mute",

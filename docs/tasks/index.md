@@ -1,0 +1,31 @@
+# Task manager (`tess-tasks`)
+
+`tess-tasks` is TessOS's built-in task manager and system monitor, installed on every system by
+default and opened with `Ctrl+Shift+Esc` (or from the application launcher). It renders inside
+`g1::uic::ornate` using the owner's active TessOS theme, icon set and window translucency
+(`tess_ui::Appearance`).
+
+## Views
+
+- **Processes** (`--page processes`): live process list with search, filters (*Apps & user*, *All*,
+  *Active*), sortable columns with total CPU/memory/disk readouts in the header, heat-tinted
+  resource cells, a selected-process inspector bar, and *End task* (`SIGTERM`), *Force kill*
+  (`SIGKILL` with confirmation) and *Suspend* / *Resume* (`SIGSTOP` / `SIGCONT`) controls.
+- **Performance** (`--page performance`): split resource view with live mini-graphs for CPU,
+  Memory, physical disks, network interfaces and GPUs, paired with a 60-second antialiased area
+  chart, a CPU *Overall* / *Logical processors* per-core toggle, and hardware/utilization counters.
+- **Services** (`--page services`): systemd user and system service units with search, scope and
+  state filters, status badges, and *Start*, *Stop* and *Restart* controls.
+- **Details** (`--page details`): full low-level process table including kernel threads, PID, user,
+  state, nice value, thread count, CPU %, RSS and virtual memory.
+
+## Telemetry and responsiveness
+
+All `/proc`, `/sys`, `nvidia-smi` and `systemctl` reads run on a background worker thread so
+rendering never blocks on I/O. The sidebar lets the owner switch between *Fast (0.5s)*,
+*Normal (1s)*, *Slow (2s)* and *Paused*, or trigger an immediate refresh.
+
+## Running outside TessOS
+
+`tess-tasks` works on any Linux host; pass `--simulate` to preview realistic sample telemetry and
+graphs without touching real processes or services.
