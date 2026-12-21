@@ -40,6 +40,9 @@ The config format, built-in providers, custom script providers and keyboard shor
 - Moving the selection with the keyboard scrolls the list so the selected row stays in view
   (`reveal_selected`), and a new query scrolls back to the top.
 
+Refresh `tess_shell::ThemeWatch` before drawing the widget. Leave the simulation theme under
+keyboard control.
+
 ## Changing it
 
 `cargo test -p tess-search` runs provider unit tests and headless `g1::ui::Ui` keyboard tests.

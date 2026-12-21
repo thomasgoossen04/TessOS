@@ -24,7 +24,7 @@ pub(crate) fn toggle_socket_for(section: &str) -> Option<std::path::PathBuf> {
 }
 
 /// The widgets to run with `monitors` connected. `toggled` holds the sections whose visibility is
-/// the opposite of what the config says, and `theme` is what a change of restarts every widget.
+/// the opposite of what the config says. Only widgets without live reload depend on the theme.
 pub(crate) fn wanted(
     widgets: &[Widget],
     monitors: &[String],
@@ -47,7 +47,9 @@ pub(crate) fn wanted(
             let mut environment = placement.environment();
             environment.push((SHELL.into(), "1".into()));
             environment.push((SECTION.into(), widget.name.clone()));
-            environment.push(("TESS_THEME".into(), theme.into()));
+            if !matches!(widget.widget.as_str(), "bar" | "clock" | "search" | "chat") {
+                environment.push(("TESS_THEME".into(), theme.into()));
+            }
             if widget.persistent
                 && let Some(sock) = toggle_socket_for(&widget.name)
             {
@@ -137,7 +139,7 @@ impl Supervisor {
 
     /// Starts what is due and notes what ended. Returns the sections of widgets that closed
     /// themselves, which is how one that was toggled open is closed for good.
-    pub(crate) fn tend(&mut self, toggled: &BTreeSet<String>) -> Vec<String> {
+    pub(crate) fn tend(&mut self, toggled: &BTreeSet<String>, theme: &str) -> Vec<String> {
         let mut closed = Vec::new();
         for ((name, _), running) in &mut self.running {
             if let Some(child) = &mut running.child {
@@ -155,7 +157,7 @@ impl Supervisor {
             }
             if running.due.is_some_and(|due| due <= Instant::now()) {
                 running.started = Instant::now();
-                match spawn(&running.spec) {
+                match spawn(&running.spec, theme) {
                     Ok(child) => {
                         running.child = Some(child);
                         running.due = None;
@@ -185,8 +187,9 @@ fn report(program: &str, what: &str) {
     eprintln!("tess-shell: {program} {what}");
 }
 
-fn spawn(spec: &Spec) -> std::io::Result<Child> {
+fn spawn(spec: &Spec, theme: &str) -> std::io::Result<Child> {
     Command::new(&spec.program)
+        .env("TESS_THEME", theme)
         .envs(spec.environment.iter().map(|(k, v)| (k, v)))
         // Closes when the shell ends, which tells the widget to end too.
         .stdin(Stdio::piped())
@@ -225,14 +228,16 @@ mod tests {
     }
 
     #[test]
-    fn a_move_or_a_theme_changes_the_spec() {
+    fn only_widgets_without_live_reload_restart_on_a_theme_change() {
         let spec = |config: &str, theme: &str| {
             wanted(&parse(config).0, &["DP-1".into()], &BTreeSet::new(), theme)
         };
         let clock = spec("[clock]\n", "a");
         assert_eq!(clock, spec("# moved nothing\n[clock]\n", "a"));
         assert_ne!(clock, spec("[clock]\nanchor = top\n", "a"));
-        assert_ne!(clock, spec("[clock]\n", "b"));
+        let live = "[clock]\n[search]\n[tess]\nwidget = chat\n[taskbar]\nwidget = bar\n";
+        assert_eq!(spec(live, "a"), spec(live, "b"));
+        assert_ne!(spec("[custom]", "a"), spec("[custom]", "b"));
     }
 
     #[test]
@@ -254,7 +259,7 @@ mod tests {
         };
         let key = ("cat".to_string(), None);
         supervisor.want(BTreeMap::from([(key.clone(), spec)]));
-        supervisor.tend(&BTreeSet::new());
+        supervisor.tend(&BTreeSet::new(), "");
         let id = supervisor.running[&key].child.as_ref().expect("child").id();
         assert!(std::path::Path::new(&format!("/proc/{id}")).exists());
         supervisor.want(BTreeMap::new());

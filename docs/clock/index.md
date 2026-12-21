@@ -3,6 +3,8 @@
 `tess-clock` shows the time and date on the wallpaper, on a card of the theme's material or as
 plain text. It is a [widget](../shell/index.md): `shell.conf` places it.
 
+The clock redraws on a theme change even between ticks.
+
 ```ini
 [clock]
 anchor = top-right

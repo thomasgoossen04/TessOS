@@ -73,7 +73,8 @@ desktop itself, such as the bar, the task bar, a clock on the wallpaper, the spo
 
 Each widget is its own program on its own layer-shell surface, and `tess-shell` supervises them, so
 one widget is forked, rebuilt or crashes alone. This costs more memory than one program holding
-every widget, which would rebuild the whole desktop for any change.
+every widget, which would rebuild the whole desktop for any change. The built-in widgets
+[follow theme and icon changes](shell/index.md#behaviour) in place so open sessions survive.
 
 Tess is the name of the AI agent that configures, customizes and fixes the system. Its widget opens
 with `Super+T` as a spotlight-like input and becomes a chat window after the first prompt.

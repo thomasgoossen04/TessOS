@@ -29,6 +29,7 @@ struct SearchReply {
 
 pub(crate) struct SpotlightView {
     look: Appearance,
+    theme_watch: tess_shell::ThemeWatch,
     config: SearchConfig,
     registry: Arc<Registry>,
     query: TextField,
@@ -76,6 +77,7 @@ impl SpotlightView {
         field.set_text(initial_query);
         SpotlightView {
             look,
+            theme_watch: Default::default(),
             config,
             registry,
             query: field,
@@ -279,6 +281,9 @@ fn copy_to_wl_clipboard(text: &str) {
 
 impl View for SpotlightView {
     fn render(&mut self, cx: &mut Cx) -> Element {
+        if !self.simulate {
+            self.theme_watch.refresh(cx, &mut self.look);
+        }
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
 

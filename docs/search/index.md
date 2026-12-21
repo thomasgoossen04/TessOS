@@ -3,6 +3,8 @@
 `tess-search` is the desktop Spotlight search widget (`Alt+Space`). `tess-shell` toggles it as a
 layer-shell overlay with exclusive keyboard focus (`tess-shell toggle search`).
 
+Spotlight follows theme and icon changes while keeping the query and selection.
+
 ## Keyboard shortcuts
 
 | Key | Action |

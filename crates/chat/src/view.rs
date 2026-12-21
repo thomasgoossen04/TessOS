@@ -19,6 +19,8 @@ const HISTORY_ID: ElementId = ElementId::new("tess-chat-history");
 
 pub(crate) struct ChatView {
     look: Appearance,
+    theme_watch: tess_shell::ThemeWatch,
+    overrides: crate::ThemeOverrides,
     agent: Arc<AgentHandle>,
     prompt: TextField,
     password: Secret,
@@ -34,15 +36,19 @@ pub(crate) struct ChatView {
 
 impl ChatView {
     pub(crate) fn new(
-        look: Appearance,
+        overrides: crate::ThemeOverrides,
         agent: Arc<AgentHandle>,
         window_expanded: bool,
         toggle_requested: Arc<AtomicBool>,
         simulate: bool,
     ) -> ChatView {
         let prompt = TextField::new("").with_placeholder("Ask Tess anything…");
+        let mut look = Appearance::load();
+        overrides.apply(&mut look);
         ChatView {
             look,
+            overrides,
+            theme_watch: Default::default(),
             agent,
             prompt,
             password: Secret::new("Account password for sudo"),
@@ -91,6 +97,10 @@ impl ChatView {
 
 impl View for ChatView {
     fn render(&mut self, cx: &mut Cx) -> Element {
+        if !self.simulate {
+            self.theme_watch.refresh(cx, &mut self.look);
+            self.overrides.apply(&mut self.look);
+        }
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
 
@@ -718,7 +728,7 @@ mod tests {
         ));
         let toggle = Arc::new(AtomicBool::new(false));
         let mut view = ChatView::new(
-            Appearance::default(),
+            Default::default(),
             Arc::clone(&agent),
             false,
             Arc::clone(&toggle),
@@ -735,13 +745,8 @@ mod tests {
         assert!(ui.close_requested());
 
         // Reopen in expanded chat mode, approve the simulated snapshot, and verify streamed reply.
-        let mut chat_view = ChatView::new(
-            Appearance::default(),
-            Arc::clone(&agent),
-            true,
-            toggle,
-            true,
-        );
+        let mut chat_view =
+            ChatView::new(Default::default(), Arc::clone(&agent), true, toggle, true);
         let chat_size = Size::new(820.0, 620.0);
         let deadline = Instant::now() + Duration::from_secs(3);
         let mut approved = false;

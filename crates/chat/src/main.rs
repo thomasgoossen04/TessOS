@@ -18,7 +18,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tess_agent::Strata;
 use tess_chat::history;
-use tess_ui::Appearance;
 use view::ChatView;
 use worker::{AgentHandle, WorkerConfig};
 
@@ -27,13 +26,30 @@ const CHAT_SIZE: (u32, u32) = (820, 620);
 
 const USAGE: &str = "usage: tess-chat [--simulate] [--real] [--host <ip>] [--port <port>] [--model <name>] [--theme <name>] [--light|--dark]";
 
+#[derive(Clone, Copy, Default)]
+struct ThemeOverrides {
+    preset: Option<ThemePreset>,
+    mode: Option<Mode>,
+}
+
+impl ThemeOverrides {
+    fn apply(self, look: &mut tess_ui::Appearance) {
+        if let Some(preset) = self.preset {
+            look.preset = preset;
+        }
+        if let Some(mode) = self.mode {
+            look.mode = mode;
+        }
+    }
+}
+
 struct Options {
     simulate: bool,
     real_actions: bool,
     host: Option<IpAddr>,
     port: Option<u16>,
     model: Option<String>,
-    look: Appearance,
+    theme: ThemeOverrides,
 }
 
 fn parse_args(args: &[&str]) -> Result<Options, String> {
@@ -43,7 +59,7 @@ fn parse_args(args: &[&str]) -> Result<Options, String> {
         host: None,
         port: None,
         model: None,
-        look: Appearance::load(),
+        theme: ThemeOverrides::default(),
     };
     let mut i = 0;
     while i < args.len() {
@@ -73,18 +89,18 @@ fn parse_args(args: &[&str]) -> Result<Options, String> {
             }
             "--theme" => {
                 let raw = args.get(i + 1).ok_or(USAGE)?;
-                opts.look.preset = ThemePreset::from_name(raw).ok_or_else(|| {
+                opts.theme.preset = Some(ThemePreset::from_name(raw).ok_or_else(|| {
                     let names: Vec<_> = ThemePreset::ALL.iter().map(|p| p.name()).collect();
                     format!("unknown theme `{raw}` (available: {})", names.join(", "))
-                })?;
+                })?);
                 i += 2;
             }
             "--light" => {
-                opts.look.mode = Mode::Light;
+                opts.theme.mode = Some(Mode::Light);
                 i += 1;
             }
             "--dark" => {
-                opts.look.mode = Mode::Dark;
+                opts.theme.mode = Some(Mode::Dark);
                 i += 1;
             }
             _ => return Err(USAGE.into()),
@@ -136,7 +152,7 @@ fn run(opts: Options) -> Result<(), String> {
         let expanded = agent.state.lock().expect("state").expanded;
         let size = if expanded { CHAT_SIZE } else { SPOTLIGHT_SIZE };
         let mut view = ChatView::new(
-            opts.look,
+            opts.theme,
             Arc::clone(&agent),
             expanded,
             Arc::clone(&toggle_requested),
@@ -170,6 +186,7 @@ fn run(opts: Options) -> Result<(), String> {
         if view.wants_expand() {
             continue;
         }
+        drop(view);
         let Some(rx) = &toggle_rx else {
             break;
         };

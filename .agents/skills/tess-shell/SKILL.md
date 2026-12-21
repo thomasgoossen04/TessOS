@@ -12,6 +12,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/lib.rs`: what widgets use: `Placement`, `placement`, `section`, `monitor`, `option`,
   `toggle_socket`, `listen_toggles`, `run` and `run_with`. The environment variables are the
   interface between the shell and a widget, whatever it is written in.
+- `src/theme.rs`: `ThemeWatch` wakes an open view when the owner changes the theme. Keep widgets
+  that reload in place out of the theme restart rule in `supervisor::wanted`.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
   hidden) and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.

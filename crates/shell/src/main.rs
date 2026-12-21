@@ -102,7 +102,7 @@ fn serve() -> Result<(), String> {
         }
         let names: Vec<String> = monitors.list().iter().map(|m| m.name.clone()).collect();
         supervisor.want(supervisor::wanted(&widgets, &names, &toggled, &theme));
-        for name in supervisor.tend(&toggled) {
+        for name in supervisor.tend(&toggled, &theme) {
             toggled.remove(&name);
         }
 

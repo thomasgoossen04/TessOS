@@ -38,7 +38,9 @@ hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
 
 ## Behaviour
 
-- A change to a section, or to the theme, starts its widgets again.
+- A change to a section starts its widgets again. The bar, clock, Spotlight and Tess reload
+  `~/.config/tessos/theme.conf` in place. Other widgets restart on a theme change so they get
+  the updated `TESS_THEME` environment variable.
 - A widget that ends is started again after 1, 2, 4 and 8 seconds. After a fifth end in a row it stays
   closed until its section changes. A run of a minute starts the count again. A toggled widget that
   closes itself stays closed.

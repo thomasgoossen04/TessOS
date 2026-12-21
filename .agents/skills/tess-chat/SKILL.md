@@ -29,6 +29,9 @@ Usage, persistent toggle behavior and action approval flow: [the docs](../../../
   `Cx::waker()`.
 - Sudo passwords go into `tess_ui::Secret` and are cleared immediately after sending to the worker.
 
+Each open widget view owns a `tess_shell::ThemeWatch`. Apply explicit theme and mode overrides
+after refresh and leave the simulation controls independent.
+
 ## Changing it
 
 `cargo test -p tess-chat -p tess-agent -p tess-shell`. Preview against a local Strata server at

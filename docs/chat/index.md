@@ -4,6 +4,9 @@
 as a compact spotlight-like prompt and expands into a chat window on the first prompt or when
 opening past conversations.
 
+Theme and icon changes keep the conversation open. A hidden Tess picks up the latest settings
+when you bring it back.
+
 ## Features
 
 - **Streamed answers**: streams text and reasoning tokens from Strata (or any OpenAI-compatible

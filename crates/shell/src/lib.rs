@@ -1,6 +1,9 @@
 //! What a widget and `tess-shell` agree on: where the widget goes, which the shell passes in the
 //! environment, and how a widget shows itself there.
 
+mod theme;
+pub use theme::ThemeWatch;
+
 use g1::gpu::{Anchor, Layer, LayerOptions, LinuxOptions, Margin, WindowOptions};
 use g1::ipc::Listener;
 use g1::ui::{AppOptions, View};

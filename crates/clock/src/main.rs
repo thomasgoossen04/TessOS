@@ -33,6 +33,7 @@ impl Style {
 
 struct Clock {
     look: Appearance,
+    theme_watch: tess_shell::ThemeWatch,
     style: Style,
     /// The formats of the two lines.
     formats: (String, String),
@@ -91,6 +92,7 @@ impl Clock {
 
 impl View for Clock {
     fn render(&mut self, cx: &mut Cx) -> Element {
+        self.theme_watch.refresh(cx, &mut self.look);
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
         if Instant::now() >= self.next {
@@ -129,7 +131,8 @@ impl View for Clock {
 
 fn main() -> ExitCode {
     let mut clock = Clock {
-        look: Appearance::load(),
+        look: Appearance::default(),
+        theme_watch: Default::default(),
         style: tess_shell::option("style")
             .and_then(|s| Style::parse(&s))
             .unwrap_or(Style::Card),
@@ -183,7 +186,8 @@ mod tests {
         use g1::ui::{Size, Theme, Ui};
         for style in [Style::Card, Style::Plain] {
             let mut clock = Clock {
-                look: Appearance::load(),
+                look: Appearance::default(),
+                theme_watch: Default::default(),
                 style,
                 formats: ("%H:%M".into(), "%A".into()),
                 lines: ("09:05".into(), "Monday".into()),
