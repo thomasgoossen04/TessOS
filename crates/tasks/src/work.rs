@@ -1,11 +1,16 @@
-//! Background telemetry worker so `/proc`, `/sys` and `systemctl` never block rendering.
+//! Background telemetry worker so `/proc`, `/sys`, `systemctl`, theme reloads and chart
+//! rasterization never block UI rendering.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use g1::ui::Waker;
+use g1::ui::{Color, Image, Waker};
+use tess_ui::Appearance;
 
+use crate::chart::{ChartStyle, render_chart};
 use crate::sample::{Sampler, Snapshot, simulated_services};
 use crate::sys::{self, RawService, ServiceAction, ServiceScope, Signal};
 
@@ -40,10 +45,42 @@ impl Speed {
     }
 }
 
+/// Which Performance resource the user is viewing, so the worker pre-renders its charts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ResourceKind {
+    Cpu,
+    Memory,
+    Disk(String),
+    Network(String),
+    Gpu(String),
+}
+
+/// Theme colors needed to rasterize Performance charts on the worker thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChartPalette {
+    pub field: Color,
+    pub line: Color,
+    pub cpu: Color,
+    pub mem: Color,
+    pub disk: Color,
+    pub net: Color,
+    pub gpu: Color,
+}
+
+/// What the Performance page needs pre-rendered on the worker thread.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ChartSpec {
+    pub active: bool,
+    pub selected: ResourceKind,
+    pub cpu_per_core: bool,
+    pub palette: ChartPalette,
+}
+
 /// Commands sent from the UI thread to the background worker.
 pub(crate) enum Command {
     SetWaker(Waker),
     SetSpeed(Speed),
+    SetChartSpec(ChartSpec),
     RefreshNow,
     RefreshServices,
     SendSignal {
@@ -61,7 +98,15 @@ pub(crate) enum Command {
 
 /// Messages sent from the background worker back to the UI thread.
 pub(crate) enum Event {
-    Snapshot(Box<Snapshot>),
+    Snapshot {
+        snapshot: Arc<Snapshot>,
+        charts: HashMap<String, Image>,
+    },
+    Charts {
+        generation: u64,
+        charts: HashMap<String, Image>,
+    },
+    Theme(Appearance),
     Services(Vec<RawService>),
     ActionResult {
         ok: bool,
@@ -77,10 +122,10 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
-    pub(crate) fn spawn(simulate: bool, speed: Speed) -> Worker {
+    pub(crate) fn spawn(simulate: bool, speed: Speed, look: Appearance) -> Worker {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (evt_tx, evt_rx) = mpsc::channel();
-        thread::spawn(move || run_worker(simulate, speed, cmd_rx, evt_tx));
+        thread::spawn(move || run_worker(simulate, speed, look, cmd_rx, evt_tx));
         Worker {
             tx: cmd_tx,
             rx: evt_rx,
@@ -93,6 +138,10 @@ impl Worker {
 
     pub(crate) fn set_speed(&self, speed: Speed) {
         let _ = self.tx.send(Command::SetSpeed(speed));
+    }
+
+    pub(crate) fn set_chart_spec(&self, spec: ChartSpec) {
+        let _ = self.tx.send(Command::SetChartSpec(spec));
     }
 
     pub(crate) fn refresh_now(&self) {
@@ -130,13 +179,31 @@ impl Drop for Worker {
     }
 }
 
-fn run_worker(simulate: bool, mut speed: Speed, rx: Receiver<Command>, tx: Sender<Event>) {
+fn run_worker(
+    simulate: bool,
+    mut speed: Speed,
+    mut look: Appearance,
+    rx: Receiver<Command>,
+    tx: Sender<Event>,
+) {
     let mut sampler = Sampler::new(simulate);
     let mut waker = Waker::default();
     let mut sim_services = simulated_services();
+    let mut chart_spec: Option<ChartSpec> = None;
+    let mut last_theme_check = Instant::now();
 
-    let initial = sampler.sample();
-    if tx.send(Event::Snapshot(Box::new(initial))).is_err() {
+    let mut latest = Arc::new(sampler.sample());
+    let initial_charts = chart_spec
+        .as_ref()
+        .map(|s| render_all_charts(&latest, s))
+        .unwrap_or_default();
+    if tx
+        .send(Event::Snapshot {
+            snapshot: Arc::clone(&latest),
+            charts: initial_charts,
+        })
+        .is_err()
+    {
         return;
     }
     waker.wake();
@@ -156,8 +223,26 @@ fn run_worker(simulate: bool, mut speed: Speed, rx: Receiver<Command>, tx: Sende
 
         match cmd {
             None => {
-                let snap = sampler.sample();
-                if tx.send(Event::Snapshot(Box::new(snap))).is_err() {
+                if !simulate && last_theme_check.elapsed() >= Duration::from_secs(2) {
+                    last_theme_check = Instant::now();
+                    let fresh = Appearance::load();
+                    if fresh != look {
+                        look = fresh;
+                        let _ = tx.send(Event::Theme(fresh));
+                    }
+                }
+                latest = Arc::new(sampler.sample());
+                let charts = chart_spec
+                    .as_ref()
+                    .map(|s| render_all_charts(&latest, s))
+                    .unwrap_or_default();
+                if tx
+                    .send(Event::Snapshot {
+                        snapshot: Arc::clone(&latest),
+                        charts,
+                    })
+                    .is_err()
+                {
                     return;
                 }
                 waker.wake();
@@ -169,9 +254,36 @@ fn run_worker(simulate: bool, mut speed: Speed, rx: Receiver<Command>, tx: Sende
             Some(Command::SetSpeed(s)) => {
                 speed = s;
             }
+            Some(Command::SetChartSpec(spec)) => {
+                let active = spec.active;
+                chart_spec = Some(spec);
+                if active && let Some(s) = &chart_spec {
+                    let charts = render_all_charts(&latest, s);
+                    if tx
+                        .send(Event::Charts {
+                            generation: latest.generation,
+                            charts,
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    waker.wake();
+                }
+            }
             Some(Command::RefreshNow) => {
-                let snap = sampler.sample();
-                if tx.send(Event::Snapshot(Box::new(snap))).is_err() {
+                latest = Arc::new(sampler.sample());
+                let charts = chart_spec
+                    .as_ref()
+                    .map(|s| render_all_charts(&latest, s))
+                    .unwrap_or_default();
+                if tx
+                    .send(Event::Snapshot {
+                        snapshot: Arc::clone(&latest),
+                        charts,
+                    })
+                    .is_err()
+                {
                     return;
                 }
                 waker.wake();
@@ -208,8 +320,15 @@ fn run_worker(simulate: bool, mut speed: Speed, rx: Receiver<Command>, tx: Sende
                 if tx.send(ev).is_err() {
                     return;
                 }
-                let snap = sampler.sample();
-                let _ = tx.send(Event::Snapshot(Box::new(snap)));
+                latest = Arc::new(sampler.sample());
+                let charts = chart_spec
+                    .as_ref()
+                    .map(|s| render_all_charts(&latest, s))
+                    .unwrap_or_default();
+                let _ = tx.send(Event::Snapshot {
+                    snapshot: Arc::clone(&latest),
+                    charts,
+                });
                 waker.wake();
             }
             Some(Command::ControlService {
@@ -259,4 +378,154 @@ fn run_worker(simulate: bool, mut speed: Speed, rx: Receiver<Command>, tx: Sende
             }
         }
     }
+}
+
+/// Pre-renders all visible Performance charts off the UI thread.
+pub(crate) fn render_all_charts(snap: &Snapshot, spec: &ChartSpec) -> HashMap<String, Image> {
+    if !spec.active {
+        return HashMap::new();
+    }
+    let pal = spec.palette;
+    let mut map = HashMap::new();
+
+    let thumb_style = |primary: Color, secondary: Option<Color>| ChartStyle {
+        width: 120,
+        height: 72,
+        background: pal.field.with_alpha(0.55),
+        grid: pal.line,
+        primary,
+        secondary,
+        grid_rows: 2,
+        grid_cols: 3,
+        stroke: 2.0,
+    };
+    let main_style = |primary: Color, secondary: Option<Color>| ChartStyle {
+        width: 640,
+        height: 210,
+        background: pal.field.with_alpha(0.45),
+        grid: pal.line,
+        primary,
+        secondary,
+        grid_rows: 4,
+        grid_cols: 10,
+        stroke: 2.2,
+    };
+
+    map.insert(
+        "thumb-cpu".into(),
+        render_chart(&snap.cpu.history, None, 100.0, thumb_style(pal.cpu, None)),
+    );
+    map.insert(
+        "thumb-mem".into(),
+        render_chart(&snap.mem.history, None, 100.0, thumb_style(pal.mem, None)),
+    );
+    for d in &snap.disks {
+        map.insert(
+            format!("thumb-disk-{}", d.name),
+            render_chart(&d.active_history, None, 100.0, thumb_style(pal.disk, None)),
+        );
+    }
+    for n in &snap.nets {
+        let peak = n
+            .rx_history
+            .iter()
+            .chain(&n.tx_history)
+            .copied()
+            .fold(10.0_f32, f32::max);
+        map.insert(
+            format!("thumb-net-{}", n.name),
+            render_chart(
+                &n.rx_history,
+                Some(&n.tx_history),
+                peak,
+                thumb_style(pal.net, Some(pal.mem)),
+            ),
+        );
+    }
+    for g in &snap.gpus {
+        map.insert(
+            format!("thumb-gpu-{}", g.id),
+            render_chart(&g.history, None, 100.0, thumb_style(pal.gpu, None)),
+        );
+    }
+
+    match &spec.selected {
+        ResourceKind::Cpu => {
+            if spec.cpu_per_core {
+                let style = ChartStyle {
+                    width: 180,
+                    height: 76,
+                    background: pal.field.with_alpha(0.45),
+                    grid: pal.line,
+                    primary: pal.cpu,
+                    secondary: None,
+                    grid_rows: 2,
+                    grid_cols: 4,
+                    stroke: 1.8,
+                };
+                for (i, hist) in snap.cpu.per_core_history.iter().enumerate() {
+                    map.insert(format!("core-{i}"), render_chart(hist, None, 100.0, style));
+                }
+            } else {
+                map.insert(
+                    "main-cpu".into(),
+                    render_chart(&snap.cpu.history, None, 100.0, main_style(pal.cpu, None)),
+                );
+            }
+        }
+        ResourceKind::Memory => {
+            map.insert(
+                "main-mem".into(),
+                render_chart(&snap.mem.history, None, 100.0, main_style(pal.mem, None)),
+            );
+        }
+        ResourceKind::Disk(name) => {
+            if let Some(d) = snap.disks.iter().find(|d| d.name == *name) {
+                let peak = d
+                    .read_history
+                    .iter()
+                    .chain(&d.write_history)
+                    .copied()
+                    .fold(10.0_f32, f32::max);
+                map.insert(
+                    format!("main-disk-{}", d.name),
+                    render_chart(
+                        &d.read_history,
+                        Some(&d.write_history),
+                        peak,
+                        main_style(pal.disk, Some(pal.mem)),
+                    ),
+                );
+            }
+        }
+        ResourceKind::Network(name) => {
+            if let Some(n) = snap.nets.iter().find(|n| n.name == *name) {
+                let peak = n
+                    .rx_history
+                    .iter()
+                    .chain(&n.tx_history)
+                    .copied()
+                    .fold(16.0_f32, f32::max);
+                map.insert(
+                    format!("main-net-{}", n.name),
+                    render_chart(
+                        &n.rx_history,
+                        Some(&n.tx_history),
+                        peak,
+                        main_style(pal.net, Some(pal.mem)),
+                    ),
+                );
+            }
+        }
+        ResourceKind::Gpu(id) => {
+            if let Some(g) = snap.gpus.iter().find(|g| g.id == *id) {
+                map.insert(
+                    format!("main-gpu-{}", g.id),
+                    render_chart(&g.history, None, 100.0, main_style(pal.gpu, None)),
+                );
+            }
+        }
+    }
+
+    map
 }

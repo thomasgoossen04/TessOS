@@ -1,9 +1,9 @@
-//! Crisp CPU-rasterized time-series graphs for the Performance page and sidebar thumbnails.
+//! Fast single-pass CPU-rasterized time-series graphs for Performance charts and thumbnails.
 
 use g1::ui::{Color, Image};
 
 /// Visual parameters for a time-series chart, taken from the active `UicTheme`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ChartStyle {
     pub width: u32,
     pub height: u32,
@@ -19,7 +19,7 @@ pub(crate) struct ChartStyle {
 }
 
 /// Renders one or two time-series (`0.0..=max_val`) into an RGBA8 [`Image`] with a translucent
-/// area fill, antialiased polyline stroke and optional grid lines.
+/// area fill, antialiased stroke and optional grid lines.
 pub(crate) fn render_chart(
     primary: &[f32],
     secondary: Option<&[f32]>,
@@ -34,7 +34,6 @@ pub(crate) fn render_chart(
         px.copy_from_slice(&bg);
     }
 
-    // Draw subtle grid lines.
     if style.grid_rows > 1 {
         let grid = style.grid.with_alpha(style.grid.a * 0.55);
         for r in 1..style.grid_rows {
@@ -60,9 +59,8 @@ pub(crate) fn render_chart(
 
     let ceiling = max_val.max(1e-4);
 
-    // Secondary series drawn first (typically dashed-feel lower opacity fill).
     if let (Some(sec), Some(sec_color)) = (secondary, style.secondary) {
-        draw_series(
+        draw_series_fast(
             &mut buf,
             w,
             h,
@@ -74,7 +72,7 @@ pub(crate) fn render_chart(
         );
     }
 
-    draw_series(
+    draw_series_fast(
         &mut buf,
         w,
         h,
@@ -89,7 +87,7 @@ pub(crate) fn render_chart(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_series(
+fn draw_series_fast(
     buf: &mut [u8],
     w: usize,
     h: usize,
@@ -106,79 +104,51 @@ fn draw_series(
     let pad_bottom = 2.0_f32;
     let usable_h = (h as f32 - pad_top - pad_bottom).max(1.0);
     let last_idx = (values.len() - 1) as f32;
+    let inv_w = 1.0 / (w - 1).max(1) as f32;
 
-    // Sample Y coordinate per pixel column for smooth area fill.
-    let mut col_y = vec![h as f32; w];
+    // Sample Y per column once.
+    let mut col_y = vec![0.0_f32; w];
     for (x, slot) in col_y.iter_mut().enumerate() {
-        let t = x as f32 / (w - 1).max(1) as f32;
-        let f_idx = t * last_idx;
+        let f_idx = (x as f32 * inv_w) * last_idx;
         let i0 = (f_idx.floor() as usize).min(values.len() - 1);
         let i1 = (i0 + 1).min(values.len() - 1);
         let frac = f_idx - i0 as f32;
         let v = (values[i0] * (1.0 - frac) + values[i1] * frac).clamp(0.0, ceiling);
-        let norm = v / ceiling;
-        *slot = pad_top + (1.0 - norm) * usable_h;
+        *slot = pad_top + (1.0 - v / ceiling) * usable_h;
     }
 
-    // Translucent vertical gradient fill beneath the curve.
-    for (x, &yf) in col_y.iter().enumerate() {
-        let top = yf.floor().max(0.0) as usize;
-        for y in top..h {
-            let depth = ((y as f32 - yf) / usable_h).clamp(0.0, 1.0);
-            let alpha = fill_alpha * (1.0 - depth * 0.65);
-            let cov = if (y as f32) < yf {
-                (1.0 - (yf - y as f32)).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            blend_pixel(buf, w, x, y, color.with_alpha(alpha), cov);
-        }
-    }
-
-    // Antialiased polyline stroke using distance-to-segment.
+    // Single-pass column renderer: translucent gradient fill + slope-compensated AA stroke.
     let half_w = (stroke * 0.5).max(0.6);
-    let pts: Vec<(f32, f32)> = values
-        .iter()
-        .enumerate()
-        .map(|(i, &v)| {
-            let x = (i as f32 / last_idx) * (w - 1) as f32;
-            let norm = (v.clamp(0.0, ceiling)) / ceiling;
-            let y = pad_top + (1.0 - norm) * usable_h;
-            (x, y)
-        })
-        .collect();
+    for x in 0..w {
+        let yf = col_y[x];
+        let prev_y = if x > 0 { col_y[x - 1] } else { yf };
+        let next_y = if x + 1 < w { col_y[x + 1] } else { yf };
+        let dy = (next_y - prev_y) * 0.5;
+        let slope_scale = (1.0 + dy * dy).sqrt().min(6.0);
+        let band = half_w * slope_scale;
 
-    for seg in pts.windows(2) {
-        let (x0, y0) = seg[0];
-        let (x1, y1) = seg[1];
-        let min_x = (x0.min(x1) - half_w - 1.0).floor().max(0.0) as usize;
-        let max_x = (x0.max(x1) + half_w + 1.0).ceil().min((w - 1) as f32) as usize;
-        let min_y = (y0.min(y1) - half_w - 1.0).floor().max(0.0) as usize;
-        let max_y = (y0.max(y1) + half_w + 1.0).ceil().min((h - 1) as f32) as usize;
+        let y_min = (yf - band - 1.0).floor().max(0.0) as usize;
+        let y_stroke_max = (yf + band + 1.0).ceil().min((h - 1) as f32) as usize;
 
-        for y in min_y..=max_y {
-            for x in min_x..=max_x {
-                let d = dist_to_segment(x as f32, y as f32, x0, y0, x1, y1);
-                let cov = (half_w + 0.5 - d).clamp(0.0, 1.0);
+        for y in y_min..h {
+            let fy = y as f32;
+            // Area fill below the curve.
+            if fy >= yf - 0.5 {
+                let depth = ((fy - yf).max(0.0) / usable_h).clamp(0.0, 1.0);
+                let alpha = fill_alpha * (1.0 - depth * 0.65);
+                let cov = (fy - yf + 0.5).clamp(0.0, 1.0);
+                blend_pixel(buf, w, x, y, color.with_alpha(alpha), cov);
+            }
+            // Antialiased stroke near the curve.
+            if y <= y_stroke_max {
+                let dist = (fy - yf).abs() / slope_scale;
+                let cov = (half_w + 0.5 - dist).clamp(0.0, 1.0);
                 if cov > 0.0 {
                     blend_pixel(buf, w, x, y, color, cov);
                 }
             }
         }
     }
-}
-
-fn dist_to_segment(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
-    let dx = x1 - x0;
-    let dy = y1 - y0;
-    let len_sq = dx * dx + dy * dy;
-    if len_sq < 1e-6 {
-        return ((px - x0).powi(2) + (py - y0).powi(2)).sqrt();
-    }
-    let t = (((px - x0) * dx + (py - y0) * dy) / len_sq).clamp(0.0, 1.0);
-    let proj_x = x0 + t * dx;
-    let proj_y = y0 + t * dy;
-    ((px - proj_x).powi(2) + (py - proj_y).powi(2)).sqrt()
 }
 
 fn to_rgba8(c: Color) -> [u8; 4] {

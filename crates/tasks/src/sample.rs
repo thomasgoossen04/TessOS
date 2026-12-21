@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
+use crate::format;
 use crate::sys::{
     self, CpuMeta, RawCpu, RawDisk, RawGpu, RawNet, RawProcess, RawService, ServiceScope,
 };
@@ -38,11 +39,14 @@ impl Ring {
 }
 
 /// One process row ready for display in Processes or Details.
+/// Display strings and lowercase search keys are precomputed on the worker thread.
 #[derive(Clone, Debug)]
 pub(crate) struct ProcessRow {
     pub pid: u32,
     pub ppid: u32,
     pub name: String,
+    pub name_lower: String,
+    pub search_blob: String,
     pub cmdline: String,
     pub user: String,
     pub state: char,
@@ -54,6 +58,13 @@ pub(crate) struct ProcessRow {
     pub vsize_bytes: u64,
     pub disk_bps: f64,
     pub is_kernel: bool,
+    pub pid_text: String,
+    pub nice_text: String,
+    pub threads_text: String,
+    pub cpu_text: String,
+    pub mem_text: String,
+    pub vsize_text: String,
+    pub disk_text: String,
 }
 
 impl ProcessRow {
@@ -454,10 +465,20 @@ impl Sampler {
             } else {
                 0.0
             };
+            let name_lower = p.name.to_lowercase();
+            let search_blob = format!(
+                "{} {} {} {}",
+                name_lower,
+                p.cmdline.to_lowercase(),
+                p.user.to_lowercase(),
+                p.pid
+            );
             rows.push(ProcessRow {
                 pid: p.pid,
                 ppid: p.ppid,
                 name: p.name,
+                name_lower,
+                search_blob,
                 cmdline: p.cmdline,
                 user: p.user,
                 state: p.state,
@@ -469,6 +490,13 @@ impl Sampler {
                 vsize_bytes: p.vsize_bytes,
                 disk_bps,
                 is_kernel: p.is_kernel,
+                pid_text: p.pid.to_string(),
+                nice_text: p.nice.to_string(),
+                threads_text: p.threads.to_string(),
+                cpu_text: format::percent(cpu_pct),
+                mem_text: format::mem_compact(p.rss_bytes),
+                vsize_text: format::mem_compact(p.vsize_bytes),
+                disk_text: format::bytes_per_sec(disk_bps),
             });
         }
         self.prev_procs = next_prev;
@@ -768,10 +796,21 @@ fn sim_proc(
     disk_bps: f64,
     is_kernel: bool,
 ) -> ProcessRow {
+    let vsize_bytes = rss_bytes.saturating_mul(3);
+    let name_lower = name.to_lowercase();
+    let search_blob = format!(
+        "{} {} {} {}",
+        name_lower,
+        cmdline.to_lowercase(),
+        user.to_lowercase(),
+        pid
+    );
     ProcessRow {
         pid,
         ppid,
         name: name.into(),
+        name_lower,
+        search_blob,
         cmdline: cmdline.into(),
         user: user.into(),
         state,
@@ -780,9 +819,16 @@ fn sim_proc(
         cpu_pct,
         rss_bytes,
         mem_pct: (rss_bytes as f64 / mem_total as f64 * 100.0) as f32,
-        vsize_bytes: rss_bytes.saturating_mul(3),
+        vsize_bytes,
         disk_bps,
         is_kernel,
+        pid_text: pid.to_string(),
+        nice_text: "0".into(),
+        threads_text: threads.to_string(),
+        cpu_text: format::percent(cpu_pct),
+        mem_text: format::mem_compact(rss_bytes),
+        vsize_text: format::mem_compact(vsize_bytes),
+        disk_text: format::bytes_per_sec(disk_bps),
     }
 }
 

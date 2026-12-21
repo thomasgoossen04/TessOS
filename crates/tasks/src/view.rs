@@ -1,12 +1,16 @@
 //! The Task Manager window: sidebar navigation, Processes, Performance, Services and Details.
+//!
+//! All telemetry polling, theme reloads and chart rasterization run on the background worker
+//! thread; the UI thread keeps `Arc<Snapshot>`, caches sorted/filtered index lists and virtualizes
+//! process and service tables so rendering stays fast at any process count.
 
 use std::collections::HashMap;
 use std::str::FromStr;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use g1::ui::{
     Align, Color, Cx, Element, ElementId, Image, Justify, TextField, View, Visual, column, div,
-    image, label, row, spacer,
+    image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     Size, ToastPosition, Toasts, Tone, UiIcon, UicTheme, Variant, alert_dialog, app_shell, badge,
@@ -20,7 +24,7 @@ use crate::chart::{ChartStyle, render_chart};
 use crate::format;
 use crate::sample::{ProcessRow, Snapshot};
 use crate::sys::{RawService, ServiceAction, ServiceScope, Signal};
-use crate::work::{Event, Speed, Worker};
+use crate::work::{ChartPalette, ChartSpec, Event, ResourceKind, Speed, Worker};
 
 /// Minimum width of the main content area.
 pub(crate) const CONTENT_MIN: f32 = 640.0;
@@ -28,8 +32,6 @@ pub(crate) const CONTENT_MIN: f32 = 640.0;
 pub(crate) const SIDEBAR_WIDTH: f32 = 216.0;
 /// Width of the collapsed icon-only sidebar.
 const SIDEBAR_COLLAPSED: f32 = 58.0;
-/// Maximum process rows rendered before offering "Show all".
-const PROCESS_PAGE_LIMIT: usize = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -103,71 +105,33 @@ enum SortCol {
     Virtual,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum ResourceKind {
-    Cpu,
-    Memory,
-    Disk(String),
-    Network(String),
-    Gpu(String),
-}
-
 struct PendingConfirm {
     pid: u32,
     name: String,
     signal: Signal,
 }
 
-struct ChartCache {
+#[derive(Default, PartialEq, Eq)]
+struct ProcCacheKey {
     generation: u64,
-    theme_sig: (u32, u32, u32),
-    images: HashMap<String, Image>,
+    details_mode: bool,
+    filter: usize,
+    query: String,
+    sort_col: Option<SortCol>,
+    sort_desc: bool,
 }
 
-impl ChartCache {
-    fn new() -> ChartCache {
-        ChartCache {
-            generation: 0,
-            theme_sig: (0, 0, 0),
-            images: HashMap::new(),
-        }
-    }
-
-    fn invalidate_if_needed(&mut self, generation: u64, theme: &UicTheme) {
-        let sig = (
-            color_key(theme.palette.accent),
-            color_key(theme.palette.surface),
-            color_key(theme.palette.line),
-        );
-        if self.generation != generation || self.theme_sig != sig {
-            self.generation = generation;
-            self.theme_sig = sig;
-            self.images.clear();
-        }
-    }
-
-    fn get_or_render(&mut self, key: &str, f: impl FnOnce() -> Image) -> Image {
-        if let Some(img) = self.images.get(key) {
-            return img.clone();
-        }
-        let img = f();
-        self.images.insert(key.to_string(), img.clone());
-        img
-    }
-}
-
-fn color_key(c: Color) -> u32 {
-    let r = (c.r.clamp(0.0, 1.0) * 255.0) as u32;
-    let g = (c.g.clamp(0.0, 1.0) * 255.0) as u32;
-    let b = (c.b.clamp(0.0, 1.0) * 255.0) as u32;
-    let a = (c.a.clamp(0.0, 1.0) * 255.0) as u32;
-    (r << 24) | (g << 16) | (b << 8) | a
+#[derive(Default, PartialEq, Eq)]
+struct SvcCacheKey {
+    generation: u64,
+    scope: usize,
+    state: usize,
+    query: String,
 }
 
 pub(crate) struct TaskManager {
     simulate: bool,
     look: Appearance,
-    last_theme_check: Instant,
     worker: Worker,
     waker_sent: bool,
 
@@ -175,28 +139,33 @@ pub(crate) struct TaskManager {
     sidebar_collapsed: bool,
     speed: Speed,
 
-    snapshot: Option<Snapshot>,
+    snapshot: Option<Arc<Snapshot>>,
     services: Vec<RawService>,
+    services_gen: u64,
     services_loaded: bool,
 
-    // Processes & Details state
+    // Processes & Details state + cached sorted indices
     proc_search: TextField,
-    proc_filter: usize, // 0 = User & apps, 1 = All, 2 = Active CPU
+    proc_filter: usize, // 0 = Apps & user, 1 = All, 2 = Active CPU
     sort_col: SortCol,
     sort_desc: bool,
     selected_pid: Option<u32>,
-    show_all_procs: bool,
+    proc_cache_key: ProcCacheKey,
+    proc_indices: Vec<usize>,
 
-    // Performance state
+    // Performance state + worker-rendered chart images
     selected_resource: ResourceKind,
     cpu_per_core: bool,
-    charts: ChartCache,
+    charts: HashMap<String, Image>,
+    last_chart_spec: Option<ChartSpec>,
 
-    // Services state
+    // Services state + cached filtered indices
     svc_search: TextField,
     svc_scope_filter: usize, // 0 = All, 1 = User, 2 = System
     svc_state_filter: usize, // 0 = All, 1 = Active, 2 = Failed
     selected_service: Option<(String, ServiceScope)>,
+    svc_cache_key: SvcCacheKey,
+    svc_indices: Vec<usize>,
 
     // Overlays
     confirm: Option<PendingConfirm>,
@@ -207,13 +176,12 @@ pub(crate) struct TaskManager {
 impl TaskManager {
     pub(crate) fn new(simulate: bool, look: Appearance, page: Page) -> TaskManager {
         let speed = Speed::Normal;
-        let worker = Worker::spawn(simulate, speed);
+        let worker = Worker::spawn(simulate, speed, look);
         let mut toasts = Toasts::default();
         toasts.position = ToastPosition::BottomRight;
         TaskManager {
             simulate,
             look,
-            last_theme_check: Instant::now(),
             worker,
             waker_sent: false,
             page,
@@ -221,21 +189,26 @@ impl TaskManager {
             speed,
             snapshot: None,
             services: Vec::new(),
+            services_gen: 0,
             services_loaded: false,
             proc_search: TextField::default().with_placeholder("Search name, PID, user or command"),
             proc_filter: 0,
             sort_col: SortCol::Cpu,
             sort_desc: true,
             selected_pid: None,
-            show_all_procs: false,
+            proc_cache_key: ProcCacheKey::default(),
+            proc_indices: Vec::new(),
             selected_resource: ResourceKind::Cpu,
             cpu_per_core: false,
-            charts: ChartCache::new(),
+            charts: HashMap::new(),
+            last_chart_spec: None,
             svc_search: TextField::default()
                 .with_placeholder("Filter services by unit or description"),
             svc_scope_filter: 0,
             svc_state_filter: 0,
             selected_service: None,
+            svc_cache_key: SvcCacheKey::default(),
+            svc_indices: Vec::new(),
             confirm: None,
             confirm_open: false,
             toasts,
@@ -247,16 +220,37 @@ impl TaskManager {
             self.worker.set_waker(cx.waker());
             self.waker_sent = true;
         }
+        let mut changed = false;
         for ev in self.worker.drain() {
             match ev {
-                Event::Snapshot(snap) => {
-                    self.snapshot = Some(*snap);
-                    cx.request_redraw();
+                Event::Snapshot { snapshot, charts } => {
+                    self.snapshot = Some(snapshot);
+                    if !charts.is_empty() {
+                        self.charts = charts;
+                    }
+                    changed = true;
+                }
+                Event::Charts { generation, charts } => {
+                    if self
+                        .snapshot
+                        .as_ref()
+                        .is_some_and(|s| s.generation == generation)
+                    {
+                        self.charts = charts;
+                        changed = true;
+                    }
+                }
+                Event::Theme(fresh) => {
+                    if fresh != self.look {
+                        self.look = fresh;
+                        changed = true;
+                    }
                 }
                 Event::Services(list) => {
                     self.services = list;
+                    self.services_gen += 1;
                     self.services_loaded = true;
-                    cx.request_redraw();
+                    changed = true;
                 }
                 Event::ActionResult { ok, title, message } => {
                     self.toasts.push(
@@ -264,7 +258,7 @@ impl TaskManager {
                         message,
                         if ok { Tone::Success } else { Tone::Danger },
                     );
-                    cx.request_redraw();
+                    changed = true;
                 }
             }
         }
@@ -272,15 +266,117 @@ impl TaskManager {
             self.services_loaded = true;
             self.worker.refresh_services();
         }
-        // Periodically reload TessOS theme file so live theme switches apply immediately.
-        if !self.simulate && self.last_theme_check.elapsed() >= Duration::from_secs(2) {
-            self.last_theme_check = Instant::now();
-            let fresh = Appearance::load();
-            if fresh != self.look {
-                self.look = fresh;
-                cx.request_redraw();
-            }
+        if changed {
+            cx.request_redraw();
         }
+    }
+
+    fn sync_chart_spec(&mut self, theme: &UicTheme) {
+        let spec = ChartSpec {
+            active: self.page == Page::Performance,
+            selected: self.selected_resource.clone(),
+            cpu_per_core: self.cpu_per_core,
+            palette: chart_palette(theme),
+        };
+        if self.last_chart_spec.as_ref() != Some(&spec) {
+            self.last_chart_spec = Some(spec.clone());
+            self.worker.set_chart_spec(spec);
+        }
+    }
+
+    fn update_proc_cache(&mut self, snap: &Snapshot, details_mode: bool) {
+        let query = self.proc_search.text.trim().to_lowercase();
+        let key = ProcCacheKey {
+            generation: snap.generation,
+            details_mode,
+            filter: self.proc_filter,
+            query,
+            sort_col: Some(self.sort_col),
+            sort_desc: self.sort_desc,
+        };
+        if self.proc_cache_key == key {
+            return;
+        }
+        let q = &key.query;
+        self.proc_indices.clear();
+        for (i, pr) in snap.processes.iter().enumerate() {
+            if !details_mode {
+                let keep = match key.filter {
+                    0 => !pr.is_kernel && (pr.user == snap.current_user || pr.rss_bytes > 0),
+                    2 => !pr.is_kernel && (pr.cpu_pct >= 0.1 || pr.state == 'R'),
+                    _ => true,
+                };
+                if !keep {
+                    continue;
+                }
+            }
+            if !q.is_empty() && !pr.search_blob.contains(q.as_str()) {
+                continue;
+            }
+            self.proc_indices.push(i);
+        }
+        let col = self.sort_col;
+        let desc = self.sort_desc;
+        self.proc_indices.sort_by(|&ia, &ib| {
+            let a = &snap.processes[ia];
+            let b = &snap.processes[ib];
+            let ord = match col {
+                SortCol::Name => a.name_lower.cmp(&b.name_lower),
+                SortCol::Pid => a.pid.cmp(&b.pid),
+                SortCol::User => a.user.cmp(&b.user),
+                SortCol::Status => a.state_label().cmp(b.state_label()),
+                SortCol::Nice => a.nice.cmp(&b.nice),
+                SortCol::Threads => a.threads.cmp(&b.threads),
+                SortCol::Cpu => a.cpu_pct.total_cmp(&b.cpu_pct),
+                SortCol::Memory => a.rss_bytes.cmp(&b.rss_bytes),
+                SortCol::Disk => a.disk_bps.total_cmp(&b.disk_bps),
+                SortCol::Virtual => a.vsize_bytes.cmp(&b.vsize_bytes),
+            };
+            let ord = if desc { ord.reverse() } else { ord };
+            ord.then_with(|| a.pid.cmp(&b.pid))
+        });
+        self.proc_cache_key = key;
+    }
+
+    fn update_svc_cache(&mut self) {
+        let query = self.svc_search.text.trim().to_lowercase();
+        let key = SvcCacheKey {
+            generation: self.services_gen,
+            scope: self.svc_scope_filter,
+            state: self.svc_state_filter,
+            query,
+        };
+        if self.svc_cache_key == key {
+            return;
+        }
+        let q = &key.query;
+        self.svc_indices.clear();
+        for (i, s) in self.services.iter().enumerate() {
+            let scope_ok = match key.scope {
+                1 => s.scope == ServiceScope::User,
+                2 => s.scope == ServiceScope::System,
+                _ => true,
+            };
+            if !scope_ok {
+                continue;
+            }
+            let state_ok = match key.state {
+                1 => s.active == "active",
+                2 => s.active == "failed",
+                _ => true,
+            };
+            if !state_ok {
+                continue;
+            }
+            if !q.is_empty()
+                && !s.unit.to_lowercase().contains(q.as_str())
+                && !s.description.to_lowercase().contains(q.as_str())
+            {
+                continue;
+            }
+            self.svc_indices.push(i);
+        }
+        self.svc_cache_key = key;
     }
 
     fn sidebar(&mut self) -> Element {
@@ -425,9 +521,8 @@ impl TaskManager {
             .child(footer)
     }
 
-    fn content(&mut self) -> Element {
-        let snap = self.snapshot.clone();
-        let Some(snap) = snap else {
+    fn content(&mut self, cx: &Cx) -> Element {
+        let Some(snap) = self.snapshot.as_ref().map(Arc::clone) else {
             return column().padding(32.0).child(empty_state(
                 "Reading system telemetry",
                 "Collecting CPU, memory, disk, network and process counters.",
@@ -436,20 +531,19 @@ impl TaskManager {
         };
 
         match self.page {
-            Page::Processes => self.render_processes(&snap, false),
+            Page::Processes => self.render_processes(cx, &snap, false),
             Page::Performance => self.render_performance(&snap),
-            Page::Services => self.render_services(),
-            Page::Details => self.render_processes(&snap, true),
+            Page::Services => self.render_services(cx),
+            Page::Details => self.render_processes(cx, &snap, true),
         }
     }
 
-    fn render_processes(&mut self, snap: &Snapshot, details_mode: bool) -> Element {
+    fn render_processes(&mut self, cx: &Cx, snap: &Snapshot, details_mode: bool) -> Element {
         let t = current_theme();
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
 
         let search = search_input("tasks-proc-search", &mut self.proc_search, "");
-        let query = self.proc_search.text.trim().to_lowercase();
 
         let filter_el = if !details_mode {
             let seg = segmented(
@@ -459,46 +553,19 @@ impl TaskManager {
             );
             if let Some(idx) = seg.selected() {
                 self.proc_filter = idx;
-                self.show_all_procs = false;
             }
             Some(seg)
         } else {
             None
         };
 
-        // Filter & sort processes.
-        let mut rows: Vec<&ProcessRow> = snap
-            .processes
-            .iter()
-            .filter(|pr| {
-                if !details_mode {
-                    match self.proc_filter {
-                        0 => !pr.is_kernel && (pr.user == snap.current_user || pr.rss_bytes > 0),
-                        2 => !pr.is_kernel && (pr.cpu_pct >= 0.1 || pr.state == 'R'),
-                        _ => true,
-                    }
-                } else {
-                    true
-                }
-            })
-            .filter(|pr| {
-                if query.is_empty() {
-                    return true;
-                }
-                pr.name.to_lowercase().contains(&query)
-                    || pr.cmdline.to_lowercase().contains(&query)
-                    || pr.user.to_lowercase().contains(&query)
-                    || pr.pid.to_string().contains(&query)
-            })
-            .collect();
-
-        sort_processes(&mut rows, self.sort_col, self.sort_desc);
+        self.update_proc_cache(snap, details_mode);
+        let total_matches = self.proc_indices.len();
 
         let selected_proc = self
             .selected_pid
             .and_then(|pid| snap.processes.iter().find(|pr| pr.pid == pid));
 
-        // Action buttons for the selected process.
         let mut actions = row().gap(6.0).align_center();
         if let Some(sel) = selected_proc {
             let end_btn = btn("End task", Variant::Outline, Size::Sm);
@@ -546,52 +613,68 @@ impl TaskManager {
         }
         toolbar = toolbar.child(actions.shrink(0.0));
 
-        // Build sortable table header.
         let header = if details_mode {
             self.details_header()
         } else {
             self.processes_header(snap)
         };
 
-        let total_matches = rows.len();
-        let limit = if self.show_all_procs {
-            total_matches
+        // Virtualized scrollable table body: only builds the ~22 rows visible in the viewport.
+        let scroll_id = if details_mode {
+            "tasks-details-scroll"
         } else {
-            PROCESS_PAGE_LIMIT.min(total_matches)
+            "tasks-proc-scroll"
         };
+        let row_h = if details_mode {
+            t.dense(30.0) + bw
+        } else {
+            t.dense(32.0) + bw
+        };
+        let chrome_h = if selected_proc.is_some() {
+            270.0
+        } else {
+            205.0
+        };
+        let list_h = (cx.viewport().height - chrome_h).max(240.0);
+        let scroll_top = cx.scroll_offset(scroll_id);
 
-        let mut body = column();
-        if rows.is_empty() {
-            body = body.child(column().padding(24.0).child(empty_state(
+        let body = if total_matches == 0 {
+            column().padding(24.0).child(empty_state(
                 "No matching processes",
                 "Try clearing the search query or switching the process filter.",
                 None,
-            )));
+            ))
         } else {
-            for (idx, pr) in rows.iter().take(limit).enumerate() {
+            let first = ((scroll_top / row_h).floor().max(0.0) as usize).min(total_matches);
+            let visible = ((list_h / row_h).ceil() as usize) + 3;
+            let end = (first + visible).min(total_matches);
+
+            let mut list = column();
+            if first > 0 {
+                list = list.child(div().height(first as f32 * row_h).shrink(0.0));
+            }
+            for vis_idx in first..end {
+                let pr = &snap.processes[self.proc_indices[vis_idx]];
                 let selected = self.selected_pid == Some(pr.pid);
                 let row_el = if details_mode {
-                    self.details_row(pr, idx % 2 == 1, selected)
+                    self.details_row(pr, vis_idx % 2 == 1, selected)
                 } else {
-                    self.process_row(pr, idx % 2 == 1, selected)
+                    self.process_row(pr, vis_idx % 2 == 1, selected)
                 };
                 if row_el.clicked() {
                     self.selected_pid = Some(pr.pid);
                 }
-                body = body.child(row_el);
+                list = list.child(row_el);
             }
-            if total_matches > limit {
-                let more_btn = btn(
-                    &format!("Show all {total_matches} processes"),
-                    Variant::Outline,
-                    Size::Sm,
+            if end < total_matches {
+                list = list.child(
+                    div()
+                        .height((total_matches - end) as f32 * row_h)
+                        .shrink(0.0),
                 );
-                if more_btn.clicked() {
-                    self.show_all_procs = true;
-                }
-                body = body.child(row().padding(12.0).justify(Justify::Center).child(more_btn));
             }
-        }
+            scroll_y(scroll_id).height(list_h).child(list)
+        };
 
         let table = panel_frame(
             column()
@@ -608,7 +691,7 @@ impl TaskManager {
 
         let mut page = column()
             .padding(20.0)
-            .gap(14.0)
+            .gap(12.0)
             .min_width(CONTENT_MIN)
             .child(
                 row()
@@ -633,7 +716,7 @@ impl TaskManager {
             let inspector = panel_frame(
                 row()
                     .full_width()
-                    .padding_xy(14.0, 10.0)
+                    .padding_xy(14.0, 8.0)
                     .gap(14.0)
                     .align_center()
                     .background(t.surface_fill())
@@ -789,7 +872,7 @@ impl TaskManager {
         let mem_bg = heat_color(&t, pr.mem_pct, 6.0, 20.0);
 
         let r = row()
-            .id(ElementId::new(&format!("proc-row-{}", pr.pid)))
+            .id(ElementId::new("proc-row").child(pr.pid as u64))
             .height(t.dense(32.0))
             .padding_xy(8.0, 0.0)
             .gap(6.0)
@@ -799,34 +882,22 @@ impl TaskManager {
             .hover(Visual::background(if selected { sel_bg } else { p.field }))
             .focusable()
             .child(
-                row()
+                label(&pr.name)
                     .grow(1.0)
-                    .gap(8.0)
-                    .align_center()
                     .padding_xy(6.0, 0.0)
-                    .child(ui_icon_muted(
-                        if pr.is_kernel {
-                            UiIcon::Cpu
-                        } else {
-                            UiIcon::AppWindow
-                        },
-                        14.0,
-                    ))
-                    .child(
-                        label(&pr.name)
-                            .text_size(12.5)
-                            .text_color(p.text)
-                            .medium()
-                            .truncate(),
-                    ),
+                    .text_size(12.5)
+                    .text_color(p.text)
+                    .medium()
+                    .truncate(),
             )
             .child(
-                row().width(86.0).shrink(0.0).padding_xy(6.0, 0.0).child(
-                    label(pr.state_label())
-                        .text_size(11.5)
-                        .text_color(tone_text(&t, state_tone(pr.state)))
-                        .truncate(),
-                ),
+                label(pr.state_label())
+                    .width(86.0)
+                    .shrink(0.0)
+                    .padding_xy(6.0, 0.0)
+                    .text_size(11.5)
+                    .text_color(tone_text(&t, state_tone(pr.state)))
+                    .truncate(),
             )
             .child(
                 row()
@@ -837,7 +908,7 @@ impl TaskManager {
                     .align_center()
                     .background(cpu_bg)
                     .child(
-                        label(format::percent(pr.cpu_pct))
+                        label(&pr.cpu_text)
                             .text_size(12.5)
                             .text_color(p.text)
                             .nowrap(),
@@ -852,31 +923,33 @@ impl TaskManager {
                     .align_center()
                     .background(mem_bg)
                     .child(
-                        label(format::mem_compact(pr.rss_bytes))
+                        label(&pr.mem_text)
                             .text_size(12.5)
                             .text_color(p.text)
                             .nowrap(),
                     ),
             )
             .child(
-                row().width(96.0).shrink(0.0).padding_xy(8.0, 0.0).child(
-                    label(format::bytes_per_sec(pr.disk_bps))
-                        .text_size(12.0)
-                        .text_color(if pr.disk_bps > 1024.0 {
-                            p.text
-                        } else {
-                            p.muted
-                        })
-                        .nowrap(),
-                ),
+                label(&pr.disk_text)
+                    .width(96.0)
+                    .shrink(0.0)
+                    .padding_xy(8.0, 0.0)
+                    .text_size(12.0)
+                    .text_color(if pr.disk_bps > 1024.0 {
+                        p.text
+                    } else {
+                        p.muted
+                    })
+                    .nowrap(),
             )
             .child(
-                row().width(68.0).shrink(0.0).padding_xy(6.0, 0.0).child(
-                    label(pr.pid.to_string())
-                        .text_size(12.0)
-                        .text_color(p.muted)
-                        .nowrap(),
-                ),
+                label(&pr.pid_text)
+                    .width(68.0)
+                    .shrink(0.0)
+                    .padding_xy(6.0, 0.0)
+                    .text_size(12.0)
+                    .text_color(p.muted)
+                    .nowrap(),
             );
 
         column()
@@ -942,7 +1015,7 @@ impl TaskManager {
         };
 
         let r = row()
-            .id(ElementId::new(&format!("det-row-{}", pr.pid)))
+            .id(ElementId::new("det-row").child(pr.pid as u64))
             .height(t.dense(30.0))
             .padding_xy(8.0, 0.0)
             .gap(4.0)
@@ -959,18 +1032,18 @@ impl TaskManager {
                     .text_color(p.text)
                     .truncate(),
             )
-            .child(cell(&pr.pid.to_string(), 64.0, p.muted))
+            .child(cell(&pr.pid_text, 64.0, p.muted))
             .child(cell(&pr.user, 82.0, p.muted))
             .child(cell(
                 pr.state_label(),
                 76.0,
                 tone_text(&t, state_tone(pr.state)),
             ))
-            .child(cell(&pr.nice.to_string(), 48.0, p.muted))
-            .child(cell(&pr.threads.to_string(), 64.0, p.muted))
-            .child(cell(&format::percent(pr.cpu_pct), 64.0, p.text))
-            .child(cell(&format::mem_compact(pr.rss_bytes), 88.0, p.text))
-            .child(cell(&format::mem_compact(pr.vsize_bytes), 88.0, p.muted));
+            .child(cell(&pr.nice_text, 48.0, p.muted))
+            .child(cell(&pr.threads_text, 64.0, p.muted))
+            .child(cell(&pr.cpu_text, 64.0, p.text))
+            .child(cell(&pr.mem_text, 88.0, p.text))
+            .child(cell(&pr.vsize_text, 88.0, p.muted));
 
         column()
             .shrink(0.0)
@@ -983,29 +1056,31 @@ impl TaskManager {
             .child(r)
     }
 
+    fn chart_image(
+        &mut self,
+        key: &str,
+        primary: &[f32],
+        secondary: Option<&[f32]>,
+        max_val: f32,
+        style: ChartStyle,
+    ) -> Image {
+        if let Some(img) = self.charts.get(key) {
+            return img.clone();
+        }
+        let img = render_chart(primary, secondary, max_val, style);
+        self.charts.insert(key.to_string(), img.clone());
+        img
+    }
+
     fn render_performance(&mut self, snap: &Snapshot) -> Element {
         let t = current_theme();
-        let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
-        self.charts.invalidate_if_needed(snap.generation, &t);
+        let pal = chart_palette(&t);
 
-        let accent_cpu = p.accent;
-        let accent_mem = p.secondary;
-        let accent_disk = tone_color(&t, Tone::Success);
-        let accent_net = tone_color(&t, Tone::Warning);
-        let accent_gpu = tone_color(&t, Tone::Danger);
-
-        // Left resource picker list.
         let mut res_list = column().gap(6.0).width(224.0).shrink(0.0);
 
-        let cpu_thumb = self.thumb_chart(
-            "thumb-cpu",
-            &snap.cpu.history,
-            None,
-            100.0,
-            accent_cpu,
-            None,
-        );
+        let cpu_thumb =
+            self.thumb_chart("thumb-cpu", &snap.cpu.history, None, 100.0, pal.cpu, None);
         res_list = res_list.child(self.resource_tile(
             "res-cpu",
             "CPU",
@@ -1014,19 +1089,13 @@ impl TaskManager {
                 format::percent(snap.cpu.total_pct),
                 format::freq_mhz(snap.cpu.freq_mhz)
             ),
-            accent_cpu,
+            pal.cpu,
             cpu_thumb,
             ResourceKind::Cpu,
         ));
 
-        let mem_thumb = self.thumb_chart(
-            "thumb-mem",
-            &snap.mem.history,
-            None,
-            100.0,
-            accent_mem,
-            None,
-        );
+        let mem_thumb =
+            self.thumb_chart("thumb-mem", &snap.mem.history, None, 100.0, pal.mem, None);
         res_list = res_list.child(self.resource_tile(
             "res-mem",
             "Memory",
@@ -1036,7 +1105,7 @@ impl TaskManager {
                 format::bytes(snap.mem.total),
                 format::percent(snap.mem.pct)
             ),
-            accent_mem,
+            pal.mem,
             mem_thumb,
             ResourceKind::Memory,
         ));
@@ -1047,14 +1116,14 @@ impl TaskManager {
                 &d.active_history,
                 None,
                 100.0,
-                accent_disk,
+                pal.disk,
                 None,
             );
             res_list = res_list.child(self.resource_tile(
                 &format!("res-disk-{}", d.name),
                 &format!("Disk ({})", d.name),
                 &format!("{} active", format::percent(d.active_pct)),
-                accent_disk,
+                pal.disk,
                 thumb,
                 ResourceKind::Disk(d.name.clone()),
             ));
@@ -1072,8 +1141,8 @@ impl TaskManager {
                 &n.rx_history,
                 Some(&n.tx_history),
                 peak,
-                accent_net,
-                Some(accent_mem),
+                pal.net,
+                Some(pal.mem),
             );
             let title = if n.is_wireless {
                 format!("Wi-Fi ({})", n.name)
@@ -1088,7 +1157,7 @@ impl TaskManager {
                     format::bits_per_sec(n.rx_bps),
                     format::bits_per_sec(n.tx_bps)
                 ),
-                accent_net,
+                pal.net,
                 thumb,
                 ResourceKind::Network(n.name.clone()),
             ));
@@ -1100,7 +1169,7 @@ impl TaskManager {
                 &g.history,
                 None,
                 100.0,
-                accent_gpu,
+                pal.gpu,
                 None,
             );
             let sub = if let Some(temp) = g.temp_c {
@@ -1112,35 +1181,34 @@ impl TaskManager {
                 &format!("res-gpu-{}", g.id),
                 &format!("GPU {i}"),
                 &sub,
-                accent_gpu,
+                pal.gpu,
                 thumb,
                 ResourceKind::Gpu(g.id.clone()),
             ));
         }
 
-        // Right detail panel.
         let detail = match self.selected_resource.clone() {
-            ResourceKind::Cpu => self.render_cpu_detail(snap, accent_cpu),
-            ResourceKind::Memory => self.render_mem_detail(snap, accent_mem),
+            ResourceKind::Cpu => self.render_cpu_detail(snap, pal.cpu),
+            ResourceKind::Memory => self.render_mem_detail(snap, pal.mem),
             ResourceKind::Disk(name) => {
                 if let Some(d) = snap.disks.iter().find(|d| d.name == name) {
-                    self.render_disk_detail(d, accent_disk, accent_mem)
+                    self.render_disk_detail(d, pal.disk, pal.mem)
                 } else {
-                    self.render_cpu_detail(snap, accent_cpu)
+                    self.render_cpu_detail(snap, pal.cpu)
                 }
             }
             ResourceKind::Network(name) => {
                 if let Some(n) = snap.nets.iter().find(|n| n.name == name) {
-                    self.render_net_detail(n, accent_net, accent_mem)
+                    self.render_net_detail(n, pal.net, pal.mem)
                 } else {
-                    self.render_cpu_detail(snap, accent_cpu)
+                    self.render_cpu_detail(snap, pal.cpu)
                 }
             }
             ResourceKind::Gpu(id) => {
                 if let Some(g) = snap.gpus.iter().find(|g| g.id == id) {
-                    self.render_gpu_detail(g, accent_gpu)
+                    self.render_gpu_detail(g, pal.gpu)
                 } else {
-                    self.render_cpu_detail(snap, accent_cpu)
+                    self.render_cpu_detail(snap, pal.cpu)
                 }
             }
         };
@@ -1263,8 +1331,7 @@ impl TaskManager {
             grid_cols: 3,
             stroke: 2.0,
         };
-        self.charts
-            .get_or_render(key, || render_chart(primary, secondary, max_val, style))
+        self.chart_image(key, primary, secondary, max_val, style)
     }
 
     fn main_chart(
@@ -1289,9 +1356,7 @@ impl TaskManager {
             grid_cols: 10,
             stroke: 2.2,
         };
-        let img = self
-            .charts
-            .get_or_render(key, || render_chart(primary, secondary, max_val, style));
+        let img = self.chart_image(key, primary, secondary, max_val, style);
         div()
             .full_width()
             .border(bw, primary_col.with_alpha(0.55))
@@ -1319,8 +1384,7 @@ impl TaskManager {
                 4
             };
             let mut grid = column().gap(8.0);
-            for chunk in snap.cpu.per_core_history.chunks(cols).enumerate() {
-                let (row_idx, cores) = chunk;
+            for (row_idx, cores) in snap.cpu.per_core_history.chunks(cols).enumerate() {
                 let mut r = row().gap(8.0).full_width();
                 for (c_idx, hist) in cores.iter().enumerate() {
                     let core_no = row_idx * cols + c_idx;
@@ -1336,9 +1400,8 @@ impl TaskManager {
                         grid_cols: 4,
                         stroke: 1.8,
                     };
-                    let img = self.charts.get_or_render(&format!("core-{core_no}"), || {
-                        render_chart(hist, None, 100.0, style)
-                    });
+                    let img =
+                        self.chart_image(&format!("core-{core_no}"), hist, None, 100.0, style);
                     r = r.child(
                         column()
                             .grow(1.0)
@@ -1724,14 +1787,12 @@ impl TaskManager {
             )
     }
 
-    fn render_services(&mut self) -> Element {
+    fn render_services(&mut self, cx: &Cx) -> Element {
         let t = current_theme();
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
 
         let search = search_input("tasks-svc-search", &mut self.svc_search, "");
-        let query = self.svc_search.text.trim().to_lowercase();
-
         let scope_seg = segmented(
             "svc-scope",
             &["All", "User", "System"],
@@ -1749,25 +1810,8 @@ impl TaskManager {
             self.svc_state_filter = i;
         }
 
-        let filtered: Vec<&RawService> = self
-            .services
-            .iter()
-            .filter(|s| match self.svc_scope_filter {
-                1 => s.scope == ServiceScope::User,
-                2 => s.scope == ServiceScope::System,
-                _ => true,
-            })
-            .filter(|s| match self.svc_state_filter {
-                1 => s.active == "active",
-                2 => s.active == "failed",
-                _ => true,
-            })
-            .filter(|s| {
-                query.is_empty()
-                    || s.unit.to_lowercase().contains(&query)
-                    || s.description.to_lowercase().contains(&query)
-            })
-            .collect();
+        self.update_svc_cache();
+        let total = self.svc_indices.len();
 
         let mut actions = row().gap(6.0).align_center();
         if let Some((unit, scope)) = self.selected_service.clone() {
@@ -1834,23 +1878,36 @@ impl TaskManager {
                     .medium(),
             );
 
-        let mut list = column();
-        if filtered.is_empty() {
-            list = list.child(column().padding(24.0).child(empty_state(
+        let scroll_id = "tasks-svc-scroll";
+        let row_h = t.dense(34.0) + bw;
+        let list_h = (cx.viewport().height - 250.0).max(240.0);
+        let scroll_top = cx.scroll_offset(scroll_id);
+
+        let body = if total == 0 {
+            column().padding(24.0).child(empty_state(
                 "No matching services",
                 "Try clearing the filter or clicking Reload.",
                 None,
-            )));
+            ))
         } else {
+            let first = ((scroll_top / row_h).floor().max(0.0) as usize).min(total);
+            let visible = ((list_h / row_h).ceil() as usize) + 3;
+            let end = (first + visible).min(total);
             let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.18));
-            for (idx, s) in filtered.iter().take(200).enumerate() {
+
+            let mut list = column();
+            if first > 0 {
+                list = list.child(div().height(first as f32 * row_h).shrink(0.0));
+            }
+            for vis_idx in first..end {
+                let s = &self.services[self.svc_indices[vis_idx]];
                 let selected = self
                     .selected_service
                     .as_ref()
                     .is_some_and(|(u, sc)| u == &s.unit && *sc == s.scope);
                 let bg = if selected {
                     sel_bg
-                } else if idx % 2 == 1 {
+                } else if vis_idx % 2 == 1 {
                     p.field.with_alpha(0.32)
                 } else {
                     Color::TRANSPARENT
@@ -1866,7 +1923,7 @@ impl TaskManager {
                     ServiceScope::System => "System",
                 };
                 let row_el = row()
-                    .id(ElementId::new(&format!("svc-{scope_label}-{}", s.unit)))
+                    .id(ElementId::new("svc-row").child(self.svc_indices[vis_idx] as u64))
                     .height(t.dense(34.0))
                     .padding_xy(12.0, 0.0)
                     .gap(10.0)
@@ -1914,7 +1971,11 @@ impl TaskManager {
                         .child(row_el),
                 );
             }
-        }
+            if end < total {
+                list = list.child(div().height((total - end) as f32 * row_h).shrink(0.0));
+            }
+            scroll_y(scroll_id).height(list_h).child(list)
+        };
 
         let table = panel_frame(
             column()
@@ -1926,12 +1987,12 @@ impl TaskManager {
                 .clip()
                 .child(header)
                 .child(div().full_width().height(bw).background(p.line))
-                .child(list),
+                .child(body),
         );
 
         column()
             .padding(20.0)
-            .gap(14.0)
+            .gap(12.0)
             .min_width(CONTENT_MIN)
             .child(
                 row()
@@ -1940,7 +2001,7 @@ impl TaskManager {
                     .child(ui_icon(UiIcon::Server, 22.0))
                     .child(heading("Services", 1))
                     .child(spacer())
-                    .child(badge(&format!("{} units", filtered.len()), Tone::Neutral))
+                    .child(badge(&format!("{total} units"), Tone::Neutral))
                     .child(refresh_btn),
             )
             .child(muted("Systemd user and system services."))
@@ -2048,10 +2109,11 @@ impl View for TaskManager {
         self.poll_worker(cx);
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
+        self.sync_chart_spec(&theme);
 
         let page_before = self.page;
         let sidebar = ornate(|| self.sidebar());
-        let content = ornate(|| self.content());
+        let content = ornate(|| self.content(cx));
         let bottom = ornate(|| self.bottom_bar());
         let overlay = ornate(|| self.overlay());
 
@@ -2062,6 +2124,18 @@ impl View for TaskManager {
             cx.request_redraw();
         }
         root
+    }
+}
+
+fn chart_palette(t: &UicTheme) -> ChartPalette {
+    ChartPalette {
+        field: t.palette.field,
+        line: t.palette.line,
+        cpu: t.palette.accent,
+        mem: t.palette.secondary,
+        disk: tone_color(t, Tone::Success),
+        net: tone_color(t, Tone::Warning),
+        gpu: tone_color(t, Tone::Danger),
     }
 }
 
@@ -2123,28 +2197,11 @@ fn state_tone(state: char) -> Tone {
     }
 }
 
-fn sort_processes(rows: &mut [&ProcessRow], col: SortCol, desc: bool) {
-    rows.sort_by(|a, b| {
-        let ord = match col {
-            SortCol::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortCol::Pid => a.pid.cmp(&b.pid),
-            SortCol::User => a.user.cmp(&b.user),
-            SortCol::Status => a.state_label().cmp(b.state_label()),
-            SortCol::Nice => a.nice.cmp(&b.nice),
-            SortCol::Threads => a.threads.cmp(&b.threads),
-            SortCol::Cpu => a.cpu_pct.total_cmp(&b.cpu_pct),
-            SortCol::Memory => a.rss_bytes.cmp(&b.rss_bytes),
-            SortCol::Disk => a.disk_bps.total_cmp(&b.disk_bps),
-            SortCol::Virtual => a.vsize_bytes.cmp(&b.vsize_bytes),
-        };
-        let ord = if desc { ord.reverse() } else { ord };
-        ord.then_with(|| a.pid.cmp(&b.pid))
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
     use g1::ui::{InputEvent, MouseButton, Point, Size as UiSize, Theme, Ui};
     use g1::uic::ThemePreset;
 

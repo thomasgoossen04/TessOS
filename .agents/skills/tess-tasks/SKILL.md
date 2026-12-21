@@ -21,11 +21,11 @@ What it offers and why: `docs/tasks/index.md`.
 
 ## How it's built
 
-- All system polling and signal/service commands happen on the background thread in `work.rs`;
-  `render` only drains channel events and never blocks on I/O.
-- Graphs are rendered into `g1::ui::Image` via `chart.rs` and cached in `ChartCache` keyed by
-  sample generation and theme colors so they re-rasterize only when new data or a theme change
-  arrives.
+- All system polling, theme reloads, signal/service commands and Performance chart rasterization
+  happen on the background thread in `work.rs`; `render` only drains channel events, holds an
+  `Arc<Snapshot>`, caches sorted/filtered index lists and virtualizes the Processes, Details and
+  Services tables inside dedicated `scroll_y` containers so rendering never blocks on I/O or scales
+  with total process count.
 - The outer `app_shell` uses `look.window_fill()` while inner panels use `panel_frame`,
   `surface_fill()` and `surface_blur()` inside `g1::uic::ornate` so Glass and Classic do not draw
   window controls on inner cards.
