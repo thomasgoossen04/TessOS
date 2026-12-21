@@ -2,10 +2,10 @@
 
 use std::str::FromStr;
 
-use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
+use g1::ui::{Color, Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
-    LucideIcon, app_shell, apply_theme, current_theme, empty_state, heading, icon, icon_muted,
-    muted, ornate, overline, search_input, sidebar_item_icon,
+    LucideIcon, Material, UicTheme, app_shell, apply_theme, current_theme, empty_state, heading,
+    icon, icon_muted, muted, ornate, overline, search_input, sidebar_item_icon,
 };
 use tess_ui::Appearance;
 
@@ -218,6 +218,15 @@ impl FromStr for Page {
     }
 }
 
+/// The window's own color. Glass lets the compositor's blur of the desktop show through it,
+/// frosted; the other themes cover it.
+pub(crate) fn window_fill(theme: &UicTheme) -> Color {
+    match theme.style.material {
+        Material::Glass => theme.palette.canvas.with_alpha(0.5),
+        _ => theme.palette.canvas.with_alpha(1.0),
+    }
+}
+
 pub(crate) struct Settings {
     pub(crate) page: Page,
     /// The page whose state was last read, so opening a page reads it again.
@@ -384,10 +393,11 @@ impl View for Settings {
         }
         let page = self.page;
         // The parts are themed in full, but the shell is built outside `ornate` so the window has
-        // the theme's plain canvas instead of its decorative backdrop.
+        // the theme's canvas instead of its decorative backdrop.
         let sidebar = ornate(|| self.sidebar());
         let content = ornate(|| self.content());
-        let root = app_shell(Some(sidebar), None, content, None, None);
+        let root =
+            app_shell(Some(sidebar), None, content, None, None).background(window_fill(&theme));
         if self.page != page || self.appearance.look.theme() != theme {
             cx.request_redraw();
         }
@@ -511,6 +521,19 @@ mod tests {
         frames(&mut ui, &mut settings, 30);
         assert!(settings.displays.menu_open(), "the mode dropdown opened");
         assert_eq!(ui.rect_of(below), Some(before));
+    }
+
+    #[test]
+    fn only_glass_lets_the_desktop_through() {
+        for preset in ThemePreset::ALL {
+            let theme = Appearance {
+                preset,
+                ..Default::default()
+            }
+            .theme();
+            let see_through = window_fill(&theme).a < 1.0;
+            assert_eq!(see_through, preset == ThemePreset::Glass, "{preset:?}");
+        }
     }
 
     #[test]

@@ -48,6 +48,8 @@ fn main() -> Result<(), String> {
             title: "Settings".into(),
             size: (1000, 700),
             min_size: Some(((view::SIDEBAR + view::CONTENT_MIN) as u32, 480)),
+            // Always, since the theme can change to Glass while the window is open.
+            transparent: true,
             ..Default::default()
         },
         ..Default::default()
