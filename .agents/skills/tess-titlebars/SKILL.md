@@ -18,8 +18,8 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   corner cutouts with the window's own surface texture under a stencil so the content meets the bar
   squarely (Hyprland 0.57 rounds a window's four corners alike). A translucent `fill` with
   `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
-- The frame around windows (`tess_ui::WindowFrame`: rounding, border, shadow) is Hyprland config
-  in setup's `desktop.lua`, not plugin code.
+- The frame around windows (`tess_ui::WindowFrame`: rounding, border, shadows off) is Hyprland
+  config in setup's `desktop.lua`, not plugin code.
 - Check a change against the Hyprland the package builds for: the PKGBUILD's
   `_hyprland_headers` fetches its headers without installing anything, then
   `plugins/titlebars/build.sh <include> <out.so>` compiles.

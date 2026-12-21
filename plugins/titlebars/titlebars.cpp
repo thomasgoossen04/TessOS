@@ -428,8 +428,8 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     if (bar.w < 1 || bar.h < 1)
         return;
 
-    // The fill has the window's rounded corners at the top, and is scissored to the bar so its
-    // bottom edge stays square.
+    // The fill has the window's rounded corners at the top, and its damage is clipped to the bar
+    // so its bottom edge stays square (renderRect resets GL scissor per damage rect).
     const double rounding = window->presentation().rounding();
     const int    radius   = rounding > 0 ? std::max(0, (int)std::round(rounding * scale) - 2) : 0;
     const auto   power    = window->presentation().roundingPower();
@@ -440,13 +440,15 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     auto        fill   = style.fill;
     fill.a *= a;
     const bool blur = style.blur && *blurOn && fill.a < 1.F;
-    g_pHyprOpenGL->scissor(ctx, bar);
-    g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.round = radius, .roundingPower = power, .blur = blur, .blurA = a});
-    g_pHyprOpenGL->scissor(ctx, nullptr);
+    CRegion    barDamage = bar;
+    barDamage.intersect(ctx.m_data.damage);
+    if (!barDamage.empty())
+        g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.damage = &barDamage, .round = radius, .roundingPower = power, .blur = blur, .blurA = a});
 
     // Hyprland rounds all four corners of the window surface. Fill its top-left and top-right
     // corner cutouts with the window's own texture so the content meets the bar with square top
-    // corners while keeping rounded bottom corners.
+    // corners while keeping rounded bottom corners. Pass topDamage explicitly because renderRect
+    // and renderTexture overwrite GL scissor per damage rect.
     if (radius > 0 && window->wlSurface() && window->wlSurface()->exists()) {
         const auto res = window->wlSurface()->resource();
         const auto tex = res ? res->m_current.texture : nullptr;
@@ -459,29 +461,29 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
                 winBox.translate(workspace->m_renderOffset->value());
             winBox.translate(window->presentation().floatingOffset()).scale(scale).round();
 
-            CBox inWindow = {winBox.x + 1, winBox.y + 1, winBox.w - 2, winBox.h - 2};
-            CBox topStrip = {winBox.x, winBox.y, winBox.w, std::min(winBox.h / 2.0, std::ceil(rounding * scale) + 2)};
-            if (inWindow.w >= 1 && inWindow.h >= 1 && topStrip.w >= 1 && topStrip.h >= 1) {
-                g_pHyprOpenGL->scissor(ctx, topStrip);
+            CBox    inWindow  = {winBox.x + 1, winBox.y + 1, winBox.w - 2, winBox.h - 2};
+            CBox    topStrip  = {winBox.x, winBox.y, winBox.w, std::min(winBox.h / 2.0, std::ceil(rounding * scale) + 2)};
+            CRegion topDamage = topStrip;
+            topDamage.intersect(ctx.m_data.damage);
+            if (!topDamage.empty() && inWindow.w >= 1 && inWindow.h >= 1) {
                 glClearStencil(0);
                 glClear(GL_STENCIL_BUFFER_BIT);
                 g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, true);
                 glStencilFunc(GL_ALWAYS, 1, -1);
                 glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                g_pHyprOpenGL->renderRect(ctx, inWindow, CHyprColor(0, 0, 0, 0), {.round = radius, .roundingPower = power});
+                g_pHyprOpenGL->renderRect(ctx, inWindow, CHyprColor(0, 0, 0, 0), {.damage = &topDamage, .round = radius, .roundingPower = power});
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 glStencilFunc(GL_NOTEQUAL, 1, -1);
                 glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
 
-                g_pHyprOpenGL->renderTexture(ctx, tex, winBox, {.surface = res, .a = a});
+                g_pHyprOpenGL->renderTexture(ctx, tex, winBox, {.damage = &topDamage, .surface = res, .a = a});
 
                 glClearStencil(0);
                 glClear(GL_STENCIL_BUFFER_BIT);
                 g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, false);
                 glStencilMask(-1);
                 glStencilFunc(GL_ALWAYS, 1, 0xFF);
-                g_pHyprOpenGL->scissor(ctx, nullptr);
             }
         }
     }
@@ -574,7 +576,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
             addBar(window);
     }
 
-    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.4"};
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.5"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

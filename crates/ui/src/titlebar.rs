@@ -3,9 +3,7 @@
 use std::io;
 use std::path::Path;
 
-use g1::ui::{
-    Color, Cx, Element, ImageRenderer, Justify, Shadow, Size, Ui, View, column, div, label, row,
-};
+use g1::ui::{Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, column, div, label, row};
 use g1::uic::{
     LucideIcon, Material, ThemePreset, TitleStyle, Tone, UicTheme, apply_theme, card_header,
     current_theme, icon_styled, ornate, tone_text,
@@ -270,12 +268,10 @@ pub struct WindowFrame {
     pub radius: f32,
     pub border_width: f32,
     pub border: Color,
-    /// The card's most visible outer shadow.
-    pub shadow: Option<Shadow>,
 }
 
 impl WindowFrame {
-    /// The frame of `theme`'s cards (`g1::uic::card`).
+    /// The frame of `theme`'s cards (`g1::uic::card`), without drop shadows.
     pub fn of(theme: UicTheme) -> WindowFrame {
         let m = theme.style.material;
         let border_width = match m {
@@ -288,21 +284,10 @@ impl WindowFrame {
             Material::Pixel | Material::Terminal => theme.palette.border,
             _ => theme.panel_border(),
         };
-        // Hyprland draws one shadow: the layer that reaches furthest.
-        let reach = |s: &Shadow| s.blur + s.offset.x.abs() + s.offset.y.abs();
-        let shadow = theme
-            .palette
-            .panel_shadow
-            .iter()
-            .flatten()
-            .filter(|s| !s.inset && s.color.a > 0. && reach(s) > 1.)
-            .max_by(|a, b| reach(a).total_cmp(&reach(b)))
-            .copied();
         WindowFrame {
             radius: theme.style.panel_radius,
             border_width: if border.a > 0. { border_width } else { 0. },
             border,
-            shadow,
         }
     }
 
@@ -319,36 +304,8 @@ impl WindowFrame {
             )
         };
         let dim = |c: Color, by: f32| c.with_alpha(c.a * by);
-        let shadow = match self.shadow {
-            None => "shadow = { enabled = false }".to_owned(),
-            Some(s) => {
-                let sharp = s.blur < 0.5;
-                // CSS Gaussian shadows attenuate at the box edge (~0.5x alpha, and less with
-                // negative spread), while Hyprland starts at full color at the window edge.
-                let (range, offset_x, offset_y, color) = if sharp {
-                    (s.spread.max(0.), s.offset.x, s.offset.y, s.color)
-                } else {
-                    let range = (s.blur * 0.55 + s.spread).clamp(4., 32.);
-                    let alpha = (s.color.a * 0.45).min(0.35);
-                    (
-                        range,
-                        s.offset.x * 0.5,
-                        s.offset.y * 0.5,
-                        s.color.with_alpha(alpha),
-                    )
-                };
-                format!(
-                    "shadow = {{ enabled = true, sharp = {sharp}, range = {}, render_power = 3, offset = {{ {}, {} }}, color = \"{}\", color_inactive = \"{}\" }}",
-                    range.round().min(100.),
-                    offset_x.round(),
-                    offset_y.round(),
-                    rgba(color),
-                    rgba(dim(color, 0.6)),
-                )
-            }
-        };
         format!(
-            "hl.config({{\n    general = {{\n        border_size = {},\n        col = {{ active_border = \"{}\", inactive_border = \"{}\" }},\n    }},\n    decoration = {{\n        rounding = {},\n        {shadow},\n    }},\n}})\n",
+            "hl.config({{\n    general = {{\n        border_size = {},\n        col = {{ active_border = \"{}\", inactive_border = \"{}\" }},\n    }},\n    decoration = {{\n        rounding = {},\n        shadow = {{ enabled = false }},\n    }},\n}})\n",
             self.border_width.round(),
             rgba(self.border),
             rgba(dim(self.border, 0.55)),
@@ -358,14 +315,10 @@ impl WindowFrame {
 
     /// Puts this frame around `window`, as setup's sample window shows it.
     pub fn around(&self, window: Element) -> Element {
-        let mut framed = window
+        window
             .rounded(self.radius)
             .clip()
-            .border(self.border_width, self.border);
-        if let Some(shadow) = self.shadow {
-            framed = framed.shadow(shadow);
-        }
-        framed
+            .border(self.border_width, self.border)
     }
 }
 
@@ -525,18 +478,13 @@ mod tests {
         let glass = frame(ThemePreset::Glass);
         assert_eq!(glass.radius, 21.);
         assert_eq!(glass.border_width, 1.);
-        let shadow = glass.shadow.expect("glass has a shadow");
-        assert_eq!((shadow.offset.y, shadow.blur), (25., 76.));
         let lua = glass.lua();
         assert!(lua.contains("rounding = 21"), "{lua}");
-        assert!(lua.contains("sharp = false, range = 32"), "{lua}");
-        assert!(lua.contains("offset = { 0, 13 }"), "{lua}");
-        assert!(lua.contains("color = \"rgba(00000045)\""), "{lua}");
+        assert!(lua.contains("shadow = { enabled = false }"), "{lua}");
         assert!(lua.contains("active_border = \"rgba(ffffff3d)\""), "{lua}");
 
         let press = frame(ThemePreset::Press).lua();
-        assert!(press.contains("sharp = true, range = 0"), "{press}");
-        assert!(press.contains("offset = { 5, 5 }"), "{press}");
+        assert!(press.contains("shadow = { enabled = false }"), "{press}");
         let adwaita = frame(ThemePreset::Adwaita);
         assert_eq!(adwaita.border_width, 0.);
         assert!(
