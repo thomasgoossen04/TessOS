@@ -6,7 +6,9 @@ each app, so it has no package.
 - **The chosen theme.** The installer writes `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`);
   `Appearance::load` prefers the [owner’s theme](../setup/index.md) in `~/.config/tessos/theme.conf`
   and falls back to the installation theme. A seed is a named color or `#rrggbb`.
-  `Appearance::theme` gives the g1-uic theme.
+  `icons=` (`lucide`, `thin`, `bold`, `filled` or `pixel`, the names in `ICON_SETS`) gives every
+  TessOS interface and the title bars that g1-uic icon set; without it each theme has its own.
+  `Appearance::theme` gives the g1-uic theme, icon set included.
 - **Floating windows.** `Appearance::titlebar_preview` draws a sample [title bar](../titlebars/index.md)
   in setup. `Appearance::write_titlebar` uses one `ImageRenderer` for the background,
   buttons and ornaments it writes for Hyprland.

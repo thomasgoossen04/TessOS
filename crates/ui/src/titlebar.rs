@@ -380,7 +380,12 @@ impl Appearance {
             Blueprint => "Inconsolata,monospace",
         };
         Some(Bar {
-            theme: UicTheme::preset(preset, self.mode, self.seed),
+            theme: Appearance {
+                preset,
+                titlebar: Titlebar::Theme,
+                ..self
+            }
+            .theme(),
             family,
         })
     }

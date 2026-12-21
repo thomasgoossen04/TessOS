@@ -18,7 +18,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   are built in `ornate`, `app_shell` outside it, which keeps the theme's backdrop off.
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
-- `src/appearance.rs`: the Appearance page and `apply`: `theme.conf`, the window frame and title
+- `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
+  chosen look) and `apply`: `theme.conf`, the window frame and title
   bar plugin in `desktop.lua` (`tess_bar::set_window_frame`, `set_desktop_layout`),
   `tess_ui::Appearance::apply_desktop`, then `hyprctl reload`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, the try-then-keep flow

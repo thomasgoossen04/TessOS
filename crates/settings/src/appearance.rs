@@ -1,4 +1,5 @@
-//! The Appearance page: the desktop theme, light or dark, the accent color and the title bars.
+//! The Appearance page: the desktop theme, light or dark, the icon set, the accent color and the
+//! title bars.
 //! A choice applies at once, the way desktop setup applies it at the end.
 
 use std::path::{Path, PathBuf};
@@ -6,10 +7,10 @@ use std::sync::mpsc::Receiver;
 
 use g1::ui::{Element, ElementId, TextField, Visual, column, div, label, row};
 use g1::uic::{
-    Mode, Seed, ThemePreset, Tone, callout, current_theme, segmented, select_scrolling,
-    settings_row, settings_section, text_field,
+    Mode, Seed, ThemePreset, Tone, UiIcon, callout, current_theme, segmented, select_scrolling,
+    settings_row, settings_section, text_field, ui_icon,
 };
-use tess_ui::{Appearance, Titlebar, custom_seed};
+use tess_ui::{Appearance, ICON_SETS, Titlebar, custom_seed};
 
 use crate::work::{Job, Work};
 
@@ -20,6 +21,7 @@ pub(crate) struct AppearancePage {
     applied: Appearance,
     accent: TextField,
     titlebar_open: bool,
+    icons_open: bool,
     job: Option<Receiver<Result<(), String>>>,
     error: String,
 }
@@ -35,6 +37,7 @@ impl AppearancePage {
             applied: look,
             accent: TextField::new(&accent).with_placeholder("#607ccb"),
             titlebar_open: false,
+            icons_open: false,
             job: None,
             error: String::new(),
         }
@@ -92,11 +95,66 @@ impl AppearancePage {
         settings_section(
             "Style",
             "TessOS apps, GTK and Qt apps, the terminal and window borders follow these choices.",
-            vec![settings_row(
-                "Mode",
-                "Light or dark colors for every theme.",
-                mode,
-            )],
+            vec![
+                settings_row("Mode", "Light or dark colors for every theme.", mode),
+                self.icons(),
+            ],
+        )
+    }
+
+    /// The icon set of the TessOS apps: the theme's own or one the owner picks.
+    fn icons(&mut self) -> Element {
+        let own = Appearance {
+            icons: None,
+            ..self.look
+        }
+        .theme()
+        .style
+        .icon_set;
+        let own_name = ICON_SETS
+            .iter()
+            .find(|(set, _)| *set == own)
+            .map_or("", |(_, name)| *name);
+        let mut names = vec![format!("As theme ({})", icon_set_title(own_name))];
+        names.extend(
+            ICON_SETS
+                .iter()
+                .map(|(_, name)| icon_set_title(name).to_owned()),
+        );
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut index = self
+            .look
+            .icons
+            .and_then(|chosen| ICON_SETS.iter().position(|(set, _)| *set == chosen))
+            .map_or(0, |i| i + 1);
+        let list = select_scrolling(
+            "icons",
+            &names,
+            &mut index,
+            &mut self.icons_open,
+            crate::view::MENU_ROWS,
+        )
+        .width(180.0);
+        if list.changed() {
+            self.look.icons = index.checked_sub(1).map(|i| ICON_SETS[i].0);
+        }
+        // The page is drawn in the chosen look, so these show the set as the apps will.
+        let mut samples = row().gap(10.0).align_center();
+        for sample in [
+            UiIcon::Home,
+            UiIcon::Folder,
+            UiIcon::Search,
+            UiIcon::Settings,
+            UiIcon::Bell,
+            UiIcon::Lock,
+            UiIcon::Star,
+        ] {
+            samples = samples.child(ui_icon(sample, 18.0));
+        }
+        settings_row(
+            "Icons",
+            "The icons of the TessOS apps.",
+            row().gap(16.0).align_center().child(samples).child(list),
         )
     }
 
@@ -204,6 +262,18 @@ impl AppearancePage {
                 list,
             )],
         )
+    }
+}
+
+/// The name the page shows for an icon set of [`ICON_SETS`].
+fn icon_set_title(name: &str) -> &str {
+    match name {
+        "lucide" => "Outlines",
+        "thin" => "Thin outlines",
+        "bold" => "Bold outlines",
+        "filled" => "Filled",
+        "pixel" => "Pixel",
+        other => other,
     }
 }
 

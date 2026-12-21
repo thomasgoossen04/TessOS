@@ -31,3 +31,14 @@ in non-GPU VMs.
 the border width that `g1::uic::card` chooses per material. A public `UicTheme::card_border_width`
 (or a `card_frame` with width, color, radius and shadows) would keep the windows in step with
 cards when a material changes.
+
+## Icons
+
+### Every icon in the theme's icon set
+
+The icon sets of g1-uic change the `UiIcon`s, but `icon`, `icon_muted` and `icon_styled` draw a
+`LucideIcon` in plain Lucide whatever the set. TessOS draws about 80 Lucide icons that have no
+`UiIcon`: apps and kinds (terminal, globe, code, music), status (Wi-Fi, volume, battery, power,
+Bluetooth) and pages (monitor, palette, keyboard). With those calls following the active set (Thin
+and Bold strokes for any icon, Filled and Pixel art where there is some, the stroke otherwise),
+the owner's choice of icons reaches the bar, Spotlight, Tess, setup, the installer and settings.

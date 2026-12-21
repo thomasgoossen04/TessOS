@@ -63,6 +63,13 @@ default apps for common file types, using existing tools.
 
 ## Blocked
 
+### Every icon in the owner's icon set
+The icon set chosen in settings (`icons=` in `theme.conf`) changes only g1-uic's own icons; the
+Lucide icons of the bar, Spotlight, Tess, setup, the installer and settings stay outlines.
+- **Done when:** switching to Filled or Pixel in settings changes the bar's and the settings
+  sidebar's icons in the VM.
+- **Needs:** [every icon in the theme's icon set](docs/g1-wishlist.md#every-icon-in-the-themes-icon-set).
+
 ## Later
 
 - The desktop simulator draws its own copy of the bar, dock and popups. Move `tess-bar`'s view

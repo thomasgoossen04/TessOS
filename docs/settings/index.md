@@ -23,7 +23,7 @@ computer. On an installed system, run `tess-settings`.
 
 | Page | What it changes |
 |------|-----------------|
-| Appearance | The theme, light or dark, the accent color and the title bars |
+| Appearance | The theme, light or dark, the icon set, the accent color and the title bars |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation |
 | Sound | The output and input device, their volume and mute |
 | About | Nothing: the computer, the kernel and the versions of the TessOS packages |

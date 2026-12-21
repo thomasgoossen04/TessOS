@@ -1,7 +1,7 @@
 //! The theme the owner chose, as the installer writes it and the apps read it.
 
 use g1::ui::Color;
-use g1::uic::{Mode, Seed, ThemePreset, UicTheme};
+use g1::uic::{IconSet, Mode, Seed, ThemePreset, UicTheme};
 
 /// Where an installed system keeps the choice.
 pub const THEME_FILE: &str = "/etc/tessos/theme.conf";
@@ -13,7 +13,18 @@ pub struct Appearance {
     pub mode: Mode,
     pub seed: Seed,
     pub titlebar: Titlebar,
+    /// The icon set of every TessOS interface; `None` is the theme's own.
+    pub icons: Option<IconSet>,
 }
+
+/// The icon sets the owner can choose, with their names in [`THEME_FILE`].
+pub const ICON_SETS: [(IconSet, &str); 5] = [
+    (IconSet::Lucide, "lucide"),
+    (IconSet::Thin, "thin"),
+    (IconSet::Bold, "bold"),
+    (IconSet::Filled, "filled"),
+    (IconSet::Pixel, "pixel"),
+];
 
 /// The title bars of floating windows.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -28,7 +39,11 @@ pub enum Titlebar {
 
 impl Appearance {
     pub fn theme(self) -> UicTheme {
-        UicTheme::preset(self.preset, self.mode, self.seed)
+        let theme = UicTheme::preset(self.preset, self.mode, self.seed);
+        match self.icons {
+            Some(set) => theme.with_icon_set(set),
+            None => theme,
+        }
     }
 
     /// The contents of [`THEME_FILE`].
@@ -46,8 +61,12 @@ impl Appearance {
             Titlebar::Preset(preset) => format!("titlebars={}\n", preset.name()),
             Titlebar::Off => "titlebars=off\n".to_owned(),
         };
+        let icons = ICON_SETS
+            .iter()
+            .find(|(set, _)| Some(*set) == self.icons)
+            .map_or(String::new(), |(_, name)| format!("icons={name}\n"));
         format!(
-            "theme={}\nmode={mode}\nseed={}\n{titlebar}",
+            "theme={}\nmode={mode}\nseed={}\n{titlebar}{icons}",
             self.preset.name(),
             seed
         )
@@ -65,6 +84,12 @@ impl Appearance {
                 Some(("seed", name)) => {
                     let named = Seed::ALL.into_iter().find(|s| s.name() == name);
                     look.seed = named.or_else(|| custom_seed(name)).unwrap_or(look.seed);
+                }
+                Some(("icons", name)) => {
+                    look.icons = ICON_SETS
+                        .iter()
+                        .find(|(_, known)| *known == name)
+                        .map(|(set, _)| *set);
                 }
                 Some(("titlebars", "off")) => look.titlebar = Titlebar::Off,
                 Some(("titlebars", name)) => {
@@ -127,6 +152,7 @@ mod tests {
                     mode,
                     seed: Seed::Teal,
                     titlebar: Titlebar::Preset(preset),
+                    icons: None,
                 };
                 assert_eq!(Appearance::parse(&look.file()), look);
                 let off = Appearance {
@@ -136,5 +162,14 @@ mod tests {
                 assert_eq!(Appearance::parse(&off.file()), off);
             }
         }
+        for (set, _) in ICON_SETS {
+            let look = Appearance {
+                icons: Some(set),
+                ..Default::default()
+            };
+            assert_eq!(Appearance::parse(&look.file()), look);
+            assert_eq!(look.theme().style.icon_set, set);
+        }
+        assert_eq!(Appearance::parse("icons=nonsense\n").icons, None);
     }
 }
