@@ -789,6 +789,7 @@ impl StartMenu {
         let buttons = [
             ("lock", LucideIcon::Lock, power::ACTIONS[0].command),
             ("logout", LucideIcon::LogOut, power::ACTIONS[1].command),
+            ("settings", LucideIcon::Settings, "tess-settings"),
             ("power", LucideIcon::Power, "tess-bar power-menu"),
         ];
         for (id, icon, command) in buttons {

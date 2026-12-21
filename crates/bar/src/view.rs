@@ -27,7 +27,7 @@ use tess_bar::{
 use tess_ui::{Appearance, Titlebar};
 
 /// The modules the bar draws itself; any other name is a `[module.<name>]` script.
-const BUILT_IN: [&str; 13] = [
+const BUILT_IN: [&str; 14] = [
     "menu",
     "workspaces",
     "windows",
@@ -38,6 +38,7 @@ const BUILT_IN: [&str; 13] = [
     "battery",
     "layout",
     "strata",
+    "settings",
     "power",
     "separator",
     "spacer",
@@ -1118,6 +1119,31 @@ impl BarView {
         el
     }
 
+    /// The cog that opens the settings app.
+    fn render_settings(&mut self, key: &str, p: &Paint) -> Element {
+        let cfg = self.module_cfg("settings");
+        let mode = self.display(&cfg, None);
+        let glyph = cfg
+            .icon
+            .as_deref()
+            .and_then(icons::parse_icon)
+            .unwrap_or(LucideIcon::Settings);
+        let text = cfg.label.as_deref().unwrap_or("Settings");
+        let el = self.simple(
+            key,
+            mode,
+            ChipIcon::Glyph(glyph),
+            text,
+            p.colors.text,
+            Look::Plain,
+            p,
+        );
+        if el.clicked() && !self.simulate {
+            system::spawn_shell(cfg.on_click.as_deref().unwrap_or("tess-settings"));
+        }
+        el
+    }
+
     fn render_custom(&mut self, name: &str, key: &str, p: &Paint) -> Option<Element> {
         let cfg = self.config.modules.get(name).cloned()?;
         let state = self
@@ -1189,6 +1215,7 @@ impl BarView {
                 "audio" => Some(self.render_audio(&key, cx, p)),
                 "network" => Some(self.render_network(&key, cx, p)),
                 "battery" => self.render_battery(&key, p),
+                "settings" => Some(self.render_settings(&key, p)),
                 "power" => Some(self.render_power(&key, p)),
                 custom => self.render_custom(custom, &key, p),
             };

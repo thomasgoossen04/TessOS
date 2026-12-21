@@ -36,7 +36,7 @@ border = true
 transparent = true
 start = menu, workspaces, layout, strata
 center = clock
-end = tray, audio, network, battery, power
+end = tray, audio, network, battery, settings, power
 
 [taskbar]
 edge = bottom
@@ -102,6 +102,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   is new.
 - `battery`: battery level and charging status from `/sys/class/power_supply` (`always_show`);
   shows its percentage unless `display = icon`.
+- `settings`: a cog that opens the [settings app](../settings/index.md) (`tess-settings`, or a
+  custom `on_click`).
 - `power`: power button that opens the centered, themed power menu popup (`tess-bar power-menu`)
   with `1`–`5` shortcuts for Lock, Log out, Suspend, Restart and Shut down (or runs a custom
   `on_click` command). Suspend, Restart and Shut down ask logind, which lets the active session
@@ -113,8 +115,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
 
 The `menu` module opens the start menu. `[start_menu]` in `bar.conf` chooses its style:
 `windows` has a search field, a grid of pinned apps, every app in a list and a footer with the
-owner's name, Lock, Log out and the power menu; `mac` is a compact list of the pinned apps,
-Spotlight and the power actions.
+owner's name, Lock, Log out, Settings and the power menu; `mac` is a compact list of the pinned
+apps, Spotlight and the power actions.
 
 ```ini
 [start_menu]
@@ -127,8 +129,8 @@ show_power = true
 
 A pinned entry is a `.desktop` id (`firefox`, `org.gnome.Nautilus`) or one of the kinds
 `terminal`, `browser`, `files`, `code`, `music`, `video`, `mail` and `settings`, which stand for
-the first installed app of that kind. Typing filters the apps, arrows choose one and Enter starts
-it; Enter with no match opens Spotlight.
+the first installed app of that kind; `settings` is `tess-settings` when it is installed. Typing
+filters the apps, arrows choose one and Enter starts it; Enter with no match opens Spotlight.
 
 ## Popups
 

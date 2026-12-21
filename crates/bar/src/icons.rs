@@ -135,6 +135,12 @@ impl IconCache {
         if let Some(app) = self.app(pin) {
             return Some(app.clone());
         }
+        // TessOS's own settings app comes before the others of its kind, such as qt6ct.
+        if pin.trim().eq_ignore_ascii_case("settings")
+            && let Some(app) = self.app("tess-settings")
+        {
+            return Some(app.clone());
+        }
         let wanted: &[&str] = match pin.trim().to_ascii_lowercase().as_str() {
             "terminal" => &["TerminalEmulator"],
             "browser" | "web" => &["WebBrowser"],

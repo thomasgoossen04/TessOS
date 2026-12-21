@@ -255,6 +255,7 @@ impl Default for BarConfig {
                 "audio".into(),
                 "network".into(),
                 "battery".into(),
+                "settings".into(),
                 "power".into(),
             ],
         }
@@ -475,6 +476,7 @@ impl SetupPanels {
                         "network".into(),
                         "battery".into(),
                         "clock".into(),
+                        "settings".into(),
                         "power".into(),
                     ],
                     ..BarConfig::default()
@@ -663,6 +665,72 @@ pub fn set_desktop_layout(text: &str, layout: Layout, titlebars: bool) -> String
         out.push_str(&titlebars_lua());
     }
     out
+}
+
+/// The first line of the `desktop.lua` lines that `tess-settings` writes for the displays.
+pub const DISPLAYS_BEGIN: &str = "-- tess-settings: displays";
+/// The last line of them.
+pub const DISPLAYS_END: &str = "-- tess-settings: end of displays";
+
+/// Where the displays block of `text` starts and ends, its markers and last newline included.
+fn displays_range(text: &str) -> Option<(usize, usize)> {
+    let start = text.find(DISPLAYS_BEGIN)?;
+    let end = start + text[start..].find(DISPLAYS_END)? + DISPLAYS_END.len();
+    let end = if text[end..].starts_with('\n') {
+        end + 1
+    } else {
+        end
+    };
+    Some((start, end))
+}
+
+/// The displays block of `desktop.lua`, markers included, or `""` when it has none. Desktop setup
+/// carries it over when it writes the file again.
+pub fn displays_block(text: &str) -> &str {
+    displays_range(text).map_or("", |(start, end)| &text[start..end])
+}
+
+/// `text` with its displays block holding `lua` (`hl.monitor` lines), or without a block when `lua`
+/// is empty. A new block goes at the end, after the catch-all monitor rule of `hyprland.lua`.
+pub fn set_displays_lua(text: &str, lua: &str) -> String {
+    let (before, after) = match displays_range(text) {
+        Some((start, end)) => (&text[..start], &text[end..]),
+        None => (text, ""),
+    };
+    let mut out = before.to_owned();
+    if !lua.trim().is_empty() {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(DISPLAYS_BEGIN);
+        out.push('\n');
+        out.push_str(lua.trim_end());
+        out.push('\n');
+        out.push_str(DISPLAYS_END);
+        out.push('\n');
+    }
+    out.push_str(after);
+    out
+}
+
+/// `text` with its window frame (the `hl.config` that sets `border_size`, as `tess-ui`'s
+/// `WindowFrame::lua` writes it) replaced by `frame`, which is added when there is none.
+pub fn set_window_frame(text: &str, frame: &str) -> String {
+    let found = text.find("border_size =").and_then(|at| {
+        let start = text[..at].rfind("hl.config(")?;
+        let end = at + text[at..].find("\n})")? + 3;
+        let end = if text[end..].starts_with('\n') {
+            end + 1
+        } else {
+            end
+        };
+        Some((start, end))
+    });
+    match found {
+        Some((start, end)) => format!("{}{frame}{}", &text[..start], &text[end..]),
+        None if text.is_empty() || text.ends_with('\n') => format!("{text}{frame}"),
+        None => format!("{text}\n{frame}"),
+    }
 }
 
 fn parse_list(value: &str) -> Vec<String> {
@@ -883,7 +951,7 @@ pub fn format_config(config: &Config) -> String {
         "# TessOS bar and taskbar configuration.\n\
          # Each [section] matches a section in shell.conf (for example [bar] or [taskbar]).\n\
          # Built-in modules: menu, workspaces, windows, clock, tray, audio, network, battery,\n\
-         #   layout, strata, power, separator, spacer.\n\
+         #   layout, strata, settings, power, separator, spacer.\n\
          # Custom modules: add [module.<name>] with `exec`, `interval`, `on_click`, etc.\n",
     );
 
@@ -1229,5 +1297,41 @@ anchor = top
         assert!(removed.contains("[clock]"));
         assert!(!removed.contains("[bar]"));
         assert!(!removed.contains("[taskbar]"));
+    }
+
+    #[test]
+    fn the_displays_block_is_replaced_kept_and_removed() {
+        let base = "hl.config({ general = { layout = \"dwindle\" } })\n";
+        let one = set_displays_lua(base, "hl.monitor({ output = \"DP-1\" })\n");
+        assert!(one.starts_with(base));
+        assert!(displays_block(&one).contains("DP-1"));
+        let two = set_displays_lua(&one, "hl.monitor({ output = \"HDMI-A-1\" })");
+        assert!(!two.contains("DP-1") && two.contains("HDMI-A-1"));
+        assert_eq!(two.matches(DISPLAYS_BEGIN).count(), 1);
+        assert_eq!(set_displays_lua(&two, ""), base);
+        assert_eq!(displays_block(base), "");
+        // Desktop setup writes the file again and appends the block it had.
+        let again = format!("{base}{}", displays_block(&two));
+        assert_eq!(again, two);
+    }
+
+    #[test]
+    fn the_window_frame_is_replaced_and_the_rest_kept() {
+        let frame = |size: u32| {
+            format!(
+                "hl.config({{\n    general = {{\n        border_size = {size},\n    }},\n    decoration = {{\n        rounding = 8,\n    }},\n}})\n"
+            )
+        };
+        let head = "hl.config({\n    general = {\n        layout = \"dwindle\",\n    },\n})\n";
+        let tail = &float_rule_lua(true);
+        let text = format!("{head}{}{tail}", frame(1));
+        assert_eq!(
+            set_window_frame(&text, &frame(3)),
+            format!("{head}{}{tail}", frame(3))
+        );
+        assert_eq!(
+            set_window_frame(head, &frame(2)),
+            format!("{head}{}", frame(2))
+        );
     }
 }

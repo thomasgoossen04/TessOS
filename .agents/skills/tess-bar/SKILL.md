@@ -14,8 +14,9 @@ The config format, built-in modules, custom script widgets and presets:
   `BarMode`, `ModuleStyle`, `Radius`, `Exclusive`, `Preset`, `SetupPanels`, `StartMenuConfig`),
   the INI parser and formatter, `set_module_key` (edits one key of `bar.conf` and keeps comments),
   the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers
-  (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`). `tess-setup` uses
-  them too.
+  (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`, `set_window_frame`,
+  and the displays block of `tess-settings`: `set_displays_lua`, `displays_block`). `tess-setup`
+  and `tess-settings` use them too.
 - `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or
   `keyword` forms, which that Hyprland rejects. `.socket2.sock` streams the events. Switching the
@@ -23,7 +24,7 @@ The config format, built-in modules, custom script widgets and presets:
   `desktop.lua`.
 - `src/icons.rs`: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories) and
   rasterizes icons with ImageMagick on a worker thread; Lucide fallbacks; pinned-name resolution
-  (`resolve_pin`); tray pixmap conversion.
+  (`resolve_pin`, where `settings` prefers `tess-settings`); tray pixmap conversion.
 - `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` over `g1::dbus`: items'
   icons, status and `dbusmenu` path, kept current from `New*` signals; activation.
 - `src/system.rs`: readers and actions for clock, audio (`wpctl` / `pactl`), network
