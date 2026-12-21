@@ -3,7 +3,7 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use g1::llm::DeJson;
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -74,8 +74,8 @@ impl Provider for WindowsProvider {
         vec!["windows".into()]
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::AppWindow
+    fn icon(&self) -> UiIcon {
+        UiIcon::PanelTop
     }
 
     fn priority(&self) -> i32 {
@@ -100,7 +100,7 @@ impl Provider for WindowsProvider {
                     title: title.clone(),
                     subtitle: win.class.clone(),
                     payload: win.address.clone(),
-                    icon: LucideIcon::AppWindow,
+                    icon: UiIcon::PanelTop,
                     icon_name: (!win.class.is_empty()).then(|| win.class.clone()),
                     score: s,
                 });

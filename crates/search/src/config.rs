@@ -3,7 +3,7 @@
 //! Controls which providers are enabled, their order and options, and defines custom script
 //! providers on the model of noctalia's dmenu launcher entries.
 
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::collections::BTreeMap;
 
 /// Default `search.conf` template showing how to configure or add providers.
@@ -126,25 +126,25 @@ impl SearchConfig {
     }
 }
 
-/// Maps an icon name from `search.conf` to a `LucideIcon`.
-pub fn parse_icon(name: &str) -> LucideIcon {
+/// Maps an icon name from `search.conf` to a `UiIcon`.
+pub fn parse_icon(name: &str) -> UiIcon {
     match name.trim().to_ascii_lowercase().as_str() {
-        "search" => LucideIcon::Search,
-        "app" | "apps" | "grid" | "layout-grid" => LucideIcon::LayoutGrid,
-        "window" | "windows" | "app-window" => LucideIcon::AppWindow,
-        "calc" | "calculator" => LucideIcon::Calculator,
-        "terminal" | "cmd" | "command" => LucideIcon::Terminal,
-        "file" | "files" => LucideIcon::File,
-        "file-text" | "notes" => LucideIcon::FileText,
-        "folder" | "dir" => LucideIcon::Folder,
-        "settings" | "gear" => LucideIcon::Settings,
-        "bot" | "robot" => LucideIcon::Bot,
-        "sparkles" | "ai" => LucideIcon::Sparkles,
-        "code" | "project" | "projects" => LucideIcon::Code,
-        "palette" | "theme" => LucideIcon::Palette,
-        "keyboard" => LucideIcon::Keyboard,
-        "monitor" | "display" => LucideIcon::Monitor,
-        _ => LucideIcon::Command,
+        "search" => UiIcon::Search,
+        "app" | "apps" | "grid" | "layout-grid" => UiIcon::Grid,
+        "window" | "windows" | "app-window" => UiIcon::PanelTop,
+        "calc" | "calculator" => UiIcon::Calculator,
+        "terminal" | "cmd" | "command" => UiIcon::Terminal,
+        "file" | "files" => UiIcon::File,
+        "file-text" | "notes" => UiIcon::FileText,
+        "folder" | "dir" => UiIcon::Folder,
+        "settings" | "gear" => UiIcon::Settings,
+        "bot" | "robot" => UiIcon::Cpu,
+        "sparkles" | "ai" => UiIcon::Sparkles,
+        "code" | "project" | "projects" => UiIcon::Code,
+        "palette" | "theme" => UiIcon::Palette,
+        "keyboard" => UiIcon::Keyboard,
+        "monitor" | "display" => UiIcon::Monitor,
+        _ => UiIcon::Command,
     }
 }
 

@@ -7,8 +7,8 @@ use g1::ui::{
     div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Size, ThemePreset, Tone, Variant, badge, btn, card, current_theme,
-    icon_styled, kbd, ornate, separator, text_field, tone_border, tone_surface, tone_text,
+    Mode, Size, ThemePreset, Tone, UiIcon, Variant, badge, btn, card, current_theme, kbd, ornate,
+    separator, text_field, tone_border, tone_surface, tone_text, ui_icon_styled,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -257,11 +257,10 @@ impl View for ChatView {
                         .shrink(0.0)
                         .align(Align::Center)
                         .gap(6.0)
-                        .child(icon_styled(
-                            LucideIcon::Palette,
+                        .child(ui_icon_styled(
+                            UiIcon::Palette,
                             13.0,
                             tone_text(&t, Tone::Accent),
-                            2.0,
                         ))
                         .child(
                             label(self.look.preset.name())
@@ -334,8 +333,7 @@ impl View for ChatView {
                 .align(Align::Center)
                 .gap(8.0)
                 .child(
-                    icon_styled(LucideIcon::Sparkles, 16.0, tone_text(&t, Tone::Accent), 2.0)
-                        .shrink(0.0),
+                    ui_icon_styled(UiIcon::Sparkles, 16.0, tone_text(&t, Tone::Accent)).shrink(0.0),
                 )
                 .child(
                     label("Tess")

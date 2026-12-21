@@ -4,8 +4,8 @@ use std::str::FromStr;
 
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
-    LucideIcon, app_shell, current_theme, empty_state, heading, icon, icon_muted, muted, ornate,
-    overline, search_input, sidebar_item_icon,
+    UiIcon, app_shell, current_theme, empty_state, heading, muted, ornate, overline, search_input,
+    sidebar_item_icon, ui_icon, ui_icon_muted,
 };
 use tess_ui::Appearance;
 
@@ -110,20 +110,20 @@ impl Page {
         }
     }
 
-    fn glyph(self) -> LucideIcon {
+    fn glyph(self) -> UiIcon {
         match self {
-            Page::Appearance => LucideIcon::Palette,
-            Page::Displays => LucideIcon::Monitor,
-            Page::Sound => LucideIcon::Volume2,
-            Page::Network => LucideIcon::Wifi,
-            Page::Bluetooth => LucideIcon::Bluetooth,
-            Page::Input => LucideIcon::Keyboard,
-            Page::Power => LucideIcon::BatteryCharging,
-            Page::Keybinds => LucideIcon::Command,
-            Page::DefaultApps => LucideIcon::AppWindow,
-            Page::Widgets => LucideIcon::LayoutDashboard,
-            Page::Ai => LucideIcon::Sparkles,
-            Page::About => LucideIcon::Info,
+            Page::Appearance => UiIcon::Palette,
+            Page::Displays => UiIcon::Monitor,
+            Page::Sound => UiIcon::Volume,
+            Page::Network => UiIcon::Wifi,
+            Page::Bluetooth => UiIcon::Bluetooth,
+            Page::Input => UiIcon::Keyboard,
+            Page::Power => UiIcon::BatteryCharging,
+            Page::Keybinds => UiIcon::Command,
+            Page::DefaultApps => UiIcon::PanelTop,
+            Page::Widgets => UiIcon::LayoutDashboard,
+            Page::Ai => UiIcon::Sparkles,
+            Page::About => UiIcon::Info,
         }
     }
 
@@ -276,11 +276,11 @@ impl Settings {
                 .hover(Visual::background(theme.palette.field))
                 .focusable()
                 .child(overline(group).grow(1.0))
-                .child(icon_muted(
+                .child(ui_icon_muted(
                     if open {
-                        LucideIcon::ChevronDown
+                        UiIcon::ChevronDown
                     } else {
-                        LucideIcon::ChevronRight
+                        UiIcon::ChevronRight
                     },
                     14.0,
                 ));
@@ -294,7 +294,7 @@ impl Settings {
             for page in shown {
                 let item = sidebar_item_icon(
                     page.slug(),
-                    page.glyph(),
+                    page.glyph().lucide(),
                     page.title(),
                     self.page == page,
                     "",
@@ -320,7 +320,7 @@ impl Settings {
                     .gap(10.0)
                     .align_center()
                     .padding_xy(8.0, 6.0)
-                    .child(icon(LucideIcon::Settings, 20.0))
+                    .child(ui_icon(UiIcon::Settings, 20.0))
                     .child(heading("Settings", 3)),
             )
             .child(search)
@@ -349,7 +349,7 @@ impl Settings {
                 row()
                     .gap(12.0)
                     .align_center()
-                    .child(icon(page.glyph(), 26.0))
+                    .child(ui_icon(page.glyph(), 26.0))
                     .child(heading(page.title(), 1)),
             )
             .child(muted(page.summary()))

@@ -3,7 +3,7 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{spawn_in_terminal, spawn_shell};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -44,8 +44,8 @@ impl Provider for CommandsProvider {
         false
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::Terminal
+    fn icon(&self) -> UiIcon {
+        UiIcon::Terminal
     }
 
     fn search(&self, query: &str, _active_prefix: Option<&str>, limit: usize) -> Vec<ResultItem> {
@@ -58,7 +58,7 @@ impl Provider for CommandsProvider {
                 title: trimmed.into(),
                 subtitle: "Run command (Shift+Enter: run in terminal)".into(),
                 payload: trimmed.into(),
-                icon: LucideIcon::Terminal,
+                icon: UiIcon::Terminal,
                 icon_name: None,
                 score: 1200,
             });
@@ -76,7 +76,7 @@ impl Provider for CommandsProvider {
                         title: bin.clone(),
                         subtitle: "Executable on $PATH (Shift+Enter: run in terminal)".into(),
                         payload: bin.clone(),
-                        icon: LucideIcon::Terminal,
+                        icon: UiIcon::Terminal,
                         icon_name: None,
                         score: s,
                     });

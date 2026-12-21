@@ -14,7 +14,7 @@ use g1::ui::{
     Align, Color, Cx, Element, InputEvent, Justify, Rect, View, Waker, column, div, image, label,
     row,
 };
-use g1::uic::{LucideIcon, ThemeColors, icon_styled, ornate, panel_frame};
+use g1::uic::{ThemeColors, UiIcon, ornate, panel_frame, ui_icon_styled};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -125,7 +125,7 @@ struct Paint {
 
 enum ChipIcon {
     None,
-    Glyph(LucideIcon),
+    Glyph(UiIcon),
     Image(g1::ui::Image),
 }
 
@@ -473,7 +473,7 @@ impl BarView {
         };
         match icon {
             ChipIcon::None => {}
-            ChipIcon::Glyph(g) => inner = inner.child(icon_styled(g, p.icon, fg, 1.9)),
+            ChipIcon::Glyph(g) => inner = inner.child(ui_icon_styled(g, p.icon, fg)),
             ChipIcon::Image(img) => {
                 inner = inner.child(image(&img).size(p.icon, p.icon).rounded(p.icon * 0.22));
             }
@@ -582,7 +582,7 @@ impl BarView {
             .icon
             .as_deref()
             .and_then(icons::parse_icon)
-            .unwrap_or(LucideIcon::LayoutGrid);
+            .unwrap_or(UiIcon::Grid);
         let text = cfg.label.as_deref().unwrap_or("Tess");
         let mode = self.display(&cfg, None);
         let el = self.simple(
@@ -811,9 +811,9 @@ impl BarView {
         let mode = self.display(&cfg, None);
         let layout = self.hypr.layout;
         let glyph = match layout {
-            Layout::Floating => LucideIcon::AppWindow,
-            Layout::Tiled => LucideIcon::LayoutGrid,
-            Layout::Scrolling => LucideIcon::Columns3,
+            Layout::Floating => UiIcon::PanelTop,
+            Layout::Tiled => UiIcon::Grid,
+            Layout::Scrolling => UiIcon::Columns,
         };
         let el = self.simple(
             key,
@@ -861,7 +861,7 @@ impl BarView {
         let el = self.simple(
             key,
             mode,
-            ChipIcon::Glyph(LucideIcon::Sparkles),
+            ChipIcon::Glyph(UiIcon::Sparkles),
             &text,
             fg,
             Look::Plain,
@@ -961,13 +961,11 @@ impl BarView {
         let mode = self.display(&cfg, None);
         let a = &self.audio;
         let glyph = if !a.available || a.muted || a.percent == 0 {
-            LucideIcon::VolumeX
-        } else if a.percent < 34 {
-            LucideIcon::Volume
+            UiIcon::Mute
         } else if a.percent < 67 {
-            LucideIcon::Volume1
+            UiIcon::Volume1
         } else {
-            LucideIcon::Volume2
+            UiIcon::Volume
         };
         let text = if !a.available {
             "No audio".to_owned()
@@ -1025,11 +1023,11 @@ impl BarView {
             .unwrap_or(self.bar.display);
         let n = &self.network;
         let glyph = if !n.online {
-            LucideIcon::WifiOff
+            UiIcon::WifiOff
         } else if n.wifi {
-            LucideIcon::Wifi
+            UiIcon::Wifi
         } else {
-            LucideIcon::EthernetPort
+            UiIcon::Network
         };
         let text = if n.online {
             truncate(&n.name, 16)
@@ -1064,15 +1062,13 @@ impl BarView {
         let mode = self.display(&cfg, Some(DisplayMode::Both));
         let b = &self.battery;
         let glyph = if b.charging {
-            LucideIcon::BatteryCharging
+            UiIcon::BatteryCharging
         } else if b.percent >= 80 {
-            LucideIcon::BatteryFull
+            UiIcon::BatteryFull
         } else if b.percent >= 40 {
-            LucideIcon::BatteryMedium
-        } else if b.percent >= 15 {
-            LucideIcon::BatteryLow
+            UiIcon::BatteryMedium
         } else {
-            LucideIcon::BatteryWarning
+            UiIcon::BatteryLow
         };
         let fg = if b.charging {
             p.colors.success
@@ -1102,7 +1098,7 @@ impl BarView {
             .icon
             .as_deref()
             .and_then(icons::parse_icon)
-            .unwrap_or(LucideIcon::Power);
+            .unwrap_or(UiIcon::Power);
         let text = cfg.label.as_deref().unwrap_or("Power");
         let el = self.simple(
             key,
@@ -1127,7 +1123,7 @@ impl BarView {
             .icon
             .as_deref()
             .and_then(icons::parse_icon)
-            .unwrap_or(LucideIcon::Settings);
+            .unwrap_or(UiIcon::Settings);
         let text = cfg.label.as_deref().unwrap_or("Settings");
         let el = self.simple(
             key,

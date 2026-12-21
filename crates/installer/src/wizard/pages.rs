@@ -6,10 +6,10 @@ use g1::ui::{
     spacer,
 };
 use g1::uic::{
-    LucideIcon, Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, Variant, alert_dialog,
+    Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog,
     badge, btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header,
-    checkbox, current_theme, field, heading, icon_button, icon_styled, kv_text, menu_item, muted,
-    popover_menu, progress_bar, search_input, text_field, theme_backdrop,
+    checkbox, current_theme, field, heading, icon_button, kv_text, menu_item, muted, popover_menu,
+    progress_bar, search_input, text_field, theme_backdrop, ui_icon_styled,
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
@@ -143,9 +143,14 @@ impl Wizard {
         if self.machine.is_simulated() {
             header = header.child(badge("Simulation: nothing changes", Tone::Warning));
         }
-        let dots = icon_button("menu", LucideIcon::Ellipsis, Variant::Ghost, Size::Sm)
-            .id("menu-button")
-            .focusable();
+        let dots = icon_button(
+            "menu",
+            UiIcon::MoreHorizontal.lucide(),
+            Variant::Ghost,
+            Size::Sm,
+        )
+        .id("menu-button")
+        .focusable();
         if dots.clicked() {
             self.menu_open = !self.menu_open;
             cx.request_redraw();
@@ -181,62 +186,62 @@ impl Wizard {
     fn intro(&self) -> Element {
         let (symbol, title, about) = match self.page {
             Page::Appearance => (
-                LucideIcon::Palette,
+                UiIcon::Palette,
                 "Make it yours",
                 "Pick the look of your desktop. You can change it at any time.",
             ),
             Page::Keyboard => (
-                LucideIcon::Keyboard,
+                UiIcon::Keyboard,
                 "Welcome to TessOS",
                 "Choose your keyboard layout and try it here. You can review all choices before erasing the disk.",
             ),
             Page::Region => (
-                LucideIcon::Globe,
+                UiIcon::Globe,
                 "Language & region",
                 "How dates, numbers and messages look, and your clock.",
             ),
             Page::Network => (
-                LucideIcon::Wifi,
+                UiIcon::Wifi,
                 "Network",
                 "You can install offline. Connect now to save Wi-Fi settings for first boot.",
             ),
             Page::Disk => (
-                LucideIcon::HardDrive,
+                UiIcon::HardDrive,
                 "Where to install",
                 "TessOS uses the whole disk. Everything on it will be erased.",
             ),
             Page::Encryption => (
-                LucideIcon::HardDrive,
+                UiIcon::HardDrive,
                 "Disk encryption",
                 "Choose how to protect your files. The EFI bootloader stays unencrypted in every mode.",
             ),
             Page::Account => (
-                LucideIcon::User,
+                UiIcon::User,
                 "Your account",
                 "The one user of this computer, who may use sudo.",
             ),
             Page::Drivers => (
-                LucideIcon::Monitor,
+                UiIcon::Monitor,
                 "Graphics",
                 "The drivers for your graphics hardware. What was found is already ticked.",
             ),
             Page::Review => (
-                LucideIcon::ClipboardCheck,
+                UiIcon::ClipboardCheck,
                 "Ready to install",
                 "Check your choices. Go back to change any of them.",
             ),
             Page::Installing => (
-                LucideIcon::Download,
+                UiIcon::Download,
                 "Installing TessOS",
                 "Keep the computer on and the installation media plugged in.",
             ),
             Page::Done => (
-                LucideIcon::CircleCheck,
+                UiIcon::CheckCircle,
                 "TessOS is installed",
                 "Remove the install medium and restart.",
             ),
             Page::Failed => (
-                LucideIcon::TriangleAlert,
+                UiIcon::Warning,
                 "The installation failed",
                 "The log shows what happened. You can change your choices and try again.",
             ),
@@ -250,7 +255,7 @@ impl Wizard {
             .justify(Justify::Center)
             .rounded(current_theme().style.radius.min(12.0))
             .background(accent.with_alpha(0.14))
-            .child(icon_styled(symbol, 20.0, accent, 2.0));
+            .child(ui_icon_styled(symbol, 20.0, accent));
         column()
             .width(INTRO)
             .shrink(0.0)
@@ -823,7 +828,7 @@ fn choice(key: &str, title: &str, detail: &str, selected: bool, enabled: bool) -
         .focus_visual(Visual::default().with_border(p.accent))
         .child(text);
     if selected {
-        item = item.child(icon_styled(LucideIcon::Check, 16.0, p.accent, 2.4));
+        item = item.child(ui_icon_styled(UiIcon::Check, 16.0, p.accent));
     }
     if theme.style.material == Material::Pixel {
         item = item.stepped(3.0);

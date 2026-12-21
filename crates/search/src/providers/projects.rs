@@ -5,7 +5,7 @@ use crate::config::{DEFAULT_CLIS, SearchConfig};
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, shorten_home, spawn_in_terminal};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::fs;
 use std::path::PathBuf;
 
@@ -103,8 +103,8 @@ impl Provider for ProjectsProvider {
         false
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::Bot
+    fn icon(&self) -> UiIcon {
+        UiIcon::Cpu
     }
 
     fn search(&self, query: &str, active_prefix: Option<&str>, limit: usize) -> Vec<ResultItem> {
@@ -121,9 +121,9 @@ impl Provider for ProjectsProvider {
                     subtitle: format!("{short}  (Tab: switch CLI, Shift+Enter: shell)"),
                     payload: format!("{cli}\t{}", entry.path.display()),
                     icon: if entry.is_preset {
-                        LucideIcon::Sparkles
+                        UiIcon::Sparkles
                     } else {
-                        LucideIcon::Code
+                        UiIcon::Code
                     },
                     icon_name: None,
                     score: s + if entry.is_preset { 15 } else { 0 },
@@ -147,7 +147,7 @@ impl Provider for ProjectsProvider {
                         title: format!("Open {cli} in {}", shorten_home(&expanded)),
                         subtitle: expanded.display().to_string(),
                         payload: format!("{cli}\t{}", expanded.display()),
-                        icon: LucideIcon::Folder,
+                        icon: UiIcon::Folder,
                         icon_name: None,
                         score: 1200,
                     },

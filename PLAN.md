@@ -92,11 +92,13 @@ default apps for common file types, using existing tools.
 ## Blocked
 
 ### Every icon in the owner's icon set
-The icon set chosen in settings (`icons=` in `theme.conf`) changes only g1-uic's own icons; the
-Lucide icons of the bar, Spotlight, Tess, setup, the installer and settings stay outlines.
-- **Done when:** switching to Filled or Pixel in settings changes the bar's and the settings
-  sidebar's icons in the VM.
-- **Needs:** [every icon in the theme's icon set](docs/g1-wishlist.md#every-icon-in-the-themes-icon-set).
+The settings sidebar and the installer's menu button draw plain Lucide icons, and a few icons
+stand in for ones `UiIcon` lacks (the window layout, the local model, wired network, battery
+warning, low volume, Wi-Fi strength).
+- **Done when:** switching to Filled or Pixel in settings changes the settings sidebar's icons and
+  each icon above is its own.
+- **Needs:** [the rest of TessOS's icons in `UiIcon`, and `UiIcon` in `sidebar_item_icon` and
+  `icon_button`](docs/g1-wishlist.md#icons).
 
 ## Later
 

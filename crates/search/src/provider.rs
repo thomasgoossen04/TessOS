@@ -5,7 +5,7 @@
 
 use crate::config::SearchConfig;
 use crate::match_score;
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 
 /// One candidate returned by a provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub struct ResultItem {
     /// Provider-defined payload used by `Provider::execute`.
     pub payload: String,
     /// Icon rendered on the left of the row.
-    pub icon: LucideIcon,
+    pub icon: UiIcon,
     /// Optional XDG icon name, absolute icon path or window class for rasterized app icons.
     pub icon_name: Option<String>,
     /// Match quality score (higher ranks first).
@@ -108,7 +108,7 @@ pub struct ProviderMeta {
     pub label: String,
     pub prefix: Option<String>,
     pub aliases: Vec<String>,
-    pub icon: LucideIcon,
+    pub icon: UiIcon,
     pub global: bool,
 }
 
@@ -131,7 +131,7 @@ pub trait Provider: Send + Sync {
         true
     }
     /// Default icon for this provider.
-    fn icon(&self) -> LucideIcon;
+    fn icon(&self) -> UiIcon;
     /// Priority bias added to scores in global search.
     fn priority(&self) -> i32 {
         0
@@ -310,8 +310,8 @@ mod tests {
         fn global(&self) -> bool {
             self.global
         }
-        fn icon(&self) -> LucideIcon {
-            LucideIcon::Search
+        fn icon(&self) -> UiIcon {
+            UiIcon::Search
         }
         fn search(
             &self,

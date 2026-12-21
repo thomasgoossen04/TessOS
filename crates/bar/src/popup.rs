@@ -14,7 +14,7 @@ use g1::ui::{
     Waker, column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, ThemeColors, card, current_theme, icon_styled, ornate, slider, text_field,
+    ThemeColors, UiIcon, card, current_theme, ornate, slider, text_field, ui_icon_styled,
 };
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -521,8 +521,8 @@ fn menu_row(
         .child(inner)
 }
 
-fn glyph(icon: LucideIcon, size: f32, color: Color) -> Element {
-    icon_styled(icon, size, color, 1.9)
+fn glyph(icon: UiIcon, size: f32, color: Color) -> Element {
+    ui_icon_styled(icon, size, color)
 }
 
 fn app_icon(icons: &mut IconCache, app: &DesktopApp, size: f32, color: Color) -> Element {
@@ -784,10 +784,10 @@ impl StartMenu {
             )
             .child(spacer());
         let buttons = [
-            ("lock", LucideIcon::Lock, power::ACTIONS[0].command),
-            ("logout", LucideIcon::LogOut, power::ACTIONS[1].command),
-            ("settings", LucideIcon::Settings, "tess-settings"),
-            ("power", LucideIcon::Power, "tess-bar power-menu"),
+            ("lock", UiIcon::Lock, power::ACTIONS[0].command),
+            ("logout", UiIcon::LogOut, power::ACTIONS[1].command),
+            ("settings", UiIcon::Settings, "tess-settings"),
+            ("power", UiIcon::Power, "tess-bar power-menu"),
         ];
         for (id, icon, command) in buttons {
             let button = div()
@@ -840,7 +840,7 @@ impl StartMenu {
             body = body.child(div().height(1.0).margin(4.0).background(colors.line));
             let item = menu_row(
                 "search",
-                Some(glyph(LucideIcon::Search, 18.0, colors.text)),
+                Some(glyph(UiIcon::Search, 18.0, colors.text)),
                 "Search…",
                 colors.text,
                 colors,
@@ -990,7 +990,7 @@ impl Calendar {
     fn render(&mut self, colors: &ThemeColors) -> Element {
         let (ty, tm, td) = self.today;
         let radius = current_theme().style.radius.min(8.0);
-        let nav = |id: &str, icon: LucideIcon| {
+        let nav = |id: &str, icon: UiIcon| {
             div()
                 .id(id)
                 .interactive()
@@ -999,8 +999,8 @@ impl Calendar {
                 .hover_background(colors.text.with_alpha(0.08))
                 .child(glyph(icon, 16.0, colors.text))
         };
-        let back = nav("cal-back", LucideIcon::ChevronLeft);
-        let forward = nav("cal-forward", LucideIcon::ChevronRight);
+        let back = nav("cal-back", UiIcon::ChevronLeft);
+        let forward = nav("cal-forward", UiIcon::ChevronRight);
         let mut month_title = label(format!("{} {}", MONTHS[self.month as usize - 1], self.year))
             .text_size(13.0)
             .medium()
@@ -1235,11 +1235,7 @@ impl AudioPanel {
             })
             .hover_background(colors.text.with_alpha(0.12))
             .child(glyph(
-                if muted {
-                    LucideIcon::VolumeX
-                } else {
-                    LucideIcon::Volume2
-                },
+                if muted { UiIcon::Mute } else { UiIcon::Volume },
                 18.0,
                 if muted { colors.on_accent } else { colors.text },
             ));
@@ -1290,9 +1286,9 @@ impl AudioPanel {
             for sink in &self.sinks {
                 let icon = glyph(
                     if sink.default {
-                        LucideIcon::CircleCheck
+                        UiIcon::CheckCircle
                     } else {
-                        LucideIcon::Speaker
+                        UiIcon::Speaker
                     },
                     16.0,
                     if sink.default {
@@ -1576,7 +1572,7 @@ impl NetworkPanel {
             .padding(5.0)
             .rounded(current_theme().style.radius.min(8.0))
             .hover_background(colors.text.with_alpha(0.08))
-            .child(glyph(LucideIcon::RefreshCw, 15.0, colors.text));
+            .child(glyph(UiIcon::Refresh, 15.0, colors.text));
         let mut body = column().gap(8.0).child(
             row()
                 .align(Align::Center)
@@ -1608,9 +1604,9 @@ impl NetworkPanel {
         let mut chosen = None;
         for net in &networks {
             let bars = match net.signal {
-                0 | 1 => LucideIcon::WifiLow,
-                2 | 3 => LucideIcon::WifiHigh,
-                _ => LucideIcon::Wifi,
+                0 | 1 => UiIcon::Wifi,
+                2 | 3 => UiIcon::Wifi,
+                _ => UiIcon::Wifi,
             };
             let secured = net.security != "open";
             let fg = if net.connected {
@@ -1632,7 +1628,7 @@ impl NetworkPanel {
             if net.connected {
                 line = line.child(caption("Connected", colors));
             } else if secured {
-                line = line.child(glyph(LucideIcon::Lock, 13.0, colors.muted));
+                line = line.child(glyph(UiIcon::Lock, 13.0, colors.muted));
             }
             let item = div()
                 .id(format!("net-{}", net.name).as_str())
@@ -1874,11 +1870,7 @@ impl TrayMenu {
             }
             let icon = item.toggle.map(|on| {
                 glyph(
-                    if on {
-                        LucideIcon::Check
-                    } else {
-                        LucideIcon::Minus
-                    },
+                    if on { UiIcon::Check } else { UiIcon::Minus },
                     14.0,
                     if on {
                         colors.accent
@@ -1946,7 +1938,7 @@ impl AppMenu {
             .child(row().padding_xy(10.0, 6.0).child(title(&self.name, colors)));
         let new = menu_row(
             "app-new",
-            Some(glyph(LucideIcon::Plus, 16.0, colors.text)),
+            Some(glyph(UiIcon::Plus, 16.0, colors.text)),
             if self.windows.is_empty() {
                 "Open"
             } else {
@@ -1964,9 +1956,9 @@ impl AppMenu {
             "app-pin",
             Some(glyph(
                 if self.pinned {
-                    LucideIcon::PinOff
+                    UiIcon::PinOff
                 } else {
-                    LucideIcon::Pin
+                    UiIcon::Pin
                 },
                 16.0,
                 colors.text,
@@ -1995,7 +1987,7 @@ impl AppMenu {
             };
             let close = menu_row(
                 "app-close",
-                Some(glyph(LucideIcon::X, 16.0, colors.danger)),
+                Some(glyph(UiIcon::Close, 16.0, colors.danger)),
                 &text,
                 colors.danger,
                 colors,

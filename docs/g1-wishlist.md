@@ -34,11 +34,14 @@ cards when a material changes.
 
 ## Icons
 
-### Every icon in the theme's icon set
+### The rest of TessOS's icons in `UiIcon`
 
-The icon sets of g1-uic change the `UiIcon`s, but `icon`, `icon_muted` and `icon_styled` draw a
-`LucideIcon` in plain Lucide whatever the set. TessOS draws about 80 Lucide icons that have no
-`UiIcon`: apps and kinds (terminal, globe, code, music), status (Wi-Fi, volume, battery, power,
-Bluetooth) and pages (monitor, palette, keyboard). With those calls following the active set (Thin
-and Bold strokes for any icon, Filled and Pixel art where there is some, the stroke otherwise),
-the owner's choice of icons reaches the bar, Spotlight, Tess, setup, the installer and settings.
+TessOS draws every icon as a `UiIcon`, so it follows the owner's icon set. A few have no `UiIcon`
+and stand in for the nearest one: `AppWindow` (as `PanelTop`), `Bot` (as `Cpu`), `Columns3` (as
+`Columns`), `EthernetPort` (as `Network`), `BatteryWarning` (as `BatteryLow`), `Volume`, the
+speaker without waves (as `Volume1`), and `WifiLow` and `WifiHigh` (as `Wifi`).
+
+### `UiIcon` in `sidebar_item_icon` and `icon_button`
+
+Both take a `LucideIcon`, so the settings sidebar and the installer's menu button stay in plain
+Lucide whatever the icon set.

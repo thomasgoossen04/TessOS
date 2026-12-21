@@ -2,7 +2,7 @@
 //! Lucide icon mapping for bar and taskbar modules.
 
 use g1::ui::{Image, Waker};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ const ICON_PX: u32 = 64;
 #[derive(Clone)]
 pub(crate) enum AppIcon {
     Image(Image),
-    Glyph(LucideIcon),
+    Glyph(UiIcon),
 }
 
 /// What a `.desktop` entry says about an app.
@@ -377,7 +377,7 @@ pub(crate) fn pixmap_image(width: u32, height: u32, argb: &[u8]) -> Option<Image
 }
 
 /// Maps an app's class or name to a fitting Lucide icon when no `.desktop` image is available.
-pub(crate) fn fallback_app_glyph(class: &str) -> LucideIcon {
+pub(crate) fn fallback_app_glyph(class: &str) -> UiIcon {
     let c = class.to_ascii_lowercase();
     if c.contains("ghostty")
         || c.contains("kitty")
@@ -386,7 +386,7 @@ pub(crate) fn fallback_app_glyph(class: &str) -> LucideIcon {
         || c.contains("wezterm")
         || c.contains("terminal")
     {
-        LucideIcon::Terminal
+        UiIcon::Terminal
     } else if c.contains("firefox")
         || c.contains("chromium")
         || c.contains("chrome")
@@ -395,14 +395,14 @@ pub(crate) fn fallback_app_glyph(class: &str) -> LucideIcon {
         || c.contains("browser")
         || c.contains("zen")
     {
-        LucideIcon::Globe
+        UiIcon::Globe
     } else if c.contains("nautilus")
         || c.contains("dolphin")
         || c.contains("thunar")
         || c.contains("files")
         || c.contains("pcmanfm")
     {
-        LucideIcon::Folder
+        UiIcon::Folder
     } else if c.contains("code")
         || c.contains("nvim")
         || c.contains("vim")
@@ -410,72 +410,72 @@ pub(crate) fn fallback_app_glyph(class: &str) -> LucideIcon {
         || c.contains("cursor")
         || c.contains("kate")
     {
-        LucideIcon::Code
+        UiIcon::Code
     } else if c.contains("spotify") || c.contains("music") || c.contains("rhythmbox") {
-        LucideIcon::Music
+        UiIcon::Music
     } else if c.contains("vlc") || c.contains("mpv") || c.contains("video") {
-        LucideIcon::Video
+        UiIcon::Video
     } else if c.contains("discord")
         || c.contains("slack")
         || c.contains("telegram")
         || c.contains("signal")
         || c.contains("element")
     {
-        LucideIcon::MessageSquare
+        UiIcon::MessageSquare
     } else if c.contains("steam") || c.contains("lutris") || c.contains("heroic") {
-        LucideIcon::Gamepad2
+        UiIcon::Gamepad2
     } else if c.contains("obsidian") || c.contains("zathura") || c.contains("evince") {
-        LucideIcon::BookOpen
+        UiIcon::BookOpen
     } else if c.contains("thunderbird") || c.contains("mail") {
-        LucideIcon::Mail
+        UiIcon::Mail
     } else if c.contains("settings") || c.contains("pavucontrol") || c.contains("control") {
-        LucideIcon::Settings
+        UiIcon::Settings
     } else if c.contains("gimp") || c.contains("inkscape") || c.contains("loupe") {
-        LucideIcon::Image
+        UiIcon::Image
     } else if c.contains("calc") {
-        LucideIcon::Calculator
+        UiIcon::Calculator
     } else {
-        LucideIcon::AppWindow
+        UiIcon::PanelTop
     }
 }
 
 /// Parses a Lucide icon name from `bar.conf` or custom module JSON.
-pub(crate) fn parse_icon(name: &str) -> Option<LucideIcon> {
+pub(crate) fn parse_icon(name: &str) -> Option<UiIcon> {
     match name.trim().to_ascii_lowercase().as_str() {
-        "layout-grid" | "grid" => Some(LucideIcon::LayoutGrid),
-        "menu" => Some(LucideIcon::Menu),
-        "app-window" | "window" => Some(LucideIcon::AppWindow),
-        "columns-3" | "scroll" => Some(LucideIcon::Columns3),
-        "sparkles" | "ai" => Some(LucideIcon::Sparkles),
-        "bot" | "robot" => Some(LucideIcon::Bot),
-        "cpu" => Some(LucideIcon::Cpu),
-        "terminal" => Some(LucideIcon::Terminal),
-        "monitor" | "screen" => Some(LucideIcon::Monitor),
-        "power" => Some(LucideIcon::Power),
-        "clock" => Some(LucideIcon::Clock),
-        "settings" => Some(LucideIcon::Settings),
-        "sliders" => Some(LucideIcon::Sliders),
-        "search" => Some(LucideIcon::Search),
-        "globe" | "web" => Some(LucideIcon::Globe),
-        "folder" | "files" => Some(LucideIcon::Folder),
-        "home" => Some(LucideIcon::Home),
-        "bell" | "notifications" => Some(LucideIcon::Bell),
-        "layers" | "tray" => Some(LucideIcon::Layers),
-        "wifi" => Some(LucideIcon::Wifi),
-        "wifi-off" => Some(LucideIcon::WifiOff),
-        "ethernet" => Some(LucideIcon::EthernetPort),
-        "volume" | "volume-2" => Some(LucideIcon::Volume2),
-        "volume-x" => Some(LucideIcon::VolumeX),
-        "battery" => Some(LucideIcon::BatteryFull),
-        "code" => Some(LucideIcon::Code),
-        "music" => Some(LucideIcon::Music),
-        "video" => Some(LucideIcon::Video),
-        "chat" | "message" => Some(LucideIcon::MessageSquare),
-        "game" | "gamepad" => Some(LucideIcon::Gamepad2),
-        "book" => Some(LucideIcon::BookOpen),
-        "mail" => Some(LucideIcon::Mail),
-        "image" => Some(LucideIcon::Image),
-        "calculator" => Some(LucideIcon::Calculator),
+        "layout-grid" | "grid" => Some(UiIcon::Grid),
+        "menu" => Some(UiIcon::Menu),
+        "app-window" | "window" => Some(UiIcon::PanelTop),
+        "columns-3" | "scroll" => Some(UiIcon::Columns),
+        "sparkles" | "ai" => Some(UiIcon::Sparkles),
+        "bot" | "robot" => Some(UiIcon::Cpu),
+        "cpu" => Some(UiIcon::Cpu),
+        "terminal" => Some(UiIcon::Terminal),
+        "monitor" | "screen" => Some(UiIcon::Monitor),
+        "power" => Some(UiIcon::Power),
+        "clock" => Some(UiIcon::Clock),
+        "settings" => Some(UiIcon::Settings),
+        "sliders" => Some(UiIcon::Sliders),
+        "search" => Some(UiIcon::Search),
+        "globe" | "web" => Some(UiIcon::Globe),
+        "folder" | "files" => Some(UiIcon::Folder),
+        "home" => Some(UiIcon::Home),
+        "bell" | "notifications" => Some(UiIcon::Bell),
+        "layers" | "tray" => Some(UiIcon::Layers),
+        "wifi" => Some(UiIcon::Wifi),
+        "wifi-off" => Some(UiIcon::WifiOff),
+        "ethernet" => Some(UiIcon::Network),
+        "volume" | "volume-2" => Some(UiIcon::Volume),
+        "volume-x" => Some(UiIcon::Mute),
+        "battery" => Some(UiIcon::BatteryFull),
+        "code" => Some(UiIcon::Code),
+        "music" => Some(UiIcon::Music),
+        "video" => Some(UiIcon::Video),
+        "chat" | "message" => Some(UiIcon::MessageSquare),
+        "game" | "gamepad" => Some(UiIcon::Gamepad2),
+        "book" => Some(UiIcon::BookOpen),
+        "mail" => Some(UiIcon::Mail),
+        "image" => Some(UiIcon::Image),
+        "calculator" => Some(UiIcon::Calculator),
         _ => None,
     }
 }
@@ -538,10 +538,10 @@ Icon=ignored
     fn fallback_glyphs_match_common_apps() {
         assert_eq!(
             fallback_app_glyph("com.mitchellh.ghostty"),
-            LucideIcon::Terminal
+            UiIcon::Terminal
         );
-        assert_eq!(fallback_app_glyph("firefox"), LucideIcon::Globe);
-        assert_eq!(fallback_app_glyph("org.gnome.Nautilus"), LucideIcon::Folder);
-        assert_eq!(fallback_app_glyph("unknown-app"), LucideIcon::AppWindow);
+        assert_eq!(fallback_app_glyph("firefox"), UiIcon::Globe);
+        assert_eq!(fallback_app_glyph("org.gnome.Nautilus"), UiIcon::Folder);
+        assert_eq!(fallback_app_glyph("unknown-app"), UiIcon::PanelTop);
     }
 }

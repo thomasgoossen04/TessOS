@@ -5,14 +5,14 @@ use crate::config::{ProviderConfig, parse_icon};
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, shell_quote, spawn_shell};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::process::Command;
 
 pub struct ScriptProvider {
     id: String,
     label: String,
     prefix: String,
-    icon: LucideIcon,
+    icon: UiIcon,
     global: bool,
     freeform: bool,
     priority: i32,
@@ -28,7 +28,7 @@ impl ScriptProvider {
             .icon
             .as_deref()
             .map(parse_icon)
-            .unwrap_or(LucideIcon::Command);
+            .unwrap_or(UiIcon::Command);
         ScriptProvider {
             id,
             label,
@@ -76,7 +76,7 @@ impl Provider for ScriptProvider {
         self.global
     }
 
-    fn icon(&self) -> LucideIcon {
+    fn icon(&self) -> UiIcon {
         self.icon
     }
 

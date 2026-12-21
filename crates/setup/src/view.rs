@@ -10,9 +10,9 @@ use g1::ui::{
     label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, ThemePreset, Tone, accordion, badge, btn_outline, btn_primary, callout,
-    card, card_header, checkbox, current_theme, field, heading, icon_styled, kv_text, muted,
-    ornate, progress_bar, sidebar_item, text_field, theme_backdrop,
+    Mode, Seed, ThemePreset, Tone, UiIcon, accordion, badge, btn_outline, btn_primary, callout,
+    card, card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate,
+    progress_bar, sidebar_item, text_field, theme_backdrop, ui_icon_styled,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -1123,12 +1123,12 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             .background(bg)
             .child(label(text).text_size(9.5).text_color(fg))
     };
-    let icon_pill = |glyph: LucideIcon, size: f32, fg: g1::ui::Color, bg: g1::ui::Color| {
+    let icon_pill = |glyph: UiIcon, size: f32, fg: g1::ui::Color, bg: g1::ui::Color| {
         div()
             .padding_xy(5.0, 3.0)
             .rounded(4.0)
             .background(bg)
-            .child(icon_styled(glyph, size, fg, 1.8))
+            .child(ui_icon_styled(glyph, size, fg))
     };
 
     if panels.bar_enabled {
@@ -1144,24 +1144,19 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
                 .align(Align::Center)
                 .padding_xy(4.0, 6.0)
                 .gap(5.0)
-                .child(icon_pill(
-                    LucideIcon::LayoutGrid,
-                    11.0,
-                    c.on_accent,
-                    c.accent,
-                ))
+                .child(icon_pill(UiIcon::Grid, 11.0, c.on_accent, c.accent))
                 .child(mini_pill("1", c.on_accent, c.accent))
                 .child(mini_pill("2", c.text, c.field));
             if panels.windows_in_bar {
                 col_inner = col_inner
                     .child(div().size(18.0, 1.0).background(c.line))
-                    .child(icon_pill(LucideIcon::Terminal, 11.0, c.on_accent, c.accent))
-                    .child(icon_pill(LucideIcon::Globe, 11.0, c.text, c.field));
+                    .child(icon_pill(UiIcon::Terminal, 11.0, c.on_accent, c.accent))
+                    .child(icon_pill(UiIcon::Globe, 11.0, c.text, c.field));
             }
             col_inner = col_inner
                 .child(spacer())
-                .child(icon_pill(LucideIcon::Sparkles, 11.0, c.on_accent, c.accent))
-                .child(icon_pill(LucideIcon::Wifi, 11.0, c.text, c.field))
+                .child(icon_pill(UiIcon::Sparkles, 11.0, c.on_accent, c.accent))
+                .child(icon_pill(UiIcon::Wifi, 11.0, c.text, c.field))
                 .child(label("16:42").text_size(8.5).text_color(c.text));
             stage = stage.child(
                 div()
@@ -1180,21 +1175,16 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             let mut start = row()
                 .align_center()
                 .gap(4.0)
-                .child(icon_pill(
-                    LucideIcon::LayoutGrid,
-                    11.0,
-                    c.on_accent,
-                    c.accent,
-                ))
+                .child(icon_pill(UiIcon::Grid, 11.0, c.on_accent, c.accent))
                 .child(mini_pill("1", c.on_accent, c.accent))
                 .child(mini_pill("2", c.text, c.field))
                 .child(mini_pill("3", c.muted, c.field));
             if panels.windows_in_bar {
                 start = start
                     .child(div().size(1.0, 12.0).background(c.line))
-                    .child(icon_pill(LucideIcon::Terminal, 12.0, c.on_accent, c.accent))
-                    .child(icon_pill(LucideIcon::Globe, 12.0, c.text, c.field))
-                    .child(icon_pill(LucideIcon::Folder, 12.0, c.muted, c.field));
+                    .child(icon_pill(UiIcon::Terminal, 12.0, c.on_accent, c.accent))
+                    .child(icon_pill(UiIcon::Globe, 12.0, c.text, c.field))
+                    .child(icon_pill(UiIcon::Folder, 12.0, c.muted, c.field));
             }
             let center = if panels.windows_in_bar {
                 row()
@@ -1204,11 +1194,11 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             let mut end = row()
                 .align_center()
                 .gap(4.0)
-                .child(icon_pill(LucideIcon::AppWindow, 11.0, c.text, c.field))
-                .child(icon_pill(LucideIcon::Sparkles, 11.0, c.on_accent, c.accent))
-                .child(icon_pill(LucideIcon::Volume2, 11.0, c.text, c.field))
-                .child(icon_pill(LucideIcon::Wifi, 11.0, c.text, c.field))
-                .child(icon_pill(LucideIcon::BatteryFull, 11.0, c.text, c.field));
+                .child(icon_pill(UiIcon::PanelTop, 11.0, c.text, c.field))
+                .child(icon_pill(UiIcon::Sparkles, 11.0, c.on_accent, c.accent))
+                .child(icon_pill(UiIcon::Volume, 11.0, c.text, c.field))
+                .child(icon_pill(UiIcon::Wifi, 11.0, c.text, c.field))
+                .child(icon_pill(UiIcon::BatteryFull, 11.0, c.text, c.field));
             if panels.windows_in_bar {
                 end = end.child(label("16:42").text_size(9.5).text_color(c.text));
             }
@@ -1262,9 +1252,9 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
                             .align(Align::Center)
                             .justify(Justify::Center)
                             .gap(6.0)
-                            .child(icon_pill(LucideIcon::Terminal, 13.0, c.on_accent, c.accent))
-                            .child(icon_pill(LucideIcon::Globe, 13.0, c.text, c.field))
-                            .child(icon_pill(LucideIcon::Folder, 13.0, c.muted, c.field)),
+                            .child(icon_pill(UiIcon::Terminal, 13.0, c.on_accent, c.accent))
+                            .child(icon_pill(UiIcon::Globe, 13.0, c.text, c.field))
+                            .child(icon_pill(UiIcon::Folder, 13.0, c.muted, c.field)),
                     ),
             );
         } else {
@@ -1292,10 +1282,10 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
                             .align_center()
                             .justify(Justify::Center)
                             .gap(8.0)
-                            .child(icon_pill(LucideIcon::Terminal, 14.0, c.on_accent, c.accent))
-                            .child(icon_pill(LucideIcon::Globe, 14.0, c.text, c.field))
-                            .child(icon_pill(LucideIcon::Folder, 14.0, c.muted, c.field))
-                            .child(icon_pill(LucideIcon::Code, 14.0, c.muted, c.field)),
+                            .child(icon_pill(UiIcon::Terminal, 14.0, c.on_accent, c.accent))
+                            .child(icon_pill(UiIcon::Globe, 14.0, c.text, c.field))
+                            .child(icon_pill(UiIcon::Folder, 14.0, c.muted, c.field))
+                            .child(icon_pill(UiIcon::Code, 14.0, c.muted, c.field)),
                     ),
             );
         }

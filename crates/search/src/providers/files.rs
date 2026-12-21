@@ -4,7 +4,7 @@ use crate::config::SearchConfig;
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, shorten_home, spawn_detached};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,8 +71,8 @@ impl Provider for FilesProvider {
         vec!["f".into()]
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::File
+    fn icon(&self) -> UiIcon {
+        UiIcon::File
     }
 
     fn priority(&self) -> i32 {
@@ -104,7 +104,7 @@ impl Provider for FilesProvider {
                         title: name,
                         subtitle: shorten_home(root),
                         payload: root.display().to_string(),
-                        icon: LucideIcon::Folder,
+                        icon: UiIcon::Folder,
                         icon_name: None,
                         score: 400,
                     }
@@ -145,11 +145,7 @@ impl Provider for FilesProvider {
                         title: name.into(),
                         subtitle: short,
                         payload: path.display().to_string(),
-                        icon: if is_dir {
-                            LucideIcon::Folder
-                        } else {
-                            LucideIcon::File
-                        },
+                        icon: if is_dir { UiIcon::Folder } else { UiIcon::File },
                         icon_name: None,
                         score: s - (depth as i32 * 15),
                     });
@@ -206,11 +202,7 @@ fn browse_path(provider_id: &str, raw: &str, limit: usize) -> Vec<ResultItem> {
                 title: name.into(),
                 subtitle: shorten_home(&path),
                 payload: path.display().to_string(),
-                icon: if is_dir {
-                    LucideIcon::Folder
-                } else {
-                    LucideIcon::File
-                },
+                icon: if is_dir { UiIcon::Folder } else { UiIcon::File },
                 icon_name: None,
                 score: s,
             });

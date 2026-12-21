@@ -3,14 +3,14 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, spawn_detached, spawn_in_terminal};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 
 struct SettingsPage {
     id: &'static str,
     title: &'static str,
     subtitle: &'static str,
     keywords: &'static str,
-    icon: LucideIcon,
+    icon: UiIcon,
     action: SettingsAction,
 }
 
@@ -26,7 +26,7 @@ const PAGES: &[SettingsPage] = &[
         title: "Appearance & Theme",
         subtitle: "Change TessOS theme, wallpaper, layout and panels (tess-setup)",
         keywords: "theme colors dark light wallpaper layout setup appearance",
-        icon: LucideIcon::Palette,
+        icon: UiIcon::Palette,
         action: SettingsAction::Run("tess-setup"),
     },
     SettingsPage {
@@ -34,7 +34,7 @@ const PAGES: &[SettingsPage] = &[
         title: "Bar & Taskbar Config",
         subtitle: "Edit ~/.config/tessos/bar.conf",
         keywords: "bar taskbar dock panel modules status",
-        icon: LucideIcon::Monitor,
+        icon: UiIcon::Monitor,
         action: SettingsAction::EditConfig("~/.config/tessos/bar.conf"),
     },
     SettingsPage {
@@ -42,7 +42,7 @@ const PAGES: &[SettingsPage] = &[
         title: "Desktop Widgets (shell.conf)",
         subtitle: "Edit ~/.config/tessos/shell.conf",
         keywords: "widgets shell clock monitors placement",
-        icon: LucideIcon::LayoutGrid,
+        icon: UiIcon::Grid,
         action: SettingsAction::EditConfig("~/.config/tessos/shell.conf"),
     },
     SettingsPage {
@@ -50,7 +50,7 @@ const PAGES: &[SettingsPage] = &[
         title: "Spotlight Search Providers",
         subtitle: "Edit ~/.config/tessos/search.conf",
         keywords: "spotlight search launcher providers prefixes",
-        icon: LucideIcon::Search,
+        icon: UiIcon::Search,
         action: SettingsAction::EditConfig("~/.config/tessos/search.conf"),
     },
     SettingsPage {
@@ -58,7 +58,7 @@ const PAGES: &[SettingsPage] = &[
         title: "Hyprland & Keybinds",
         subtitle: "Edit ~/.config/tessos/desktop.lua",
         keywords: "hyprland keybinds shortcuts keyboard mouse layout window rules",
-        icon: LucideIcon::Keyboard,
+        icon: UiIcon::Keyboard,
         action: SettingsAction::EditConfig("~/.config/tessos/desktop.lua"),
     },
     SettingsPage {
@@ -66,7 +66,7 @@ const PAGES: &[SettingsPage] = &[
         title: "AI & Strata Settings",
         subtitle: "Edit ~/.config/tessos/strata.conf",
         keywords: "ai llm strata model local server agent",
-        icon: LucideIcon::Sparkles,
+        icon: UiIcon::Sparkles,
         action: SettingsAction::EditConfig("~/.config/tessos/strata.conf"),
     },
     SettingsPage {
@@ -74,7 +74,7 @@ const PAGES: &[SettingsPage] = &[
         title: "System Notes",
         subtitle: "Edit ~/.local/share/tessos/system/AGENTS.md",
         keywords: "notes docs system agents troubleshooting hardware",
-        icon: LucideIcon::FileText,
+        icon: UiIcon::FileText,
         action: SettingsAction::EditConfig("~/.local/share/tessos/system/AGENTS.md"),
     },
 ];
@@ -106,8 +106,8 @@ impl Provider for SettingsProvider {
         vec!["set".into(), "config".into()]
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::Settings
+    fn icon(&self) -> UiIcon {
+        UiIcon::Settings
     }
 
     fn priority(&self) -> i32 {

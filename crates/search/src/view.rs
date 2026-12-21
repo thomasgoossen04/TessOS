@@ -10,8 +10,8 @@ use g1::ui::{
     column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, ThemePreset, Tone, badge, card, current_theme, icon_styled, kbd, ornate,
-    search_input, separator, tone_text,
+    Mode, ThemePreset, Tone, UiIcon, badge, card, current_theme, kbd, ornate, search_input,
+    separator, tone_text, ui_icon_styled,
 };
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -410,11 +410,10 @@ impl View for SpotlightView {
                     .align(Align::Center)
                     .gap(6.0)
                     .shrink(0.0)
-                    .child(icon_styled(
-                        LucideIcon::Palette,
+                    .child(ui_icon_styled(
+                        UiIcon::Palette,
                         13.0,
                         tone_text(&t, Tone::Accent),
-                        2.0,
                     ))
                     .child(
                         label(self.look.preset.name())
@@ -565,7 +564,7 @@ impl View for SpotlightView {
                     {
                         image(&img).width(20.0).height(20.0).shrink(0.0)
                     } else {
-                        icon_styled(item.icon, 16.0, icon_col, 2.0).shrink(0.0)
+                        ui_icon_styled(item.icon, 16.0, icon_col).shrink(0.0)
                     };
 
                     let row_el = row()
@@ -633,7 +632,7 @@ impl View for SpotlightView {
                     row()
                         .align(Align::Center)
                         .gap(4.0)
-                        .child(icon_styled(LucideIcon::Search, 12.0, p.muted, 2.0))
+                        .child(ui_icon_styled(UiIcon::Search, 12.0, p.muted))
                         .child(
                             label(format!("{} results", self.results.len()))
                                 .text_size(11.0)
@@ -827,7 +826,7 @@ mod tests {
             title: "Vesktop — A custom Discord desktop app with a very long display name".into(),
             subtitle: "An extremely long description that should never overflow under the right-hand App badge or past the window edge".into(),
             payload: String::new(),
-            icon: LucideIcon::LayoutGrid,
+            icon: UiIcon::Grid,
             icon_name: None,
             score: 100,
         }];

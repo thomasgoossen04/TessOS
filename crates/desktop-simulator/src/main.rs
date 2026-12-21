@@ -10,9 +10,9 @@ use g1::ui::{
     column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, ThemeColors, ThemePreset, Tone, badge, btn_outline, btn_primary, card,
-    checkbox, code_block, drawer, heading, icon_styled, muted, ornate, panel_frame, presence,
-    separator, slider, switch_toggle, text_field, theme_backdrop,
+    Mode, Seed, ThemeColors, ThemePreset, Tone, UiIcon, badge, btn_outline, btn_primary, card,
+    checkbox, code_block, drawer, heading, muted, ornate, panel_frame, presence, separator, slider,
+    switch_toggle, text_field, theme_backdrop, ui_icon_styled,
 };
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
@@ -60,11 +60,11 @@ impl LayoutMode {
         }
     }
 
-    fn icon(self) -> LucideIcon {
+    fn icon(self) -> UiIcon {
         match self {
-            LayoutMode::Floating => LucideIcon::AppWindow,
-            LayoutMode::Tiled => LucideIcon::LayoutGrid,
-            LayoutMode::Scrolling => LucideIcon::Columns3,
+            LayoutMode::Floating => UiIcon::PanelTop,
+            LayoutMode::Tiled => UiIcon::Grid,
+            LayoutMode::Scrolling => UiIcon::Columns,
         }
     }
 }
@@ -117,7 +117,7 @@ impl NetStatus {
 struct SimApp {
     id: &'static str,
     title: &'static str,
-    icon: LucideIcon,
+    icon: UiIcon,
     workspace: i32,
     open: bool,
     focused: bool,
@@ -191,7 +191,7 @@ impl Default for DesktopSimulator {
                 SimApp {
                     id: "terminal",
                     title: "Ghostty — ~/Dev/TessOS",
-                    icon: LucideIcon::Terminal,
+                    icon: UiIcon::Terminal,
                     workspace: 1,
                     open: true,
                     focused: true,
@@ -206,7 +206,7 @@ impl Default for DesktopSimulator {
                 SimApp {
                     id: "browser",
                     title: "Firefox — TessOS Docs",
-                    icon: LucideIcon::Globe,
+                    icon: UiIcon::Globe,
                     workspace: 1,
                     open: true,
                     focused: false,
@@ -221,7 +221,7 @@ impl Default for DesktopSimulator {
                 SimApp {
                     id: "files",
                     title: "Files — ~/.config/tessos",
-                    icon: LucideIcon::Folder,
+                    icon: UiIcon::Folder,
                     workspace: 2,
                     open: true,
                     focused: false,
@@ -236,7 +236,7 @@ impl Default for DesktopSimulator {
                 SimApp {
                     id: "code",
                     title: "Editor — crates/bar/src/view.rs",
-                    icon: LucideIcon::Code,
+                    icon: UiIcon::Code,
                     workspace: 1,
                     open: false,
                     focused: false,
@@ -251,7 +251,7 @@ impl Default for DesktopSimulator {
                 SimApp {
                     id: "music",
                     title: "Music — Now Playing",
-                    icon: LucideIcon::Music,
+                    icon: UiIcon::Music,
                     workspace: 2,
                     open: false,
                     focused: false,
@@ -386,16 +386,11 @@ impl DesktopSimulator {
         (top, bottom, left, right)
     }
 
-    fn render_chip(
-        id: &str,
-        glyph: Option<LucideIcon>,
-        text: Option<&str>,
-        look: ChipLook,
-    ) -> Element {
+    fn render_chip(id: &str, glyph: Option<UiIcon>, text: Option<&str>, look: ChipLook) -> Element {
         let icon_only = text.is_none_or(str::is_empty);
         let mut inner = row().align_center().justify(Justify::Center).gap(5.0);
         if let Some(g) = glyph {
-            inner = inner.child(icon_styled(g, look.icon_size, look.fg, 1.8));
+            inner = inner.child(ui_icon_styled(g, look.icon_size, look.fg));
         }
         if let Some(t) = text
             && !t.is_empty()
@@ -414,10 +409,10 @@ impl DesktopSimulator {
 
     fn apply_display(
         mode: DisplayMode,
-        glyph: LucideIcon,
+        glyph: UiIcon,
         text: &str,
         vertical: bool,
-    ) -> (Option<LucideIcon>, Option<&str>) {
+    ) -> (Option<UiIcon>, Option<&str>) {
         if vertical {
             return (Some(glyph), None);
         }
@@ -474,12 +469,8 @@ impl DesktopSimulator {
                 let id = format!("sim-{section}-{region}-{name}-{idx}");
                 match name.as_str() {
                     "menu" => {
-                        let (g, t) = Self::apply_display(
-                            bar.display,
-                            LucideIcon::LayoutGrid,
-                            "Tess",
-                            vertical,
-                        );
+                        let (g, t) =
+                            Self::apply_display(bar.display, UiIcon::Grid, "Tess", vertical);
                         let el = Self::render_chip(
                             &id,
                             g,
@@ -610,7 +601,7 @@ impl DesktopSimulator {
                             StrataStatus::Off => (colors.muted, colors.field, colors.border),
                         };
                         let (g, t) =
-                            Self::apply_display(bar.display, LucideIcon::Sparkles, "AI", vertical);
+                            Self::apply_display(bar.display, UiIcon::Sparkles, "AI", vertical);
                         let el = Self::render_chip(
                             &id,
                             g,
@@ -634,11 +625,7 @@ impl DesktopSimulator {
                         let text = format!("{}  {}", self.clock_date, self.clock_time);
                         let el = Self::render_chip(
                             &id,
-                            if vertical {
-                                Some(LucideIcon::Clock)
-                            } else {
-                                None
-                            },
+                            if vertical { Some(UiIcon::Clock) } else { None },
                             if vertical { None } else { Some(&text) },
                             ChipLook {
                                 fg: colors.text,
@@ -655,9 +642,9 @@ impl DesktopSimulator {
                     }
                     "audio" => {
                         let glyph = if self.audio_muted {
-                            LucideIcon::VolumeX
+                            UiIcon::Mute
                         } else {
-                            LucideIcon::Volume2
+                            UiIcon::Volume
                         };
                         let text = if self.audio_muted {
                             "Mute".to_owned()
@@ -691,9 +678,9 @@ impl DesktopSimulator {
                     }
                     "network" => {
                         let glyph = match self.network {
-                            NetStatus::Wifi => LucideIcon::Wifi,
-                            NetStatus::Ethernet => LucideIcon::EthernetPort,
-                            NetStatus::Offline => LucideIcon::WifiOff,
+                            NetStatus::Wifi => UiIcon::Wifi,
+                            NetStatus::Ethernet => UiIcon::Network,
+                            NetStatus::Offline => UiIcon::WifiOff,
                         };
                         let fg = if self.network == NetStatus::Offline {
                             colors.muted
@@ -724,9 +711,9 @@ impl DesktopSimulator {
                     "battery" => {
                         if self.battery_present {
                             let glyph = if self.battery_charging {
-                                LucideIcon::BatteryCharging
+                                UiIcon::BatteryCharging
                             } else {
-                                LucideIcon::BatteryFull
+                                UiIcon::BatteryFull
                             };
                             let text = format!("{}%", self.battery_percent);
                             let fg = if self.battery_charging {
@@ -757,7 +744,7 @@ impl DesktopSimulator {
                     }
                     "tray" => {
                         let (g, t) =
-                            Self::apply_display(bar.display, LucideIcon::Bell, "Tray", vertical);
+                            Self::apply_display(bar.display, UiIcon::Bell, "Tray", vertical);
                         let el = Self::render_chip(
                             &id,
                             g,
@@ -955,7 +942,7 @@ impl DesktopSimulator {
                         } else {
                             colors.field
                         })
-                        .child(icon_styled(app.icon, 14.0, colors.text, 1.8))
+                        .child(ui_icon_styled(app.icon, 14.0, colors.text))
                         .child(label(app.title).text_size(12.0).text_color(colors.text)),
                 );
             }
@@ -1351,15 +1338,15 @@ impl DesktopSimulator {
 
     fn render_start_menu(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
         let query = self.start_search.text.trim().to_ascii_lowercase();
-        let app_meta = |id: &str| -> (&'static str, LucideIcon) {
+        let app_meta = |id: &str| -> (&'static str, UiIcon) {
             match id {
-                "terminal" | "ghostty" => ("Terminal", LucideIcon::Terminal),
-                "browser" | "firefox" => ("Browser", LucideIcon::Globe),
-                "files" => ("Files", LucideIcon::Folder),
-                "code" => ("Code", LucideIcon::Code),
-                "music" => ("Music", LucideIcon::Music),
-                "settings" => ("Settings", LucideIcon::Settings),
-                _ => ("App", LucideIcon::AppWindow),
+                "terminal" | "ghostty" => ("Terminal", UiIcon::Terminal),
+                "browser" | "firefox" => ("Browser", UiIcon::Globe),
+                "files" => ("Files", UiIcon::Folder),
+                "code" => ("Code", UiIcon::Code),
+                "music" => ("Music", UiIcon::Music),
+                "settings" => ("Settings", UiIcon::Settings),
+                _ => ("App", UiIcon::PanelTop),
             }
         };
 
@@ -1406,7 +1393,7 @@ impl DesktopSimulator {
                                 column()
                                     .align(Align::Center)
                                     .gap(6.0)
-                                    .child(icon_styled(glyph, 20.0, colors.text, 1.8))
+                                    .child(ui_icon_styled(glyph, 20.0, colors.text))
                                     .child(label(title).text_size(11.5).text_color(colors.text)),
                             );
                         if tile.clicked() {
@@ -1437,7 +1424,7 @@ impl DesktopSimulator {
                         .child(spacer())
                         .child(Self::render_chip(
                             "sim-sm-power",
-                            Some(LucideIcon::Power),
+                            Some(UiIcon::Power),
                             None,
                             ChipLook {
                                 fg: colors.danger,
@@ -1453,7 +1440,7 @@ impl DesktopSimulator {
             }
             StartMenuStyle::Mac => {
                 let mut list = column().gap(4.0);
-                let menu_row = |id: &str, glyph: LucideIcon, text: &str, fg: Color| {
+                let menu_row = |id: &str, glyph: UiIcon, text: &str, fg: Color| {
                     div()
                         .id(id)
                         .interactive()
@@ -1465,19 +1452,19 @@ impl DesktopSimulator {
                             row()
                                 .align_center()
                                 .gap(8.0)
-                                .child(icon_styled(glyph, 14.0, fg, 1.8))
+                                .child(ui_icon_styled(glyph, 14.0, fg))
                                 .child(label(text).text_size(12.5).text_color(fg)),
                         )
                 };
                 let about = menu_row(
                     "sim-mac-about",
-                    LucideIcon::Info,
+                    UiIcon::Info,
                     &format!("About {}", self.start_menu.title),
                     colors.text,
                 );
                 let settings = menu_row(
                     "sim-mac-settings",
-                    LucideIcon::Settings,
+                    UiIcon::Settings,
                     "System Settings…",
                     colors.text,
                 );
@@ -1506,19 +1493,19 @@ impl DesktopSimulator {
                         .child(separator())
                         .child(menu_row(
                             "sim-mac-sleep",
-                            LucideIcon::Moon,
+                            UiIcon::Moon,
                             "Sleep",
                             colors.text,
                         ))
                         .child(menu_row(
                             "sim-mac-restart",
-                            LucideIcon::Refresh,
+                            UiIcon::Refresh,
                             "Restart…",
                             colors.text,
                         ))
                         .child(menu_row(
                             "sim-mac-shutdown",
-                            LucideIcon::Power,
+                            UiIcon::Power,
                             "Shut Down…",
                             colors.danger,
                         ));
@@ -1607,15 +1594,14 @@ impl DesktopSimulator {
                     row()
                         .align_center()
                         .gap(8.0)
-                        .child(icon_styled(
-                            LucideIcon::Wifi,
+                        .child(ui_icon_styled(
+                            UiIcon::Wifi,
                             13.0,
                             if active {
                                 colors.on_accent
                             } else {
                                 colors.text
                             },
-                            1.8,
                         ))
                         .child(label(name).text_size(12.0).text_color(if active {
                             colors.on_accent
@@ -1854,7 +1840,7 @@ impl View for DesktopSimulator {
 
         let settings_btn = Self::render_chip(
             "sim-open-settings",
-            Some(LucideIcon::Sliders),
+            Some(UiIcon::Sliders),
             Some("Simulator settings (Ctrl+,)"),
             ChipLook {
                 fg: colors.text,

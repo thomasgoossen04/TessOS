@@ -3,7 +3,7 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{spawn_detached, spawn_in_terminal};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ struct DesktopApp {
     keywords: String,
     exec: String,
     terminal: bool,
-    icon: LucideIcon,
+    icon: UiIcon,
     icon_name: Option<String>,
 }
 
@@ -47,8 +47,8 @@ impl Provider for AppsProvider {
         Some("apps")
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::LayoutGrid
+    fn icon(&self) -> UiIcon {
+        UiIcon::Grid
     }
 
     fn priority(&self) -> i32 {
@@ -218,9 +218,9 @@ fn parse_desktop_text(text: &str) -> Option<DesktopApp> {
     })
 }
 
-fn guess_app_icon(name: &str, icon_name: &str, terminal: bool) -> LucideIcon {
+fn guess_app_icon(name: &str, icon_name: &str, terminal: bool) -> UiIcon {
     if terminal {
-        return LucideIcon::Terminal;
+        return UiIcon::Terminal;
     }
     let hay = format!(
         "{} {}",
@@ -228,17 +228,17 @@ fn guess_app_icon(name: &str, icon_name: &str, terminal: bool) -> LucideIcon {
         icon_name.to_ascii_lowercase()
     );
     if hay.contains("term") || hay.contains("ghostty") || hay.contains("kitty") {
-        LucideIcon::Terminal
+        UiIcon::Terminal
     } else if hay.contains("code") || hay.contains("vim") || hay.contains("editor") {
-        LucideIcon::Code
+        UiIcon::Code
     } else if hay.contains("file") || hay.contains("dolphin") || hay.contains("thunar") {
-        LucideIcon::Folder
+        UiIcon::Folder
     } else if hay.contains("setting") || hay.contains("config") {
-        LucideIcon::Settings
+        UiIcon::Settings
     } else if hay.contains("calc") {
-        LucideIcon::Calculator
+        UiIcon::Calculator
     } else {
-        LucideIcon::LayoutGrid
+        UiIcon::Grid
     }
 }
 
@@ -289,7 +289,7 @@ fn sample_apps() -> Vec<DesktopApp> {
             keywords: "terminal shell".into(),
             exec: "ghostty".into(),
             terminal: false,
-            icon: LucideIcon::Terminal,
+            icon: UiIcon::Terminal,
             icon_name: Some("com.mitchellh.ghostty".into()),
         },
         DesktopApp {
@@ -298,7 +298,7 @@ fn sample_apps() -> Vec<DesktopApp> {
             keywords: "web internet browser".into(),
             exec: "firefox".into(),
             terminal: false,
-            icon: LucideIcon::LayoutGrid,
+            icon: UiIcon::Grid,
             icon_name: Some("firefox".into()),
         },
     ]
@@ -322,7 +322,7 @@ Terminal=false
 ";
         let app = parse_desktop_text(text).expect("desktop app");
         assert_eq!(app.name, "Ghostty");
-        assert_eq!(app.icon, LucideIcon::Terminal);
+        assert_eq!(app.icon, UiIcon::Terminal);
         assert_eq!(
             split_exec(&app.exec),
             vec!["ghostty", "--gtk-single-instance=true"]

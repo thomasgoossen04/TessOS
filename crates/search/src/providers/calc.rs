@@ -1,7 +1,7 @@
 //! Pure-Rust calculator provider supporting arithmetic, parentheses, constants and math functions.
 
 use crate::provider::{Outcome, Provider, ResultItem};
-use g1::uic::LucideIcon;
+use g1::uic::UiIcon;
 
 pub struct CalcProvider;
 
@@ -18,8 +18,8 @@ impl Provider for CalcProvider {
         Some("calc")
     }
 
-    fn icon(&self) -> LucideIcon {
-        LucideIcon::Calculator
+    fn icon(&self) -> UiIcon {
+        UiIcon::Calculator
     }
 
     fn priority(&self) -> i32 {
@@ -46,7 +46,7 @@ impl Provider for CalcProvider {
             title: formatted.clone(),
             subtitle: format!("{trimmed} = {formatted}  (Enter to copy)"),
             payload: formatted,
-            icon: LucideIcon::Calculator,
+            icon: UiIcon::Calculator,
             icon_name: None,
             score: 1100,
         }]

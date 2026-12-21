@@ -5,8 +5,8 @@ use std::path::Path;
 
 use g1::ui::{Color, Cx, Element, ImageRenderer, Justify, Size, Ui, View, column, div, label, row};
 use g1::uic::{
-    LucideIcon, Material, ThemePreset, TitleStyle, Tone, UicTheme, apply_theme, card_header,
-    current_theme, icon_styled, ornate, tone_text,
+    Material, ThemePreset, TitleStyle, Tone, UiIcon, UicTheme, apply_theme, card_header,
+    current_theme, ornate, tone_text, ui_icon_styled,
 };
 
 use crate::{Appearance, Titlebar};
@@ -126,15 +126,10 @@ impl Bar {
             let color = Color::hex(if close { 0xff5f57 } else { 0x28c840 });
             let mut dot = face().size(12., 12.).rounded(6.).background(color);
             if hover {
-                dot = dot.child(icon_styled(
-                    if close {
-                        LucideIcon::X
-                    } else {
-                        LucideIcon::Plus
-                    },
+                dot = dot.child(ui_icon_styled(
+                    if close { UiIcon::Close } else { UiIcon::Plus },
                     10.,
                     Color::hex(0x301818),
-                    3.,
                 ));
             }
             return face().child(dot);
@@ -161,17 +156,10 @@ impl Bar {
             _ if t.style.title_style == TitleStyle::Center => (p.secondary, p.on_secondary),
             _ => (p.surface, p.text),
         };
-        let icon = if close {
-            LucideIcon::X
-        } else {
-            LucideIcon::Square
-        };
-        button.background(fill).child(icon_styled(
-            icon,
-            if close { 15. } else { 12. },
-            ink,
-            t.style.weight as f32 / 270.,
-        ))
+        let icon = if close { UiIcon::Close } else { UiIcon::Square };
+        button
+            .background(fill)
+            .child(ui_icon_styled(icon, if close { 15. } else { 12. }, ink))
     }
 
     fn ornament_size(self) -> Option<Size> {
@@ -188,9 +176,9 @@ impl Bar {
 
     fn ornament(self) -> Element {
         let icon = match self.theme.style.material {
-            Material::Terminal => LucideIcon::Terminal,
-            Material::Blueprint => LucideIcon::Crosshair,
-            Material::Game => LucideIcon::ChevronsRight,
+            Material::Terminal => UiIcon::Terminal,
+            Material::Blueprint => UiIcon::Crosshair,
+            Material::Game => UiIcon::ChevronsRight,
             _ => {
                 return div()
                     .full_size()
@@ -198,7 +186,7 @@ impl Bar {
                     .child(ornate(|| card_header("", "")).absolute(0., 0.).width(96.));
             }
         };
-        icon_styled(icon, 18., tone_text(&self.theme, Tone::Accent), 2.)
+        ui_icon_styled(icon, 18., tone_text(&self.theme, Tone::Accent))
     }
 
     fn preview(self, title: &str) -> Element {

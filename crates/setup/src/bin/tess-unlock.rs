@@ -6,8 +6,8 @@ use std::process::{Command, ExitCode, Stdio};
 use g1::boot::{self, BootOptions, Keymap, Outcome};
 use g1::ui::{Align, Cx, Element, Justify, TextField, View, column, row};
 use g1::uic::{
-    LucideIcon, Tone, UicTheme, apply_theme, btn_primary, callout, card, card_header, field, icon,
-    muted, ornate, text_field, theme_backdrop,
+    Tone, UiIcon, UicTheme, apply_theme, btn_primary, callout, card, card_header, field, muted,
+    ornate, text_field, theme_backdrop, ui_icon,
 };
 use tess_ui::Appearance;
 
@@ -115,7 +115,7 @@ impl<F: FnMut(&[u8]) -> io::Result<bool>> View for Prompt<F> {
             let controls = row()
                 .align(Align::Center)
                 .gap(8.)
-                .child(icon(LucideIcon::Keyboard, 18.))
+                .child(ui_icon(UiIcon::Keyboard, 18.))
                 .child(muted(&self.layout).grow(1.))
                 .child(button);
             let mut root = column().full_size().background(self.theme.palette.canvas);

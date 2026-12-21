@@ -7,8 +7,8 @@ use g1::ui::{
     label, row, spacer,
 };
 use g1::uic::{
-    LucideIcon, Tone, card, current_theme, icon_styled, kbd, ornate, tone_border, tone_surface,
-    tone_text,
+    Tone, UiIcon, card, current_theme, kbd, ornate, tone_border, tone_surface, tone_text,
+    ui_icon_styled,
 };
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -20,7 +20,7 @@ pub(crate) struct PowerAction {
     key: Key,
     shortcut: &'static str,
     pub(crate) label: &'static str,
-    pub(crate) icon: LucideIcon,
+    pub(crate) icon: UiIcon,
     pub(crate) command: &'static str,
     danger: bool,
 }
@@ -30,7 +30,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         key: Key::Num1,
         shortcut: "1",
         label: "Lock",
-        icon: LucideIcon::Lock,
+        icon: UiIcon::Lock,
         command: "loginctl lock-session",
         danger: false,
     },
@@ -38,7 +38,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         key: Key::Num2,
         shortcut: "2",
         label: "Log out",
-        icon: LucideIcon::LogOut,
+        icon: UiIcon::LogOut,
         command: "hyprctl dispatch 'hl.dsp.exit()'",
         danger: false,
     },
@@ -46,7 +46,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         key: Key::Num3,
         shortcut: "3",
         label: "Suspend",
-        icon: LucideIcon::Moon,
+        icon: UiIcon::Moon,
         command: "systemctl suspend",
         danger: false,
     },
@@ -54,7 +54,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         key: Key::Num4,
         shortcut: "4",
         label: "Restart",
-        icon: LucideIcon::RotateCw,
+        icon: UiIcon::RotateCw,
         command: "systemctl reboot",
         danger: false,
     },
@@ -62,7 +62,7 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         key: Key::Num5,
         shortcut: "5",
         label: "Shut down",
-        icon: LucideIcon::Power,
+        icon: UiIcon::Power,
         command: "systemctl poweroff",
         danger: true,
     },
@@ -229,7 +229,7 @@ impl View for PowerMenuView {
                     } else {
                         p.accent.lerp(p.surface, 0.25)
                     }))
-                    .child(icon_styled(action.icon, 24.0, icon_col, 2.0))
+                    .child(ui_icon_styled(action.icon, 24.0, icon_col))
                     .child(
                         label(action.label)
                             .text_size(12.5)

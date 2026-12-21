@@ -23,7 +23,7 @@ The config format, built-in modules, custom script widgets and presets:
   layout runs Lua for the live session, (un)loads the title bar plugin and rewrites
   `desktop.lua`.
 - `src/icons.rs`: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories) and
-  rasterizes icons with ImageMagick on a worker thread; Lucide fallbacks; pinned-name resolution
+  rasterizes icons with ImageMagick on a worker thread; `UiIcon` fallbacks; pinned-name resolution
   (`resolve_pin`, where `settings` prefers `tess-settings`); tray pixmap conversion.
 - `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` over `g1::dbus`: items'
   icons, status and `dbusmenu` path, kept current from `New*` signals; activation.
