@@ -146,6 +146,11 @@ SP<Render::ITexture> texture(SImage& image) {
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
     if (!file.read(reinterpret_cast<char*>(pixels.data()), pixels.size()))
         return nullptr;
+    size_t alpha = 3;
+    while (alpha < pixels.size() && pixels[alpha] == 0)
+        alpha += 4;
+    if (alpha >= pixels.size())
+        return nullptr;
 
     const auto surface = cairo_image_surface_create_for_data(pixels.data(), CAIRO_FORMAT_ARGB32, width, height, width * 4);
     if (cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS) {
@@ -520,13 +525,29 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
         }
     };
 
+    const auto color   = window == Desktop::focusState()->window() ? style.text : style.inactive;
     const auto logical = CBox{0, 0, global.w, global.h};
-    SImage* images[BUTTON_COUNT] = {m_hover == CLOSE ? &style.closeHover : &style.close,
-                                    m_hover == MAXIMIZE ? &style.maximizeHover : &style.maximize,
-                                    m_hover == MINIMIZE ? &style.minimizeHover : &style.minimize};
+    SImage* normal[BUTTON_COUNT] = {&style.close, &style.maximize, &style.minimize};
+    SImage* hover[BUTTON_COUNT]  = {&style.closeHover, &style.maximizeHover, &style.minimizeHover};
     for (int i = 0; i < BUTTON_COUNT; ++i) {
         const auto button = buttonBox(logical, i);
-        draw(*images[i], button.x, button.y);
+        const auto usable = [](SImage& image) {
+            return texture(image) && image.size.x == BUTTON && image.size.y == BUTTON;
+        };
+        if (m_hover == i && usable(*hover[i]))
+            draw(*hover[i], button.x, button.y);
+        else if (usable(*normal[i]))
+            draw(*normal[i], button.x, button.y);
+        else if (i == MINIMIZE && !barDamage.empty()) {
+            // Older themes have only close and maximize. Keep the minimize target visible.
+            const double width = m_hover == i ? 12 : 10;
+            CBox minus = {bar.x + (button.x + (BUTTON - width) / 2) * scale,
+                          bar.y + (button.y + (BUTTON - 2) / 2) * scale, width * scale, 2 * scale};
+            auto ink = color;
+            ink.a *= a;
+            minus.round();
+            g_pHyprOpenGL->renderRect(ctx, minus, ink, {.damage = &barDamage});
+        }
     }
 
     // The ornament and the title share what the buttons leave.
@@ -540,7 +561,6 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
 
     const int    width  = std::max(0.0, (global.w - left - right) * scale);
     const int    points = std::round(style.textSize * scale);
-    const auto   color  = window == Desktop::focusState()->window() ? style.text : style.inactive;
     const auto&  title  = window->metadata().title();
     if (!m_titleTexture || title != m_title || width != m_titleWidth || points != m_titlePoints || color != m_titleColor) {
         m_title        = title;

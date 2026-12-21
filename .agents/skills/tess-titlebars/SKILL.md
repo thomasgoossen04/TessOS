@@ -15,6 +15,8 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - Keep close, minimize and maximize in the same order as the setup preview. Minimize moves
   the window silently to `special:tess-minimized-<id>`. Keep the name aligned with
   `crates/shell/src/windows.rs` and the installer binding.
+  Keep the minus visible at the same hit target when older artwork lacks a minimize image.
+  Test with both minimize files absent and with just the hover image absent, reloading between cases.
 - The bar is a card's header: its priority (10005) is above the border's (10000), so Hyprland's
   border and shadow go around bar and window. `render` draws the bar fill with the window's
   `rounding()` scissored to the bar so its lower corners stay square, then fills the window's top

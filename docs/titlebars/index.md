@@ -28,6 +28,10 @@ layouts. The window stays open on a hidden Hyprland workspace. Click its
 The Glass controls run left to right in red, yellow and green. Hover over the yellow dot to see
 the minus sign. Windows pinned across workspaces by Hyprland stay visible.
 
+If the theme files lack a usable minimize image, the plugin draws a minus in the title text
+color in the same spot. A missing hover image leaves the regular button visible.
+Run `hyprctl reload` to pick up regenerated artwork.
+
 ## Parts
 
 - **The frame** is part of setup's `desktop.lua`, from `tess_ui::WindowFrame`: `rounding`, the
