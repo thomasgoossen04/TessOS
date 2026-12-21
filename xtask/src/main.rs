@@ -37,13 +37,14 @@ fn main() -> ExitCode {
         ["versions"] => report("version check", audit_versions(&root)),
         ["skills"] => report("skill check", audit_skills(&root)),
         ["repo"] => succeeded(repo::build(&root)),
+        ["repo", "--clean"] => succeeded(repo::build_clean(&root)),
         ["dev", extra @ ..] => succeeded(dev::run(&root, extra)),
         ["iso"] => succeeded(iso::build(&root)),
         ["release"] => succeeded(release::publish(&root)),
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo | dev [--pkg <name>...] [--port <port>] [--no-build] | iso | release | vm [--fresh] [--gpu | --two-monitors | qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso | release | vm [--fresh] [--gpu | --two-monitors | qemu args]"
             );
             false
         }

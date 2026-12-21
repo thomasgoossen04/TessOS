@@ -1,30 +1,91 @@
-//! `cargo xtask repo`: builds every package in `pkg/` with `makepkg` into the pacman repository
+//! `cargo xtask repo`: builds packages in `pkg/` with `makepkg` into the pacman repository
 //! `out/repo`, named `tessos`. Nothing is installed on the build machine and no root is needed.
+//! By default only packages whose expected archive is missing or older than their source inputs
+//! are rebuilt; pass `--clean` for a full rebuild from scratch.
 
+use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 
 /// The name of the repository in `pacman.conf`.
 pub(crate) const NAME: &str = "tessos";
 
-/// Builds every package in `pkg/` into a fresh `out/repo/`.
+/// Incrementally builds any stale packages in `pkg/` into `out/repo/` and refreshes
+/// `tessos.db.tar.gz` when anything changed.
 pub(crate) fn build(root: &Path) -> Result<(), String> {
+    let out = root.join("out").join("repo");
+    let work = root.join("work").join("makepkg");
+    std::fs::create_dir_all(&out).map_err(|e| format!("can't create {}: {e}", out.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| format!("can't create {}: {e}", work.display()))?;
+
+    let dirs = subdirs(&root.join("pkg"))?;
+    let g1_mtime = g1_newest_mtime(root);
+    let mut expected_all = BTreeSet::new();
+    let mut stale = Vec::new();
+    let mut stale_names = Vec::new();
+
+    for pkg_dir in &dirs {
+        let Some(name) = pkg_dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let archives = expected_archives(pkg_dir, &out, &work)?;
+        for archive in &archives {
+            expected_all.insert(archive.clone());
+        }
+        if is_stale(root, name, pkg_dir, &archives, g1_mtime) {
+            stale_names.push(name.to_owned());
+            stale.push((name.to_owned(), pkg_dir.clone()));
+        }
+    }
+
+    // Remove archives from older versions or removed packages so repo-add never keeps them.
+    let mut orphans_removed = false;
+    for existing in packages(&out)? {
+        if !expected_all.contains(&existing) {
+            let _ = std::fs::remove_file(&existing);
+            orphans_removed = true;
+        }
+    }
+
+    let db = out.join(format!("{NAME}.db.tar.gz"));
+    if stale.is_empty() && !orphans_removed && db.is_file() {
+        println!("repository is up to date ({} packages)", dirs.len());
+        return Ok(());
+    }
+
+    if !stale.is_empty() {
+        let skipped = dirs.len().saturating_sub(stale.len());
+        println!(
+            "rebuilding {} stale package(s): {} ({skipped} up to date)",
+            stale.len(),
+            stale_names.join(", ")
+        );
+    }
+
+    for (name, pkg_dir) in &stale {
+        clean_dir(&work.join(name))?;
+        run_makepkg(pkg_dir, &out, &work)?;
+    }
+
+    refresh_db(&out, orphans_removed)
+}
+
+/// Wipes `out/repo/` and `work/makepkg/` and builds every package in `pkg/` from scratch.
+pub(crate) fn build_clean(root: &Path) -> Result<(), String> {
     let out = root.join("out").join("repo");
     let work = root.join("work").join("makepkg");
     // Both start empty, so that no package of an earlier build or version stays behind.
     for dir in [&out, &work] {
-        unlock(dir);
-        match std::fs::remove_dir_all(dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!("can't remove {}: {e}", dir.display()));
-            }
-            _ => {}
-        }
+        clean_dir(dir)?;
         std::fs::create_dir_all(dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     }
     let dirs = subdirs(&root.join("pkg"))?;
-    build_dirs(&dirs, &out, &work)
+    for pkg_dir in &dirs {
+        run_makepkg(pkg_dir, &out, &work)?;
+    }
+    refresh_db(&out, false)
 }
 
 /// Incrementally builds only the named packages in `pkg/<name>` into `out/repo/` and refreshes
@@ -35,38 +96,91 @@ pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|e| format!("can't create {}: {e}", out.display()))?;
     std::fs::create_dir_all(&work).map_err(|e| format!("can't create {}: {e}", work.display()))?;
     let mut dirs = Vec::new();
+    let mut removed = false;
     for name in names {
         let pkg_dir = root.join("pkg").join(name);
         if !pkg_dir.join("PKGBUILD").is_file() {
             return Err(format!("no PKGBUILD found at {}", pkg_dir.display()));
         }
         // Remove older versions of the same package so repo-add picks only the new build.
-        let prefix = format!("{name}-");
         for existing in packages(&out)? {
-            if let Some(fname) = existing.file_name().and_then(|n| n.to_str())
-                && fname.starts_with(&prefix)
+            if existing
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(archive_pkg_name)
+                == Some(name.as_str())
             {
                 let _ = std::fs::remove_file(&existing);
+                removed = true;
             }
         }
+        clean_dir(&work.join(name))?;
         dirs.push(pkg_dir);
     }
-    build_dirs(&dirs, &out, &work)
+    for pkg_dir in &dirs {
+        run_makepkg(pkg_dir, &out, &work)?;
+    }
+    refresh_db(&out, removed)
 }
 
-fn build_dirs(dirs: &[PathBuf], out: &Path, work: &Path) -> Result<(), String> {
-    for package in dirs {
-        let status = Command::new("makepkg")
-            // The dependencies belong to the system that installs the package.
-            .args(["--force", "--nodeps"])
-            .current_dir(package)
-            .env("PKGDEST", out)
-            .env("SRCDEST", work)
-            .env("BUILDDIR", work)
-            .status()
-            .map_err(|e| format!("can't run makepkg: {e}"))?;
-        if !status.success() {
-            return Err(format!("makepkg failed in {}: {status}", package.display()));
+fn run_makepkg(package: &Path, out: &Path, work: &Path) -> Result<(), String> {
+    let status = Command::new("makepkg")
+        // The dependencies belong to the system that installs the package.
+        .args(["--force", "--nodeps"])
+        .current_dir(package)
+        .env("PKGDEST", out)
+        .env("SRCDEST", work)
+        .env("BUILDDIR", work)
+        .status()
+        .map_err(|e| format!("can't run makepkg: {e}"))?;
+    if !status.success() {
+        return Err(format!("makepkg failed in {}: {status}", package.display()));
+    }
+    Ok(())
+}
+
+fn expected_archives(package: &Path, out: &Path, work: &Path) -> Result<Vec<PathBuf>, String> {
+    let output = Command::new("makepkg")
+        .arg("--packagelist")
+        .current_dir(package)
+        .env("PKGDEST", out)
+        .env("SRCDEST", work)
+        .env("BUILDDIR", work)
+        .output()
+        .map_err(|e| format!("can't run makepkg --packagelist: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "makepkg --packagelist failed in {}: {}",
+            package.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let paths: Vec<PathBuf> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    if paths.is_empty() {
+        return Err(format!(
+            "makepkg --packagelist returned no archives for {}",
+            package.display()
+        ));
+    }
+    Ok(paths)
+}
+
+fn refresh_db(out: &Path, reset: bool) -> Result<(), String> {
+    if reset {
+        for suffix in [
+            "db",
+            "db.tar.gz",
+            "db.tar.gz.old",
+            "files",
+            "files.tar.gz",
+            "files.tar.gz.old",
+        ] {
+            let _ = std::fs::remove_file(out.join(format!("{NAME}.{suffix}")));
         }
     }
     let mut add = vec![
@@ -78,6 +192,187 @@ fn build_dirs(dirs: &[PathBuf], out: &Path, work: &Path) -> Result<(), String> {
     crate::run(&add)?;
     println!("repository written to {}", out.display());
     Ok(())
+}
+
+fn is_stale(
+    root: &Path,
+    name: &str,
+    pkg_dir: &Path,
+    archives: &[PathBuf],
+    g1_mtime: Option<SystemTime>,
+) -> bool {
+    let mut oldest_archive: Option<SystemTime> = None;
+    for archive in archives {
+        let Ok(mtime) = std::fs::metadata(archive).and_then(|m| m.modified()) else {
+            return true;
+        };
+        oldest_archive = Some(match oldest_archive {
+            Some(prev) => prev.min(mtime),
+            None => mtime,
+        });
+    }
+    let Some(archive_mtime) = oldest_archive else {
+        return true;
+    };
+    let input_mtime = newest_input_mtime(root, name, pkg_dir, g1_mtime);
+    input_mtime.is_some_and(|t| t > archive_mtime)
+}
+
+fn newest_input_mtime(
+    root: &Path,
+    name: &str,
+    pkg_dir: &Path,
+    g1_mtime: Option<SystemTime>,
+) -> Option<SystemTime> {
+    let mut newest = None;
+    walk_newest_mtime(pkg_dir, &mut newest);
+
+    if name == "tess-titlebars" {
+        walk_newest_mtime(&root.join("plugins").join("titlebars"), &mut newest);
+        return newest;
+    }
+
+    if name == "tess-source" {
+        for rel in ["crates", "plugins", "pkg", "iso", "xtask"] {
+            walk_newest_mtime(&root.join(rel), &mut newest);
+        }
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            record_file_mtime(&root.join(file), &mut newest);
+        }
+        bump(&mut newest, g1_mtime);
+        return newest;
+    }
+
+    if let Some(app) = name.strip_prefix("tess-") {
+        let crate_dir = root.join("crates").join(app);
+        if crate_dir.is_dir() {
+            for dep in workspace_crate_closure(root, app) {
+                walk_newest_mtime(&root.join("crates").join(dep), &mut newest);
+            }
+            for file in ["Cargo.toml", "Cargo.lock"] {
+                record_file_mtime(&root.join(file), &mut newest);
+            }
+            bump(&mut newest, g1_mtime);
+        }
+    }
+
+    newest
+}
+
+fn g1_newest_mtime(root: &Path) -> Option<SystemTime> {
+    let g1 = root.join("vendor").join("g1");
+    let mut newest = None;
+    walk_newest_mtime(&g1.join("crates"), &mut newest);
+    for file in ["Cargo.toml", "Cargo.lock"] {
+        record_file_mtime(&g1.join(file), &mut newest);
+    }
+    newest
+}
+
+/// Returns `app` and every workspace `crates/<dep>` that it transitively depends on.
+fn workspace_crate_closure(root: &Path, app: &str) -> BTreeSet<String> {
+    let mut visited = BTreeSet::new();
+    let mut stack = vec![app.to_owned()];
+    while let Some(current) = stack.pop() {
+        if !visited.insert(current.clone()) {
+            continue;
+        }
+        let manifest = root.join("crates").join(&current).join("Cargo.toml");
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            continue;
+        };
+        for dep in local_tess_deps(&text) {
+            if !visited.contains(&dep) && root.join("crates").join(&dep).is_dir() {
+                stack.push(dep);
+            }
+        }
+    }
+    visited
+}
+
+fn local_tess_deps(manifest: &str) -> Vec<String> {
+    let mut deps = Vec::new();
+    let mut in_deps = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            let header = line.trim_matches(|c| c == '[' || c == ']');
+            in_deps = header.ends_with("dependencies");
+            continue;
+        }
+        if !in_deps || line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, _)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if let Some(app) = key.strip_prefix("tess-") {
+            deps.push(app.to_owned());
+        }
+    }
+    deps
+}
+
+fn walk_newest_mtime(path: &Path, newest: &mut Option<SystemTime>) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    if meta.is_file() {
+        if let Ok(mtime) = meta.modified() {
+            bump(newest, Some(mtime));
+        }
+        return;
+    }
+    if !meta.is_dir() {
+        return;
+    }
+    let Ok(read_dir) = std::fs::read_dir(path) else {
+        return;
+    };
+    for entry in read_dir.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if matches!(name.as_ref(), ".git" | "target" | "work" | "out") {
+            continue;
+        }
+        walk_newest_mtime(&entry.path(), newest);
+    }
+}
+
+fn record_file_mtime(path: &Path, newest: &mut Option<SystemTime>) {
+    if let Ok(mtime) = std::fs::metadata(path).and_then(|m| m.modified()) {
+        bump(newest, Some(mtime));
+    }
+}
+
+fn bump(newest: &mut Option<SystemTime>, candidate: Option<SystemTime>) {
+    if let Some(t) = candidate {
+        *newest = Some(match *newest {
+            Some(prev) => prev.max(t),
+            None => t,
+        });
+    }
+}
+
+/// Extracts `<pkgname>` from `<pkgname>-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst`.
+fn archive_pkg_name(filename: &str) -> Option<&str> {
+    let stem = filename.strip_suffix(".pkg.tar.zst")?;
+    let mut parts = stem.rsplitn(4, '-');
+    let _arch = parts.next()?;
+    let _pkgrel = parts.next()?;
+    let _pkgver = parts.next()?;
+    parts.next()
+}
+
+fn clean_dir(dir: &Path) -> Result<(), String> {
+    unlock(dir);
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("can't remove {}: {e}", dir.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Lets the owner list and change every folder under `dir`. An interrupted `makepkg` leaves its
@@ -126,5 +421,36 @@ mod tests {
         std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o111)).expect("close");
         unlock(&dir);
         std::fs::remove_dir_all(&dir).expect("removed");
+    }
+
+    #[test]
+    fn parses_pacman_archive_names() {
+        assert_eq!(
+            archive_pkg_name("tess-bar-0.1.4-1-x86_64.pkg.tar.zst"),
+            Some("tess-bar")
+        );
+        assert_eq!(
+            archive_pkg_name("oh-my-bash-1.0.0.r20261028-1-any.pkg.tar.zst"),
+            Some("oh-my-bash")
+        );
+        assert_eq!(
+            archive_pkg_name("yay-13.1.0-1-x86_64.pkg.tar.zst"),
+            Some("yay")
+        );
+        assert_eq!(archive_pkg_name("tessos.db.tar.gz"), None);
+    }
+
+    #[test]
+    fn finds_local_tess_dependencies() {
+        let manifest = r#"
+[package]
+name = "tess-setup"
+
+[dependencies]
+g1 = { workspace = true }
+tess-ui = { workspace = true }
+tess-bar = { workspace = true }
+"#;
+        assert_eq!(local_tess_deps(manifest), vec!["ui", "bar"]);
     }
 }

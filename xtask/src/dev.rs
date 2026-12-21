@@ -8,11 +8,13 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 
 const DEFAULT_PORT: u16 = 8090;
-const USAGE: &str = "usage: cargo xtask dev [--pkg <name>...] [--port <port>] [--no-build]";
+const USAGE: &str =
+    "usage: cargo xtask dev [--pkg <name>...] [--clean] [--port <port>] [--no-build]";
 
 pub(crate) fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut port = DEFAULT_PORT;
     let mut pkgs = Vec::new();
+    let mut clean = false;
     let mut no_build = false;
     let mut i = 0;
     while i < args.len() {
@@ -21,6 +23,10 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<(), String> {
                 let name = args.get(i + 1).ok_or(USAGE)?;
                 pkgs.push((*name).to_owned());
                 i += 2;
+            }
+            "--clean" => {
+                clean = true;
+                i += 1;
             }
             "--port" => {
                 let raw = args.get(i + 1).ok_or(USAGE)?;
@@ -36,10 +42,12 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     }
 
     if !no_build {
-        if pkgs.is_empty() {
-            crate::repo::build(root)?;
-        } else {
+        if !pkgs.is_empty() {
             crate::repo::build_only(root, &pkgs)?;
+        } else if clean {
+            crate::repo::build_clean(root)?;
+        } else {
+            crate::repo::build(root)?;
         }
     }
 
