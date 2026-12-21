@@ -27,7 +27,7 @@ Spotlight follows theme and icon changes while keeping the query and selection.
 | Id | Prefix / aliases | Global | What it does |
 |----|------------------|--------|--------------|
 | `apps` | `/apps` | Yes | Scans XDG `.desktop` applications and launches them |
-| `windows` | `/win`, `/windows` | Yes | Lists open Hyprland windows and focuses the selected window |
+| `windows` | `/win`, `/windows` | Yes | Lists open windows and restores a minimized selection to its original workspace |
 | `calc` | `/calc`, `=` | Yes (expressions) | Evaluates arithmetic, powers, percentages, hex/bin and math functions; copies result |
 | `settings` | `/settings`, `/set`, `/config` | Yes | Opens TessOS setup or edits TessOS config files in a terminal editor |
 | `files` | `/files`, `/f` | Yes (2+ chars or path) | Walks configured user directories or browses paths starting with `/` or `~/` |

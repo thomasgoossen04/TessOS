@@ -31,6 +31,8 @@ The config format, built-in providers, custom script providers and keyboard shor
 
 - Every search source implements `Provider` and registers in `Registry` without modifying any other
   provider.
+- The window provider uses `tess_shell::windows` to restore minimized windows. Keep its
+  activation in focus-only mode so selecting the active window leaves it visible.
 - Never block the UI thread on filesystem walks or external scripts; queries run on the background
   worker thread and wake the view with `Cx::waker()`.
 - Spawned apps, files, commands and terminals are detached (`Stdio::null()`) so closing Spotlight

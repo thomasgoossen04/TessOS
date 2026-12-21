@@ -20,6 +20,7 @@ const SCALE: f32 = 2.;
 enum Kind {
     Close,
     Maximize,
+    Minimize,
 }
 
 #[derive(Clone, Copy)]
@@ -123,14 +124,15 @@ impl Bar {
                 .justify(Justify::Center)
         };
         if t.style.material == Material::Glass {
-            let color = Color::hex(if close { 0xff5f57 } else { 0x28c840 });
+            let (color, icon) = match kind {
+                Kind::Close => (0xff5f57, UiIcon::Close),
+                Kind::Maximize => (0x28c840, UiIcon::Plus),
+                Kind::Minimize => (0xffbd2e, UiIcon::Minus),
+            };
+            let color = Color::hex(color);
             let mut dot = face().size(12., 12.).rounded(6.).background(color);
             if hover {
-                dot = dot.child(ui_icon_styled(
-                    if close { UiIcon::Close } else { UiIcon::Plus },
-                    10.,
-                    Color::hex(0x301818),
-                ));
+                dot = dot.child(ui_icon_styled(icon, 10., Color::hex(0x301818)));
             }
             return face().child(dot);
         }
@@ -156,7 +158,11 @@ impl Bar {
             _ if t.style.title_style == TitleStyle::Center => (p.secondary, p.on_secondary),
             _ => (p.surface, p.text),
         };
-        let icon = if close { UiIcon::Close } else { UiIcon::Square };
+        let icon = match kind {
+            Kind::Close => UiIcon::Close,
+            Kind::Maximize => UiIcon::Square,
+            Kind::Minimize => UiIcon::Minus,
+        };
         button
             .background(fill)
             .child(ui_icon_styled(icon, if close { 15. } else { 12. }, ink))
@@ -199,9 +205,10 @@ impl Bar {
             hit.child(self.button(kind, hover))
         };
         let close = || control(Kind::Close, "preview-close");
+        let minimize = || control(Kind::Minimize, "preview-minimize");
         let maximize = || control(Kind::Maximize, "preview-maximize");
         if glass {
-            line = line.child(close()).child(maximize());
+            line = line.child(close()).child(minimize()).child(maximize());
         }
         if let Some(size) = self.ornament_size() {
             line = line.child(
@@ -229,7 +236,7 @@ impl Bar {
             line = line.child(text().grow(1.));
         }
         if !glass {
-            line = line.child(maximize()).child(close());
+            line = line.child(minimize()).child(maximize()).child(close());
         }
         let mut bar = self
             .background(true)
@@ -420,7 +427,11 @@ impl Appearance {
             Artwork::Background,
             Size::new(4., bar.height()),
         )?;
-        for (name, kind) in [("close", Kind::Close), ("maximize", Kind::Maximize)] {
+        for (name, kind) in [
+            ("close", Kind::Close),
+            ("maximize", Kind::Maximize),
+            ("minimize", Kind::Minimize),
+        ] {
             for (suffix, hover) in [("", false), ("-hover", true)] {
                 draw(
                     &format!("{name}{suffix}"),
@@ -520,7 +531,14 @@ mod tests {
             let close = std::fs::read(dir.join("close")).expect("close button");
             assert!(close.starts_with(b"36 36\n"));
             assert_eq!(close.len(), 6 + 36 * 36 * 4);
-            for name in ["close", "close-hover", "maximize", "maximize-hover"] {
+            for name in [
+                "close",
+                "close-hover",
+                "maximize",
+                "maximize-hover",
+                "minimize",
+                "minimize-hover",
+            ] {
                 let button = std::fs::read(dir.join(name)).expect("button");
                 let shows = button[6..].as_chunks::<4>().0.iter().any(|p| p[3] > 0);
                 assert!(shows, "{preset:?} {name}");

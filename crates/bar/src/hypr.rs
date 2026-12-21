@@ -25,6 +25,7 @@ pub(crate) struct WindowItem {
     pub(crate) monitor: String,
     pub(crate) floating: bool,
     pub(crate) focused: bool,
+    pub(crate) minimized: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +39,7 @@ pub(crate) struct HyprState {
 #[derive(DeJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
 struct RawWorkspace {
+    #[nserde(default)]
     id: i32,
     #[nserde(default)]
     name: String,
@@ -63,6 +65,8 @@ struct RawMonitor {
 #[derive(Default, DeJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
 struct RawWorkspaceRef {
+    #[nserde(default)]
+    address: String,
     #[nserde(default)]
     id: i32,
 }
@@ -156,22 +160,28 @@ fn parse_state(
     let clients: Vec<RawClient> = DeJson::deserialize_json(clients_json).unwrap_or_default();
     let windows: Vec<WindowItem> = clients
         .into_iter()
-        .filter(|c| c.mapped && !c.hidden && c.workspace.id > 0)
-        .map(|c| {
+        .filter(|c| c.mapped && !c.hidden)
+        .filter_map(|c| {
+            let origin = tess_shell::windows::minimized_from(&c.workspace.address);
+            let workspace_id = origin.unwrap_or(c.workspace.id);
+            if workspace_id <= 0 {
+                return None;
+            }
             let monitor = monitors
                 .iter()
                 .find(|m| m.id == c.monitor)
                 .map(|m| m.name.clone())
                 .unwrap_or_default();
-            WindowItem {
+            Some(WindowItem {
                 address: c.address,
                 title: c.title,
                 class: c.class,
-                workspace_id: c.workspace.id,
+                workspace_id,
                 monitor,
                 floating: c.floating,
-                focused: c.focus_history_id == 0,
-            }
+                focused: origin.is_none() && c.focus_history_id == 0,
+                minimized: origin.is_some(),
+            })
         })
         .collect();
 
@@ -276,8 +286,12 @@ fn window(address: &str) -> String {
     format!("\"address:0x{hex}\"")
 }
 
-pub(crate) fn focus_window(address: &str) {
-    dispatch(&format!("hl.dsp.focus({{ window = {} }})", window(address)));
+pub(crate) fn activate_window(win: &WindowItem, toggle: bool) {
+    if let Some(command) = tess_shell::windows::activate_window(&win.address, toggle) {
+        std::thread::spawn(move || {
+            let _ = request(&command);
+        });
+    }
 }
 
 pub(crate) fn close_window(address: &str) {
@@ -355,6 +369,7 @@ pub(crate) fn simulated_state() -> HyprState {
                 workspace_id: 1,
                 monitor: "sim-1".into(),
                 floating: true,
+                minimized: false,
                 focused: true,
             },
             WindowItem {
@@ -364,6 +379,7 @@ pub(crate) fn simulated_state() -> HyprState {
                 workspace_id: 1,
                 monitor: "sim-1".into(),
                 floating: true,
+                minimized: false,
                 focused: false,
             },
         ],
@@ -391,6 +407,23 @@ mod tests {
         assert_eq!(state.windows[0].title, "Terminal");
         assert!(state.windows[0].focused);
         assert_eq!(state.layout, Layout::Scrolling);
+    }
+
+    #[test]
+    fn minimized_clients_stay_on_the_taskbar_without_exposing_special_workspaces() {
+        let workspaces = r#"[{"id":2},{"address":"special:tess-minimized-2"}]"#;
+        let clients = r#"[
+            {"address":"0x1","workspace":{"address":"special:tess-minimized-2"},"mapped":true,"focusHistoryID":0},
+            {"address":"0x2","workspace":{"address":"special:music"},"mapped":true},
+            {"address":"0x3","workspace":{"id":2},"mapped":true}
+        ]"#;
+        let state = parse_state(workspaces, "[]", clients, "{}", None, None);
+        assert_eq!(state.workspaces.len(), 1);
+        assert_eq!(state.windows.len(), 2);
+        let first = &state.windows[0];
+        assert_eq!(first.workspace_id, 2);
+        assert!(first.minimized && !first.focused);
+        assert!(!state.windows[1].minimized);
     }
 
     #[test]

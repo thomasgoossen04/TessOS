@@ -2,6 +2,7 @@
 //! environment, and how a widget shows itself there.
 
 mod theme;
+pub mod windows;
 pub use theme::ThemeWatch;
 
 use g1::gpu::{Anchor, Layer, LayerOptions, LinuxOptions, Margin, WindowOptions};

@@ -45,6 +45,7 @@ namespace {
 constexpr double BUTTON  = 18;
 constexpr double GAP     = 8;
 constexpr double PADDING = 10;
+enum Button { CLOSE, MAXIMIZE, MINIMIZE, BUTTON_COUNT };
 
 struct SImage {
     std::string          file;
@@ -67,7 +68,8 @@ struct SStyle {
     // A translucent fill blurs what is behind the bar, as the theme's cards do.
     bool        blur        = false;
     SImage      background{"background"};
-    SImage      close{"close"}, closeHover{"close-hover"}, maximize{"maximize"}, maximizeHover{"maximize-hover"}, ornament{"ornament"};
+    SImage      close{"close"}, closeHover{"close-hover"}, maximize{"maximize"}, maximizeHover{"maximize-hover"};
+    SImage      minimize{"minimize"}, minimizeHover{"minimize-hover"}, ornament{"ornament"};
 };
 
 class CTitleBar;
@@ -234,8 +236,9 @@ class CTitleBar : public IHyprWindowDecoration {
     WP<CTitleBar> m_self;
 
   private:
-    // The buttons, counted from their side of the bar: close, then maximize.
     CBox buttonBox(const CBox& bar, int index) const {
+        if (style.buttonsLeft && index != CLOSE)
+            index = index == MAXIMIZE ? MINIMIZE : MAXIMIZE;
         const double offset = PADDING + index * (BUTTON + GAP);
         const double x      = style.buttonsLeft ? offset : bar.w - offset - BUTTON;
         return {x, (bar.h - BUTTON) / 2.0, BUTTON, BUTTON};
@@ -247,7 +250,7 @@ class CTitleBar : public IHyprWindowDecoration {
 
     int buttonAt(const Vector2D& at) {
         const auto bar = boxGlobal();
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < BUTTON_COUNT; ++i) {
             const auto box = buttonBox(bar, i);
             if (VECINRECT(at, box.x - GAP / 2, 0, box.x + box.w + GAP / 2, bar.h))
                 return i;
@@ -334,8 +337,14 @@ class CTitleBar : public IHyprWindowDecoration {
             return;
         }
         switch (buttonAt(at)) {
-            case 0: (void)Config::Actions::closeWindow(window); return;
-            case 1: toggleMaximize(); return;
+            case CLOSE: (void)Config::Actions::closeWindow(window); return;
+            case MAXIMIZE: toggleMaximize(); return;
+            case MINIMIZE:
+                if (window->m_workspace) {
+                    if (const auto id = window->m_workspace->numberedID())
+                        (void)Config::Actions::moveToWorkspace("special:tess-minimized-" + std::to_string(*id), true, window);
+                }
+                return;
         }
 
         const auto now = std::chrono::steady_clock::now();
@@ -501,14 +510,16 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     };
 
     const auto logical = CBox{0, 0, global.w, global.h};
-    for (int i = 0; i < 2; ++i) {
+    SImage* images[BUTTON_COUNT] = {m_hover == CLOSE ? &style.closeHover : &style.close,
+                                    m_hover == MAXIMIZE ? &style.maximizeHover : &style.maximize,
+                                    m_hover == MINIMIZE ? &style.minimizeHover : &style.minimize};
+    for (int i = 0; i < BUTTON_COUNT; ++i) {
         const auto button = buttonBox(logical, i);
-        auto&      image  = i == 0 ? (m_hover == 0 ? style.closeHover : style.close) : (m_hover == 1 ? style.maximizeHover : style.maximize);
-        draw(image, button.x, button.y);
+        draw(*images[i], button.x, button.y);
     }
 
     // The ornament and the title share what the buttons leave.
-    const double buttons = PADDING + 2 * (BUTTON + GAP);
+    const double buttons = PADDING + static_cast<int>(BUTTON_COUNT) * (BUTTON + GAP);
     double       left    = style.buttonsLeft ? buttons : PADDING;
     const double right   = style.buttonsLeft ? PADDING : buttons;
     if (texture(style.ornament) && left + style.ornament.size.x + GAP + right < global.w && style.ornament.size.y <= global.h) {

@@ -12,6 +12,9 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - Keep the two in step: the style keys, the image format, the button size (18) and 2x scale.
 - `write_titlebar` reuses one `ImageRenderer` across all image sizes in a theme.
   The background stretches horizontally. Keep ornaments and controls at their logical sizes and match the preview padding (10) and gap (8).
+- Keep close, minimize and maximize in the same order as the setup preview. Minimize moves
+  the window silently to `special:tess-minimized-<id>`. Keep the name aligned with
+  `crates/shell/src/windows.rs` and the installer binding.
 - The bar is a card's header: its priority (10005) is above the border's (10000), so Hyprland's
   border and shadow go around bar and window. `render` draws the bar fill with the window's
   `rounding()` scissored to the bar so its lower corners stay square, then fills the window's top
@@ -32,5 +35,5 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   as root: it builds from the shipped source only, never from a folder a user can write.
 
 Build with `cargo xtask repo`. Test in the VM, never on the host: `hyprctl plugin load` the built
-library, then drag, maximize, resize and close a floating window, `hyprctl reload` and
+library, then drag, minimize, restore, maximize, resize and close a floating window, `hyprctl reload` and
 `hyprctl plugin unload`.

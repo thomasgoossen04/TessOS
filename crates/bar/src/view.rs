@@ -742,17 +742,22 @@ impl BarView {
                 _ => truncate(&self.icons.display_name(&group.key), max_chars),
             };
             let (icon, text) = Self::apply_display(mode, app_icon, Some(&title), p.vertical);
-            let fg = if running { c.text } else { c.muted };
+            let fg = if group.windows.iter().any(|w| !w.minimized) {
+                c.text
+            } else {
+                c.muted
+            };
             let mut stack = column().align(Align::Center).gap(3.0);
             stack = stack.child(Self::content(icon, text, fg, p));
             // Dots under the icon: one per window up to three, wide and accented when focused.
             let mut dots = row().gap(3.0).height(4.0).justify(Justify::Center);
-            for n in 0..group.windows.len().min(3) {
-                let width = if focused && n == 0 { 12.0 } else { 4.0 };
-                let color = if focused {
-                    c.accent
+            for win in group.windows.iter().take(3) {
+                let (width, color) = if win.focused {
+                    (12.0, c.accent)
+                } else if win.minimized {
+                    (8.0, c.text.with_alpha(0.35))
                 } else {
-                    c.text.with_alpha(0.55)
+                    (4.0, c.text.with_alpha(0.55))
                 };
                 dots = dots.child(
                     div()
@@ -773,12 +778,16 @@ impl BarView {
                 if self.simulate {
                     let target = next_in_group(group, 0).map(|w| w.address.clone());
                     for w in &mut self.hypr.windows {
-                        w.focused = Some(&w.address) == target.as_ref();
+                        let selected = Some(&w.address) == target.as_ref();
+                        if selected {
+                            w.minimized = group.windows.len() == 1 && w.focused;
+                        }
+                        w.focused = selected && !w.minimized;
                     }
                 } else if running {
                     let cursor = self.cycle.entry(group.key.clone()).or_default();
                     if let Some(win) = next_in_group(group, *cursor) {
-                        hypr::focus_window(&win.address);
+                        hypr::activate_window(win, group.windows.len() == 1);
                     }
                     *cursor += 1;
                 } else {
@@ -1590,6 +1599,7 @@ mod tests {
             monitor: "DP-1".into(),
             floating: true,
             focused,
+            minimized: false,
         }
     }
 
@@ -1649,6 +1659,25 @@ mod tests {
         ui.push_event(InputEvent::MouseUp(MouseButton::Left));
     }
 
+    fn button_rect(
+        view: &mut BarView,
+        ui: &mut g1::ui::Ui,
+        size: g1::ui::Size,
+        id: &str,
+    ) -> (Rect, f32) {
+        struct Probe<'a>(&'a mut BarView, f32);
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                let el = self.0.render(cx);
+                self.1 = cx.zoom();
+                el
+            }
+        }
+        let mut probe = Probe(view, 1.0);
+        ui.frame(&mut probe, size, 1.0, 0.016);
+        (ui.rect_of(id).expect("button"), probe.1)
+    }
+
     #[test]
     fn the_bar_switches_workspaces_and_takes_the_wheel_for_volume() {
         use g1::ui::{Point, Size, Theme, Ui};
@@ -1658,18 +1687,7 @@ mod tests {
         ui.frame(&mut view, size, 1.0, 0.0);
         ui.frame(&mut view, size, 1.0, 0.016);
 
-        // Rects are in zoomed units, the mouse in surface pixels.
-        let mut cx_rect = None;
-        struct Probe<'a>(&'a mut BarView, &'a mut Option<(Rect, f32)>);
-        impl View for Probe<'_> {
-            fn render(&mut self, cx: &mut Cx) -> Element {
-                let el = self.0.render(cx);
-                *self.1 = cx.rect_of("ws-2").map(|r| (r, cx.zoom()));
-                el
-            }
-        }
-        ui.frame(&mut Probe(&mut view, &mut cx_rect), size, 1.0, 0.016);
-        let (ws, zoom) = cx_rect.expect("workspace 2 is drawn");
+        let (ws, zoom) = button_rect(&mut view, &mut ui, size, "ws-2");
         click(
             &mut ui,
             Point::new(
@@ -1715,6 +1733,27 @@ mod tests {
         }
         assert!(view.bar.mode == BarMode::Dock);
         assert!(!ui.close_requested());
+    }
+
+    #[test]
+    fn the_dock_minimizes_and_restores_a_single_window() {
+        use g1::ui::{Point, Size, Theme, Ui};
+        let mut view = simulated("taskbar");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(960.0, 60.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.frame(&mut view, size, 1.0, 0.016);
+        let (rect, zoom) = button_rect(&mut view, &mut ui, size, "app-ghostty");
+        let at = Point::new(
+            (rect.x + rect.width * 0.5) * zoom,
+            (rect.y + rect.height * 0.5) * zoom,
+        );
+        for minimized in [true, false] {
+            click(&mut ui, at);
+            ui.frame(&mut view, size, 1.0, 0.016);
+            assert_eq!(view.hypr.windows[0].minimized, minimized);
+            assert_ne!(view.hypr.windows[0].focused, minimized);
+        }
     }
 
     #[test]

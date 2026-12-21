@@ -33,6 +33,12 @@ for i = 1, 9 do
     hl.bind("SUPER + " .. i, hl.dsp.focus({ workspace = i }))
     hl.bind("SUPER + SHIFT + " .. i, hl.dsp.window.move({ workspace = i }))
 end
+hl.bind("SUPER + M", function()
+    local w = hl.get_active_window()
+    if w and w.workspace and w.workspace.id then
+        hl.dispatch(hl.dsp.window.move({ window = w, workspace = "special:tess-minimized-" .. w.workspace.id, follow = false }))
+    end
+end)
 hl.bind("SUPER + F", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })

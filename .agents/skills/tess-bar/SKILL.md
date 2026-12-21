@@ -50,6 +50,8 @@ The config format, built-in modules, custom script widgets and presets:
 
 ## Invariants
 
+- Special workspaces have no numeric ID. Use `tess_shell::windows` to recognize minimized
+  clients and restore them. A single-window button toggles, while a group cycles.
 - Never block the UI thread on subprocesses, D-Bus, Hyprland IPC or icon files; keep probes and
   actions on background threads and wake the view with `Cx::waker()`.
 - Keep `bar.conf` and `shell.conf` updates non-destructive: `update_shell_conf` only manages

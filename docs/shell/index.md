@@ -56,6 +56,10 @@ standard input open: end of input means the shell is gone. A widget in Rust call
 
 The [bar and taskbar](../bar/index.md), [Spotlight search](../search/index.md), [Tess widget](../chat/index.md) and [clock](../clock/index.md) are widgets.
 
+The bar and Spotlight share `tess_shell::windows`. It reads the original workspace from
+`special:tess-minimized-<number>` and checks the window again in Hyprland when the owner
+[restores it](../titlebars/index.md#minimizing-a-window).
+
 ## Testing in the VM
 
 `cargo xtask vm --two-monitors` gives the machine a second monitor, which QEMU shows through

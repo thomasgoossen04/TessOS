@@ -1,6 +1,6 @@
 # Title bars
 
-Floating windows have a title bar with close and maximize buttons, in the look of a g1-uic theme.
+Floating windows have a title bar with minimize, maximize and close buttons, in the look of a g1-uic theme.
 Drag the bar to move a window, double-click it to maximize, and drag its top edge to resize. The
 other layouts have none.
 
@@ -18,6 +18,16 @@ plugin. The preset supplies the height, typography and palette. The desktop’s 
 also apply to a separately chosen preset. Hyprland typesets the live window title with system
 fonts, so glyphs and spacing can vary slightly from the preview.
 
+## Minimizing a window
+
+Click the minus button or press **Super+M**. The shortcut also works in tiling and scrolling
+layouts. The window stays open on a hidden Hyprland workspace. Click its
+[taskbar or dock](../bar/index.md) button to restore it on its original workspace, or open
+[Spotlight](../search/index.md) with **Alt+Space**, type `/win` and select the window.
+
+The Glass controls run left to right in red, yellow and green. Hover over the yellow dot to see
+the minus sign. Windows pinned across workspaces by Hyprland stay visible.
+
 ## Parts
 
 - **The frame** is part of setup's `desktop.lua`, from `tess_ui::WindowFrame`: `rounding`, the
@@ -34,7 +44,7 @@ fonts, so glyphs and spacing can vary slightly from the preview.
 |------|-------|
 | `style` | `height`, `fill` (`#rrggbb` or `#rrggbbaa`), `blur`, `text`, `inactive_text`, `font`, `text_size`, `weight`, `italic`, `align`, `buttons` |
 | `background` | A transparent strip stretched across the bar with the theme’s horizontal rules. The plugin draws `fill` under it with the window's rounded top corners. |
-| `close`, `maximize`, and each with `-hover` | A button, drawn 18 logical pixels wide |
+| `close`, `minimize`, `maximize`, and each with `-hover` | A button, drawn 18 logical pixels wide |
 | `ornament` | A header ornament or material icon, omitted where space is tight |
 
 An image file is `width height`, a newline and premultiplied BGRA rows, at twice the logical size.

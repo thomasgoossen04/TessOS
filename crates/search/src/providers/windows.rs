@@ -15,11 +15,14 @@ struct OpenWindow {
     title: String,
     class: String,
     workspace: i32,
+    minimized: bool,
 }
 
 #[derive(Default, DeJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
 struct RawWorkspace {
+    #[nserde(default)]
+    address: String,
     #[nserde(default)]
     id: i32,
 }
@@ -96,7 +99,11 @@ impl Provider for WindowsProvider {
             if let Some(s) = match_score::score_fields(query, title, &[&win.class]) {
                 out.push(ResultItem {
                     provider_id: self.id().into(),
-                    badge: format!("WS {}", win.workspace),
+                    badge: if win.minimized {
+                        format!("Minimized · WS {}", win.workspace)
+                    } else {
+                        format!("WS {}", win.workspace)
+                    },
                     title: title.clone(),
                     subtitle: win.class.clone(),
                     payload: win.address.clone(),
@@ -115,15 +122,9 @@ impl Provider for WindowsProvider {
         if self.simulate {
             return Ok(Outcome::Message(format!("Focus window: {}", item.title)));
         }
-        let hex: String = item
-            .payload
-            .trim_start_matches("0x")
-            .chars()
-            .filter(char::is_ascii_hexdigit)
-            .collect();
-        hypr_request(&format!(
-            "dispatch hl.dsp.focus({{ window = \"address:0x{hex}\" }})"
-        ))?;
+        let command = tess_shell::windows::activate_window(&item.payload, false)
+            .ok_or("invalid window address")?;
+        hypr_request(&command)?;
         Ok(Outcome::Close)
     }
 }
@@ -166,11 +167,15 @@ fn parse_clients(json: &str) -> Vec<OpenWindow> {
     clients
         .into_iter()
         .filter(|c| c.mapped && !c.hidden && !c.address.is_empty())
-        .map(|c| OpenWindow {
-            address: c.address,
-            title: c.title,
-            class: c.class,
-            workspace: c.workspace.id,
+        .map(|c| {
+            let origin = tess_shell::windows::minimized_from(&c.workspace.address);
+            OpenWindow {
+                address: c.address,
+                title: c.title,
+                class: c.class,
+                workspace: origin.unwrap_or(c.workspace.id),
+                minimized: origin.is_some(),
+            }
         })
         .collect()
 }
@@ -182,12 +187,14 @@ fn sample_windows() -> Vec<OpenWindow> {
             title: "TessOS — nvim".into(),
             class: "com.mitchellh.ghostty".into(),
             workspace: 1,
+            minimized: false,
         },
         OpenWindow {
             address: "0x1002".into(),
             title: "Arch Wiki — Firefox".into(),
             class: "firefox".into(),
             workspace: 2,
+            minimized: false,
         },
     ]
 }
@@ -195,6 +202,20 @@ fn sample_windows() -> Vec<OpenWindow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_marks_minimized_windows_with_their_original_workspace() {
+        let windows = parse_clients(
+            r#"[{"address":"0x1","title":"Editor","workspace":{"address":"special:tess-minimized-3"},"mapped":true}]"#,
+        );
+        let provider = WindowsProvider {
+            windows,
+            simulate: false,
+        };
+        let items = provider.search("Editor", Some("win"), 5);
+        assert_eq!(items[0].badge, "Minimized · WS 3");
+        assert_eq!(items[0].payload, "0x1");
+    }
 
     #[test]
     fn parses_hyprland_clients_json() {
