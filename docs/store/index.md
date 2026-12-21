@@ -19,6 +19,10 @@ used by both `tess-store` and `tess-settings` (*System → Updates*).
 
 ## Shared update logic
 
+A check fetches the package lists into a copy of its own with `checkupdates`, so it needs no password
+and sees what the servers have at that moment. When they can't be fetched the page says so, and shows
+what the lists of the last `pacman -Sy` have.
+
 `tess-settings` embeds the same `tess_store::pacman` and `tess_store::updates_ui` modules on its
 **Updates** page (`tess-settings --page updates`) and runs privileged updates through its shared
 administrator password dialog.

@@ -12,8 +12,8 @@ What it offers and why: `docs/store/index.md`.
 - `src/lib.rs`: exports `catalog`, `pacman` and `updates_ui` for both `tess-store` and
   `tess-settings`.
 - `src/catalog.rs`: `Category` and `FEATURED` curated apps for the Discover page.
-- `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` /
-  `pacman -Qu` / `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
+- `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` from
+  `pacman-contrib`, `pacman -Qu` with a note when that fails, `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
   update helpers (`run_sudo`, `run_aur_updates`) and simulation data.
 - `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
   and `tess-settings`'s Updates page.

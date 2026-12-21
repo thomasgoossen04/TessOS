@@ -31,11 +31,14 @@ pub fn render_update_report(report: &UpdateReport, checking: bool, busy: Option<
     }
 
     if report.updates.is_empty() {
-        let desc = report
-            .note
-            .as_deref()
-            .unwrap_or("All TessOS, Arch and AUR packages are up to date.");
-        return empty_state("System is up to date", desc, None);
+        return match &report.note {
+            Some(note) => empty_state("Could not check for updates", note, None),
+            None => empty_state(
+                "System is up to date",
+                "All TessOS, Arch and AUR packages are up to date.",
+                None,
+            ),
+        };
     }
 
     let summary = row()

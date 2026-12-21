@@ -197,16 +197,21 @@ pub fn check_updates() -> UpdateReport {
     let mut updates = Vec::new();
     let mut note = None;
 
-    // Prefer `checkupdates` (syncs a temporary copy without root); fall back to `pacman -Qu`.
-    match run_stdout_allow_exit2("checkupdates", &[]) {
+    // `checkupdates` fetches the package lists into a copy of its own, without root. `pacman -Qu`
+    // only knows the lists of the last `pacman -Sy`. They exit with 2 and 1 when there is nothing.
+    match run_or_none("checkupdates", &[], 2) {
         Ok(out) => updates.extend(parse_updates(&out, false)),
-        Err(_) => match run_stdout_allow_exit2("pacman", &["-Qu"]) {
-            Ok(out) => updates.extend(parse_updates(&out, false)),
-            Err(e) => note = Some(format!("Could not query pacman updates: {e}")),
-        },
+        Err(error) => {
+            note = Some(format!(
+                "Could not fetch the package lists, so newer updates may be missing: {error}"
+            ));
+            if let Ok(out) = run_or_none("pacman", &["-Qu"], 1) {
+                updates.extend(parse_updates(&out, false));
+            }
+        }
     }
 
-    if let Ok(aur_out) = run_stdout_allow_exit2("yay", &["-Qua"]) {
+    if let Ok(aur_out) = run_or_none("yay", &["-Qua"], 1) {
         updates.extend(parse_updates(&aur_out, true));
     }
 
@@ -499,13 +504,13 @@ fn run_stdout(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn run_stdout_allow_exit2(program: &str, args: &[&str]) -> Result<String, String> {
+/// What `program` prints; nothing when it exits with `none`, its code for an empty answer.
+fn run_or_none(program: &str, args: &[&str], none: i32) -> Result<String, String> {
     let out = Command::new(program)
         .args(args)
         .output()
         .map_err(|e| format!("{program}: {e}"))?;
-    // `checkupdates` and `pacman -Qu` return exit code 2 or 1 when there are 0 updates.
-    if out.status.success() || matches!(out.status.code(), Some(1 | 2)) {
+    if out.status.success() || out.status.code() == Some(none) {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
@@ -545,6 +550,14 @@ aur/zen-browser-bin 1.0.3-1 (+210 8.5)
         assert_eq!(res[1].source, PkgSource::TessOs);
         assert_eq!(res[2].source, PkgSource::Aur);
         assert!(!res[2].installed);
+    }
+
+    #[test]
+    fn a_failed_check_is_not_an_empty_answer() {
+        let run = |script| run_or_none("sh", &["-c", script], 2);
+        assert_eq!(run("echo a"), Ok("a\n".into()));
+        assert_eq!(run("exit 2"), Ok(String::new()));
+        assert_eq!(run("echo no lists >&2; exit 1"), Err("no lists".into()));
     }
 
     #[test]
