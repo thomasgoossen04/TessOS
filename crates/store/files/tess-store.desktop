@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=App Store
+Comment=Discover, install, remove and update applications and packages
+Exec=tess-store
+Icon=system-software-install
+Categories=System;PackageManager;
+Keywords=store;apps;packages;install;update;pacman;aur;software;

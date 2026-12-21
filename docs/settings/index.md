@@ -31,6 +31,7 @@ computer. On an installed system, run `tess-settings`.
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
+| Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer, the kernel and the versions of the TessOS packages |
 

@@ -17,6 +17,7 @@ use crate::bluetooth::BluetoothPage;
 use crate::displays::DisplaysPage;
 use crate::network::NetworkPage;
 use crate::sound::SoundPage;
+use crate::updates::UpdatesPage;
 use crate::work::Work;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,7 @@ pub(crate) enum Page {
     Keybinds,
     DefaultApps,
     Widgets,
+    Updates,
     Ai,
     About,
 }
@@ -60,11 +62,14 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::Power,
         ],
     ),
-    ("System", &[Page::DefaultApps, Page::Ai, Page::About]),
+    (
+        "System",
+        &[Page::DefaultApps, Page::Updates, Page::Ai, Page::About],
+    ),
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 12] = [
+    pub(crate) const ALL: [Page; 13] = [
         Page::Appearance,
         Page::Displays,
         Page::Sound,
@@ -75,6 +80,7 @@ impl Page {
         Page::Keybinds,
         Page::DefaultApps,
         Page::Widgets,
+        Page::Updates,
         Page::Ai,
         Page::About,
     ];
@@ -91,6 +97,7 @@ impl Page {
             Page::Keybinds => "Keybinds",
             Page::DefaultApps => "Default apps",
             Page::Widgets => "Widgets",
+            Page::Updates => "Updates",
             Page::Ai => "AI",
             Page::About => "About",
         }
@@ -109,6 +116,7 @@ impl Page {
             Page::Keybinds => "keybinds",
             Page::DefaultApps => "default-apps",
             Page::Widgets => "widgets",
+            Page::Updates => "updates",
             Page::Ai => "ai",
             Page::About => "about",
         }
@@ -126,6 +134,7 @@ impl Page {
             Page::Keybinds => UiIcon::Command,
             Page::DefaultApps => UiIcon::AppWindow,
             Page::Widgets => UiIcon::LayoutDashboard,
+            Page::Updates => UiIcon::Download,
             Page::Ai => UiIcon::Sparkles,
             Page::About => UiIcon::Info,
         }
@@ -143,6 +152,7 @@ impl Page {
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
             Page::DefaultApps => "Which app opens links and each kind of file.",
             Page::Widgets => "The bar, dock, clock, Spotlight and Tess.",
+            Page::Updates => "System, TessOS and AUR package updates.",
             Page::Ai => "AI providers and the models on this computer.",
             Page::About => "This computer and its TessOS.",
         }
@@ -163,6 +173,7 @@ impl Page {
             Page::Keybinds => "shortcuts keys hotkeys",
             Page::DefaultApps => "browser open with file types mime",
             Page::Widgets => "bar dock taskbar clock spotlight tess",
+            Page::Updates => "update upgrade packages pacman aur software store",
             Page::Ai => "tess strata models llm provider server local store",
             Page::About => "system version computer hardware cpu memory kernel",
         }
@@ -225,6 +236,7 @@ pub(crate) struct Settings {
     sound: SoundPage,
     network: NetworkPage,
     bluetooth: BluetoothPage,
+    updates: UpdatesPage,
     ai: AiPage,
     about: AboutPage,
     /// The password dialog, floating over every page.
@@ -245,6 +257,7 @@ impl Settings {
             sound: SoundPage::new(),
             network: NetworkPage::new(),
             bluetooth: BluetoothPage::new(),
+            updates: UpdatesPage::new(),
             ai: AiPage::new(),
             about: AboutPage::new(),
             admin: Admin::new(),
@@ -341,6 +354,7 @@ impl Settings {
             Page::Sound => self.sound.render(),
             Page::Network => self.network.render(cx, &self.work),
             Page::Bluetooth => self.bluetooth.render(cx, &self.work),
+            Page::Updates => self.updates.render(&self.work, &mut self.admin),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
             other => empty_state(
@@ -373,6 +387,7 @@ impl Settings {
             Page::Ai => self.ai.refresh(&self.work),
             Page::Network => self.network.refresh(&self.work),
             Page::Bluetooth => self.bluetooth.refresh(&self.work),
+            Page::Updates => self.updates.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
             _ => {}
         }
@@ -390,6 +405,7 @@ impl View for Settings {
         self.ai.poll(&self.work);
         self.network.poll(&self.work);
         self.bluetooth.poll(&self.work);
+        self.updates.poll(&self.work);
         self.about.poll();
         if self.shown != Some(self.page) {
             self.shown = Some(self.page);

@@ -1,0 +1,39 @@
+---
+name: tess-store
+description: The TessOS app store and shared package/update library (Discover, Search, Installed and Updates, shared with tess-settings). Use when using or changing anything in crates/store.
+---
+
+# tess-store
+
+What it offers and why: `docs/store/index.md`.
+
+## Modules
+
+- `src/lib.rs`: exports `catalog`, `pacman` and `updates_ui` for both `tess-store` and
+  `tess-settings`.
+- `src/catalog.rs`: `Category` and `FEATURED` curated apps for the Discover page.
+- `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` /
+  `pacman -Qu` / `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
+  update helpers (`run_sudo`, `run_aur_updates`) and simulation data.
+- `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
+  and `tess-settings`'s Updates page.
+- `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
+  updates and live theme reloads (`Appearance::load()`).
+- `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Search, virtualized
+  Installed table, Updates, floating `tess_ui::Secret` password modal, status bar and toasts).
+- `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
+
+## Invariants
+
+- All `pacman`/`yay` parsers in `src/pacman.rs` take `&str` and are unit-tested without running
+  package commands on the host.
+- Package names pass `is_valid_pkg_name` and are placed after `--` before invoking `pacman` or
+  `yay`.
+- `--simulate` never runs `sudo`, `pacman` or `yay`.
+- All I/O and package commands run on the background worker thread; `render` never blocks.
+
+## Changing it
+
+Run `cargo test -p tess-store` and `cargo test -p tess-settings` (since `tess-settings` links the
+shared library). Preview with `cargo run -p tess-store -- --simulate`. Installed by default via
+`PACKAGES` in `crates/installer/src/packages.rs` and packaged by `pkg/tess-store/PKGBUILD`.

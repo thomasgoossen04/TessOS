@@ -10,6 +10,7 @@ mod displays;
 mod hypr;
 mod network;
 mod sound;
+mod updates;
 mod view;
 mod work;
 
@@ -26,7 +27,7 @@ struct Cli {
     /// Show the app with sample data and change nothing on this computer.
     simulate: bool,
     /// The page to open: appearance, displays, sound, network, bluetooth, input, power, keybinds,
-    /// default-apps, widgets, ai or about.
+    /// default-apps, widgets, updates, ai or about.
     page: Option<Page>,
 }
 

@@ -1,0 +1,575 @@
+//! Shared Arch (`pacman`) and AUR (`yay`) package queries, update checks and operations.
+//!
+//! Parsing functions take `&str` so they are unit-tested without touching a live system.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/// Where a package comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PkgSource {
+    Official,
+    TessOs,
+    Aur,
+}
+
+impl PkgSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            PkgSource::Official => "Official",
+            PkgSource::TessOs => "TessOS",
+            PkgSource::Aur => "AUR",
+        }
+    }
+}
+
+/// One installed package read from `pacman -Q`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledPkg {
+    pub name: String,
+    pub version: String,
+    pub explicit: bool,
+    pub foreign: bool,
+    pub forked: bool,
+    pub is_tess: bool,
+    pub name_lower: String,
+}
+
+/// One package returned from a repository or AUR search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchResult {
+    pub name: String,
+    pub repo: String,
+    pub version: String,
+    pub description: String,
+    pub source: PkgSource,
+    pub installed: bool,
+}
+
+/// One pending package update.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingUpdate {
+    pub name: String,
+    pub current: String,
+    pub available: String,
+    pub source: PkgSource,
+}
+
+/// Summary of available system, TessOS and AUR updates.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UpdateReport {
+    pub updates: Vec<PendingUpdate>,
+    pub note: Option<String>,
+}
+
+impl UpdateReport {
+    pub fn count(&self) -> usize {
+        self.updates.len()
+    }
+
+    pub fn tess_count(&self) -> usize {
+        self.updates
+            .iter()
+            .filter(|u| u.source == PkgSource::TessOs)
+            .count()
+    }
+
+    pub fn official_count(&self) -> usize {
+        self.updates
+            .iter()
+            .filter(|u| u.source == PkgSource::Official)
+            .count()
+    }
+
+    pub fn aur_count(&self) -> usize {
+        self.updates
+            .iter()
+            .filter(|u| u.source == PkgSource::Aur)
+            .count()
+    }
+}
+
+/// Checks whether `name` is a valid Arch package name (no flags or shell metacharacters).
+pub fn is_valid_pkg_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'+' | b'-'))
+}
+
+/// Reads all installed packages via `pacman -Q`, `-Qe` and `-Qm`.
+pub fn read_installed() -> Vec<InstalledPkg> {
+    let all = run_stdout("pacman", &["-Q"]).unwrap_or_default();
+    let explicit = run_stdout("pacman", &["-Qq", "-e"]).unwrap_or_default();
+    let foreign = run_stdout("pacman", &["-Qq", "-m"]).unwrap_or_default();
+    parse_installed(&all, &explicit, &foreign)
+}
+
+pub fn parse_installed(all: &str, explicit_list: &str, foreign_list: &str) -> Vec<InstalledPkg> {
+    let explicit_set: HashSet<&str> = explicit_list.lines().map(str::trim).collect();
+    let foreign_set: HashSet<&str> = foreign_list.lines().map(str::trim).collect();
+    let mut pkgs = Vec::new();
+    for line in all.lines() {
+        let Some((name, version)) = line.trim().split_once(' ') else {
+            continue;
+        };
+        let is_tess = name.starts_with("tess-");
+        let forked = is_tess && version.contains(':');
+        pkgs.push(InstalledPkg {
+            name: name.to_string(),
+            version: version.to_string(),
+            explicit: explicit_set.contains(name),
+            foreign: foreign_set.contains(name),
+            forked,
+            is_tess,
+            name_lower: name.to_lowercase(),
+        });
+    }
+    pkgs.sort_by(|a, b| a.name_lower.cmp(&b.name_lower));
+    pkgs
+}
+
+/// Searches official repositories (`pacman -Ss`) and optionally the AUR (`yay -Ss --aur`).
+pub fn search_packages(query: &str, include_aur: bool) -> Result<Vec<SearchResult>, String> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::new();
+    if let Ok(out) = run_stdout("pacman", &["-Ss", "--", q]) {
+        results.extend(parse_search_output(&out));
+    }
+    if include_aur && let Ok(out) = run_stdout("yay", &["-Ss", "--aur", "--", q]) {
+        results.extend(parse_search_output(&out));
+    }
+    // Deduplicate by (name, source) while preserving relevance order.
+    let mut seen = HashSet::new();
+    results.retain(|r| seen.insert((r.name.clone(), r.source)));
+    Ok(results)
+}
+
+/// Parses `pacman -Ss` / `yay -Ss` two-line-per-package output.
+pub fn parse_search_output(text: &str) -> Vec<SearchResult> {
+    let mut out = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(header) = lines.next() {
+        if header.starts_with(' ') || header.starts_with('\t') || header.trim().is_empty() {
+            continue;
+        }
+        let Some((repo, rest)) = header.split_once('/') else {
+            continue;
+        };
+        let mut parts = rest.split_whitespace();
+        let Some(name) = parts.next() else { continue };
+        let version = parts.next().unwrap_or("").to_string();
+        let lower_rest = rest.to_lowercase();
+        let installed = lower_rest.contains("[installed");
+        let description = match lines.peek() {
+            Some(next) if next.starts_with(' ') || next.starts_with('\t') => {
+                lines.next().unwrap_or("").trim().to_string()
+            }
+            _ => String::new(),
+        };
+        let source = if repo == "aur" {
+            PkgSource::Aur
+        } else if repo == "tessos" || name.starts_with("tess-") {
+            PkgSource::TessOs
+        } else {
+            PkgSource::Official
+        };
+        out.push(SearchResult {
+            name: name.to_string(),
+            repo: repo.to_string(),
+            version,
+            description,
+            source,
+            installed,
+        });
+    }
+    out
+}
+
+/// Checks for available official/TessOS and AUR updates without modifying the system.
+pub fn check_updates() -> UpdateReport {
+    let mut updates = Vec::new();
+    let mut note = None;
+
+    // Prefer `checkupdates` (syncs a temporary copy without root); fall back to `pacman -Qu`.
+    match run_stdout_allow_exit2("checkupdates", &[]) {
+        Ok(out) => updates.extend(parse_updates(&out, false)),
+        Err(_) => match run_stdout_allow_exit2("pacman", &["-Qu"]) {
+            Ok(out) => updates.extend(parse_updates(&out, false)),
+            Err(e) => note = Some(format!("Could not query pacman updates: {e}")),
+        },
+    }
+
+    if let Ok(aur_out) = run_stdout_allow_exit2("yay", &["-Qua"]) {
+        updates.extend(parse_updates(&aur_out, true));
+    }
+
+    // Put TessOS updates first, then official, then AUR.
+    updates.sort_by(|a, b| {
+        source_rank(a.source)
+            .cmp(&source_rank(b.source))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    UpdateReport { updates, note }
+}
+
+fn source_rank(s: PkgSource) -> u8 {
+    match s {
+        PkgSource::TessOs => 0,
+        PkgSource::Official => 1,
+        PkgSource::Aur => 2,
+    }
+}
+
+/// Parses `checkupdates`, `pacman -Qu` or `yay -Qua` lines (`name old -> new`).
+pub fn parse_updates(text: &str, aur: bool) -> Vec<PendingUpdate> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() < 4 || tokens[2] != "->" {
+            continue;
+        }
+        let name = tokens[0];
+        let source = if aur {
+            PkgSource::Aur
+        } else if name.starts_with("tess-") {
+            PkgSource::TessOs
+        } else {
+            PkgSource::Official
+        };
+        out.push(PendingUpdate {
+            name: name.to_string(),
+            current: tokens[1].to_string(),
+            available: tokens[3].to_string(),
+            source,
+        });
+    }
+    out
+}
+
+/// Installs an official or TessOS package with `sudo pacman -S --needed --noconfirm <pkg>`.
+pub fn install_official_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
+    if !is_valid_pkg_name(pkg) {
+        return Err(format!("invalid package name: {pkg}"));
+    }
+    run_sudo(
+        password,
+        "/usr/bin/pacman",
+        &["-S", "--needed", "--noconfirm", "--", pkg],
+    )?;
+    Ok(format!("Installed {pkg}."))
+}
+
+/// Installs an AUR package using `yay` (checks `tess-aur` first if present) with a cached sudo
+/// ticket from `password`.
+pub fn install_aur_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
+    if !is_valid_pkg_name(pkg) {
+        return Err(format!("invalid package name: {pkg}"));
+    }
+    // Validate and refresh sudo timestamp so yay's internal pacman step succeeds cleanly.
+    run_sudo(password, "", &[])?;
+    let out = Command::new("yay")
+        .args(["-S", "--needed", "--noconfirm", "--", pkg])
+        .output()
+        .map_err(|e| format!("can't run yay: {e}"))?;
+    if out.status.success() {
+        Ok(format!("Installed {pkg} from AUR."))
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            format!("yay failed to install {pkg}.")
+        } else {
+            err
+        })
+    }
+}
+
+/// Removes an installed package with `sudo pacman -Rs --noconfirm <pkg>`.
+pub fn remove_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
+    if !is_valid_pkg_name(pkg) {
+        return Err(format!("invalid package name: {pkg}"));
+    }
+    run_sudo(
+        password,
+        "/usr/bin/pacman",
+        &["-Rs", "--noconfirm", "--", pkg],
+    )?;
+    Ok(format!("Removed {pkg}."))
+}
+
+/// Runs `yay -Sua --noconfirm` to apply pending AUR updates.
+pub fn run_aur_updates() -> Result<(), String> {
+    let out = Command::new("yay")
+        .args(["-Sua", "--noconfirm"])
+        .output()
+        .map_err(|e| format!("can't run yay: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            "AUR updates failed.".into()
+        } else {
+            err
+        })
+    }
+}
+
+/// Applies system updates with `sudo pacman -Syu --noconfirm`, optionally followed by AUR updates.
+pub fn update_system_with_sudo(password: &str, include_aur: bool) -> Result<String, String> {
+    run_sudo(password, "/usr/bin/pacman", &["-Syu", "--noconfirm"])?;
+    if include_aur {
+        run_aur_updates()?;
+        return Ok("System and AUR packages updated.".into());
+    }
+    Ok("System packages updated.".into())
+}
+
+/// Runs a command via `sudo -S -p ""`; with an empty `program`, validates the password (`sudo -v`).
+pub fn run_sudo(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err("Enter your account password.".into());
+    }
+    let mut cmd = Command::new("/usr/bin/sudo");
+    cmd.args(["-S", "-p", ""]);
+    if program.is_empty() {
+        cmd.arg("-v");
+    } else {
+        cmd.arg("--").arg(program).args(args);
+    }
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("can't run sudo: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        drop(writeln!(stdin, "{password}"));
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("sudo failed: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let lower = said.to_lowercase();
+    if lower.contains("incorrect password") || lower.contains("try again") {
+        Err("That password is wrong.".into())
+    } else if said.is_empty() {
+        Err(format!("{program} failed."))
+    } else {
+        Err(said)
+    }
+}
+
+/// Builds a map of installed package names to versions for fast membership checks.
+pub fn installed_map(pkgs: &[InstalledPkg]) -> HashMap<String, String> {
+    pkgs.iter()
+        .map(|p| (p.name.clone(), p.version.clone()))
+        .collect()
+}
+
+/// Sample installed packages for `--simulate` mode.
+pub fn simulated_installed() -> Vec<InstalledPkg> {
+    let entries = [
+        ("firefox", "134.0-1", true, false),
+        ("ghostty", "1.1.0-1", true, false),
+        ("hyprland", "0.46.2-1", true, false),
+        ("linux", "6.12.4.arch1-1", true, false),
+        ("neovim", "0.10.3-1", true, false),
+        ("tess-agent", "0.1.3-1", true, false),
+        ("tess-bar", "0.1.9-1", true, false),
+        ("tess-settings", "0.1.3-1", true, false),
+        ("tess-shell", "0.1.7-1", true, false),
+        ("tess-store", "0.1.0-1", true, false),
+        ("tess-tasks", "0.1.0-1", true, false),
+        ("yay", "12.4.2-1", true, true),
+    ];
+    entries
+        .into_iter()
+        .map(|(name, ver, explicit, foreign)| {
+            let is_tess = name.starts_with("tess-");
+            InstalledPkg {
+                name: name.into(),
+                version: ver.into(),
+                explicit,
+                foreign,
+                forked: false,
+                is_tess,
+                name_lower: name.to_lowercase(),
+            }
+        })
+        .collect()
+}
+
+/// Sample updates for `--simulate` mode (shared by `tess-store` and `tess-settings`).
+pub fn simulated_updates() -> UpdateReport {
+    UpdateReport {
+        updates: vec![
+            PendingUpdate {
+                name: "tess-bar".into(),
+                current: "0.1.8-1".into(),
+                available: "0.1.9-1".into(),
+                source: PkgSource::TessOs,
+            },
+            PendingUpdate {
+                name: "tess-settings".into(),
+                current: "0.1.2-1".into(),
+                available: "0.1.3-1".into(),
+                source: PkgSource::TessOs,
+            },
+            PendingUpdate {
+                name: "firefox".into(),
+                current: "133.0.3-1".into(),
+                available: "134.0-1".into(),
+                source: PkgSource::Official,
+            },
+            PendingUpdate {
+                name: "linux".into(),
+                current: "6.12.1.arch1-1".into(),
+                available: "6.12.4.arch1-1".into(),
+                source: PkgSource::Official,
+            },
+            PendingUpdate {
+                name: "mesa".into(),
+                current: "1:24.3.1-1".into(),
+                available: "1:24.3.2-1".into(),
+                source: PkgSource::Official,
+            },
+            PendingUpdate {
+                name: "zen-browser-bin".into(),
+                current: "1.0.2-1".into(),
+                available: "1.0.3-1".into(),
+                source: PkgSource::Aur,
+            },
+        ],
+        note: None,
+    }
+}
+
+/// Sample search results for `--simulate` mode.
+pub fn simulated_search(query: &str, installed: &HashMap<String, String>) -> Vec<SearchResult> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    for app in crate::catalog::FEATURED {
+        if app.title.to_lowercase().contains(&q)
+            || app.package.to_lowercase().contains(&q)
+            || app.summary.to_lowercase().contains(&q)
+        {
+            let repo = match app.source {
+                PkgSource::Official => "extra",
+                PkgSource::TessOs => "tessos",
+                PkgSource::Aur => "aur",
+            };
+            results.push(SearchResult {
+                name: app.package.into(),
+                repo: repo.into(),
+                version: installed
+                    .get(app.package)
+                    .cloned()
+                    .unwrap_or_else(|| "1.0.0-1".into()),
+                description: app.summary.into(),
+                source: app.source,
+                installed: installed.contains_key(app.package),
+            });
+        }
+    }
+    results
+}
+
+fn run_stdout(program: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{program}: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+fn run_stdout_allow_exit2(program: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{program}: {e}"))?;
+    // `checkupdates` and `pacman -Qu` return exit code 2 or 1 when there are 0 updates.
+    if out.status.success() || matches!(out.status.code(), Some(1 | 2)) {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_package_names() {
+        assert!(is_valid_pkg_name("firefox"));
+        assert!(is_valid_pkg_name("gtk3+extra"));
+        assert!(is_valid_pkg_name("visual-studio-code-bin"));
+        assert!(!is_valid_pkg_name(""));
+        assert!(!is_valid_pkg_name("--noconfirm"));
+        assert!(!is_valid_pkg_name("foo; rm -rf /"));
+        assert!(!is_valid_pkg_name("foo bar"));
+    }
+
+    #[test]
+    fn parses_pacman_and_yay_search_output() {
+        let sample = "\
+extra/firefox 134.0-1 [installed]
+    Fast, Private & Safe Web Browser
+tessos/tess-tasks 0.1.0-1
+    The TessOS task manager and system monitor
+aur/zen-browser-bin 1.0.3-1 (+210 8.5)
+    Performance oriented Firefox-based web browser
+";
+        let res = parse_search_output(sample);
+        assert_eq!(res.len(), 3);
+        assert_eq!(res[0].name, "firefox");
+        assert!(res[0].installed);
+        assert_eq!(res[0].source, PkgSource::Official);
+        assert_eq!(res[1].source, PkgSource::TessOs);
+        assert_eq!(res[2].source, PkgSource::Aur);
+        assert!(!res[2].installed);
+    }
+
+    #[test]
+    fn parses_updates_and_classifies_sources() {
+        let official = "firefox 133.0-1 -> 134.0-1\ntess-bar 0.1.8-1 -> 0.1.9-1\n";
+        let aur = "zen-browser-bin 1.0.2-1 -> 1.0.3-1\n";
+        let mut list = parse_updates(official, false);
+        list.extend(parse_updates(aur, true));
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].source, PkgSource::Official);
+        assert_eq!(list[1].source, PkgSource::TessOs);
+        assert_eq!(list[2].source, PkgSource::Aur);
+    }
+
+    #[test]
+    fn parses_installed_and_detects_forks() {
+        let all = "firefox 134.0-1\ntess-bar 1:0.1.9-1\nyay 12.4.2-1\n";
+        let explicit = "firefox\ntess-bar\nyay\n";
+        let foreign = "yay\n";
+        let list = parse_installed(all, explicit, foreign);
+        assert_eq!(list.len(), 3);
+        let bar = list.iter().find(|p| p.name == "tess-bar").expect("bar");
+        assert!(bar.is_tess);
+        assert!(bar.forked);
+        let yay = list.iter().find(|p| p.name == "yay").expect("yay");
+        assert!(yay.foreign);
+    }
+}

@@ -1,0 +1,226 @@
+//! Shared UI building blocks for displaying system, TessOS and AUR updates.
+//!
+//! Used by both `tess-store` (Updates page) and `tess-settings` (System -> Updates).
+
+use g1::ui::{Color, Element, Justify, column, div, label, row, spacer};
+use g1::uic::{Tone, badge, current_theme, empty_state, muted, panel_frame};
+
+use crate::pacman::{PkgSource, UpdateReport};
+
+/// Maps a package source to a consistent semantic tone.
+pub fn source_tone(source: PkgSource) -> Tone {
+    match source {
+        PkgSource::TessOs => Tone::Accent,
+        PkgSource::Official => Tone::Success,
+        PkgSource::Aur => Tone::Warning,
+    }
+}
+
+/// Renders the shared summary strip and list of pending updates.
+pub fn render_update_report(report: &UpdateReport, checking: bool, busy: Option<&str>) -> Element {
+    let t = current_theme();
+    let p = &t.palette;
+    let bw = t.style.border_width.max(1.0);
+
+    if checking && report.updates.is_empty() {
+        return empty_state(
+            "Checking for updates",
+            "Querying Arch repositories, TessOS packages and the AUR.",
+            None,
+        );
+    }
+
+    if report.updates.is_empty() {
+        let desc = report
+            .note
+            .as_deref()
+            .unwrap_or("All TessOS, Arch and AUR packages are up to date.");
+        return empty_state("System is up to date", desc, None);
+    }
+
+    let summary = row()
+        .gap(12.0)
+        .full_width()
+        .child(stat_tile(
+            "Total updates",
+            &report.count().to_string(),
+            Tone::Accent,
+        ))
+        .child(stat_tile(
+            "TessOS",
+            &report.tess_count().to_string(),
+            Tone::Accent,
+        ))
+        .child(stat_tile(
+            "Official repos",
+            &report.official_count().to_string(),
+            Tone::Success,
+        ))
+        .child(stat_tile(
+            "AUR",
+            &report.aur_count().to_string(),
+            Tone::Warning,
+        ));
+
+    let header = row()
+        .height(t.dense(32.0))
+        .padding_xy(12.0, 0.0)
+        .gap(10.0)
+        .align_center()
+        .background(p.field.with_alpha(0.65))
+        .child(
+            label("Package")
+                .grow(1.0)
+                .text_size(11.5)
+                .text_color(p.muted)
+                .medium(),
+        )
+        .child(
+            label("Source")
+                .width(84.0)
+                .shrink(0.0)
+                .text_size(11.5)
+                .text_color(p.muted)
+                .medium(),
+        )
+        .child(
+            label("Installed")
+                .width(128.0)
+                .shrink(0.0)
+                .text_size(11.5)
+                .text_color(p.muted)
+                .medium(),
+        )
+        .child(
+            label("Available")
+                .width(128.0)
+                .shrink(0.0)
+                .text_size(11.5)
+                .text_color(p.muted)
+                .medium(),
+        );
+
+    let mut rows = column();
+    for (idx, upd) in report.updates.iter().take(120).enumerate() {
+        let bg = if idx % 2 == 1 {
+            p.field.with_alpha(0.32)
+        } else {
+            Color::TRANSPARENT
+        };
+        let r = row()
+            .height(t.dense(34.0))
+            .padding_xy(12.0, 0.0)
+            .gap(10.0)
+            .align_center()
+            .shrink(0.0)
+            .background(bg)
+            .child(
+                label(&upd.name)
+                    .grow(1.0)
+                    .text_size(12.5)
+                    .text_color(p.text)
+                    .medium()
+                    .truncate(),
+            )
+            .child(
+                row()
+                    .width(84.0)
+                    .shrink(0.0)
+                    .child(badge(upd.source.label(), source_tone(upd.source))),
+            )
+            .child(
+                label(&upd.current)
+                    .width(128.0)
+                    .shrink(0.0)
+                    .text_size(12.0)
+                    .text_color(p.muted)
+                    .truncate(),
+            )
+            .child(
+                label(&upd.available)
+                    .width(128.0)
+                    .shrink(0.0)
+                    .text_size(12.0)
+                    .text_color(p.text)
+                    .medium()
+                    .truncate(),
+            );
+        rows = rows.child(
+            column()
+                .shrink(0.0)
+                .child(
+                    div()
+                        .full_width()
+                        .height(bw)
+                        .background(p.line.with_alpha(0.5)),
+                )
+                .child(r),
+        );
+    }
+
+    if report.updates.len() > 120 {
+        rows = rows.child(
+            row()
+                .padding(10.0)
+                .justify(Justify::Center)
+                .child(muted(&format!(
+                    "And {} more packages...",
+                    report.updates.len() - 120
+                ))),
+        );
+    }
+
+    let table = panel_frame(
+        column()
+            .full_width()
+            .background(t.surface_fill())
+            .backdrop_blur(t.surface_blur())
+            .border(bw, t.panel_border())
+            .rounded(t.style.panel_radius)
+            .clip()
+            .child(header)
+            .child(div().full_width().height(bw).background(p.line))
+            .child(rows),
+    );
+
+    let mut out = column().gap(14.0).child(summary);
+    if let Some(msg) = busy {
+        out = out.child(
+            row()
+                .gap(8.0)
+                .align_center()
+                .child(badge("Working", Tone::Accent))
+                .child(muted(msg))
+                .child(spacer()),
+        );
+    }
+    if let Some(note) = &report.note {
+        out = out.child(muted(note));
+    }
+    out.child(table)
+}
+
+fn stat_tile(title: &str, value: &str, tone: Tone) -> Element {
+    let t = current_theme();
+    let p = &t.palette;
+    let bw = t.style.border_width.max(1.0);
+    panel_frame(
+        column()
+            .grow(1.0)
+            .padding_xy(14.0, 10.0)
+            .gap(4.0)
+            .background(t.surface_fill())
+            .backdrop_blur(t.surface_blur())
+            .border(bw, t.panel_border())
+            .rounded(t.style.panel_radius)
+            .child(label(title).text_size(11.5).text_color(p.muted))
+            .child(
+                row()
+                    .align_center()
+                    .justify(Justify::SpaceBetween)
+                    .child(label(value).text_size(20.0).text_color(p.text).medium())
+                    .child(badge(title, tone)),
+            ),
+    )
+    .grow(1.0)
+}

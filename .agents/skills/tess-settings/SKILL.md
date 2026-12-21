@@ -40,6 +40,9 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   the network's object (`row_button`) so a list that reorders keeps clicks on the right row.
 - `src/bluetooth.rs`: the Bluetooth page: `tess_bar::bluetooth`, read every three seconds while
   shown; a search holds its own thread for `SEARCH`, since BlueZ ends it with the connection.
+- `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
+  with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
+  button to open `tess-store`.
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
   while shown) with the download's progress and speed, the model list (`llama_models`), the games
   switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
