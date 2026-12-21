@@ -2,8 +2,8 @@
 //! of Windows, with the question on the left, the choices on the right and Back and Next below.
 
 use g1::ui::{
-    Align, Color, Cx, Element, ElementId, Justify, TextField, Visual, column, div, label, row,
-    scroll_y, spacer,
+    Align, Color, Cx, Edges, Element, ElementId, Justify, TextField, Visual, column, div, label,
+    row, scroll_y, spacer,
 };
 use g1::uic::{
     Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog,
@@ -22,6 +22,8 @@ use tess_ui::Appearance;
 const PANEL: (f32, f32) = (1000.0, 640.0);
 /// Width of the column that names a page.
 const INTRO: f32 = 268.0;
+/// Room around the choices for the outline of a focused one, which scrolling would cut off.
+const FOCUS: f32 = 2.0;
 /// The width of one of two columns of choices, and of one of six theme tiles.
 const HALF: f32 = 300.0;
 const TILE: f32 = 96.0;
@@ -49,7 +51,7 @@ impl Wizard {
             .id("content")
             .full_width()
             .gap(12.0)
-            .padding(2.0)
+            .padding(FOCUS)
             .child(body);
         if !self.keyboard_error.is_empty() {
             content = content.child(callout("Keyboard", &self.keyboard_error, Tone::Danger));
@@ -73,7 +75,8 @@ impl Wizard {
         let main = row()
             .grow(1.0)
             .gap(32.0)
-            .padding_xy(8.0, 0.0)
+            // Its columns keep `FOCUS` free at their edges; their text lines up with the header.
+            .margin_edges(Edges::xy(-FOCUS, 0.0))
             .child(self.intro())
             .child(scroll_y("page").grow(1.0).child(centred));
         let line = || div().height(1.0).shrink(0.0).background(theme.palette.line);
@@ -136,6 +139,7 @@ impl Wizard {
             );
         }
         let mut header = row()
+            .id("header")
             .align(Align::Center)
             .gap(32.0)
             .child(phases)
@@ -255,7 +259,7 @@ impl Wizard {
             .width(INTRO)
             .shrink(0.0)
             .justify(Justify::Center)
-            .padding_xy(2.0, 0.0)
+            .padding_xy(FOCUS, 0.0)
             .gap(12.0)
             .child(
                 row()

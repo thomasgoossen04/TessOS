@@ -8,7 +8,7 @@ installation, run `sudo pacman -Syu` to update from the configured repositories.
 
 The live system opens a full-screen wizard with a centered panel. Each page has an icon beside
 its heading and a description underneath. The choices fill the right column, with matching
-outer margins on both sides. The setup phase appears above and Back and Next below.
+outer margins on both sides, in line with the setup phase above and Back and Next below.
 The panel uses the theme's window title style. Its pages are
 keyboard, appearance, language and time zone, network, disk and encryption, account,
 graphics drivers and a review. Back preserves choices. Changing keyboard layout or encryption clears the disk passphrase and its reuse for login. Erasing the disk is confirmed in a dialog that names its model, size and path.

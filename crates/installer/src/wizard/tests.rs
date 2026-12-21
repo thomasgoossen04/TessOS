@@ -410,6 +410,10 @@ fn the_heading_sits_beside_the_icon_and_the_page_has_equal_margins() {
                     (left - right).abs() < 1.,
                     "{preset:?} {page:?} {left} {right}"
                 );
+                let (header, footer) = (rect("header"), rect("footer"));
+                for (edge, row) in [(header.x, "header"), (footer.x, "footer")] {
+                    assert!((edge - icon.x).abs() < 0.1, "{preset:?} {page:?} {row}");
+                }
             }
         }
     }
