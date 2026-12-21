@@ -29,7 +29,7 @@ The config format, built-in modules, custom script widgets and presets:
   `desktop.lua`.
 - `src/icons.rs`: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories),
   rasterizes icons with ImageMagick on a worker thread (caching raw RGBA in
-  `$XDG_CACHE_HOME/tessos/icons/` and batching wakes); `UiIcon` fallbacks; pinned-name resolution
+  `$XDG_CACHE_HOME/tessos/icons/` and batching wakes); `UiIcon` fallbacks, which Ghostty always has; pinned-name resolution
   (`resolve_pin`, where `settings` prefers `tess-settings`); tray pixmap conversion.
 - `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` over `g1::dbus`: items'
   icons, status and `dbusmenu` path, kept current from `New*` signals; activation.

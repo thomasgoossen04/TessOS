@@ -87,7 +87,7 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   cycle through its windows, restoring minimized ones as they come up. Right-click
   opens the app menu: open a new window, pin or unpin it, close its windows. A pinned name may be
   a `.desktop` id or window class. App icons and launch commands come from `.desktop` entries and
-  the icon themes.
+  the icon themes. Ghostty shows the terminal icon of the owner's icon set instead of its own.
 - `layout`: shows and cycles the window layout (floating, tiling, scrolling) in the running
   session, and keeps the choice in `desktop.lua` for the next login. The floating layout floats
   every window through the `tess-float` window rule and loads the

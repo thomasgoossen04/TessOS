@@ -131,9 +131,13 @@ impl IconCache {
         self.apps_version
     }
 
-    /// The icon of an app class, desktop id or icon name.
+    /// The icon of an app class, desktop id or icon name. Ghostty, the system's terminal, has the
+    /// terminal glyph of the owner's icon set instead of its own icon.
     pub(crate) fn get(&mut self, app: &str) -> AppIcon {
         let key = app.trim().to_ascii_lowercase();
+        if key.contains("ghostty") {
+            return AppIcon::Glyph(UiIcon::Terminal);
+        }
         if let Some(Some(image)) = self.resolved.get(&key) {
             return AppIcon::Image(image.clone());
         }
@@ -648,6 +652,18 @@ Icon=ignored
         let image = pixmap_image(1, 1, &[0xff, 0x10, 0x20, 0x30]).expect("one pixel");
         assert_eq!(image.pixels(), &[0x10, 0x20, 0x30, 0xff]);
         assert!(pixmap_image(2, 2, &[0; 4]).is_none());
+    }
+
+    #[test]
+    fn ghostty_keeps_the_terminal_glyph_over_its_own_icon() {
+        let mut icons = IconCache::default();
+        for key in ["com.mitchellh.ghostty", "firefox"] {
+            let image = Image::from_rgba(1, 1, vec![0; 4]);
+            icons.resolved.insert(key.into(), Some(image));
+        }
+        let ghostty = icons.get("com.mitchellh.Ghostty");
+        assert!(matches!(ghostty, AppIcon::Glyph(UiIcon::Terminal)));
+        assert!(matches!(icons.get("firefox"), AppIcon::Image(_)));
     }
 
     #[test]
