@@ -1,7 +1,7 @@
 [package]
 name = "tess-chat"
 description = "Tess AI chat widget (Super+T) with streamed answers, past conversations and action approvals."
-version = "0.1.3"
+version = "0.1.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
