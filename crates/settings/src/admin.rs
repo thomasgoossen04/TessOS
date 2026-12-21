@@ -1,0 +1,265 @@
+//! The administrator password dialog every page shares. A page hands it a job with what the job
+//! does; the dialog floats over the window, checks the password with `sudo` and runs the job off
+//! the UI thread with it. A wrong password keeps the dialog open.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use g1::ui::{Cx, Element, Key, column, label, row};
+use g1::uic::{Size, Variant, btn, current_theme, dialog_card, modal_backdrop, muted};
+use tess_ui::Secret;
+
+use crate::work::{Job, Work};
+
+/// What a job reports: a sentence for the page either way.
+pub(crate) type Outcome = Result<String, String>;
+
+type Privileged = Box<dyn FnOnce(&Sudo) -> Outcome + Send>;
+
+/// Runs commands as root with the password the dialog checked.
+pub(crate) struct Sudo {
+    password: String,
+}
+
+impl Sudo {
+    pub(crate) fn run(&self, program: &str, args: &[&str]) -> Result<(), String> {
+        sudo(&self.password, program, args)
+    }
+
+    /// Writes `content` to `dest`, readable by everyone.
+    pub(crate) fn write_file(&self, dest: &str, content: &str) -> Result<(), String> {
+        let tmp = std::env::temp_dir().join(format!(
+            "tess-settings-{}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::write(&tmp, content).map_err(|e| format!("can't prepare {dest}: {e}"))?;
+        let from = tmp.to_string_lossy().into_owned();
+        let result = self.run("/usr/bin/install", &["-D", "-m", "644", &from, dest]);
+        drop(std::fs::remove_file(&tmp));
+        result
+    }
+}
+
+/// `sudo` with the password on its input; with no program it only checks the password.
+fn sudo(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err("Enter your account password.".into());
+    }
+    let mut command = Command::new("/usr/bin/sudo");
+    command.args(["-k", "-S", "-p", ""]);
+    if program.is_empty() {
+        command.arg("-v");
+    } else {
+        command.arg("--").arg(program).args(args);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("can't run sudo: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        drop(writeln!(stdin, "{password}"));
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("sudo failed: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    let lower = said.to_lowercase();
+    if lower.contains("incorrect password") || lower.contains("try again") {
+        Err("That password is wrong.".into())
+    } else if said.is_empty() {
+        Err(format!("{program} failed."))
+    } else {
+        Err(said)
+    }
+}
+
+struct Request {
+    what: String,
+    job: Privileged,
+    answer: Sender<Outcome>,
+}
+
+pub(crate) struct Admin {
+    request: Option<Request>,
+    secret: Secret,
+    shown: bool,
+    /// Cleared by Escape or a click beside the dialog.
+    open: bool,
+    /// The password being checked, with the result.
+    checking: Option<Receiver<Result<String, String>>>,
+    error: Option<String>,
+    focus: bool,
+}
+
+impl Admin {
+    pub(crate) fn new() -> Admin {
+        Admin {
+            request: None,
+            secret: Secret::new("Account password"),
+            shown: false,
+            open: false,
+            checking: None,
+            error: None,
+            focus: false,
+        }
+    }
+
+    /// Asks for the password to run `job`, which `what` describes in a sentence. The result
+    /// arrives through the receiver; cancelling closes it without one. A request still open is
+    /// cancelled.
+    pub(crate) fn ask(
+        &mut self,
+        what: impl Into<String>,
+        job: impl FnOnce(&Sudo) -> Outcome + Send + 'static,
+    ) -> Receiver<Outcome> {
+        let (answer, receive) = channel();
+        self.request = Some(Request {
+            what: what.into(),
+            job: Box::new(job),
+            answer,
+        });
+        self.secret.set("");
+        self.shown = false;
+        self.open = true;
+        self.checking = None;
+        self.error = None;
+        self.focus = true;
+        receive
+    }
+
+    /// The password input, for tests.
+    #[cfg(test)]
+    pub(crate) fn field(&self) -> g1::ui::ElementId {
+        self.secret.field().id()
+    }
+
+    pub(crate) fn asking(&self) -> bool {
+        self.request.is_some()
+    }
+
+    fn close(&mut self) {
+        self.request = None;
+        self.checking = None;
+        self.secret.set("");
+    }
+
+    /// The dialog, over the whole window, while a page waits for it. In simulation the job is
+    /// never run.
+    pub(crate) fn render(&mut self, cx: &mut Cx, work: &Work) -> Option<Element> {
+        if let Some(checked) = self.checking.poll() {
+            match checked {
+                Ok(password) => {
+                    if let Some(request) = self.request.take() {
+                        let sudo = Sudo { password };
+                        let simulated = work.simulated();
+                        drop(work.spawn(move || {
+                            let outcome = if simulated {
+                                Ok(format!("Simulated: {}", request.what))
+                            } else {
+                                (request.job)(&sudo)
+                            };
+                            drop(request.answer.send(outcome));
+                        }));
+                    }
+                    self.close();
+                }
+                Err(e) => {
+                    self.error = Some(e);
+                    self.secret.set("");
+                    self.focus = true;
+                }
+            }
+        }
+        let request = self.request.as_ref()?;
+        if self.focus {
+            cx.focus(self.secret.field().id());
+            self.focus = false;
+        }
+        let checking = self.checking.is_some();
+        let mut submit = cx.key_presses().iter().any(|press| press.key == Key::Enter);
+        let toggle = btn(
+            if self.shown { "Hide" } else { "Show" },
+            Variant::Ghost,
+            Size::Sm,
+        );
+        if toggle.clicked() {
+            self.shown = !self.shown;
+        }
+        let cancel = btn("Cancel", Variant::Outline, Size::Md);
+        let confirm = btn(
+            if checking { "Checking…" } else { "Confirm" },
+            Variant::Primary,
+            Size::Md,
+        );
+        submit |= confirm.clicked();
+        if cancel.clicked() {
+            self.open = false;
+        }
+        let input = self.secret.input(self.shown).grow(1.0);
+        let mut body = column()
+            .gap(8.0)
+            .child(row().gap(8.0).align_center().child(input).child(toggle));
+        if let Some(error) = &self.error {
+            body = body.child(
+                label(error.clone())
+                    .text_size(13.0)
+                    .text_color(current_theme().palette.danger),
+            );
+        } else {
+            body = body.child(muted("Your account's password, for sudo."));
+        }
+        let card = dialog_card(
+            "Administrator password",
+            &request.what,
+            body,
+            row().gap(8.0).child(cancel).child(confirm),
+        );
+        let dialog = modal_backdrop(card, &mut self.open);
+        if !self.open {
+            self.close();
+            return None;
+        }
+        if submit && !checking {
+            let password = self.secret.value().to_owned();
+            self.error = None;
+            let simulated = work.simulated();
+            self.checking = Some(work.spawn(move || {
+                if simulated {
+                    Ok(password)
+                } else {
+                    sudo(&password, "", &[]).map(|()| password)
+                }
+            }));
+        }
+        Some(dialog)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_that_could_end_the_line_is_refused() {
+        assert!(sudo("", "/usr/bin/true", &[]).is_err());
+        assert!(sudo("a\nb", "/usr/bin/true", &[]).is_err());
+    }
+
+    #[test]
+    fn a_new_request_cancels_the_open_one() {
+        let mut admin = Admin::new();
+        let first = admin.ask("First", |_| Ok("one".into()));
+        let _second = admin.ask("Second", |_| Ok("two".into()));
+        assert!(admin.asking());
+        assert!(first.recv().is_err());
+    }
+}

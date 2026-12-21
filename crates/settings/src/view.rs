@@ -10,6 +10,7 @@ use g1::uic::{
 use tess_ui::Appearance;
 
 use crate::about::AboutPage;
+use crate::admin::Admin;
 use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
 use crate::displays::DisplaysPage;
@@ -228,6 +229,8 @@ pub(crate) struct Settings {
     sound: SoundPage,
     ai: AiPage,
     about: AboutPage,
+    /// The password dialog, floating over every page.
+    admin: Admin,
     search: TextField,
     /// Per group of [`GROUPS`]: whether the owner folded it.
     folded: [bool; GROUPS.len()],
@@ -244,6 +247,7 @@ impl Settings {
             sound: SoundPage::new(),
             ai: AiPage::new(),
             about: AboutPage::new(),
+            admin: Admin::new(),
             search: TextField::default().with_placeholder("Search settings"),
             folded: [false; GROUPS.len()],
         }
@@ -335,7 +339,7 @@ impl Settings {
             Page::Appearance => self.appearance.render(),
             Page::Displays => self.displays.render(&self.work),
             Page::Sound => self.sound.render(),
-            Page::Ai => self.ai.render(cx, &self.work),
+            Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
             other => empty_state(
                 &format!("{} settings aren't in this app yet", other.title()),
@@ -390,7 +394,8 @@ impl View for Settings {
         // the theme's canvas instead of its decorative backdrop.
         let sidebar = ornate(|| self.sidebar());
         let content = ornate(|| self.content(cx));
-        let root = app_shell(Some(sidebar), None, content, None, None)
+        let dialog = ornate(|| self.admin.render(cx, &self.work));
+        let root = app_shell(Some(sidebar), None, content, None, dialog)
             .background(self.appearance.look.window_fill());
         if self.page != page || self.appearance.look.theme() != theme {
             cx.request_redraw();
@@ -402,7 +407,7 @@ impl View for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use g1::ui::{InputEvent, MouseButton, Point, Size, Theme, Ui};
+    use g1::ui::{InputEvent, Key, MouseButton, Point, Size, Theme, Ui};
     use g1::uic::ThemePreset;
 
     const SIZE: Size = Size::new(1000.0, 700.0);
@@ -559,5 +564,28 @@ mod tests {
             ui.rect_of(ElementId::new("ai-local-model").child(0))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn the_password_dialog_floats_over_the_page_and_runs_the_job() {
+        let mut settings = simulated(Page::Ai);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 2);
+        let answer = settings.admin.ask("Do a thing.", |_| Ok("done".into()));
+        frames(&mut ui, &mut settings, 3);
+        assert!(ui.rect_of(settings.admin.field()).is_some());
+        ui.push_event(InputEvent::Text("secret".into()));
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        frames(&mut ui, &mut settings, 2);
+        let outcome = answer
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("an outcome");
+        // Simulation never runs the job.
+        assert_eq!(outcome, Ok("Simulated: Do a thing.".into()));
+        frames(&mut ui, &mut settings, 2);
+        assert!(!settings.admin.asking());
     }
 }

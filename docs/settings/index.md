@@ -61,8 +61,22 @@ Dragging a volume slider sends only the latest value.
 
 ### AI
 
-Shows and edits the AI provider in `/etc/tessos/ai.conf` (`tess-agent::Strata`) with a live
-connection test, lets the owner switch the local model in `/etc/tessos/strata.conf` and start,
-stop or restart `tess-strata@<user>.service`, and lists the models and location of the shared
-store (`tess-models list`). Changes to `/etc/tessos` and the systemd service prompt for the
-owner's password and run through `sudo`.
+The local model comes first: what it is doing, read every two seconds while the page is open
+(`tess_strata::status`), with the download's progress, speed and time left, and why it failed, from
+the service's journal. The model list is `tess_strata::llama_models()`: the small models and the
+mixtures of experts that keep their experts in memory. A model that needs more memory than the
+computer has is marked. **Use this model** writes `/etc/tessos/strata.conf` and `ai.conf`, then
+enables and restarts `tess-strata@<user>.service`. The **Games** switch sets the flag that gives the
+graphics card to a game that Steam or `gamemoderun` didn't start; it needs no password, since the
+flag is the owner's own (see [the model on this computer](../strata/index.md#while-a-game-runs)).
+
+Below it are the provider in `/etc/tessos/ai.conf` (`tess-agent::Strata`) with a connection test,
+and the models and location of the shared store (`tess-models list`).
+
+## The password dialog
+
+A change to `/etc/tessos` or a systemd service asks for the owner's password in a dialog that
+floats over the window. Any page can use it: it hands the dialog a sentence saying what will happen
+and a job. The dialog checks the password with `sudo -v` and stays open on a wrong one, then runs the
+job off the UI thread, each command through `sudo -S`, and the page gets its outcome. Cancelling
+gives none. In simulation the job is never run.

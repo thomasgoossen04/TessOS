@@ -29,9 +29,14 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::set_displays_lua`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
   order and drops volume changes a later one replaces.
-- `src/ai.rs`: the AI page — provider settings (`/etc/tessos/ai.conf`, connection test), local
-  model (`/etc/tessos/strata.conf` and `tess-strata@<user>.service`) and shared model store
-  (`tess-models list`), with an inline `tess_ui::Secret` sudo prompt for privileged changes.
+- `src/admin.rs`: `Admin`, the password dialog over the whole window (`app_shell`'s overlay).
+  `Admin::ask(what, job)` returns a receiver for the job's `Outcome`; the job gets a `Sudo` that runs
+  commands and writes files as root. It checks the password first and keeps itself open on a
+  wrong one; cancelling closes the receiver without an outcome. Never runs a job in simulation.
+- `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
+  while shown) with the download's progress and speed, the model list (`llama_models`), the games
+  switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
+  store (`tess-models list`). Changes go through `Admin`.
 - `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
 - `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session.
 - `files/tess-settings.desktop`: the menu entry, in the `Settings` category, which the start menu's
@@ -48,6 +53,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   and the displays block, and keep the rest. Setup carries the displays block over
   (`tess_bar::displays_block`).
 - A display change is saved only after **Keep changes**.
+- Anything that needs root goes through `Admin`; a page never runs `sudo` or asks for a password
+  itself.
 
 ## Adding a page
 

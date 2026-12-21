@@ -1,23 +1,29 @@
 //! The AI page: provider settings (`/etc/tessos/ai.conf`), the local model
-//! (`/etc/tessos/strata.conf` and `tess-strata@<user>.service`) and the shared model store
-//! (`tess-models`).
+//! (`/etc/tessos/strata.conf` and `tess-strata@<user>.service`) with what it is doing, giving the
+//! graphics card to games, and the shared model store (`tess-models`). Changes that need root go
+//! through the shared password dialog (`Admin`).
 
-use std::io::Write;
 use std::net::SocketAddr;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
-use g1::ui::{Cx, Element, Key, TextField, column, label, row};
+use g1::ui::{Cx, Element, TextField, column, label, row};
 use g1::uic::{
-    Size, Tone, Variant, badge, btn, callout, current_theme, muted, select_scrolling, settings_row,
-    settings_section, text_field,
+    Size, Tone, Variant, badge, btn, callout, current_theme, muted, progress_bar, select_scrolling,
+    settings_row, settings_section, switch_toggle, text_field,
 };
 use tess_agent::Strata;
-use tess_strata::{Choice, Model, PORT, llama_models};
-use tess_ui::Secret;
+use tess_strata::status::{self, Phase, Status};
+use tess_strata::{Choice, Model, PORT, games, llama_models};
 
+use crate::admin::{Admin, Outcome};
 use crate::work::{Job, Work};
+
+/// How often the local model's status is read while the page is shown.
+const STATUS_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StoreEntry {
@@ -25,46 +31,14 @@ struct StoreEntry {
     size: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ServiceStatus {
-    active: String,
-    enabled: bool,
-}
-
-impl ServiceStatus {
-    fn running(&self) -> bool {
-        self.active == "active"
-    }
-
-    fn label(&self) -> &str {
-        match self.active.as_str() {
-            "active" => "Running",
-            "activating" => "Starting",
-            "deactivating" => "Stopping",
-            "inactive" => "Stopped",
-            "failed" => "Failed",
-            "" => "Unavailable",
-            other => other,
-        }
-    }
-
-    fn badge_tone(&self) -> Tone {
-        match self.active.as_str() {
-            "active" => Tone::Success,
-            "activating" | "deactivating" => Tone::Warning,
-            "failed" => Tone::Danger,
-            _ => Tone::Neutral,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct AiSnapshot {
     provider: Option<Strata>,
     local_choice: Option<Choice>,
-    service: ServiceStatus,
     store_location: String,
     store_models: Vec<StoreEntry>,
+    /// This computer's memory in GB.
+    ram_gb: f64,
 }
 
 impl AiSnapshot {
@@ -72,56 +46,111 @@ impl AiSnapshot {
         Self {
             provider: Some(Strata {
                 server: ([127, 0, 0, 1], PORT).into(),
-                model: "qwen3.5-4b".into(),
+                model: "qwen3.6-35b-a3b".into(),
             }),
             local_choice: Some(Choice {
                 family: tess_strata::SMALL.into(),
-                model: tess_strata::SMALL_DEFAULT.into(),
-                download_gb: 3,
+                model: "Qwen3.6-35B-A3B".into(),
+                download_gb: 23,
             }),
-            service: ServiceStatus {
-                active: "active".into(),
-                enabled: true,
-            },
             store_location: "Models are on the system drive at /var/lib/tessos/models.".into(),
             store_models: vec![StoreEntry {
                 name: "llama.cpp".into(),
-                size: "2.7 GB".into(),
+                size: "9.1 GB".into(),
             }],
+            ram_gb: 32.0,
         }
     }
 }
 
+/// The status read in the background, with whether the owner's games flag is set.
+#[derive(Debug, Clone, PartialEq)]
+struct Live {
+    status: Status,
+    flag: bool,
+}
+
+impl Live {
+    fn sample() -> Self {
+        Live {
+            status: Status {
+                phase: Phase::Downloading {
+                    done: 9_100_000_000,
+                    total: 22_100_000_000,
+                },
+                enabled: true,
+                playing: false,
+            },
+            flag: false,
+        }
+    }
+}
+
+/// A change that needs the password, kept to show its outcome in simulation.
 #[derive(Debug, Clone)]
-enum PendingAction {
+enum Change {
     SaveProvider(Strata),
-    ApplyLocal {
+    UseLocal {
         choice: Choice,
         server_model: String,
     },
     Service(&'static str),
 }
 
-impl PendingAction {
+impl Change {
     fn summary(&self) -> String {
         match self {
-            PendingAction::SaveProvider(strata) => {
-                format!(
-                    "Save provider settings ({}, {}) to /etc/tessos/ai.conf.",
-                    strata.server, strata.model
-                )
-            }
-            PendingAction::ApplyLocal { choice, .. } => format!(
-                "Switch the local model to {}/{} and restart the local model service.",
-                choice.family, choice.model
+            Change::SaveProvider(strata) => format!(
+                "Save the provider {} with the model {} to /etc/tessos/ai.conf.",
+                strata.server, strata.model
             ),
-            PendingAction::Service(verb) => {
-                let title = match *verb {
+            Change::UseLocal { choice, .. } => format!(
+                "Run {} on this computer: write /etc/tessos/strata.conf and start its service.",
+                choice.model
+            ),
+            Change::Service(verb) => format!(
+                "{} the local model's service.",
+                match *verb {
                     "start" => "Start",
                     "stop" => "Stop",
                     _ => "Restart",
+                }
+            ),
+        }
+    }
+
+    fn run(&self, sudo: &crate::admin::Sudo) -> Outcome {
+        let unit = status::unit(&user());
+        match self {
+            Change::SaveProvider(strata) => {
+                sudo.write_file(tess_agent::CONFIG, &strata.file())?;
+                Ok("Saved the provider to /etc/tessos/ai.conf.".into())
+            }
+            Change::UseLocal {
+                choice,
+                server_model,
+            } => {
+                let strata = Strata {
+                    server: ([127, 0, 0, 1], PORT).into(),
+                    model: server_model.clone(),
                 };
-                format!("{title} the local model service.")
+                strata.check().map_err(str::to_owned)?;
+                choice.check().map_err(str::to_owned)?;
+                sudo.write_file(tess_strata::CHOICE, &choice.file())?;
+                sudo.write_file(tess_agent::CONFIG, &strata.file())?;
+                sudo.run("/usr/bin/systemctl", &["enable", &unit])?;
+                sudo.run("/usr/bin/systemctl", &["restart", &unit])?;
+                Ok(format!(
+                    "{} is set up. The status above follows its download.",
+                    choice.model
+                ))
+            }
+            Change::Service(verb) => {
+                sudo.run("/usr/bin/systemctl", &[verb, &unit])?;
+                Ok(match *verb {
+                    "stop" => "Stopped the local model.".into(),
+                    _ => "Started the local model.".into(),
+                })
             }
         }
     }
@@ -136,10 +165,14 @@ pub(crate) struct AiPage {
     local_open: bool,
     load_job: Option<Receiver<AiSnapshot>>,
     test_job: Option<Receiver<Result<(), String>>>,
-    apply_job: Option<Receiver<Result<String, String>>>,
-    pending: Option<PendingAction>,
-    secret: Secret,
-    show_password: bool,
+    change: Option<Change>,
+    change_job: Option<Receiver<Outcome>>,
+    live: Option<Live>,
+    live_job: Option<Receiver<Live>>,
+    live_read: Option<Instant>,
+    /// The last download size seen, and the download's speed in bytes a second.
+    seen: Option<(Instant, u64)>,
+    rate: Option<f64>,
     notice: Option<(Tone, String)>,
 }
 
@@ -159,21 +192,37 @@ impl AiPage {
             local_open: false,
             load_job: None,
             test_job: None,
-            apply_job: None,
-            pending: None,
-            secret: Secret::new("Account password"),
-            show_password: false,
+            change: None,
+            change_job: None,
+            live: None,
+            live_job: None,
+            live_read: None,
+            seen: None,
+            rate: None,
             notice: None,
         }
     }
 
     pub(crate) fn refresh(&mut self, work: &Work) {
-        if work.home.is_none() {
-            let sample = AiSnapshot::sample();
-            self.apply_snapshot(sample);
+        if work.simulated() {
+            self.apply_snapshot(AiSnapshot::sample());
+            self.live = Some(Live::sample());
+            self.rate = Some(42_000_000.0);
             return;
         }
         self.load_job = Some(work.spawn(read_snapshot));
+        self.read_live(work);
+    }
+
+    fn read_live(&mut self, work: &Work) {
+        if work.simulated() || self.live_job.is_some() {
+            return;
+        }
+        let Some(home) = work.home.clone() else {
+            return;
+        };
+        self.live_read = Some(Instant::now());
+        self.live_job = Some(work.spawn(move || read_live(&home)));
     }
 
     fn apply_snapshot(&mut self, snapshot: AiSnapshot) {
@@ -192,14 +241,13 @@ impl AiPage {
             } else {
                 self.local_options.push(Model {
                     family: choice.family.clone(),
-                    title: choice.family.clone(),
+                    title: "Strata".into(),
                     model: choice.model.clone(),
                     name: snapshot
                         .provider
                         .as_ref()
-                        .map(|p| p.model.clone())
-                        .unwrap_or_else(|| choice.model.clone()),
-                    about: "Configured Strata model.".into(),
+                        .map_or_else(|| choice.model.clone(), |p| p.model.clone()),
+                    about: format!("A model of Strata's family {}.", choice.family),
                     download_gb: f64::from(choice.download_gb),
                     ram_gb: 0.0,
                     words: String::new(),
@@ -211,30 +259,81 @@ impl AiPage {
         self.snapshot = Some(snapshot);
     }
 
+    fn apply_live(&mut self, live: Live) {
+        let now = Instant::now();
+        match live.status.phase {
+            Phase::Downloading { done, .. } => {
+                if let Some((then, before)) = self.seen {
+                    let seconds = now.duration_since(then).as_secs_f64();
+                    if seconds > 0.5 && done >= before {
+                        let speed = (done - before) as f64 / seconds;
+                        self.rate = Some(self.rate.map_or(speed, |r| r * 0.6 + speed * 0.4));
+                    }
+                }
+                self.seen = Some((now, done));
+            }
+            _ => {
+                self.seen = None;
+                self.rate = None;
+            }
+        }
+        self.live = Some(live);
+    }
+
     pub(crate) fn poll(&mut self, work: &Work) {
         if let Some(snapshot) = self.load_job.poll() {
-            self.load_job = None;
             self.apply_snapshot(snapshot);
         }
+        if let Some(live) = self.live_job.poll() {
+            self.apply_live(live);
+        }
         if let Some(result) = self.test_job.poll() {
-            self.test_job = None;
             self.notice = Some(match result {
                 Ok(()) => (Tone::Success, "Connected to the AI server.".into()),
                 Err(e) => (Tone::Danger, e),
             });
         }
-        if let Some(result) = self.apply_job.poll() {
-            self.apply_job = None;
-            match result {
-                Ok(message) => {
-                    self.notice = Some((Tone::Success, message));
-                    self.refresh(work);
-                }
-                Err(e) => {
-                    self.notice = Some((Tone::Danger, e));
+        if self.change_job.is_some() {
+            let outcome = self.change_job.poll();
+            // A finished or cancelled job is taken out; cancelling gives no outcome.
+            if self.change_job.is_none()
+                && let Some(change) = self.change.take()
+            {
+                match outcome {
+                    Some(Ok(message)) => {
+                        if work.simulated() {
+                            self.simulate(change);
+                        }
+                        self.notice = Some((Tone::Success, message));
+                        self.refresh(work);
+                    }
+                    Some(Err(e)) => self.notice = Some((Tone::Danger, e)),
+                    None => {}
                 }
             }
         }
+    }
+
+    fn simulate(&mut self, change: Change) {
+        let Some(snapshot) = &mut self.snapshot else {
+            return;
+        };
+        match change {
+            Change::SaveProvider(strata) => snapshot.provider = Some(strata),
+            Change::UseLocal {
+                choice,
+                server_model,
+            } => {
+                snapshot.provider = Some(Strata {
+                    server: ([127, 0, 0, 1], PORT).into(),
+                    model: server_model,
+                });
+                snapshot.local_choice = Some(choice);
+            }
+            Change::Service(_) => {}
+        }
+        let snapshot = snapshot.clone();
+        self.apply_snapshot(snapshot);
     }
 
     fn parsed_provider(&self) -> Result<Strata, String> {
@@ -250,146 +349,46 @@ impl AiPage {
         Ok(strata)
     }
 
-    fn request_action(&mut self, action: PendingAction, work: &Work) {
-        if work.home.is_none() {
-            self.apply_simulated(action);
-            return;
-        }
+    fn request(&mut self, change: Change, admin: &mut Admin) {
         self.notice = None;
-        self.secret.set("");
-        self.show_password = false;
-        self.pending = Some(action);
-    }
-
-    fn apply_simulated(&mut self, action: PendingAction) {
-        if let Some(snapshot) = &mut self.snapshot {
-            match action {
-                PendingAction::SaveProvider(strata) => {
-                    snapshot.provider = Some(strata);
-                    self.notice =
-                        Some((Tone::Success, "Saved simulated provider settings.".into()));
-                }
-                PendingAction::ApplyLocal {
-                    choice,
-                    server_model,
-                } => {
-                    let provider = Strata {
-                        server: ([127, 0, 0, 1], PORT).into(),
-                        model: server_model,
-                    };
-                    self.server.set_text(provider.server.to_string());
-                    self.model.set_text(&provider.model);
-                    snapshot.provider = Some(provider);
-                    snapshot.local_choice = Some(choice);
-                    snapshot.service.active = "active".into();
-                    self.notice = Some((
-                        Tone::Success,
-                        "Switched simulated local model and restarted service.".into(),
-                    ));
-                }
-                PendingAction::Service(verb) => {
-                    snapshot.service.active = if verb == "stop" {
-                        "inactive".into()
-                    } else {
-                        "active".into()
-                    };
-                    self.notice = Some((
-                        Tone::Success,
-                        format!("Simulated service {verb} completed."),
-                    ));
-                }
-            }
-        }
+        let job = change.clone();
+        let answer = admin.ask(change.summary(), move |sudo| job.run(sudo));
+        self.change = Some(change);
+        self.change_job = Some(answer);
     }
 
     fn busy(&self) -> bool {
-        self.test_job.is_some() || self.apply_job.is_some()
+        self.test_job.is_some() || self.change_job.is_some()
     }
 
-    pub(crate) fn render(&mut self, cx: &mut Cx, work: &Work) -> Element {
+    pub(crate) fn render(&mut self, cx: &mut Cx, work: &Work, admin: &mut Admin) -> Element {
+        let due = self
+            .live_read
+            .is_none_or(|read| read.elapsed() >= STATUS_EVERY);
+        if due {
+            self.read_live(work);
+        }
+        cx.request_redraw_after(STATUS_EVERY);
+
         let mut page = column().gap(24.0);
         if self.test_job.is_some() {
-            page = page.child(muted("Testing connection to the AI server…"));
-        } else if self.apply_job.is_some() {
-            page = page.child(muted("Applying AI settings…"));
+            page = page.child(muted("Testing the connection to the AI server…"));
+        } else if self.change_job.is_some() && !admin.asking() {
+            page = page.child(muted("Applying…"));
         } else if let Some((tone, text)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "AI settings"
+                "That didn't work"
             } else {
                 "Done"
             };
             page = page.child(callout(title, text, *tone));
         }
-
-        if let Some(prompt) = self.render_password_prompt(cx, work) {
-            page = page.child(prompt);
-        }
-
-        page.child(self.provider_section(work))
-            .child(self.local_section(work))
+        page.child(self.local_section(work, admin))
+            .child(self.provider_section(work, admin))
             .child(self.store_section(work))
     }
 
-    fn render_password_prompt(&mut self, cx: &mut Cx, work: &Work) -> Option<Element> {
-        let action = self.pending.clone()?;
-        let mut submit = false;
-        let mut cancel = false;
-        for press in cx.key_presses() {
-            match press.key {
-                Key::Enter => submit = true,
-                Key::Escape => cancel = true,
-                _ => {}
-            }
-        }
-        let toggle = btn(
-            if self.show_password { "Hide" } else { "Show" },
-            Variant::Ghost,
-            Size::Sm,
-        );
-        if toggle.clicked() {
-            self.show_password = !self.show_password;
-        }
-        let confirm = btn("Confirm", Variant::Primary, Size::Sm);
-        let dismiss = btn("Cancel", Variant::Ghost, Size::Sm);
-        if confirm.clicked() {
-            submit = true;
-        }
-        if dismiss.clicked() {
-            cancel = true;
-        }
-        let input = self.secret.input(self.show_password).width(220.0);
-        let section = settings_section(
-            "Administrator password required",
-            &action.summary(),
-            vec![settings_row(
-                "Password",
-                "Used with sudo to update /etc/tessos or control tess-strata.",
-                row()
-                    .gap(8.0)
-                    .align_center()
-                    .child(input)
-                    .child(toggle)
-                    .child(confirm)
-                    .child(dismiss),
-            )],
-        );
-        if cancel {
-            self.secret.set("");
-            self.pending = None;
-        } else if submit {
-            let password = self.secret.value().to_owned();
-            self.secret.set("");
-            if password.is_empty() {
-                self.notice = Some((Tone::Danger, "Enter your account password.".into()));
-            } else {
-                self.pending = None;
-                self.apply_job = Some(work.spawn(move || perform_action(&action, &password)));
-            }
-        }
-        Some(section)
-    }
-
-    fn provider_section(&mut self, work: &Work) -> Element {
+    fn provider_section(&mut self, work: &Work, admin: &mut Admin) -> Element {
         let server_field = text_field(&mut self.server).width(220.0);
         let model_field = text_field(&mut self.model).width(220.0);
         let test_btn = btn("Test connection", Variant::Secondary, Size::Sm);
@@ -399,7 +398,7 @@ impl AiPage {
             match self.parsed_provider() {
                 Ok(strata) => {
                     self.notice = None;
-                    if work.home.is_none() {
+                    if work.simulated() {
                         self.notice = Some((
                             Tone::Success,
                             format!(
@@ -418,7 +417,7 @@ impl AiPage {
         }
         if save_btn.clicked() && !self.busy() {
             match self.parsed_provider() {
-                Ok(strata) => self.request_action(PendingAction::SaveProvider(strata), work),
+                Ok(strata) => self.request(Change::SaveProvider(strata), admin),
                 Err(e) => self.notice = Some((Tone::Danger, e)),
             }
         }
@@ -446,39 +445,28 @@ impl AiPage {
         )
     }
 
-    fn local_section(&mut self, work: &Work) -> Element {
-        let service = self
+    fn local_section(&mut self, work: &Work, admin: &mut Admin) -> Element {
+        let ram_gb = self.snapshot.as_ref().map_or(0.0, |s| s.ram_gb);
+        let llama = self
             .snapshot
             .as_ref()
-            .map(|s| s.service.clone())
-            .unwrap_or(ServiceStatus {
-                active: String::new(),
-                enabled: false,
-            });
-        let status_badge = badge(service.label(), service.badge_tone());
-        let power_btn = btn(
-            if service.running() { "Stop" } else { "Start" },
-            Variant::Secondary,
-            Size::Sm,
-        );
-        let restart_btn = btn("Restart", Variant::Ghost, Size::Sm);
-        if power_btn.clicked() && !self.busy() {
-            let verb = if service.running() { "stop" } else { "start" };
-            self.request_action(PendingAction::Service(verb), work);
-        }
-        if restart_btn.clicked() && !self.busy() {
-            self.request_action(PendingAction::Service("restart"), work);
+            .and_then(|s| s.local_choice.as_ref())
+            .is_none_or(|choice| choice.small());
+        let mut rows = vec![self.status_row(admin)];
+        if let Some(progress) = self.progress() {
+            rows.push(progress);
         }
 
         let labels: Vec<String> = self
             .local_options
             .iter()
             .map(|m| {
-                if m.download_gb > 0.0 {
-                    format!("{} ({:.1} GB)", m.model, m.download_gb)
+                let kind = if m.title.contains("experts") {
+                    "experts in memory"
                 } else {
-                    m.model.clone()
-                }
+                    m.title.as_str()
+                };
+                format!("{} · {:.1} GB · {kind}", m.model, m.download_gb)
             })
             .collect();
         let names: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -489,58 +477,208 @@ impl AiPage {
             &mut self.local_open,
             crate::view::MENU_ROWS,
         )
-        .width(220.0);
-
+        .width(300.0);
         let selected = self.local_options.get(self.local_selected).cloned();
-        let detail = selected
+        let chosen = self
+            .snapshot
             .as_ref()
-            .map(|m| {
-                if m.ram_gb > 0.0 {
-                    format!("{} Needs about {:.0} GB RAM.", m.about, m.ram_gb)
-                } else {
-                    m.about.clone()
-                }
-            })
-            .unwrap_or_default();
-
-        let apply_btn = btn("Use local model", Variant::Secondary, Size::Sm);
-        if apply_btn.clicked()
+            .and_then(|s| s.local_choice.as_ref())
+            .zip(selected.as_ref())
+            .is_some_and(|(choice, m)| choice.model == m.model && choice.family == m.family);
+        let use_btn = btn(
+            if chosen { "In use" } else { "Use this model" },
+            if chosen {
+                Variant::Ghost
+            } else {
+                Variant::Primary
+            },
+            Size::Sm,
+        );
+        if use_btn.clicked()
+            && !chosen
             && !self.busy()
-            && let Some(model) = selected
+            && let Some(model) = &selected
         {
-            self.request_action(
-                PendingAction::ApplyLocal {
+            self.request(
+                Change::UseLocal {
                     choice: model.choice(),
-                    server_model: model.name,
+                    server_model: model.name.clone(),
                 },
-                work,
+                admin,
             );
         }
-
+        let detail = selected.as_ref().map_or_else(String::new, |m| {
+            if m.ram_gb > 0.0 {
+                format!("{} It needs about {:.0} GB of memory.", m.about, m.ram_gb)
+            } else {
+                m.about.clone()
+            }
+        });
+        rows.push(settings_row(
+            "Model",
+            &detail,
+            row().gap(8.0).align_center().child(picker).child(use_btn),
+        ));
+        if let Some(m) = &selected
+            && ram_gb > 0.0
+            && m.ram_gb > ram_gb + 0.5
+        {
+            rows.push(callout(
+                "Not enough memory",
+                &format!(
+                    "This computer has {ram_gb:.0} GB of memory and {} needs about {:.0} GB. It \
+                     would be very slow or fail to load.",
+                    m.model, m.ram_gb
+                ),
+                Tone::Warning,
+            ));
+        }
+        rows.push(self.games_row(work, llama));
         settings_section(
             "Local model",
-            "The model served on this computer by tess-strata (/etc/tessos/strata.conf).",
-            vec![
-                settings_row(
-                    "Service",
-                    if service.enabled {
-                        "Starts automatically at login."
-                    } else {
-                        "Manual start."
-                    },
-                    row()
-                        .gap(8.0)
-                        .align_center()
-                        .child(status_badge)
-                        .child(power_btn)
-                        .child(restart_btn),
-                ),
-                settings_row(
-                    "Model",
-                    &detail,
-                    row().gap(8.0).align_center().child(picker).child(apply_btn),
-                ),
-            ],
+            "A model this computer runs itself, which Tess and tess-agent use without the internet.",
+            rows,
+        )
+    }
+
+    /// What the service is doing, with the buttons that start and stop it.
+    fn status_row(&mut self, admin: &mut Admin) -> Element {
+        let Some(live) = self.live.clone() else {
+            return settings_row("Status", "Reading…", muted(""));
+        };
+        let playing = live.status.playing;
+        let (text, tone, hint) = match &live.status.phase {
+            Phase::Unset => (
+                "Not set up",
+                Tone::Neutral,
+                "Choose a model below to run one on this computer.".to_string(),
+            ),
+            Phase::Stopped => (
+                "Stopped",
+                Tone::Neutral,
+                "The model isn't running.".to_string(),
+            ),
+            Phase::Failed(why) => (
+                "Failed",
+                Tone::Danger,
+                format!("{why} It tries again each minute."),
+            ),
+            Phase::Installing => (
+                "Installing",
+                Tone::Warning,
+                "Installing Strata before its first start.".to_string(),
+            ),
+            Phase::Downloading { .. } => (
+                "Downloading",
+                Tone::Warning,
+                "Downloading the model. It is ready once the download has been loaded.".to_string(),
+            ),
+            Phase::Loading => (
+                "Loading",
+                Tone::Warning,
+                "Loading the model into memory.".to_string(),
+            ),
+            Phase::Ready if playing => (
+                "Ready",
+                Tone::Success,
+                "A game runs, so the model runs on the processor alone and answers more slowly."
+                    .to_string(),
+            ),
+            Phase::Ready => (
+                "Ready",
+                Tone::Success,
+                format!("Answering on 127.0.0.1:{PORT}."),
+            ),
+            Phase::Paused => (
+                "Paused",
+                Tone::Neutral,
+                "Strata gave the graphics card to a game and starts again when it has ended."
+                    .to_string(),
+            ),
+        };
+        let mut controls = row().gap(8.0).align_center().child(badge(text, tone));
+        let stopped = matches!(live.status.phase, Phase::Stopped | Phase::Failed(_));
+        if !matches!(live.status.phase, Phase::Unset) {
+            let power = btn(
+                if stopped { "Start" } else { "Stop" },
+                Variant::Secondary,
+                Size::Sm,
+            );
+            let restart = btn("Restart", Variant::Ghost, Size::Sm);
+            if power.clicked() && !self.busy() {
+                let verb = if stopped { "start" } else { "stop" };
+                self.request(Change::Service(verb), admin);
+            }
+            if restart.clicked() && !self.busy() {
+                self.request(Change::Service("restart"), admin);
+            }
+            controls = controls.child(power).child(restart);
+        }
+        let hint = if live.status.enabled || matches!(live.status.phase, Phase::Unset) {
+            hint
+        } else {
+            format!("{hint} It doesn't start with the computer.")
+        };
+        settings_row("Status", &hint, controls)
+    }
+
+    /// The download's progress bar, while there is one.
+    fn progress(&self) -> Option<Element> {
+        let Phase::Downloading { done, total } = self.live.as_ref()?.status.phase else {
+            return None;
+        };
+        let gb = |bytes: u64| bytes as f64 / 1e9;
+        let mut text = format!("{:.1} of {:.1} GB", gb(done), gb(total));
+        if let Some(rate) = self.rate.filter(|r| *r > 1.0) {
+            let left = total.saturating_sub(done) as f64 / rate;
+            let when = if left < 60.0 {
+                "less than a minute left".to_string()
+            } else if left < 3600.0 {
+                format!("about {:.0} min left", left / 60.0)
+            } else {
+                format!("about {:.1} h left", left / 3600.0)
+            };
+            text = format!("{text} · {:.1} MB/s · {when}", rate / 1e6);
+        }
+        let fraction = if total > 0 {
+            done as f32 / total as f32
+        } else {
+            0.0
+        };
+        Some(settings_row(
+            "Download",
+            &text,
+            column()
+                .width(300.0)
+                .child(progress_bar(fraction, Tone::Neutral)),
+        ))
+    }
+
+    /// The switch that gives the graphics card to a game Steam and gamemoderun don't start.
+    fn games_row(&mut self, work: &Work, llama: bool) -> Element {
+        let mut on = self.live.as_ref().is_some_and(|l| l.flag);
+        let switch = switch_toggle("Give the graphics card to a game", &mut on);
+        if switch.changed() {
+            if let Some(live) = &mut self.live {
+                live.flag = on;
+            }
+            if !work.simulated() {
+                let flag = games::flag(uid());
+                drop(work.spawn(move || games::set(&flag, on)));
+            }
+        }
+        let what = if llama {
+            "While a game runs the model runs on the processor alone"
+        } else {
+            "While a game runs Strata stops"
+        };
+        settings_row(
+            "Games",
+            &format!(
+                "{what}. Steam's games and games started with gamemoderun are found by \
+                 themselves; this switch is for the others."
+            ),
+            switch,
         )
     }
 
@@ -580,9 +718,12 @@ impl AiPage {
     }
 }
 
-fn service_unit() -> String {
-    let user = std::env::var("USER").unwrap_or_else(|_| "root".into());
-    format!("tess-strata@{user}.service")
+fn user() -> String {
+    std::env::var("USER").unwrap_or_else(|_| "root".into())
+}
+
+fn uid() -> u32 {
+    std::fs::metadata("/proc/self").map_or(0, |m| m.uid())
 }
 
 fn read_snapshot() -> AiSnapshot {
@@ -590,23 +731,37 @@ fn read_snapshot() -> AiSnapshot {
     let local_choice = std::fs::read_to_string(tess_strata::CHOICE)
         .ok()
         .and_then(|text| Choice::parse(&text).ok());
-    let unit = service_unit();
-    let active = Command::new("/usr/bin/systemctl")
-        .args(["is-active", &unit])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .unwrap_or_default();
-    let enabled = Command::new("/usr/bin/systemctl")
-        .args(["is-enabled", &unit])
-        .output()
-        .is_ok_and(|o| o.status.success());
     let (store_location, store_models) = read_model_store();
+    let ram_gb = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|info| memory_gb(&info))
+        .unwrap_or(0.0);
     AiSnapshot {
         provider,
         local_choice,
-        service: ServiceStatus { active, enabled },
         store_location,
         store_models,
+        ram_gb,
+    }
+}
+
+/// `MemTotal` of `/proc/meminfo`, in GB as memory is sold.
+fn memory_gb(meminfo: &str) -> Option<f64> {
+    let kib: f64 = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some((kib * 1024.0 / (1u64 << 30) as f64).ceil())
+}
+
+fn read_live(home: &Path) -> Live {
+    let uid = uid();
+    Live {
+        status: status::read(&status::unit(&user()), home, uid),
+        flag: games::flag(uid).exists(),
     }
 }
 
@@ -646,93 +801,6 @@ fn read_model_store() -> (String, Vec<StoreEntry>) {
                     Vec::new(),
                 )
             }
-        }
-    }
-}
-
-fn sudo_run(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
-    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
-        return Err("Enter your account password.".into());
-    }
-    let mut child = Command::new("/usr/bin/sudo")
-        .args(["-k", "-S", "-p", "", "--", program])
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("can't run sudo: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = writeln!(stdin, "{password}");
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("sudo failed: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        if err.to_lowercase().contains("incorrect password")
-            || err.to_lowercase().contains("try again")
-        {
-            Err("Authentication failed. Check your account password.".into())
-        } else if err.is_empty() {
-            Err(format!("`{program}` failed."))
-        } else {
-            Err(err)
-        }
-    }
-}
-
-fn sudo_write_file(password: &str, dest: &str, content: &str) -> Result<(), String> {
-    let tmp = std::env::temp_dir().join(format!(
-        "tess-settings-ai-{}-{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    std::fs::write(&tmp, content).map_err(|e| format!("can't prepare {dest}: {e}"))?;
-    let tmp_str = tmp.to_string_lossy().into_owned();
-    let result = sudo_run(
-        password,
-        "/usr/bin/install",
-        &["-D", "-m", "644", &tmp_str, dest],
-    );
-    let _ = std::fs::remove_file(&tmp);
-    result
-}
-
-fn perform_action(action: &PendingAction, password: &str) -> Result<String, String> {
-    match action {
-        PendingAction::SaveProvider(strata) => {
-            sudo_write_file(password, tess_agent::CONFIG, &strata.file())?;
-            Ok("Saved provider settings to /etc/tessos/ai.conf.".into())
-        }
-        PendingAction::ApplyLocal {
-            choice,
-            server_model,
-        } => {
-            let strata = Strata {
-                server: ([127, 0, 0, 1], PORT).into(),
-                model: server_model.clone(),
-            };
-            strata.check().map_err(str::to_owned)?;
-            choice.check().map_err(str::to_owned)?;
-            sudo_write_file(password, tess_strata::CHOICE, &choice.file())?;
-            sudo_write_file(password, tess_agent::CONFIG, &strata.file())?;
-            let unit = service_unit();
-            sudo_run(password, "/usr/bin/systemctl", &["restart", &unit])?;
-            Ok(format!(
-                "Switched local model to {}/{} and restarted {unit}.",
-                choice.family, choice.model
-            ))
-        }
-        PendingAction::Service(verb) => {
-            let unit = service_unit();
-            sudo_run(password, "/usr/bin/systemctl", &[verb, &unit])?;
-            Ok(format!("Ran `systemctl {verb} {unit}`."))
         }
     }
 }
@@ -785,5 +853,28 @@ Models are on the system drive at /var/lib/tessos/models.
         page.server.set_text("127.0.0.1:8080");
         page.model.set_text("");
         assert!(page.parsed_provider().is_err());
+    }
+
+    #[test]
+    fn memory_is_counted_as_it_is_sold() {
+        assert_eq!(memory_gb("MemTotal:       32562448 kB\n"), Some(32.0));
+        assert_eq!(memory_gb("MemFree: 1 kB\n"), None);
+    }
+
+    #[test]
+    fn the_download_shows_its_progress_and_speed() {
+        let mut page = AiPage::new();
+        page.live = Some(Live::sample());
+        page.rate = Some(42_000_000.0);
+        assert!(page.progress().is_some());
+        page.apply_live(Live {
+            status: Status {
+                phase: Phase::Ready,
+                enabled: true,
+                playing: false,
+            },
+            flag: false,
+        });
+        assert!(page.progress().is_none() && page.rate.is_none());
     }
 }
