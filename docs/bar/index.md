@@ -90,8 +90,9 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   the icon themes. Ghostty shows the terminal icon of the owner's icon set instead of its own.
 - `layout`: shows and cycles the window layout (floating, tiling, scrolling) in the running
   session, and keeps the choice in `desktop.lua` for the next login. The floating layout floats
-  every window through the `tess-float` window rule and loads the
-  [title bar plugin](../titlebars/index.md) when the theme has title bars.
+  every window through the `tess-float` window rule, loads the
+  [title bar plugin](../titlebars/index.md) when the theme has title bars, and hides the window
+  buttons of programs with their own header bar while it is loaded.
 - `strata`: shows and toggles `tess-strata@<user>.service` (or custom `exec` / `on_click`).
 - `clock`: formatted time and date (`format`, a `date(1)` format, default `%a %-d %b  %H:%M`);
   click for the calendar (`on_click` replaces it).

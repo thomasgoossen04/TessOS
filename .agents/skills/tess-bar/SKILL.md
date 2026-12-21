@@ -25,7 +25,7 @@ The config format, built-in modules, custom script widgets and presets:
 - `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or
   `keyword` forms, which that Hyprland rejects. `.socket2.sock` streams the events. Switching the
-  layout runs Lua for the live session, (un)loads the title bar plugin and rewrites
+  layout runs Lua for the live session, (un)loads the title bar plugin, calls `tess_ui::follow_titlebars` and rewrites
   `desktop.lua`.
 - `src/icons.rs`: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories),
   rasterizes icons with ImageMagick on a worker thread (caching raw RGBA in

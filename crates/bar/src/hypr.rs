@@ -3,7 +3,7 @@
 use g1::llm::DeJson;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tess_bar::Layout;
 
@@ -332,6 +332,9 @@ pub(crate) fn apply_layout(layout: Layout, titlebars: bool) {
             &path,
             tess_bar::set_desktop_layout(&text, layout, titlebars),
         );
+        if let Some(home) = std::env::var_os("HOME") {
+            let _ = tess_ui::follow_titlebars(Path::new(&home));
+        }
     }
 }
 

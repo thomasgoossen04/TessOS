@@ -559,8 +559,7 @@ impl SetupPanels {
 /// The name of the window rule in `desktop.lua` that floats every window in the floating layout.
 /// The bar's layout button turns it on and off while Hyprland runs.
 pub const FLOAT_RULE: &str = "tess-float";
-/// The title bar plugin, loaded in the floating layout when the theme has title bars.
-pub const TITLEBARS_PLUGIN: &str = "/usr/lib/tessos/tess-titlebars.so";
+pub use tess_ui::TITLEBARS_PLUGIN;
 
 /// How Hyprland arranges windows: setup's three choices, which the bar's `layout` button cycles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

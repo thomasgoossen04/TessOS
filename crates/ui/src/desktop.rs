@@ -418,6 +418,7 @@ impl Appearance {
                 return Err(io::Error::other(format!("gsettings could not set {key}")));
             }
         }
+        crate::follow_titlebars(home)?;
         // pkill fails when no terminal is open.
         Command::new("/usr/bin/pkill")
             .args(["-USR2", "-u"])

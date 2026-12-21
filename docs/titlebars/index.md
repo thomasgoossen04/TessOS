@@ -71,3 +71,6 @@ the current header packages into the build folder and checks their signatures; n
 
 A program that draws its own header bar, as libadwaita apps do, shows it below the title bar,
 with the square corners the [GTK theme](../ui/index.md#the-desktop-theme) gives it.
+Its own window buttons are hidden while the layout has title bars and come back in the others,
+through `button-layout` in `gsettings` (`tess_ui::follow_titlebars`). A button layout the owner
+chose stays.

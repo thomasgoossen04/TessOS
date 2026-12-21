@@ -16,6 +16,8 @@ What it offers and why: `docs/ui/index.md`.
   change of icon set.
 - `src/desktop.rs`: the theme of GTK, Qt 5 and 6, KDE's apps (`kdeglobals`) and Ghostty. The packages
   it relies on are in the `depends` of `pkg/tess-setup` and `pkg/tess-settings`.
+- `src/buttons.rs`: `follow_titlebars`, which hides the window buttons of GTK programs while
+  `desktop.lua` loads the title bar plugin. Call it after writing that file.
 - `src/titlebar.rs`: the setup preview and files of the [title bar plugin](../tess-titlebars/SKILL.md),
   and `WindowFrame`, the shape of a theme's cards (radius, outline, shadow) as Hyprland config for
   `desktop.lua` and around setup's sample window. Its border widths mirror `g1::uic::card`'s.
