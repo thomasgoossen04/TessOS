@@ -267,6 +267,11 @@ impl DisplaysPage {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn menu_open(&self) -> bool {
+        self.open.iter().flatten().any(|open| *open)
+    }
+
     pub(crate) fn render(&mut self, work: &Work) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {

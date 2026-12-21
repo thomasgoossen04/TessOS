@@ -224,7 +224,7 @@ pub(crate) struct Settings {
     shown: Option<Page>,
     pub(crate) work: Work,
     pub(crate) appearance: AppearancePage,
-    displays: DisplaysPage,
+    pub(crate) displays: DisplaysPage,
     sound: SoundPage,
     about: AboutPage,
     search: TextField,
@@ -419,6 +419,10 @@ mod tests {
 
     /// Clicks the middle of `key`. Rects are in zoomed units, the mouse in surface pixels.
     fn click(ui: &mut Ui, settings: &mut Settings, key: &str) {
+        click_id(ui, settings, ElementId::new(key));
+    }
+
+    fn click_id(ui: &mut Ui, settings: &mut Settings, id: ElementId) {
         struct Probe<'a>(&'a mut Settings, f32);
         impl View for Probe<'_> {
             fn render(&mut self, cx: &mut Cx) -> Element {
@@ -432,10 +436,10 @@ mod tests {
         ui.frame(&mut probe, SIZE, 1.0, 1.0 / 60.0);
         let zoom = probe.1;
         let r = ui
-            .rect_of(ElementId::new(key))
-            .unwrap_or_else(|| panic!("no {key} on {:?}", settings.page));
+            .rect_of(id)
+            .unwrap_or_else(|| panic!("no {id:?} on {:?}", settings.page));
         let at = Point::new((r.x + r.width / 2.0) * zoom, (r.y + r.height / 2.0) * zoom);
-        assert!(at.y < SIZE.height, "{key} is below the window");
+        assert!(at.y < SIZE.height, "{id:?} is below the window");
         ui.push_event(InputEvent::MouseMoved(at));
         ui.push_event(InputEvent::MouseDown(MouseButton::Left));
         ui.push_event(InputEvent::MouseUp(MouseButton::Left));
@@ -490,6 +494,23 @@ mod tests {
         assert!(ui.rect_of(ElementId::new("about")).is_none());
         assert!(Page::Displays.matches("Monitor  RESOLUTION"));
         assert!(!Page::Displays.matches("monitor volume"));
+    }
+
+    #[test]
+    fn an_open_dropdown_floats_over_the_rows_below_it() {
+        let mut settings = simulated(Page::Displays);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        let below = ElementId::new("display-0-scale").child(0);
+        let before = ui.rect_of(below).expect("the scale dropdown");
+        click_id(
+            &mut ui,
+            &mut settings,
+            ElementId::new("display-0-mode").child(0),
+        );
+        frames(&mut ui, &mut settings, 30);
+        assert!(settings.displays.menu_open(), "the mode dropdown opened");
+        assert_eq!(ui.rect_of(below), Some(before));
     }
 
     #[test]
