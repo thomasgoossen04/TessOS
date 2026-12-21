@@ -6,8 +6,8 @@ pkgrel=1
 pkgdesc="The TessOS system settings app"
 arch=('x86_64')
 license=('MIT')
-depends=('adw-gtk-theme' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
-    'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt6ct' 'sudo' 'swaybg' 'tess-titlebars'
+depends=('adw-gtk-theme' 'adwaita-fonts' 'breeze-icons' 'dconf' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hyprland'
+    'libglvnd' 'libxkbcommon' 'pacman' 'procps-ng' 'qt5ct' 'qt6ct' 'sudo' 'swaybg' 'tess-titlebars'
     'vulkan-icd-loader' 'wayland' 'wireplumber')
 options=('!debug' '!lto')
 

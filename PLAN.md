@@ -71,6 +71,8 @@ default apps for common file types, using existing tools.
   Keep keys readable by the owner only and verify the configured provider answers after reboot.
 - Add `claude -p`, `agy -p`, codex and hosted OpenAI-compatible endpoints to `tess-agent`
   with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
+- Theme popular apps through their own theme files: VS Code, Zed, Neovim, btop, Obsidian and
+  Chromium's color policy. Colors only, a theme the owner chose wins, and each has a switch in Settings.
 - More apps: image viewer, text viewer, calculator.
 - More widgets: calendar, weather, media player, system stats, sticky notes. Widgets that show
   the wallpaper through their background can use `WindowOptions::transparent`.

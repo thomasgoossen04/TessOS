@@ -34,9 +34,16 @@ each app, so it has no package.
 |---------|-----------------|--------------------------------|
 | GTK 3 | A theme for GTK 3 and 4 in `~/.local/share/themes/tessos-a` or `tessos-b`: [adw-gtk3](https://github.com/lassekongo83/adw-gtk3) with the theme's colors, selected with `gsettings` | At once |
 | GTK 4 and libadwaita | The same colors in `~/.config/gtk-4.0/tessos.css`, imported by `gtk.css`, and light or dark in `gsettings` | When it is started again |
-| Qt 6 | A qt6ct color scheme, chosen in `~/.config/qt6ct/qt6ct.conf` | At once |
+| Qt 5 and 6 | A qt5ct and a qt6ct color scheme, chosen in `~/.config/qt5ct/qt5ct.conf` and `~/.config/qt6ct/qt6ct.conf`, with Breeze icons for light or dark and GTK's fonts | At once |
+| KDE's apps | The colors in `~/.config/kdeglobals`, with the same icons, and as the scheme `TessOS` in `~/.local/share/color-schemes` | When it is started again |
 | Ghostty | `~/.config/ghostty/themes/tessos`, with `theme = tessos` in the config | At once |
 
-The owner's other settings in these files stay. A `theme` already named in the Ghostty config wins.
+The owner's other settings in these files stay. A `theme` already named in the Ghostty config wins,
+and so do Qt icons and fonts and a KDE color scheme the owner chose, in `kdeglobals` or in one app.
 GTK reads a theme again only when its name changes, which is why there are two directories. The
-session sets `QT_QPA_PLATFORMTHEME=qt6ct` for Qt.
+session sets `QT_QPA_PLATFORMTHEME=qt6ct` for Qt; qt5ct answers to that name too. KDE's apps need
+`kdeglobals` because they read their own color scheme beside Qt's palette.
+
+Browsers, Electron apps and Flatpaks learn light or dark from the desktop portal, whose GTK backend
+reads it from `gsettings`. The session sets the pointer to Adwaita, GTK's default, so it looks the
+same over Hyprland, Qt and X11 windows.

@@ -24,8 +24,12 @@ for key, action in pairs({
     hl.bind(key, hl.dsp.exec_cmd("tess-notifications " .. action))
 end
 
--- Qt apps take their colors from qt6ct, which follows the TessOS theme.
+-- Qt apps take their colors from qt6ct, which follows the TessOS theme. Qt 5 apps load qt5ct by
+-- the same name.
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+-- Hyprland, Qt and X11 programs show the pointer GTK programs have.
+hl.env("XCURSOR_THEME", "Adwaita")
+hl.env("XCURSOR_SIZE", "24")
 
 -- The owner’s layout and the first-login setup session.
 for _, direction in ipairs({ "left", "right", "up", "down" }) do

@@ -1,4 +1,5 @@
-//! Carries the theme to the programs that aren't TessOS apps: GTK, Qt and the Ghostty terminal.
+//! Carries the theme to the programs that aren't TessOS apps: GTK, Qt, KDE's apps and the Ghostty
+//! terminal.
 
 use std::io;
 use std::path::Path;
@@ -12,6 +13,9 @@ use crate::Appearance;
 /// The GTK theme comes in two directories with the same kind of content. GTK reads a theme again
 /// only when its name changes, so each switch writes the one that isn't selected.
 const GTK_THEMES: [&str; 2] = ["tessos-a", "tessos-b"];
+
+/// The name of the KDE color scheme.
+const KDE_SCHEME: &str = "TessOS";
 
 /// A theme's colors with translucent ones laid over the window background.
 fn colors(look: Appearance) -> ThemeColors {
@@ -99,8 +103,10 @@ fn ghostty(c: &ThemeColors, mode: Mode) -> String {
     file
 }
 
-/// A qt6ct color scheme. The values follow the order of `QPalette::ColorRole`.
-fn qt_colors(c: &ThemeColors) -> String {
+/// A qt5ct or qt6ct color scheme. The values follow the order of `QPalette::ColorRole`, whose last
+/// role, `Accent`, Qt 5 doesn't have.
+fn qt_colors(c: &ThemeColors, version: u8) -> String {
+    let roles = if version == 5 { 21 } else { 22 };
     let group = |text: Color| {
         [
             text,         // WindowText
@@ -126,8 +132,8 @@ fn qt_colors(c: &ThemeColors) -> String {
             c.muted,      // PlaceholderText
             c.accent,     // Accent
         ]
-        .map(|color| format!("#ff{}", &color.with_alpha(1.).to_hex()[1..]))
-        .join(", ")
+        .map(|color| format!("#ff{}", &color.with_alpha(1.).to_hex()[1..]))[..roles]
+            .join(", ")
     };
     format!(
         "[ColorScheme]\nactive_colors={}\ndisabled_colors={}\ninactive_colors={}\n",
@@ -135,6 +141,71 @@ fn qt_colors(c: &ThemeColors) -> String {
         group(c.muted),
         group(c.text),
     )
+}
+
+/// The color sections of a KDE color scheme, which `kdeglobals` and scheme files share.
+fn kde_colors(c: &ThemeColors) -> Vec<(&'static str, Vec<(&'static str, String)>)> {
+    let rgb = |color: Color| {
+        [color.r, color.g, color.b]
+            .map(|v| ((v.clamp(0., 1.) * 255.).round() as u8).to_string())
+            .join(",")
+    };
+    let section = |name, normal: Color, alternate: Color| {
+        let selected = name == "Colors:Selection";
+        let on = |color: Color| if selected { c.on_accent } else { color };
+        let colors = [
+            ("BackgroundNormal", normal),
+            ("BackgroundAlternate", alternate),
+            ("DecorationFocus", c.accent),
+            ("DecorationHover", c.accent),
+            ("ForegroundNormal", on(c.text)),
+            ("ForegroundInactive", on(c.muted)),
+            ("ForegroundActive", on(c.emphasis)),
+            ("ForegroundLink", on(c.emphasis)),
+            ("ForegroundVisited", on(c.syntax)),
+            ("ForegroundNegative", on(c.danger)),
+            ("ForegroundNeutral", on(c.warning)),
+            ("ForegroundPositive", on(c.success)),
+        ];
+        (name, colors.map(|(key, color)| (key, rgb(color))).to_vec())
+    };
+    vec![
+        section("Colors:Window", c.canvas, c.surface),
+        section("Colors:View", c.field, c.surface),
+        section("Colors:Button", c.surface, c.field),
+        section("Colors:Header", c.surface, c.canvas),
+        section("Colors:Header][Inactive", c.canvas, c.surface),
+        section("Colors:Tooltip", c.surface, c.canvas),
+        section("Colors:Complementary", c.surface, c.canvas),
+        section("Colors:Selection", c.accent, c.accent),
+    ]
+}
+
+/// The value of `key` in `[section]`, without an empty one.
+fn get_key<'a>(ini: &'a str, section: &str, key: &str) -> Option<&'a str> {
+    let header = format!("[{section}]");
+    ini.lines()
+        .skip_while(|line| line.trim() != header)
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .find(|(k, _)| k.trim() == key)
+        .map(|(_, value)| value.trim())
+        .filter(|value| !value.is_empty())
+}
+
+/// `ini` with the Breeze icons for `mode`, unless the owner chose other ones.
+fn use_icons(ini: &str, section: &str, key: &str, mode: Mode) -> String {
+    match get_key(ini, section, key) {
+        Some(icons) if !matches!(icons, "breeze" | "breeze-dark") => ini.to_string(),
+        _ => {
+            let icons = match mode {
+                Mode::Light => "breeze",
+                Mode::Dark => "breeze-dark",
+            };
+            set_key(ini, section, key, icons)
+        }
+    }
 }
 
 /// `ini` with `key` in `[section]` set to `value`, keeping everything else.
@@ -202,7 +273,7 @@ fn use_ghostty_theme(dir: &Path) -> io::Result<()> {
 }
 
 impl Appearance {
-    /// Writes the theme of GTK, Qt and Ghostty into the owner's home. Returns the name of the GTK
+    /// Writes the theme of GTK, Qt, KDE's apps and Ghostty into the owner's home. Returns the name of the GTK
     /// theme to select; `selected` is the one selected now.
     pub fn write_desktop(self, home: &Path, selected: &str) -> io::Result<&'static str> {
         let c = colors(self);
@@ -238,21 +309,69 @@ impl Appearance {
         write(&ghostty_dir.join("themes/tessos"), &ghostty(&c, self.mode))?;
         use_ghostty_theme(&ghostty_dir)?;
 
-        let qt = config.join("qt6ct");
-        let scheme = qt.join("colors/tessos.conf");
-        write(&scheme, &qt_colors(&c))?;
-        let conf = qt.join("qt6ct.conf");
-        let mut ini = read(&conf)?;
-        if !ini.lines().any(|line| line.starts_with("style=")) {
-            ini = set_key(&ini, "Appearance", "style", "Fusion");
+        for version in [5, 6] {
+            self.write_qt(&config, &c, version)?;
         }
+        self.write_kde(home, &c)?;
+        Ok(name)
+    }
+
+    fn write_qt(self, config: &Path, c: &ThemeColors, version: u8) -> io::Result<()> {
+        let dir = config.join(format!("qt{version}ct"));
+        let scheme = dir.join("colors/tessos.conf");
+        write(&scheme, &qt_colors(c, version))?;
+        let conf = dir.join(format!("qt{version}ct.conf"));
+        let mut ini = read(&conf)?;
+        for (section, key, value) in [
+            ("Appearance", "style", "Fusion"),
+            ("Fonts", "general", "\"Adwaita Sans,11\""),
+            ("Fonts", "fixed", "\"Adwaita Mono,11\""),
+        ] {
+            if get_key(&ini, section, key).is_none() {
+                ini = set_key(&ini, section, key, value);
+            }
+        }
+        ini = use_icons(&ini, "Appearance", "icon_theme", self.mode);
         ini = set_key(&ini, "Appearance", "custom_palette", "true");
         let path = scheme.to_string_lossy();
         write(
             &conf,
             &set_key(&ini, "Appearance", "color_scheme_path", &path),
+        )
+    }
+
+    /// KDE's apps read their colors from `kdeglobals`, whatever Qt's palette is. A color scheme the
+    /// owner chose there stays.
+    fn write_kde(self, home: &Path, c: &ThemeColors) -> io::Result<()> {
+        let sections = kde_colors(c);
+        let mut scheme = format!("[General]\nColorScheme={KDE_SCHEME}\nName={KDE_SCHEME}\n");
+        for (section, colors) in &sections {
+            scheme += &format!("\n[{section}]\n");
+            for (key, value) in colors {
+                scheme += &format!("{key}={value}\n");
+            }
+        }
+        write(
+            &home.join(".local/share/color-schemes/TessOS.colors"),
+            &scheme,
         )?;
-        Ok(name)
+
+        let path = home.join(".config/kdeglobals");
+        let old = read(&path)?;
+        let mut ini = use_icons(&old, "Icons", "Theme", self.mode);
+        if get_key(&ini, "General", "ColorScheme").is_none_or(|name| name == KDE_SCHEME) {
+            ini = set_key(&ini, "General", "ColorScheme", KDE_SCHEME);
+            // Apps that let their owner pick a scheme, such as Kate, otherwise start in Breeze.
+            if get_key(&ini, "UiSettings", "ColorScheme").is_none() {
+                ini = set_key(&ini, "UiSettings", "ColorScheme", KDE_SCHEME);
+            }
+            for (section, colors) in &sections {
+                for (key, value) in colors {
+                    ini = set_key(&ini, section, key, value);
+                }
+            }
+        }
+        write(&path, &ini)
     }
 
     /// Writes the desktop theme and has the running programs pick it up. Qt watches its settings
@@ -310,9 +429,10 @@ mod tests {
                     let hex = line.rsplit_once('#').expect("color").1;
                     assert_eq!(hex.len(), 6, "{line}");
                 }
-                let qt = qt_colors(&c);
-                for line in qt.lines().skip(1) {
-                    assert_eq!(line.split(", ").count(), 22);
+                for (version, roles) in [(5, 21), (6, 22)] {
+                    for line in qt_colors(&c, version).lines().skip(1) {
+                        assert_eq!(line.split(", ").count(), roles);
+                    }
                 }
             }
         }
@@ -358,6 +478,27 @@ mod tests {
         assert!(gtk3.contains("themes/adw-gtk3/gtk-3.0"));
         let gtk4 = file(&format!(".local/share/themes/{second}/gtk-4.0/gtk.css"));
         assert!(gtk4.contains("themes/adw-gtk3/gtk-4.0"));
+
+        for version in [5, 6] {
+            let conf = file(&format!(".config/qt{version}ct/qt{version}ct.conf"));
+            assert_eq!(get_key(&conf, "Appearance", "icon_theme"), Some("breeze"));
+            assert!(conf.contains(&format!("qt{version}ct/colors/tessos.conf")));
+        }
+        let kde = file(".config/kdeglobals");
+        assert_eq!(get_key(&kde, "General", "ColorScheme"), Some("TessOS"));
+        assert_eq!(get_key(&kde, "UiSettings", "ColorScheme"), Some("TessOS"));
+        assert_eq!(kde.matches("[Colors:").count(), 8);
+
+        // Icons, fonts and KDE colors the owner chose stay.
+        let own_qt = "[Appearance]\nicon_theme=Papirus\n[Fonts]\ngeneral=\"Inter,10\"\n";
+        write(&home.join(".config/qt6ct/qt6ct.conf"), own_qt).expect("own qt");
+        let own_kde = "[General]\nColorScheme=Nord\n[Icons]\nTheme=Papirus\n";
+        write(&home.join(".config/kdeglobals"), own_kde).expect("own kde");
+        dark.write_desktop(&home, second).expect("own choices");
+        let qt = file(".config/qt6ct/qt6ct.conf");
+        assert_eq!(get_key(&qt, "Appearance", "icon_theme"), Some("Papirus"));
+        assert_eq!(get_key(&qt, "Fonts", "general"), Some("\"Inter,10\""));
+        assert_eq!(file(".config/kdeglobals"), own_kde);
 
         // A theme the owner named themselves stays.
         write(&home.join(".config/ghostty/config"), "theme = Nord\n").expect("own theme");

@@ -523,6 +523,7 @@ mod tests {
             r#"hl.exec_cmd("tess-notifications")"#
         ));
         assert!(wrote("hyprland.lua", "tess-notifications history"));
+        assert!(wrote("hyprland.lua", r#"("XCURSOR_THEME", "Adwaita")"#));
         assert!(wrote(
             "hyprland.lua",
             "hypridle -c /etc/tessos/hypridle.conf"

@@ -14,7 +14,8 @@ What it offers and why: `docs/ui/index.md`.
   the window opacity of see-through themes (`see_through`, `window_opacity`, `window_fill`).
   `use_theme` is how every app sets its theme each frame: comparing only g1-ui's theme misses a
   change of icon set.
-- `src/desktop.rs`: the theme of GTK, Qt and Ghostty.
+- `src/desktop.rs`: the theme of GTK, Qt 5 and 6, KDE's apps (`kdeglobals`) and Ghostty. The packages
+  it relies on are in the `depends` of `pkg/tess-setup` and `pkg/tess-settings`.
 - `src/titlebar.rs`: the setup preview and files of the [title bar plugin](../tess-titlebars/SKILL.md),
   and `WindowFrame`, the shape of a theme's cards (radius, outline, shadow) as Hyprland config for
   `desktop.lua` and around setup's sample window. Its border widths mirror `g1::uic::card`'s.
@@ -32,7 +33,8 @@ What it offers and why: `docs/ui/index.md`.
 - `Appearance::parse` reads anything `file` writes and never fails: an unknown value is the default.
 - `write_desktop` only writes files under the home it is given, so tests use a temporary one.
   Commands belong in `apply_desktop`.
-- The files of the owner that it touches keep their other settings.
+- The files of the owner that it touches keep their other settings, and icons, fonts and color
+  schemes the owner chose stay.
 - `Secret` draws nothing of the password itself.
 
 ## Changing it

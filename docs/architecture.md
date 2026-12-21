@@ -25,7 +25,7 @@ enough. Audience: the owner first, shareable later.
 | Session lock | [Hypridle and Hyprlock](shell/index.md#locking-and-idle) handle inactivity and Wayland session locking. The shell reads the desktop palette at lock time and checks Hypridle's lock status before a menu suspend. PAM checks the account password. |
 | Login | greetd with `tess-greeter`, TessOS's own login screen, in the chosen theme. |
 | Desktop | Hyprland, with floating, tiling and scrolling layouts. |
-| Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives the [disk unlock screen](setup/index.md#disk-unlock), Hyprland, the TessOS apps, GTK, Qt, the terminal and the [desktop wallpaper](wallpapers.md). |
+| Themes | The 18 themes of g1-uic (`vendor/g1/crates/uic/themes.json`), each with light and dark palettes and 16 seed colors. One theme drives the [disk unlock screen](setup/index.md#disk-unlock), Hyprland, the TessOS apps, GTK, Qt, KDE's apps, the terminal and the [desktop wallpaper](wallpapers.md). |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
 | Source on the system | Apps and widgets ship as prebuilt binaries together with their source, g1's source and their skills, so the owner or the AI can fork one and rebuild it there. An app that isn't forked takes the normal updates. |
 | Without AI | The whole OS is usable without any AI. AI features are settings the owner can leave off, and everything they do can be done by hand. |
