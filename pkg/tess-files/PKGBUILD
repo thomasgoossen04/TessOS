@@ -1,0 +1,36 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-files
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/files/Cargo.toml")
+pkgrel=1
+pkgdesc="The TessOS file browser and file picker"
+arch=('x86_64')
+license=('MIT')
+depends=('coreutils' 'curl' 'gcc-libs' 'ghostty' 'glib2' 'glibc' 'gvfs' 'gvfs-smb' 'imagemagick'
+    'libarchive' 'libglvnd' 'libxkbcommon' 'shared-mime-info' 'sudo' 'systemd' 'udisks2'
+    'util-linux' 'vulkan-icd-loader' 'wayland' 'wl-clipboard' 'xdg-desktop-portal'
+    'xdg-desktop-portal-gtk' 'xdg-desktop-portal-hyprland' 'xdg-utils')
+optdepends=('ffmpeg: previews of videos'
+    'gvfs-dnssd: servers that announce themselves'
+    'gvfs-nfs: NFS shares'
+    'llama-cpp: search by meaning'
+    'poppler: previews of PDFs and search in their text')
+backup=('etc/xdg/xdg-desktop-portal/hyprland-portals.conf')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-files \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    local files="$_root/crates/files/files"
+    install -Dm755 "$_root/target/release/tess-files" -t "$pkgdir/usr/bin"
+    install -Dm644 "$files/tess-files.desktop" "$files/hyprland-mimeapps.list" \
+        -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$files/tess-files-index.service" -t "$pkgdir/usr/lib/systemd/user"
+    install -Dm644 "$files/tessos.portal" -t "$pkgdir/usr/share/xdg-desktop-portal/portals"
+    install -Dm644 "$files/hyprland-portals.conf" -t "$pkgdir/etc/xdg/xdg-desktop-portal"
+    install -Dm644 "$files/"org.*.service -t "$pkgdir/usr/share/dbus-1/services"
+    install -Dm644 "$files/tessos-files.js" -t "$pkgdir/etc/firefox/defaults/pref"
+}
