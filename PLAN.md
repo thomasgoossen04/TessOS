@@ -50,6 +50,16 @@ using existing tools.
 - **Done when:** in the VM a browser shares the screen, a program gets a password prompt and every
   common file type opens.
 
+### Switch between Hyprland and Tess Compositor from Settings
+Build an experimental Rust compositor (`tess-compositor`) on Smithay so owners can try a more
+integrated desktop while keeping Hyprland as the stable default and recovery option.
+- **Done when:** in the VM, Settings warns that apps will close and lets the owner cancel or
+  switch either way by restarting the graphical session without rebooting. Both sessions share
+  themes, display settings, shortcuts and floating, tiling and scrolling layouts. Supported apps
+  restore their sessions. If Tess Compositor fails to start, the greeter offers Hyprland without
+  a restart loop, including after automatic login. Compare idle memory (PSS) and frame times
+  under the same workload on both compositors.
+
 ## Blocked
 
 ## Later
