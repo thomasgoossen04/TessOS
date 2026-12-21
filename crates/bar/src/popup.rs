@@ -10,8 +10,8 @@ use crate::tray::TrayItem;
 use g1::dbus::{Connection, Value};
 use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{
-    Align, AppOptions, Color, Cx, Element, Justify, Key, Rect, Size, TextField, View, Waker,
-    column, div, image, label, row, scroll_y, spacer,
+    Align, AppOptions, Color, Cx, Element, Justify, Key, Rect, Shadows, Size, TextField, View,
+    Waker, column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     LucideIcon, ThemeColors, apply_theme, card, current_theme, icon_styled, ornate, slider,
@@ -349,9 +349,17 @@ impl View for PopupView {
                 Content::Tray(menu) => menu.render(&colors, &mut outcome),
                 Content::App(menu) => menu.render(&colors, &mut outcome, simulate),
             };
+            let fill = theme.surface_fill();
+            let overlay_fill = if fill.a < 0.86 {
+                fill.with_alpha(0.86)
+            } else {
+                fill
+            };
             let panel = card()
                 .id("popup-panel")
                 .interactive()
+                .background(overlay_fill)
+                .shadows(Shadows::default())
                 .width(width)
                 .absolute(x.round(), y.round())
                 .opacity(if measured.is_some() { 1.0 } else { 0.0 })

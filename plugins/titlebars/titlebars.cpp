@@ -21,6 +21,7 @@
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/protocols/LayerShell.hpp>
+#include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/decorations/DecorationPositioner.hpp>
@@ -200,7 +201,10 @@ class CTitleBar : public IHyprWindowDecoration {
         damageEntire();
     }
     void damageEntire() override {
-        g_pHyprRenderer->damageBox(boxGlobal());
+        auto box = boxGlobal();
+        if (const auto window = m_window.lock(); validMapped(window))
+            box.h += window->presentation().rounding();
+        g_pHyprRenderer->damageBox(box);
     }
 
     void reload() {
@@ -389,8 +393,11 @@ class CTitleBarPass : public IPassElement {
         return false;
     }
     std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override {
+        auto box = m_bar->boxGlobal();
+        if (const auto window = m_bar->owner(); validMapped(window))
+            box.h += window->presentation().rounding();
         // Some slack, or occlusion culls too much.
-        return m_bar->boxGlobal().translate(-ctx.m_data.pMonitor->m_position).expand(10);
+        return box.translate(-ctx.m_data.pMonitor->m_position).expand(10);
     }
     const char* passName() override {
         return "CTitleBarPass";
@@ -421,52 +428,63 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     if (bar.w < 1 || bar.h < 1)
         return;
 
-    // The fill has the window's rounded corners at the top. It reaches down behind the window,
-    // where a stencil of the window keeps it out, so the bar's lower corners stay square and the
-    // window's rounded top corners show the bar instead of a gap.
+    // The fill has the window's rounded corners at the top, and is scissored to the bar so its
+    // bottom edge stays square.
     const double rounding = window->presentation().rounding();
     const int    radius   = rounding > 0 ? std::max(0, (int)std::round(rounding * scale) - 2) : 0;
     const auto   power    = window->presentation().roundingPower();
     CBox         fillBox  = bar;
-    fillBox.h += std::round(rounding * 3 * scale);
-
-    g_pHyprOpenGL->scissor(ctx, fillBox);
-    if (radius > 0) {
-        const auto pos      = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-        const auto size     = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-        CBox       inWindow = {pos.x - monitor->m_position.x + 1, pos.y - monitor->m_position.y + 1, size.x - 2, size.y - 2};
-        const auto workspace = window->m_workspace;
-        if (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
-            inWindow.translate(workspace->m_renderOffset->value());
-        inWindow.translate(window->presentation().floatingOffset()).scale(scale).round();
-        if (inWindow.w >= 1 && inWindow.h >= 1) {
-            glClearStencil(0);
-            glClear(GL_STENCIL_BUFFER_BIT);
-            g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, true);
-            glStencilFunc(GL_ALWAYS, 1, -1);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-            g_pHyprOpenGL->renderRect(ctx, inWindow, CHyprColor(0, 0, 0, 0), {.round = radius, .roundingPower = power});
-            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            glStencilFunc(GL_NOTEQUAL, 1, -1);
-            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-        }
-    }
+    fillBox.h += radius;
 
     static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
     auto        fill   = style.fill;
     fill.a *= a;
     const bool blur = style.blur && *blurOn && fill.a < 1.F;
+    g_pHyprOpenGL->scissor(ctx, bar);
     g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.round = radius, .roundingPower = power, .blur = blur, .blurA = a});
-
-    if (radius > 0) {
-        glClearStencil(0);
-        glClear(GL_STENCIL_BUFFER_BIT);
-        g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, false);
-        glStencilMask(-1);
-        glStencilFunc(GL_ALWAYS, 1, 0xFF);
-    }
     g_pHyprOpenGL->scissor(ctx, nullptr);
+
+    // Hyprland rounds all four corners of the window surface. Fill its top-left and top-right
+    // corner cutouts with the window's own texture so the content meets the bar with square top
+    // corners while keeping rounded bottom corners.
+    if (radius > 0 && window->wlSurface() && window->wlSurface()->exists()) {
+        const auto res = window->wlSurface()->resource();
+        const auto tex = res ? res->m_current.texture : nullptr;
+        if (tex) {
+            const auto pos       = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+            const auto size      = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+            CBox       winBox    = {pos.x - monitor->m_position.x, pos.y - monitor->m_position.y, size.x, size.y};
+            const auto workspace = window->m_workspace;
+            if (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
+                winBox.translate(workspace->m_renderOffset->value());
+            winBox.translate(window->presentation().floatingOffset()).scale(scale).round();
+
+            CBox inWindow = {winBox.x + 1, winBox.y + 1, winBox.w - 2, winBox.h - 2};
+            CBox topStrip = {winBox.x, winBox.y, winBox.w, std::min(winBox.h / 2.0, std::ceil(rounding * scale) + 2)};
+            if (inWindow.w >= 1 && inWindow.h >= 1 && topStrip.w >= 1 && topStrip.h >= 1) {
+                g_pHyprOpenGL->scissor(ctx, topStrip);
+                glClearStencil(0);
+                glClear(GL_STENCIL_BUFFER_BIT);
+                g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, true);
+                glStencilFunc(GL_ALWAYS, 1, -1);
+                glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                g_pHyprOpenGL->renderRect(ctx, inWindow, CHyprColor(0, 0, 0, 0), {.round = radius, .roundingPower = power});
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                glStencilFunc(GL_NOTEQUAL, 1, -1);
+                glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+
+                g_pHyprOpenGL->renderTexture(ctx, tex, winBox, {.surface = res, .a = a});
+
+                glClearStencil(0);
+                glClear(GL_STENCIL_BUFFER_BIT);
+                g_pHyprOpenGL->setCapStatus(GL_STENCIL_TEST, false);
+                glStencilMask(-1);
+                glStencilFunc(GL_ALWAYS, 1, 0xFF);
+                g_pHyprOpenGL->scissor(ctx, nullptr);
+            }
+        }
+    }
 
     // The theme's rules along the bottom of the bar, on a transparent strip.
     if (const auto tex = texture(style.background))
@@ -556,7 +574,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
             addBar(window);
     }
 
-    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.3"};
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.4"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

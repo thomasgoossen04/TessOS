@@ -4,7 +4,7 @@
 
 #![allow(clippy::print_stderr)]
 
-use g1::ui::{Align, Cx, Element, Justify, View, column, div, label};
+use g1::ui::{Align, Cx, Element, Justify, Shadows, View, column, div, label};
 use g1::uic::{apply_theme, card, ornate};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
@@ -123,7 +123,7 @@ impl View for Clock {
                     .nowrap(),
             );
         ornate(|| match self.style {
-            Style::Card => card().full_size().child(lines),
+            Style::Card => card().full_size().shadows(Shadows::default()).child(lines),
             Style::Plain => div().full_size().child(lines),
         })
     }

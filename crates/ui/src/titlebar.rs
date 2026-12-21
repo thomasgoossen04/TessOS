@@ -323,19 +323,27 @@ impl WindowFrame {
             None => "shadow = { enabled = false }".to_owned(),
             Some(s) => {
                 let sharp = s.blur < 0.5;
-                // A CSS blur fades over about its length; Hyprland's range is that fade.
-                let range = if sharp {
-                    s.spread.max(0.)
+                // CSS Gaussian shadows attenuate at the box edge (~0.5x alpha, and less with
+                // negative spread), while Hyprland starts at full color at the window edge.
+                let (range, offset_x, offset_y, color) = if sharp {
+                    (s.spread.max(0.), s.offset.x, s.offset.y, s.color)
                 } else {
-                    (s.blur * 0.75 + s.spread).max(1.)
+                    let range = (s.blur * 0.55 + s.spread).clamp(4., 32.);
+                    let alpha = (s.color.a * 0.45).min(0.35);
+                    (
+                        range,
+                        s.offset.x * 0.5,
+                        s.offset.y * 0.5,
+                        s.color.with_alpha(alpha),
+                    )
                 };
                 format!(
                     "shadow = {{ enabled = true, sharp = {sharp}, range = {}, render_power = 3, offset = {{ {}, {} }}, color = \"{}\", color_inactive = \"{}\" }}",
                     range.round().min(100.),
-                    s.offset.x.round(),
-                    s.offset.y.round(),
-                    rgba(s.color),
-                    rgba(dim(s.color, 0.6)),
+                    offset_x.round(),
+                    offset_y.round(),
+                    rgba(color),
+                    rgba(dim(color, 0.6)),
                 )
             }
         };
@@ -521,7 +529,9 @@ mod tests {
         assert_eq!((shadow.offset.y, shadow.blur), (25., 76.));
         let lua = glass.lua();
         assert!(lua.contains("rounding = 21"), "{lua}");
-        assert!(lua.contains("sharp = false, range = 47"), "{lua}");
+        assert!(lua.contains("sharp = false, range = 32"), "{lua}");
+        assert!(lua.contains("offset = { 0, 13 }"), "{lua}");
+        assert!(lua.contains("color = \"rgba(00000045)\""), "{lua}");
         assert!(lua.contains("active_border = \"rgba(ffffff3d)\""), "{lua}");
 
         let press = frame(ThemePreset::Press).lua();

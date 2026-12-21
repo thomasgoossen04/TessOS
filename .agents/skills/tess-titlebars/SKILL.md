@@ -13,9 +13,10 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - `write_titlebar` reuses one `ImageRenderer` across all image sizes in a theme.
   The background stretches horizontally. Keep ornaments and controls at their logical sizes and match the preview padding (10) and gap (8).
 - The bar is a card's header: its priority (10005) is above the border's (10000), so Hyprland's
-  border and shadow go around bar and window. `render` draws the fill as a rect with the window's
-  `rounding()`, reaching down behind the window under a stencil of it, so the bar's lower corners
-  stay square (Hyprland 0.57 rounds a window's four corners alike). A translucent `fill` with
+  border and shadow go around bar and window. `render` draws the bar fill with the window's
+  `rounding()` scissored to the bar so its lower corners stay square, then fills the window's top
+  corner cutouts with the window's own surface texture under a stencil so the content meets the bar
+  squarely (Hyprland 0.57 rounds a window's four corners alike). A translucent `fill` with
   `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
 - The frame around windows (`tess_ui::WindowFrame`: rounding, border, shadow) is Hyprland config
   in setup's `desktop.lua`, not plugin code.
