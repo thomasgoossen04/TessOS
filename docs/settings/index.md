@@ -42,8 +42,17 @@ A choice applies at once, as [desktop setup](../setup/index.md) applies it. The 
 theme's shape, themes [GTK, Qt, the terminal and the title bars](../ui/index.md#the-desktop-theme)
 and reloads Hyprland. The bar and the app itself change with it. Picking one of the shipped
 wallpapers or entering a custom PNG, JPEG or WebP path updates `~/.local/state/tessos/completed.json`
-and restarts `swaybg` right away so the choice persists across logins. The disk unlock screen keeps
-the theme chosen in setup, since changing it needs the password.
+and restarts `swaybg` right away so the choice persists across logins.
+
+An [Oh My Bash prompt](../setup/index.md#bash-prompt) in the desktop theme's colors gets the new
+theme's colors, in the prompt theme the owner chose; a prompt in the terminal's colors or a script
+of the owner's own stays as it is (`tess_ui::prompt::refresh`). New terminals show it.
+
+The disk unlock screen and boot splash belong to the whole computer, so they keep their theme until
+**Use this theme** in the section *Start of the computer*. That asks for the password in
+[the dialog](#the-password-dialog) and runs `tess-boot-theme` with the theme file, which writes
+`/etc/tessos/boot-theme.conf` and the Plymouth artwork and rebuilds the initramfs. The section shows
+the theme the unlock screen has and whether it matches the desktop.
 
 ### Displays
 

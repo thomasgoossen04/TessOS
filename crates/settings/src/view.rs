@@ -336,7 +336,7 @@ impl Settings {
     fn content(&mut self, cx: &mut Cx) -> Element {
         let page = self.page;
         let body = match page {
-            Page::Appearance => self.appearance.render(),
+            Page::Appearance => self.appearance.render(&mut self.admin),
             Page::Displays => self.displays.render(&self.work),
             Page::Sound => self.sound.render(),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),

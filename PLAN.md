@@ -6,12 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Settings: appearance extras
-Refreshing the selected Oh My Bash prompt when it uses system colors (without changing the owner's
-choice of prompt theme), and the disk unlock theme, which needs the password.
-- **Done when:** changing the theme in settings changes the prompt colors and the unlock screen in
-  the VM.
-
 ### Settings: network and Bluetooth
 Wi-Fi (`iwctl`), wired connections and Bluetooth pairing (BlueZ over `g1::dbus`). The quick settings
 panel shares these controls.
@@ -40,8 +34,7 @@ Offer opt-in Balanced, Protective and Maximum presets per monitor, with individu
   and presentations.
 - **Done when:** in the VM, a preset chosen in setup and overrides made in Displays survive a
   reboot, leave the second monitor unchanged and resume idle timers when an inhibitor ends.
-- **Needs:** OLED protection for the bar and dock, Settings: appearance extras and Settings: input,
-  keybinds and power.
+- **Needs:** OLED protection for the bar and dock and Settings: input, keybinds and power.
 
 ### Settings: default apps and widgets
 Default apps per file type and turning widgets on and off with their settings.

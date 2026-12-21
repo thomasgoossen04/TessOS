@@ -13,8 +13,8 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 - `src/choices.rs` validates the checkpoint and generates the layout and transaction summary.
 - `src/view.rs` draws the pages and the install page, saves edits and polls preview and apply
   jobs.
-- `src/bash.rs` reads the Oh My Bash allowlist from `files/prompts.txt` and generates the
-  prompt colors and guarded startup line. Each preview uses `§foreground:background text`
+- `src/bash.rs` writes the prompt with `tess_ui::prompt` (which holds the allowlist,
+  `crates/ui/files/prompts.txt`, the colors and the script) and the guarded startup line. Each preview uses `§foreground:background text`
   with optional terminal color indices and literal `\n` between rows. Keep previews static
   so browsing never executes shell code. The package check compares names to upstream.
   Check color variables and startup behavior when updating `pkg/oh-my-bash/PKGBUILD`.

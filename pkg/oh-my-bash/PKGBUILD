@@ -17,7 +17,7 @@ check() {
         [[ -f $file ]] || continue
         [[ ${file#*/} == "${file%%/*}".theme.* ]] && printf '%s\n' "${file%%/*}"
     done | sort -u > "$srcdir/themes.txt"
-    cut -d' ' -f1 "$startdir/../../crates/setup/files/prompts.txt" | sort > "$srcdir/previews.txt"
+    cut -d' ' -f1 "$startdir/../../crates/ui/files/prompts.txt" | sort > "$srcdir/previews.txt"
     diff -u "$srcdir/themes.txt" "$srcdir/previews.txt"
 }
 

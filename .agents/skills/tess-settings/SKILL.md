@@ -24,7 +24,9 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   chosen look; the opacity slider only saves `theme.conf`, through `save`; the Wallpaper section
   updates `~/.local/state/tessos/completed.json` and restarts `swaybg`) and `apply`: `theme.conf`,
   the window frame and title bar plugin in `desktop.lua` (`tess_bar::set_window_frame`,
-  `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, then `hyprctl reload`.
+  `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
+  `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
+  with the theme and runs `tess-boot-theme` through `Admin`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::set_displays_lua`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in

@@ -1,7 +1,6 @@
 //! A themed walkthrough. Without a Home, all choices and replies stay in memory.
 
 use crate::{
-    bash,
     choices::{BROWSERS, Choices, LAYOUTS, PAGES, package, slug},
     system::{Home, PACKAGES_FROM, PACKAGES_TO},
 };
@@ -77,7 +76,7 @@ impl Wizard {
             name: TextField::new(&choices.name).with_placeholder("My theme"),
             accent: TextField::new(accent).with_placeholder("#6c65ed"),
             bash_search: TextField::default().with_placeholder("Search Bash themes"),
-            bash_page: bash::themes()
+            bash_page: tess_ui::prompt::themes()
                 .position(|(name, _)| name == choices.bash)
                 .unwrap_or_default()
                 / PROMPTS_PER_PAGE,
@@ -655,7 +654,7 @@ impl Wizard {
             self.bash_page = 0;
         }
         let search = self.bash_search.text.trim().to_ascii_lowercase();
-        let matches: Vec<_> = bash::themes()
+        let matches: Vec<_> = tess_ui::prompt::themes()
             .filter(|(name, _)| name.contains(&search))
             .collect();
         let pages = matches.len().div_ceil(PROMPTS_PER_PAGE);
@@ -801,7 +800,7 @@ fn prompt_sample(name: &str, sample: &str, system: bool) -> Element {
     let palette = system.then(|| theme.colors());
     let palette = palette.as_ref();
     let background = palette.map_or(g1::ui::Color::hex(0x161923), |c| c.canvas);
-    let text = palette.map_or(bash::color(7, None), |c| c.text);
+    let text = palette.map_or(tess_ui::prompt::color(7, None), |c| c.text);
     let mut terminal = column().padding(8.).rounded(6.).background(background);
     let mut lines = sample.split(r"\n").peekable();
     while let Some(line) = lines.next() {
@@ -820,7 +819,7 @@ fn prompt_sample(name: &str, sample: &str, system: bool) -> Element {
                         _ => index,
                     };
                 }
-                bash::color(index, palette)
+                tess_ui::prompt::color(index, palette)
             };
             let mut segment = label(content)
                 .font(theme.style.mono_font)
@@ -1746,9 +1745,10 @@ mod tests {
         let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
         let mut ui = Ui::new(Theme::dark());
         click(&mut ui, &mut wizard, "Bash");
-        let names: std::collections::BTreeSet<_> = bash::themes().map(|(name, _)| name).collect();
+        let names: std::collections::BTreeSet<_> =
+            tess_ui::prompt::themes().map(|(name, _)| name).collect();
         assert_eq!(names.len(), 83);
-        assert_eq!(names.len(), bash::themes().count());
+        assert_eq!(names.len(), tess_ui::prompt::themes().count());
         for page in 0..names.len().div_ceil(PROMPTS_PER_PAGE) {
             if page != 0 {
                 click(&mut ui, &mut wizard, "More themes");

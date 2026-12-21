@@ -3,6 +3,7 @@
 mod desktop;
 mod gpu;
 mod packages;
+pub mod prompt;
 mod secret;
 mod theme;
 mod titlebar;

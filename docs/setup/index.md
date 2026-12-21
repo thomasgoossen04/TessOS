@@ -63,7 +63,8 @@ terminal’s palette. Setup disables the public IP lookup in **hawaii50**.
 Selecting a prompt adds `oh-my-bash` to the pacman transaction. Setup adds one line to
 `~/.bashrc` to load `~/.config/tessos/prompt.bash` in interactive shells. Open a new
 terminal with Super + Enter to see the result. Reapplying setup updates the colors for
-the chosen desktop theme. Selecting **Off** removes the generated prompt file. The
+the chosen desktop theme, and so does changing the theme in Settings. Selecting **Off** removes the
+generated prompt file. The
 startup line stays inactive and the package remains installed.
 
 ## Disk unlock

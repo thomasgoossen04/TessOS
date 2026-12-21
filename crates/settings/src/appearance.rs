@@ -1,6 +1,8 @@
 //! The Appearance page: the desktop theme, light or dark, the icon set, the opacity of windows in a
 //! see-through theme, the accent color and the title bars.
-//! A choice applies at once, the way desktop setup applies it at the end.
+//! A choice applies at once, the way desktop setup applies it at the end, and recolors the Oh My
+//! Bash prompt when it uses the theme's colors. The disk unlock screen is the whole computer's and
+//! takes the theme only when asked, with the password.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -15,7 +17,11 @@ use g1::uic::{
 };
 use tess_ui::{Appearance, ICON_SETS, OPACITY_RANGE, Titlebar, custom_seed};
 
+use crate::admin::{Admin, Outcome};
 use crate::work::{Job, Work};
+
+/// The theme of the disk unlock screen and boot splash, which `tess-boot-theme` writes.
+const BOOT_THEME: &str = "/etc/tessos/boot-theme.conf";
 
 /// The selected wallpaper: a shipped preset slug or an optional custom image file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +59,11 @@ pub(crate) struct AppearancePage {
     wallpaper_load: Option<Receiver<WallpaperChoice>>,
     wallpaper_job: Option<Receiver<Result<(), String>>>,
     wallpaper_error: String,
+    /// The disk unlock screen's theme; `None` until read or where there is none.
+    boot: Option<Appearance>,
+    boot_load: Option<Receiver<Option<Appearance>>>,
+    boot_job: Option<Receiver<Outcome>>,
+    boot_notice: Option<(Tone, String)>,
 }
 
 impl AppearancePage {
@@ -76,6 +87,10 @@ impl AppearancePage {
             wallpaper_load: None,
             wallpaper_job: None,
             wallpaper_error: String::new(),
+            boot: None,
+            boot_load: None,
+            boot_job: None,
+            boot_notice: None,
         }
     }
 
@@ -86,6 +101,11 @@ impl AppearancePage {
             return;
         };
         self.wallpaper_load = Some(work.spawn(move || read_wallpaper_choice(&home, fallback)));
+        self.boot_load = Some(work.spawn(|| {
+            std::fs::read_to_string(BOOT_THEME)
+                .ok()
+                .map(|text| Appearance::parse(&text))
+        }));
     }
 
     /// Applies the latest choice once the one before it is done.
@@ -99,6 +119,22 @@ impl AppearancePage {
         if let Some(result) = self.job.poll() {
             self.job = None;
             self.error = result.err().unwrap_or_default();
+        }
+        if let Some(boot) = self.boot_load.poll() {
+            self.boot = boot;
+        }
+        if self.boot_job.is_some() {
+            let outcome = self.boot_job.poll();
+            if self.boot_job.is_none() {
+                match outcome {
+                    Some(Ok(message)) => {
+                        self.boot_notice = Some((Tone::Success, message));
+                        self.refresh(work);
+                    }
+                    Some(Err(e)) => self.boot_notice = Some((Tone::Danger, e)),
+                    None => {}
+                }
+            }
         }
         if let Some(result) = self.wallpaper_job.poll() {
             self.wallpaper_job = None;
@@ -136,7 +172,7 @@ impl AppearancePage {
             || self.wallpaper != self.applied_wallpaper
     }
 
-    pub(crate) fn render(&mut self) -> Element {
+    pub(crate) fn render(&mut self, admin: &mut Admin) -> Element {
         let mut page = column().gap(24.0);
         if self.busy() {
             page = page.child(g1::uic::muted("Applying changes…"));
@@ -161,6 +197,67 @@ impl AppearancePage {
             .child(self.wallpaper_section())
             .child(self.accents())
             .child(self.titlebars())
+            .child(self.unlock_screen(admin))
+    }
+
+    /// The disk unlock screen and boot splash, which take the desktop theme when asked.
+    fn unlock_screen(&mut self, admin: &mut Admin) -> Element {
+        let look = self.look;
+        let same = self.boot.is_some_and(|boot| {
+            boot.preset == look.preset && boot.mode == look.mode && boot.seed == look.seed
+        });
+        let hint = match self.boot {
+            Some(boot) => format!(
+                "Asks for the disk's passphrase at start, with the boot splash. It uses {} {}.",
+                boot.preset.name(),
+                if boot.mode == Mode::Dark {
+                    "dark"
+                } else {
+                    "light"
+                }
+            ),
+            None => "Asks for the disk's passphrase at start, with the boot splash.".into(),
+        };
+        let control = if self.boot_job.is_some() && !admin.asking() {
+            g1::uic::muted("Rebuilding the boot image…")
+        } else if same {
+            g1::uic::muted("Matches the desktop")
+        } else {
+            let button = btn("Use this theme", Variant::Secondary, Size::Sm);
+            if button.clicked() && self.boot_job.is_none() {
+                self.boot_notice = None;
+                let file = look.file();
+                self.boot_job = Some(admin.ask(
+                    format!(
+                        "Give the disk unlock screen and the boot splash the theme {}. \
+                         Rebuilding the boot image takes a minute or two.",
+                        look.preset.name()
+                    ),
+                    move |sudo| {
+                        sudo.run("/usr/bin/tess-boot-theme", &[&file])?;
+                        Ok("The disk unlock screen has the new theme from the next start.".into())
+                    },
+                ));
+            }
+            button
+        };
+        let mut rows = vec![settings_row("Disk unlock screen", &hint, control)];
+        if let Some((tone, text)) = &self.boot_notice {
+            rows.push(callout(
+                if *tone == Tone::Danger {
+                    "Could not change the unlock screen"
+                } else {
+                    "Done"
+                },
+                text,
+                *tone,
+            ));
+        }
+        settings_section(
+            "Start of the computer",
+            "These belong to the whole computer, so they ask for your password.",
+            rows,
+        )
     }
 
     fn style(&mut self) -> Element {
@@ -535,8 +632,9 @@ fn apply(home: &Path, look: Appearance) -> Result<(), String> {
     let desktop = look
         .apply_desktop(home)
         .map_err(|e| format!("GTK, Qt, the terminal or the title bars: {e}"));
+    let prompt = tess_ui::prompt::refresh(home, look);
     crate::hypr::request("reload")?;
-    desktop
+    desktop.and(prompt.map(drop))
 }
 
 #[derive(Default, DeJson)]
