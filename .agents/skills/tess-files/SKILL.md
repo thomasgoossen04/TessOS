@@ -34,6 +34,8 @@ What it offers and why: `docs/files/index.md`.
 
 - `render` never touches a disk or waits for a program. Buttons push an `Act`; after the frame is
   built `Files::act` runs it, and anything slow goes through `Work::run`.
+- The parts are built in `ornate`; the window itself is only `Appearance::window_fill`, see-through in
+  Glass for Hyprland's blur. Don't add `theme_backdrop`: it covers the blurred desktop.
 - Each tab has an id and each search its own `stop`, so an answer for a folder or query the owner has
   left is dropped.
 - The lists build only what is on screen, at places `list::Layout` works out from the file count.

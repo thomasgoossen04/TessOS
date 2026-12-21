@@ -18,9 +18,7 @@ use std::time::{Duration, Instant};
 
 use g1::Mutex;
 use g1::ui::{Color, Cx, Element, ElementId, Key, Point, TextField, View, column, div, label, row};
-use g1::uic::{
-    ToastPosition, Toasts, Tone, UicTheme, current_theme, ornate, theme_backdrop, toast_layer,
-};
+use g1::uic::{ToastPosition, Toasts, Tone, UicTheme, current_theme, ornate, toast_layer};
 use tess_ui::Appearance;
 
 use crate::drives::Drive;
@@ -1488,6 +1486,8 @@ impl View for Files {
 
         let theme = current_theme();
         let mut frame = row().full_size();
+        // The parts are themed in full, but the window has the theme's canvas instead of its
+        // decorative backdrop.
         ornate(|| {
             if self.settings.sidebar && cx.viewport().width > 620.0 {
                 let line = theme.style.border_width.max(1.0);
@@ -1503,7 +1503,6 @@ impl View for Files {
             }
             frame = std::mem::take(&mut frame).child(self.main_part(cx));
         });
-        let backdrop = theme_backdrop(&theme);
         self.drop_files(cx);
         let overlay = ornate(|| self.overlay(cx));
 
@@ -1534,7 +1533,6 @@ impl View for Files {
         column()
             .full_size()
             .background(self.look.window_fill())
-            .children(backdrop)
             .child(frame)
             .child(overlay)
     }

@@ -16,6 +16,9 @@ Dragging moves them to a folder, a tab's path or the sidebar, and copies them wi
 Files can be cut, copied and pasted between `tess-files` and other programs; pasting a picture
 makes a file of it.
 
+The window has the theme's background color without its decorative backdrop, and is frosted glass in
+Glass, [like Settings](../settings/index.md).
+
 View, order, hidden files, preview and sidebar are kept in `~/.config/tessos/files.conf`.
 
 ## Changing files
