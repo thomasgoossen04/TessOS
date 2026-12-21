@@ -313,6 +313,10 @@ fn icon_set_title(name: &str) -> &str {
         "bold" => "Bold outlines",
         "filled" => "Filled",
         "pixel" => "Pixel",
+        "phosphor" => "Phosphor",
+        "heroicons" => "Heroicons",
+        "bootstrap" => "Bootstrap",
+        "octicons" => "Octicons",
         other => other,
     }
 }

@@ -435,7 +435,7 @@ pub(crate) fn fallback_app_glyph(class: &str) -> UiIcon {
     } else if c.contains("calc") {
         UiIcon::Calculator
     } else {
-        UiIcon::PanelTop
+        UiIcon::AppWindow
     }
 }
 
@@ -444,10 +444,10 @@ pub(crate) fn parse_icon(name: &str) -> Option<UiIcon> {
     match name.trim().to_ascii_lowercase().as_str() {
         "layout-grid" | "grid" => Some(UiIcon::Grid),
         "menu" => Some(UiIcon::Menu),
-        "app-window" | "window" => Some(UiIcon::PanelTop),
-        "columns-3" | "scroll" => Some(UiIcon::Columns),
+        "app-window" | "window" => Some(UiIcon::AppWindow),
+        "columns-3" | "scroll" => Some(UiIcon::Columns3),
         "sparkles" | "ai" => Some(UiIcon::Sparkles),
-        "bot" | "robot" => Some(UiIcon::Cpu),
+        "bot" | "robot" => Some(UiIcon::Bot),
         "cpu" => Some(UiIcon::Cpu),
         "terminal" => Some(UiIcon::Terminal),
         "monitor" | "screen" => Some(UiIcon::Monitor),
@@ -463,7 +463,7 @@ pub(crate) fn parse_icon(name: &str) -> Option<UiIcon> {
         "layers" | "tray" => Some(UiIcon::Layers),
         "wifi" => Some(UiIcon::Wifi),
         "wifi-off" => Some(UiIcon::WifiOff),
-        "ethernet" => Some(UiIcon::Network),
+        "ethernet" => Some(UiIcon::EthernetPort),
         "volume" | "volume-2" => Some(UiIcon::Volume),
         "volume-x" => Some(UiIcon::Mute),
         "battery" => Some(UiIcon::BatteryFull),
@@ -542,6 +542,6 @@ Icon=ignored
         );
         assert_eq!(fallback_app_glyph("firefox"), UiIcon::Globe);
         assert_eq!(fallback_app_glyph("org.gnome.Nautilus"), UiIcon::Folder);
-        assert_eq!(fallback_app_glyph("unknown-app"), UiIcon::PanelTop);
+        assert_eq!(fallback_app_glyph("unknown-app"), UiIcon::AppWindow);
     }
 }

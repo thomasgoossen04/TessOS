@@ -33,8 +33,8 @@ and without them the themes are mostly recolorings. Put content in `card` with a
 where its decoration is window buttons (Glass, and Classic's title bar) and the card stands for no
 window: the outermost panel of a full-screen app does, the parts inside it do not.
 Give panels of your own `surface_fill` and `surface_blur`, so a theme's material reaches them.
-Draw icons as `UiIcon` with `ui_icon`, `ui_icon_muted` or `ui_icon_styled`, never `LucideIcon`, so
-they follow the owner's icon set, and set the theme each frame with `tess_ui::use_theme`.
+Draw icons as `UiIcon` with `ui_icon`, `ui_icon_muted`, `ui_icon_styled`, `ui_icon_button` or
+`sidebar_item_ui_icon`, never `LucideIcon`, so they follow the owner's icon set, and set the theme each frame with `tess_ui::use_theme`.
 
 ## When g1 is missing something
 

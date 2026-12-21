@@ -26,12 +26,16 @@ pub const WINDOW_OPACITY: u8 = 80;
 pub const OPACITY_RANGE: std::ops::RangeInclusive<u8> = 30..=100;
 
 /// The icon sets the owner can choose, with their names in [`THEME_FILE`].
-pub const ICON_SETS: [(IconSet, &str); 5] = [
+pub const ICON_SETS: [(IconSet, &str); 9] = [
     (IconSet::Lucide, "lucide"),
     (IconSet::Thin, "thin"),
     (IconSet::Bold, "bold"),
     (IconSet::Filled, "filled"),
     (IconSet::Pixel, "pixel"),
+    (IconSet::Phosphor, "phosphor"),
+    (IconSet::Heroicons, "heroicons"),
+    (IconSet::Bootstrap, "bootstrap"),
+    (IconSet::Octicons, "octicons"),
 ];
 
 /// The title bars of floating windows.

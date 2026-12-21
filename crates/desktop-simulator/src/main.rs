@@ -62,9 +62,9 @@ impl LayoutMode {
 
     fn icon(self) -> UiIcon {
         match self {
-            LayoutMode::Floating => UiIcon::PanelTop,
+            LayoutMode::Floating => UiIcon::AppWindow,
             LayoutMode::Tiled => UiIcon::Grid,
-            LayoutMode::Scrolling => UiIcon::Columns,
+            LayoutMode::Scrolling => UiIcon::Columns3,
         }
     }
 }
@@ -679,7 +679,7 @@ impl DesktopSimulator {
                     "network" => {
                         let glyph = match self.network {
                             NetStatus::Wifi => UiIcon::Wifi,
-                            NetStatus::Ethernet => UiIcon::Network,
+                            NetStatus::Ethernet => UiIcon::EthernetPort,
                             NetStatus::Offline => UiIcon::WifiOff,
                         };
                         let fg = if self.network == NetStatus::Offline {
@@ -1346,7 +1346,7 @@ impl DesktopSimulator {
                 "code" => ("Code", UiIcon::Code),
                 "music" => ("Music", UiIcon::Music),
                 "settings" => ("Settings", UiIcon::Settings),
-                _ => ("App", UiIcon::PanelTop),
+                _ => ("App", UiIcon::AppWindow),
             }
         };
 

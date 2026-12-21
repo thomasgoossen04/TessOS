@@ -5,7 +5,7 @@ use std::str::FromStr;
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
     UiIcon, app_shell, current_theme, empty_state, heading, muted, ornate, overline, search_input,
-    sidebar_item_icon, ui_icon, ui_icon_muted,
+    sidebar_item_ui_icon, ui_icon, ui_icon_muted,
 };
 use tess_ui::Appearance;
 
@@ -120,7 +120,7 @@ impl Page {
             Page::Input => UiIcon::Keyboard,
             Page::Power => UiIcon::BatteryCharging,
             Page::Keybinds => UiIcon::Command,
-            Page::DefaultApps => UiIcon::PanelTop,
+            Page::DefaultApps => UiIcon::AppWindow,
             Page::Widgets => UiIcon::LayoutDashboard,
             Page::Ai => UiIcon::Sparkles,
             Page::About => UiIcon::Info,
@@ -292,9 +292,9 @@ impl Settings {
                 continue;
             }
             for page in shown {
-                let item = sidebar_item_icon(
+                let item = sidebar_item_ui_icon(
                     page.slug(),
-                    page.glyph().lucide(),
+                    page.glyph(),
                     page.title(),
                     self.page == page,
                     "",

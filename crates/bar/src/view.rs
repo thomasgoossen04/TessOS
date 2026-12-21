@@ -811,9 +811,9 @@ impl BarView {
         let mode = self.display(&cfg, None);
         let layout = self.hypr.layout;
         let glyph = match layout {
-            Layout::Floating => UiIcon::PanelTop,
+            Layout::Floating => UiIcon::AppWindow,
             Layout::Tiled => UiIcon::Grid,
-            Layout::Scrolling => UiIcon::Columns,
+            Layout::Scrolling => UiIcon::Columns3,
         };
         let el = self.simple(
             key,
@@ -962,6 +962,8 @@ impl BarView {
         let a = &self.audio;
         let glyph = if !a.available || a.muted || a.percent == 0 {
             UiIcon::Mute
+        } else if a.percent < 34 {
+            UiIcon::VolumeQuiet
         } else if a.percent < 67 {
             UiIcon::Volume1
         } else {
@@ -1027,7 +1029,7 @@ impl BarView {
         } else if n.wifi {
             UiIcon::Wifi
         } else {
-            UiIcon::Network
+            UiIcon::EthernetPort
         };
         let text = if n.online {
             truncate(&n.name, 16)
@@ -1067,8 +1069,10 @@ impl BarView {
             UiIcon::BatteryFull
         } else if b.percent >= 40 {
             UiIcon::BatteryMedium
-        } else {
+        } else if b.percent >= 15 {
             UiIcon::BatteryLow
+        } else {
+            UiIcon::BatteryWarning
         };
         let fg = if b.charging {
             p.colors.success

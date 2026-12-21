@@ -31,17 +31,3 @@ in non-GPU VMs.
 the border width that `g1::uic::card` chooses per material. A public `UicTheme::card_border_width`
 (or a `card_frame` with width, color, radius and shadows) would keep the windows in step with
 cards when a material changes.
-
-## Icons
-
-### The rest of TessOS's icons in `UiIcon`
-
-TessOS draws every icon as a `UiIcon`, so it follows the owner's icon set. A few have no `UiIcon`
-and stand in for the nearest one: `AppWindow` (as `PanelTop`), `Bot` (as `Cpu`), `Columns3` (as
-`Columns`), `EthernetPort` (as `Network`), `BatteryWarning` (as `BatteryLow`), `Volume`, the
-speaker without waves (as `Volume1`), and `WifiLow` and `WifiHigh` (as `Wifi`).
-
-### `UiIcon` in `sidebar_item_icon` and `icon_button`
-
-Both take a `LucideIcon`, so the settings sidebar and the installer's menu button stay in plain
-Lucide whatever the icon set.

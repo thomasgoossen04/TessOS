@@ -1604,8 +1604,8 @@ impl NetworkPanel {
         let mut chosen = None;
         for net in &networks {
             let bars = match net.signal {
-                0 | 1 => UiIcon::Wifi,
-                2 | 3 => UiIcon::Wifi,
+                0 | 1 => UiIcon::WifiLow,
+                2 | 3 => UiIcon::WifiHigh,
                 _ => UiIcon::Wifi,
             };
             let secured = net.security != "open";

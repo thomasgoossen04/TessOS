@@ -8,8 +8,8 @@ use g1::ui::{
 use g1::uic::{
     Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog,
     badge, btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header,
-    checkbox, current_theme, field, heading, icon_button, kv_text, menu_item, muted, popover_menu,
-    progress_bar, search_input, text_field, theme_backdrop, ui_icon_styled,
+    checkbox, current_theme, field, heading, kv_text, menu_item, muted, popover_menu, progress_bar,
+    search_input, text_field, theme_backdrop, ui_icon_button, ui_icon_styled,
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
@@ -143,14 +143,9 @@ impl Wizard {
         if self.machine.is_simulated() {
             header = header.child(badge("Simulation: nothing changes", Tone::Warning));
         }
-        let dots = icon_button(
-            "menu",
-            UiIcon::MoreHorizontal.lucide(),
-            Variant::Ghost,
-            Size::Sm,
-        )
-        .id("menu-button")
-        .focusable();
+        let dots = ui_icon_button("menu", UiIcon::MoreHorizontal, Variant::Ghost, Size::Sm)
+            .id("menu-button")
+            .focusable();
         if dots.clicked() {
             self.menu_open = !self.menu_open;
             cx.request_redraw();

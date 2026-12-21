@@ -1194,7 +1194,7 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             let mut end = row()
                 .align_center()
                 .gap(4.0)
-                .child(icon_pill(UiIcon::PanelTop, 11.0, c.text, c.field))
+                .child(icon_pill(UiIcon::AppWindow, 11.0, c.text, c.field))
                 .child(icon_pill(UiIcon::Sparkles, 11.0, c.on_accent, c.accent))
                 .child(icon_pill(UiIcon::Volume, 11.0, c.text, c.field))
                 .child(icon_pill(UiIcon::Wifi, 11.0, c.text, c.field))

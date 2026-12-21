@@ -104,7 +104,7 @@ impl Provider for ProjectsProvider {
     }
 
     fn icon(&self) -> UiIcon {
-        UiIcon::Cpu
+        UiIcon::Bot
     }
 
     fn search(&self, query: &str, active_prefix: Option<&str>, limit: usize) -> Vec<ResultItem> {

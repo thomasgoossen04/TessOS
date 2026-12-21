@@ -75,7 +75,7 @@ impl Provider for WindowsProvider {
     }
 
     fn icon(&self) -> UiIcon {
-        UiIcon::PanelTop
+        UiIcon::AppWindow
     }
 
     fn priority(&self) -> i32 {
@@ -100,7 +100,7 @@ impl Provider for WindowsProvider {
                     title: title.clone(),
                     subtitle: win.class.clone(),
                     payload: win.address.clone(),
-                    icon: UiIcon::PanelTop,
+                    icon: UiIcon::AppWindow,
                     icon_name: (!win.class.is_empty()).then(|| win.class.clone()),
                     score: s,
                 });

@@ -6,8 +6,9 @@ each app, so it has no package.
 - **The chosen theme.** The installer writes `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`);
   `Appearance::load` prefers the [owner’s theme](../setup/index.md) in `~/.config/tessos/theme.conf`
   and falls back to the installation theme. A seed is a named color or `#rrggbb`.
-  `icons=` (`lucide`, `thin`, `bold`, `filled` or `pixel`, the names in `ICON_SETS`) gives every
-  TessOS interface and the title bars that g1-uic icon set; without it each theme has its own.
+  `icons=` (`lucide`, `thin`, `bold`, `filled`, `pixel`, `phosphor`, `heroicons`, `bootstrap` or
+  `octicons`, the names in `ICON_SETS`) gives every TessOS interface and the title bars that g1-uic
+  icon set; without it each theme has its own.
   `opacity=` (30 to 100, 80 without it) is how opaque windows are in a see-through theme (Glass);
   an app with a transparent window paints `Appearance::window_fill` behind it.
   `Appearance::theme` gives the g1-uic theme, icon set included.
