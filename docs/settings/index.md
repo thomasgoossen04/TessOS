@@ -9,9 +9,11 @@ The sidebar groups the pages under Personal, Hardware and System; clicking a gro
 it. The search field above them keeps the pages whose name, description or keywords hold every
 word typed ("volume" finds Sound, "resolution" Displays) and unfolds their groups.
 
-The window has the theme's background color, without its decorative backdrop. In Glass that color
-is half see-through and Hyprland blurs the desktop behind it, so the window is frosted glass; the
-window opens transparent in every theme so that switching to Glass shows it at once. The window is at least 752 by 480 pixels, so rows keep their text on one line; a tiling layout
+The window has the theme's background color, without its decorative backdrop. In a see-through theme
+(Glass) that color lets part of the desktop through, which Hyprland blurs, so the window is frosted
+glass. **Window opacity** on the Appearance page, shown for those themes, sets how much: 80% unless
+chosen, from 30% to 100%. The window opens transparent in every theme so that switching to Glass
+shows it at once. The window is at least 752 by 480 pixels, so rows keep their text on one line; a tiling layout
 that makes it narrower cuts the page off at the right instead. Dropdowns show eight options and
 scroll the rest.
 
@@ -24,7 +26,7 @@ computer. On an installed system, run `tess-settings`.
 
 | Page | What it changes |
 |------|-----------------|
-| Appearance | The theme, light or dark, the icon set, the accent color and the title bars |
+| Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation |
 | Sound | The output and input device, their volume and mute |
 | About | Nothing: the computer, the kernel and the versions of the TessOS packages |

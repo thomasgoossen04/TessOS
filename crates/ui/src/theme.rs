@@ -1,7 +1,7 @@
 //! The theme the owner chose, as the installer writes it and the apps read it.
 
 use g1::ui::Color;
-use g1::uic::{IconSet, Mode, Seed, ThemePreset, UicTheme};
+use g1::uic::{IconSet, Material, Mode, Seed, ThemePreset, UicTheme};
 
 /// Where an installed system keeps the choice.
 pub const THEME_FILE: &str = "/etc/tessos/theme.conf";
@@ -15,7 +15,15 @@ pub struct Appearance {
     pub titlebar: Titlebar,
     /// The icon set of every TessOS interface; `None` is the theme's own.
     pub icons: Option<IconSet>,
+    /// How opaque windows are, in percent, in a theme that lets the desktop through them;
+    /// `None` is [`WINDOW_OPACITY`].
+    pub opacity: Option<u8>,
 }
+
+/// How opaque the windows of a see-through theme are unless the owner chooses, in percent.
+pub const WINDOW_OPACITY: u8 = 80;
+/// The range the owner chooses the opacity from, in percent.
+pub const OPACITY_RANGE: std::ops::RangeInclusive<u8> = 30..=100;
 
 /// The icon sets the owner can choose, with their names in [`THEME_FILE`].
 pub const ICON_SETS: [(IconSet, &str); 5] = [
@@ -46,6 +54,29 @@ impl Appearance {
         }
     }
 
+    /// Whether the theme's windows let the compositor's blur of the desktop through them.
+    pub fn see_through(self) -> bool {
+        self.theme().style.material == Material::Glass
+    }
+
+    /// The opacity of windows in a see-through theme, in percent, within [`OPACITY_RANGE`].
+    pub fn window_opacity(self) -> u8 {
+        self.opacity
+            .unwrap_or(WINDOW_OPACITY)
+            .clamp(*OPACITY_RANGE.start(), *OPACITY_RANGE.end())
+    }
+
+    /// The background of an app's window: the theme's canvas, see-through by
+    /// [`Appearance::window_opacity`] in a see-through theme. The window must be transparent.
+    pub fn window_fill(self) -> Color {
+        let canvas = self.theme().palette.canvas;
+        if self.see_through() {
+            canvas.with_alpha(f32::from(self.window_opacity()) / 100.0)
+        } else {
+            canvas.with_alpha(1.0)
+        }
+    }
+
     /// The contents of [`THEME_FILE`].
     pub fn file(self) -> String {
         let mode = match self.mode {
@@ -65,8 +96,11 @@ impl Appearance {
             .iter()
             .find(|(set, _)| Some(*set) == self.icons)
             .map_or(String::new(), |(_, name)| format!("icons={name}\n"));
+        let opacity = self
+            .opacity
+            .map_or(String::new(), |percent| format!("opacity={percent}\n"));
         format!(
-            "theme={}\nmode={mode}\nseed={}\n{titlebar}{icons}",
+            "theme={}\nmode={mode}\nseed={}\n{titlebar}{icons}{opacity}",
             self.preset.name(),
             seed
         )
@@ -84,6 +118,13 @@ impl Appearance {
                 Some(("seed", name)) => {
                     let named = Seed::ALL.into_iter().find(|s| s.name() == name);
                     look.seed = named.or_else(|| custom_seed(name)).unwrap_or(look.seed);
+                }
+                Some(("opacity", value)) => {
+                    look.opacity = value
+                        .trim()
+                        .parse()
+                        .ok()
+                        .filter(|percent| OPACITY_RANGE.contains(percent));
                 }
                 Some(("icons", name)) => {
                     look.icons = ICON_SETS
@@ -153,6 +194,7 @@ mod tests {
                     seed: Seed::Teal,
                     titlebar: Titlebar::Preset(preset),
                     icons: None,
+                    opacity: None,
                 };
                 assert_eq!(Appearance::parse(&look.file()), look);
                 let off = Appearance {
@@ -171,5 +213,30 @@ mod tests {
             assert_eq!(look.theme().style.icon_set, set);
         }
         assert_eq!(Appearance::parse("icons=nonsense\n").icons, None);
+    }
+
+    #[test]
+    fn only_see_through_themes_show_the_desktop_by_the_chosen_opacity() {
+        let glass = Appearance {
+            preset: ThemePreset::Glass,
+            opacity: Some(65),
+            ..Default::default()
+        };
+        assert_eq!(Appearance::parse(&glass.file()), glass);
+        assert!((glass.window_fill().a - 0.65).abs() < 0.001);
+        let default = Appearance {
+            opacity: None,
+            ..glass
+        };
+        assert!((default.window_fill().a - 0.8).abs() < 0.001);
+        for preset in ThemePreset::ALL {
+            let look = Appearance { preset, ..glass };
+            assert_eq!(look.see_through(), preset == ThemePreset::Glass);
+            if preset != ThemePreset::Glass {
+                assert_eq!(look.window_fill().a, 1.0, "{preset:?}");
+            }
+        }
+        assert_eq!(Appearance::parse("opacity=5\n").opacity, None);
+        assert_eq!(Appearance::parse("opacity=abc\n").opacity, None);
     }
 }

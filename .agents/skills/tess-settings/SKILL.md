@@ -16,12 +16,12 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   A page's state is read again each time it is opened (`refresh`). `SIDEBAR + CONTENT_MIN` is the
   window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`. The sidebar and page
   are built in `ornate`, `app_shell` outside it, which keeps the theme's backdrop off; its
-  background is `window_fill`, see-through in Glass for Hyprland's blur, in a window that is always
+  background is `Appearance::window_fill`, see-through in Glass for Hyprland's blur, in a window that is always
   `transparent`.
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
-  chosen look) and `apply`: `theme.conf`, the window frame and title
+  chosen look; the opacity slider only saves `theme.conf`, through `save`) and `apply`: `theme.conf`, the window frame and title
   bar plugin in `desktop.lua` (`tess_bar::set_window_frame`, `set_desktop_layout`),
   `tess_ui::Appearance::apply_desktop`, then `hyprctl reload`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, the try-then-keep flow

@@ -8,6 +8,8 @@ each app, so it has no package.
   and falls back to the installation theme. A seed is a named color or `#rrggbb`.
   `icons=` (`lucide`, `thin`, `bold`, `filled` or `pixel`, the names in `ICON_SETS`) gives every
   TessOS interface and the title bars that g1-uic icon set; without it each theme has its own.
+  `opacity=` (30 to 100, 80 without it) is how opaque windows are in a see-through theme (Glass);
+  an app with a transparent window paints `Appearance::window_fill` behind it.
   `Appearance::theme` gives the g1-uic theme, icon set included.
 - **Floating windows.** `Appearance::titlebar_preview` draws a sample [title bar](../titlebars/index.md)
   in setup. `Appearance::write_titlebar` uses one `ImageRenderer` for the background,

@@ -1,5 +1,5 @@
-//! The Appearance page: the desktop theme, light or dark, the icon set, the accent color and the
-//! title bars.
+//! The Appearance page: the desktop theme, light or dark, the icon set, the opacity of windows in a
+//! see-through theme, the accent color and the title bars.
 //! A choice applies at once, the way desktop setup applies it at the end.
 
 use std::path::{Path, PathBuf};
@@ -8,9 +8,9 @@ use std::sync::mpsc::Receiver;
 use g1::ui::{Element, ElementId, TextField, Visual, column, div, label, row};
 use g1::uic::{
     Mode, Seed, ThemePreset, Tone, UiIcon, callout, current_theme, segmented, select_scrolling,
-    settings_row, settings_section, text_field, ui_icon,
+    settings_row, settings_section, slider, text_field, ui_icon,
 };
-use tess_ui::{Appearance, ICON_SETS, Titlebar, custom_seed};
+use tess_ui::{Appearance, ICON_SETS, OPACITY_RANGE, Titlebar, custom_seed};
 
 use crate::work::{Job, Work};
 
@@ -52,12 +52,21 @@ impl AppearancePage {
         if self.job.is_some() || self.look == self.applied {
             return;
         }
+        // The opacity is only read by the apps, so dragging its slider only saves the file.
+        let only_opacity = Appearance {
+            opacity: self.applied.opacity,
+            ..self.look
+        } == self.applied;
         self.applied = self.look;
         let Some(home) = work.home.clone() else {
             return;
         };
         let look = self.look;
-        self.job = Some(work.spawn(move || apply(&home, look)));
+        self.job = Some(if only_opacity {
+            work.spawn(move || save(&home, look))
+        } else {
+            work.spawn(move || apply(&home, look))
+        });
     }
 
     pub(crate) fn busy(&self) -> bool {
@@ -95,10 +104,41 @@ impl AppearancePage {
         settings_section(
             "Style",
             "TessOS apps, GTK and Qt apps, the terminal and window borders follow these choices.",
-            vec![
-                settings_row("Mode", "Light or dark colors for every theme.", mode),
-                self.icons(),
-            ],
+            {
+                let mut rows = vec![
+                    settings_row("Mode", "Light or dark colors for every theme.", mode),
+                    self.icons(),
+                ];
+                if self.look.see_through() {
+                    rows.push(self.opacity());
+                }
+                rows
+            },
+        )
+    }
+
+    /// How much of the blurred desktop a see-through theme lets through windows.
+    fn opacity(&mut self) -> Element {
+        let mut percent = f32::from(self.look.window_opacity());
+        let (low, high) = (*OPACITY_RANGE.start(), *OPACITY_RANGE.end());
+        let bar = slider(
+            "window-opacity",
+            &mut percent,
+            f32::from(low),
+            f32::from(high),
+        )
+        .width(200.0);
+        if bar.changed() {
+            self.look.opacity = Some((percent.round() as u8).clamp(low, high));
+        }
+        let value = label(format!("{}%", self.look.window_opacity()))
+            .text_size(13.0)
+            .text_color(current_theme().palette.muted)
+            .width(44.0);
+        settings_row(
+            "Window opacity",
+            "Lower lets more of the blurred desktop through.",
+            row().gap(10.0).align_center().child(bar).child(value),
         )
     }
 
@@ -315,11 +355,16 @@ pub(crate) fn desktop_lua(text: &str, look: Appearance) -> String {
     }
 }
 
+/// Writes `look` into the owner's theme file only.
+fn save(home: &Path, look: Appearance) -> Result<(), String> {
+    write(&home.join(".config/tessos/theme.conf"), &look.file())
+}
+
 /// Gives the desktop `look`: the owner's theme file, Hyprland's window frame, GTK, Qt, the
 /// terminal and the title bars, then reloads Hyprland so the frame and title bars change too.
 fn apply(home: &Path, look: Appearance) -> Result<(), String> {
     let config: PathBuf = home.join(".config/tessos");
-    write(&config.join("theme.conf"), &look.file())?;
+    save(home, look)?;
     let lua = config.join("desktop.lua");
     if let Ok(text) = std::fs::read_to_string(&lua) {
         write(&lua, &desktop_lua(&text, look))?;

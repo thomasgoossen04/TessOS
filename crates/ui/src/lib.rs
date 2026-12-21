@@ -10,5 +10,7 @@ mod titlebar;
 pub use gpu::avoid_broken_vulkan;
 pub use packages::Packages;
 pub use secret::Secret;
-pub use theme::{Appearance, ICON_SETS, THEME_FILE, Titlebar, custom_seed};
+pub use theme::{
+    Appearance, ICON_SETS, OPACITY_RANGE, THEME_FILE, Titlebar, WINDOW_OPACITY, custom_seed,
+};
 pub use titlebar::WindowFrame;

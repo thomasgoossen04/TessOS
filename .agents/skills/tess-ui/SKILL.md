@@ -10,7 +10,8 @@ What it offers and why: `docs/ui/index.md`.
 ## Modules
 
 - `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds and
-  the owner's icon set (`icons`, `ICON_SETS`), which `theme` applies, so every app follows it.
+  the owner's icon set (`icons`, `ICON_SETS`), which `theme` applies, so every app follows it, and
+  the window opacity of see-through themes (`see_through`, `window_opacity`, `window_fill`).
 - `src/desktop.rs`: the theme of GTK, Qt and Ghostty.
 - `src/titlebar.rs`: the setup preview and files of the [title bar plugin](../tess-titlebars/SKILL.md),
   and `WindowFrame`, the shape of a theme's cards (radius, outline, shadow) as Hyprland config for
