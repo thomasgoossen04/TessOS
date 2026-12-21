@@ -38,6 +38,7 @@ const SUBVOLUMES: [(&str, &str); 6] = [
 ];
 
 const SERVICES: &[&str] = &[
+    "bluetooth.service",
     "greetd.service",
     "grub-btrfsd.service",
     "iwd.service",

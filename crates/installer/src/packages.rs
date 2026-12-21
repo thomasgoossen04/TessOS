@@ -5,6 +5,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "amd-ucode",
     "base",
     "base-devel",
+    "bluez",
     "btrfs-progs",
     "cryptsetup",
     "dosfstools",
