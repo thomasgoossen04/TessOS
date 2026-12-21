@@ -2,6 +2,7 @@
 //! The bar's cog and the start menu open it. See `docs/settings/index.md`.
 
 mod about;
+mod ai;
 mod appearance;
 mod displays;
 mod hypr;

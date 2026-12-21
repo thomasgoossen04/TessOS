@@ -11,8 +11,8 @@ Lock on idle and before suspend, screen off, and lock, log out, suspend, restart
 - **Done when:** the VM locks on idle and unlocks only with the password.
 
 ### Settings: appearance extras
-The wallpaper, refreshing the selected Oh My Bash prompt when it uses system colors (without
-changing the owner's choice of prompt theme), and the disk unlock theme, which needs the password.
+Refreshing the selected Oh My Bash prompt when it uses system colors (without changing the owner's
+choice of prompt theme), and the disk unlock theme, which needs the password.
 - **Done when:** changing the theme in settings changes the prompt colors and the unlock screen in
   the VM.
 
@@ -48,9 +48,8 @@ Offer opt-in Balanced, Protective and Maximum presets per monitor, with individu
 - **Needs:** OLED protection for the bar and dock, Settings: appearance extras and Settings: input,
   keybinds and power.
 
-### Settings: default apps, widgets, AI providers and models
-Default apps per file type, turning widgets on and off with their settings, and the AI provider and
-models (`tess-models`, `tess-strata`).
+### Settings: default apps and widgets
+Default apps per file type and turning widgets on and off with their settings.
 - **Done when:** each page changes the system in the VM and the change survives a reboot.
 
 ### Quick settings panel

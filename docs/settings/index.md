@@ -26,21 +26,24 @@ computer. On an installed system, run `tess-settings`.
 
 | Page | What it changes |
 |------|-----------------|
-| Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
+| Appearance | The theme, light or dark, the icon set, window opacity, the wallpaper, the accent color and the title bars |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation |
 | Sound | The output and input device, their volume and mute |
+| AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer, the kernel and the versions of the TessOS packages |
 
-Network, Bluetooth, keyboard and mouse, power, keybinds, default apps, widgets and AI have pages
-that say where those settings are found.
+Network, Bluetooth, keyboard and mouse, power, keybinds, default apps and widgets have pages that
+say where those settings are found.
 
 ### Appearance
 
 A choice applies at once, as [desktop setup](../setup/index.md) applies it. The app writes
 `~/.config/tessos/theme.conf`, gives the window frame in `~/.config/tessos/desktop.lua` the
 theme's shape, themes [GTK, Qt, the terminal and the title bars](../ui/index.md#the-desktop-theme)
-and reloads Hyprland. The bar and the app itself change with it. The disk unlock screen keeps the
-theme chosen in setup, since changing it needs the password.
+and reloads Hyprland. The bar and the app itself change with it. Picking one of the shipped
+wallpapers or entering a custom PNG, JPEG or WebP path updates `~/.local/state/tessos/completed.json`
+and restarts `swaybg` right away so the choice persists across logins. The disk unlock screen keeps
+the theme chosen in setup, since changing it needs the password.
 
 ### Displays
 
@@ -55,3 +58,11 @@ the file again. Monitors are placed with `position = "auto"`.
 
 The app runs `wpctl` from WirePlumber, which keeps the default devices and volumes across reboots.
 Dragging a volume slider sends only the latest value.
+
+### AI
+
+Shows and edits the AI provider in `/etc/tessos/ai.conf` (`tess-agent::Strata`) with a live
+connection test, lets the owner switch the local model in `/etc/tessos/strata.conf` and start,
+stop or restart `tess-strata@<user>.service`, and lists the models and location of the shared
+store (`tess-models list`). Changes to `/etc/tessos` and the systemd service prompt for the
+owner's password and run through `sudo`.

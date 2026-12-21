@@ -21,13 +21,17 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
-  chosen look; the opacity slider only saves `theme.conf`, through `save`) and `apply`: `theme.conf`, the window frame and title
-  bar plugin in `desktop.lua` (`tess_bar::set_window_frame`, `set_desktop_layout`),
-  `tess_ui::Appearance::apply_desktop`, then `hyprctl reload`.
+  chosen look; the opacity slider only saves `theme.conf`, through `save`; the Wallpaper section
+  updates `~/.local/state/tessos/completed.json` and restarts `swaybg`) and `apply`: `theme.conf`,
+  the window frame and title bar plugin in `desktop.lua` (`tess_bar::set_window_frame`,
+  `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, then `hyprctl reload`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::set_displays_lua`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
   order and drops volume changes a later one replaces.
+- `src/ai.rs`: the AI page — provider settings (`/etc/tessos/ai.conf`, connection test), local
+  model (`/etc/tessos/strata.conf` and `tess-strata@<user>.service`) and shared model store
+  (`tess-models list`), with an inline `tess_ui::Secret` sudo prompt for privileged changes.
 - `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
 - `src/hypr.rs`: requests over Hyprland's `.socket.sock`; `eval` runs Lua in the session.
 - `files/tess-settings.desktop`: the menu entry, in the `Settings` category, which the start menu's

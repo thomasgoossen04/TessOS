@@ -10,6 +10,7 @@ use g1::uic::{
 use tess_ui::Appearance;
 
 use crate::about::AboutPage;
+use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
 use crate::displays::DisplaysPage;
 use crate::sound::SoundPage;
@@ -129,7 +130,7 @@ impl Page {
 
     fn summary(self) -> &'static str {
         match self {
-            Page::Appearance => "The theme of the whole desktop.",
+            Page::Appearance => "The theme and wallpaper of the whole desktop.",
             Page::Displays => "Resolution, refresh rate, scale and rotation of each monitor.",
             Page::Sound => "Where sound plays and records, and how loud.",
             Page::Network => "Wired and Wi-Fi connections.",
@@ -147,7 +148,9 @@ impl Page {
     /// More words the search finds the page by.
     fn keywords(self) -> &'static str {
         match self {
-            Page::Appearance => "theme dark light mode accent color colour title bars style look",
+            Page::Appearance => {
+                "theme dark light mode accent color colour title bars style look wallpaper background picture"
+            }
             Page::Displays => "monitor screen resolution refresh rate scale zoom rotation hz",
             Page::Sound => "audio volume mute speakers headphones microphone output input",
             Page::Network => "wifi wi-fi wireless ethernet internet connection",
@@ -157,7 +160,7 @@ impl Page {
             Page::Keybinds => "shortcuts keys hotkeys",
             Page::DefaultApps => "browser open with file types mime",
             Page::Widgets => "bar dock taskbar clock spotlight tess",
-            Page::Ai => "tess strata models llm provider",
+            Page::Ai => "tess strata models llm provider server local store",
             Page::About => "system version computer hardware cpu memory kernel",
         }
     }
@@ -196,9 +199,6 @@ impl Page {
             Page::Widgets => {
                 "Widgets are listed in ~/.config/tessos/shell.conf, and the bar and dock in bar.conf, which reloads when saved."
             }
-            Page::Ai => {
-                "The model store is managed with tess-models, and the local model with tess-strata."
-            }
             _ => "",
         }
     }
@@ -226,6 +226,7 @@ pub(crate) struct Settings {
     pub(crate) appearance: AppearancePage,
     pub(crate) displays: DisplaysPage,
     sound: SoundPage,
+    ai: AiPage,
     about: AboutPage,
     search: TextField,
     /// Per group of [`GROUPS`]: whether the owner folded it.
@@ -241,6 +242,7 @@ impl Settings {
             appearance: AppearancePage::new(look),
             displays: DisplaysPage::new(),
             sound: SoundPage::new(),
+            ai: AiPage::new(),
             about: AboutPage::new(),
             search: TextField::default().with_placeholder("Search settings"),
             folded: [false; GROUPS.len()],
@@ -327,12 +329,13 @@ impl Settings {
             .child(scroll_y("settings-pages").grow(1.0).child(groups))
     }
 
-    fn content(&mut self) -> Element {
+    fn content(&mut self, cx: &mut Cx) -> Element {
         let page = self.page;
         let body = match page {
             Page::Appearance => self.appearance.render(),
             Page::Displays => self.displays.render(&self.work),
             Page::Sound => self.sound.render(),
+            Page::Ai => self.ai.render(cx, &self.work),
             Page::About => self.about.render(),
             other => empty_state(
                 &format!("{} settings aren't in this app yet", other.title()),
@@ -358,8 +361,10 @@ impl Settings {
 
     fn refresh(&mut self) {
         match self.page {
+            Page::Appearance => self.appearance.refresh(&self.work),
             Page::Displays => self.displays.refresh(&self.work),
             Page::Sound => self.sound.refresh(&self.work),
+            Page::Ai => self.ai.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
             _ => {}
         }
@@ -374,6 +379,7 @@ impl View for Settings {
         self.appearance.poll(&self.work);
         self.displays.poll(cx, &self.work);
         self.sound.poll(&self.work);
+        self.ai.poll(&self.work);
         self.about.poll();
         if self.shown != Some(self.page) {
             self.shown = Some(self.page);
@@ -383,7 +389,7 @@ impl View for Settings {
         // The parts are themed in full, but the shell is built outside `ornate` so the window has
         // the theme's canvas instead of its decorative backdrop.
         let sidebar = ornate(|| self.sidebar());
-        let content = ornate(|| self.content());
+        let content = ornate(|| self.content(cx));
         let root = app_shell(Some(sidebar), None, content, None, None)
             .background(self.appearance.look.window_fill());
         if self.page != page || self.appearance.look.theme() != theme {
@@ -540,5 +546,18 @@ mod tests {
             assert_eq!(page.slug().parse::<Page>(), Ok(page));
         }
         assert!("nope".parse::<Page>().is_err());
+    }
+
+    #[test]
+    fn wallpaper_search_and_ai_page_work_in_simulation() {
+        assert!(Page::Appearance.matches("wallpaper"));
+        assert!(Page::Ai.matches("strata"));
+        let mut settings = simulated(Page::Ai);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        assert!(
+            ui.rect_of(ElementId::new("ai-local-model").child(0))
+                .is_some()
+        );
     }
 }
