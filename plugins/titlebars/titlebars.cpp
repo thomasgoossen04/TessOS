@@ -36,6 +36,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 using namespace Render::GL;
 
@@ -459,21 +460,43 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
     if (!barDamage.empty())
         g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.damage = &barDamage, .round = radius, .roundingPower = power, .blur = blur, .blurA = a});
 
-    // Hyprland rounds all four corners of the window surface. Fill its top-left and top-right
-    // corner cutouts with the window's own texture so the content meets the bar with square top
-    // corners while keeping rounded bottom corners. Pass topDamage explicitly because renderRect
-    // and renderTexture overwrite GL scissor per damage rect.
+    // Hyprland rounds all four corners of each of the window's surfaces. Fill the top-left and
+    // top-right corner cutouts with the window's own textures so the content meets the bar with
+    // square top corners while keeping rounded bottom corners. Pass topDamage explicitly because
+    // renderRect and renderTexture overwrite GL scissor per damage rect.
     if (radius > 0 && window->wlSurface() && window->wlSurface()->exists()) {
-        const auto res = window->wlSurface()->resource();
-        const auto tex = res ? res->m_current.texture : nullptr;
-        if (tex) {
+        if (const auto res = window->wlSurface()->resource()) {
             const auto pos       = window->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
             const auto size      = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
             CBox       winBox    = {pos.x - monitor->m_position.x, pos.y - monitor->m_position.y, size.x, size.y};
             const auto workspace = window->m_workspace;
             if (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED))
                 winBox.translate(workspace->m_renderOffset->value());
-            winBox.translate(window->presentation().floatingOffset()).scale(scale).round();
+            winBox.translate(window->presentation().floatingOffset());
+
+            // The surfaces from the lowest up, where Hyprland draws them. Firefox shows its content
+            // in a subsurface over an empty main surface.
+            struct SLayer {
+                SP<CWLSurfaceResource> surface;
+                CBox                   box;
+            };
+            std::vector<SLayer> layers;
+            const auto          reported = window->backend().reportedSize();
+            const bool          squeezed = window->sizeAnimation()->isBeingAnimated() && reported.x > 0 && reported.y > 0;
+            res->breadthfirst(
+                [&](SP<CWLSurfaceResource> surface, const Vector2D& offset, void*) {
+                    const auto own = surface->m_current.size;
+                    if (!surface->m_current.texture || own.x < 1 || own.y < 1)
+                        return;
+                    CBox box = winBox;
+                    if (surface != res) {
+                        const auto by = squeezed ? size / reported : Vector2D{1, 1};
+                        box           = {winBox.x + offset.x, winBox.y + offset.y, own.x * by.x, own.y * by.y};
+                    }
+                    layers.push_back({surface, box.scale(scale).round()});
+                },
+                nullptr);
+            winBox.scale(scale).round();
 
             CBox    inWindow  = {winBox.x + 1, winBox.y + 1, winBox.w - 2, winBox.h - 2};
             CBox    topStrip  = {winBox.x, winBox.y, winBox.w, std::min(winBox.h / 2.0, std::ceil(rounding * scale) + 2)};
@@ -487,8 +510,10 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
                 for (const CBox& corner : {CBox{winBox.x, winBox.y, side, side}, CBox{winBox.x + winBox.w - side, winBox.y, side, side}}) {
                     CRegion cornerDamage = corner;
                     cornerDamage.intersect(topDamage);
-                    if (!cornerDamage.empty())
-                        g_pHyprOpenGL->renderTexture(ctx, tex, winBox, {.blur = true, .blurA = a, .damage = &cornerDamage, .surface = res, .a = a});
+                    if (cornerDamage.empty())
+                        continue;
+                    for (const auto& [surface, box] : layers)
+                        g_pHyprOpenGL->renderTexture(ctx, surface->m_current.texture, box, {.blur = true, .blurA = a, .damage = &cornerDamage, .surface = surface, .a = a});
                 }
             } else if (!topDamage.empty() && inWindow.w >= 1 && inWindow.h >= 1) {
                 glClearStencil(0);
@@ -499,10 +524,12 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a)
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
                 g_pHyprOpenGL->renderRect(ctx, inWindow, CHyprColor(0, 0, 0, 0), {.damage = &topDamage, .round = radius, .roundingPower = power});
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                // Drawing leaves the stencil alone, so each surface covers the ones below it.
                 glStencilFunc(GL_NOTEQUAL, 1, -1);
-                glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+                glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
 
-                g_pHyprOpenGL->renderTexture(ctx, tex, winBox, {.damage = &topDamage, .surface = res, .a = a});
+                for (const auto& [surface, box] : layers)
+                    g_pHyprOpenGL->renderTexture(ctx, surface->m_current.texture, box, {.damage = &topDamage, .surface = surface, .a = a});
 
                 glClearStencil(0);
                 glClear(GL_STENCIL_BUFFER_BIT);

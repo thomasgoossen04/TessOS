@@ -20,13 +20,15 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - The bar is a card's header: its priority (10005) is above the border's (10000), so Hyprland's
   border and shadow go around bar and window. `render` draws the bar fill with the window's
   `rounding()` scissored to the bar so its lower corners stay square, then fills the window's top
-  corner cutouts with the window's own surface texture under a stencil so the content meets the bar
-  squarely (Hyprland 0.57 rounds a window's four corners alike). With a blurred `fill` the window
+  corner cutouts with the textures of the window's own surfaces under a stencil so the content meets
+  the bar squarely (Hyprland 0.57 rounds a window's four corners alike). It draws every subsurface
+  too, placed as Hyprland's `getTexBox` does: Firefox's main surface is empty, its content is above. With a blurred `fill` the window
   is see-through and Hyprland blurs it only inside its rounded shape, so whole corner squares are
   copied with `renderTexture`'s blur instead; that blur uses the stencil itself, so it can't run
   under the plugin's. A translucent `fill` with `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
 - The frame around windows (`tess_ui::WindowFrame`: rounding, border, shadows off) is Hyprland
   config in setup's `desktop.lua`, not plugin code.
+- Check the top corners with Firefox and a terminal, in Glass and in an opaque theme.
 - Check a change against the Hyprland the package builds for: the PKGBUILD's
   `_hyprland_headers` fetches its headers without installing anything, then
   `plugins/titlebars/build.sh <include> <out.so>` compiles.
