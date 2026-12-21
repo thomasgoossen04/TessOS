@@ -12,5 +12,6 @@ pub use packages::Packages;
 pub use secret::Secret;
 pub use theme::{
     Appearance, ICON_SETS, OPACITY_RANGE, THEME_FILE, Titlebar, WINDOW_OPACITY, custom_seed,
+    use_theme,
 };
 pub use titlebar::WindowFrame;

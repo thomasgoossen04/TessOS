@@ -13,7 +13,7 @@ use std::time::Duration;
 use g1::ui::{
     Action, AppOptions, Cx, Element, TextField, Theme, View, WindowOptions, run as run_window,
 };
-use g1::uic::{apply_theme, ornate};
+use g1::uic::ornate;
 
 use crate::config::{Config, Encryption, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user};
 use crate::install::Progress;
@@ -477,11 +477,8 @@ impl Wizard {
 
 impl View for Wizard {
     fn render(&mut self, cx: &mut Cx) -> Element {
-        // Setting a theme asks for another frame, so it is only set when it differs.
         let theme = self.appearance.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         self.poll();
         self.apply_keyboard();
         if self.network_job.is_some() || self.install.events.is_some() {

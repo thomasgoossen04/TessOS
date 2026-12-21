@@ -7,8 +7,8 @@ use g1::ui::{
     label, row, spacer,
 };
 use g1::uic::{
-    LucideIcon, Tone, apply_theme, card, current_theme, icon_styled, kbd, ornate, tone_border,
-    tone_surface, tone_text,
+    LucideIcon, Tone, card, current_theme, icon_styled, kbd, ornate, tone_border, tone_surface,
+    tone_text,
 };
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -150,9 +150,7 @@ impl View for PowerMenuView {
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll(cx);
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
 
         let mut triggered: Option<usize> = None;
         for press in cx.key_presses() {

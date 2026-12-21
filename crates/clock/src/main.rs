@@ -5,7 +5,7 @@
 #![allow(clippy::print_stderr)]
 
 use g1::ui::{Align, Cx, Element, Justify, Shadows, View, column, div, label};
-use g1::uic::{apply_theme, card, ornate};
+use g1::uic::{card, ornate};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 use tess_ui::Appearance;
@@ -92,9 +92,7 @@ impl Clock {
 impl View for Clock {
     fn render(&mut self, cx: &mut Cx) -> Element {
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         if Instant::now() >= self.next {
             self.tick();
         }

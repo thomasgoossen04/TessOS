@@ -4,8 +4,8 @@ use std::str::FromStr;
 
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
-    LucideIcon, app_shell, apply_theme, current_theme, empty_state, heading, icon, icon_muted,
-    muted, ornate, overline, search_input, sidebar_item_icon,
+    LucideIcon, app_shell, current_theme, empty_state, heading, icon, icon_muted, muted, ornate,
+    overline, search_input, sidebar_item_icon,
 };
 use tess_ui::Appearance;
 
@@ -369,11 +369,8 @@ impl Settings {
 impl View for Settings {
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.work.waker = cx.waker();
-        // Setting a theme asks for another frame, so it is only set when it differs.
         let theme = self.appearance.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         self.appearance.poll(&self.work);
         self.displays.poll(cx, &self.work);
         self.sound.poll(&self.work);
@@ -523,6 +520,18 @@ mod tests {
         settings.appearance.look.preset = ThemePreset::Glass;
         frames(&mut ui, &mut settings, 3);
         assert!(ui.rect_of(ElementId::new("window-opacity")).is_some());
+    }
+
+    #[test]
+    fn a_new_icon_set_reaches_the_icons_drawn() {
+        let mut settings = simulated(Page::Appearance);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 2);
+        for (set, _) in tess_ui::ICON_SETS {
+            settings.appearance.look.icons = Some(set);
+            frames(&mut ui, &mut settings, 2);
+            assert_eq!(current_theme().style.icon_set, set);
+        }
     }
 
     #[test]

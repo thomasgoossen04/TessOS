@@ -14,8 +14,7 @@ use g1::ui::{
     Waker, column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, ThemeColors, apply_theme, card, current_theme, icon_styled, ornate, slider,
-    text_field,
+    LucideIcon, ThemeColors, card, current_theme, icon_styled, ornate, slider, text_field,
 };
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -308,9 +307,7 @@ struct Outcome {
 impl View for PopupView {
     fn render(&mut self, cx: &mut Cx) -> Element {
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         if !self.started {
             self.started = true;
             self.icons.start(cx.waker());

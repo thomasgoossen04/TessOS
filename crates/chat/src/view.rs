@@ -7,9 +7,8 @@ use g1::ui::{
     div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Size, ThemePreset, Tone, Variant, apply_theme, badge, btn, card,
-    current_theme, icon_styled, kbd, ornate, separator, text_field, tone_border, tone_surface,
-    tone_text,
+    LucideIcon, Mode, Size, ThemePreset, Tone, Variant, badge, btn, card, current_theme,
+    icon_styled, kbd, ornate, separator, text_field, tone_border, tone_surface, tone_text,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -93,9 +92,7 @@ impl ChatView {
 impl View for ChatView {
     fn render(&mut self, cx: &mut Cx) -> Element {
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
 
         self.agent.set_waker(cx.waker());
 

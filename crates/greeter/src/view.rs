@@ -9,7 +9,7 @@ use g1::ui::{
     run as run_window,
 };
 use g1::uic::{
-    Tone, apply_theme, btn_primary, callout, card, card_header, field, ornate, select, text_field,
+    Tone, btn_primary, callout, card, card_header, field, ornate, select, text_field,
     theme_backdrop,
 };
 use tess_ui::{Appearance, Secret};
@@ -175,11 +175,8 @@ impl Greeter {
 
 impl View for Greeter {
     fn render(&mut self, cx: &mut Cx) -> Element {
-        // Setting a theme asks for another frame, so it is only set when it differs.
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         self.poll(cx);
         // The password is what is typed here, so it has the keyboard from the start.
         if !self.focused {

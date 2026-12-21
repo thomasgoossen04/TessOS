@@ -1,7 +1,7 @@
 //! The theme the owner chose, as the installer writes it and the apps read it.
 
-use g1::ui::Color;
-use g1::uic::{IconSet, Material, Mode, Seed, ThemePreset, UicTheme};
+use g1::ui::{Color, Cx};
+use g1::uic::{IconSet, Material, Mode, Seed, ThemePreset, UicTheme, apply_theme, current_theme};
 
 /// Where an installed system keeps the choice.
 pub const THEME_FILE: &str = "/etc/tessos/theme.conf";
@@ -157,6 +157,14 @@ impl Appearance {
                 .or_else(|| std::fs::read_to_string(THEME_FILE).ok())
                 .unwrap_or_default(),
         )
+    }
+}
+
+/// Makes `theme` the one the frame draws with. Setting a theme asks for another frame, so it is set
+/// only when it differs, and the icon set counts, which g1-ui's own theme leaves out.
+pub fn use_theme(cx: &mut Cx, theme: UicTheme) {
+    if current_theme() != theme || cx.theme() != theme.to_ui_theme() {
+        apply_theme(cx, theme);
     }
 }
 

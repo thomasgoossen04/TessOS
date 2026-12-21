@@ -14,7 +14,7 @@ use g1::ui::{
     Align, Color, Cx, Element, InputEvent, Justify, Rect, View, Waker, column, div, image, label,
     row,
 };
-use g1::uic::{LucideIcon, ThemeColors, apply_theme, icon_styled, ornate, panel_frame};
+use g1::uic::{LucideIcon, ThemeColors, icon_styled, ornate, panel_frame};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -1291,9 +1291,7 @@ impl View for BarView {
         self.hovered_module = None;
 
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         let colors = theme.colors();
         let vertical = self.bar.edge.is_vertical();
         let dock = self.bar.mode == BarMode::Dock;

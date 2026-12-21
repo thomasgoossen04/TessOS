@@ -10,9 +10,9 @@ use g1::ui::{
     column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, ThemeColors, ThemePreset, Tone, apply_theme, badge, btn_outline,
-    btn_primary, card, checkbox, code_block, drawer, heading, icon_styled, muted, ornate,
-    panel_frame, presence, separator, slider, switch_toggle, text_field, theme_backdrop,
+    LucideIcon, Mode, Seed, ThemeColors, ThemePreset, Tone, badge, btn_outline, btn_primary, card,
+    checkbox, code_block, drawer, heading, icon_styled, muted, ornate, panel_frame, presence,
+    separator, slider, switch_toggle, text_field, theme_backdrop,
 };
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
@@ -1802,9 +1802,7 @@ impl View for DesktopSimulator {
         }
 
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         let colors = theme.colors();
         let fill = theme.surface_fill();
         let viewport = cx.viewport();

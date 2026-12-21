@@ -10,9 +10,9 @@ use g1::ui::{
     label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, ThemePreset, Tone, accordion, apply_theme, badge, btn_outline,
-    btn_primary, callout, card, card_header, checkbox, current_theme, field, heading, icon_styled,
-    kv_text, muted, ornate, progress_bar, sidebar_item, text_field, theme_backdrop,
+    LucideIcon, Mode, Seed, ThemePreset, Tone, accordion, badge, btn_outline, btn_primary, callout,
+    card, card_header, checkbox, current_theme, field, heading, icon_styled, kv_text, muted,
+    ornate, progress_bar, sidebar_item, text_field, theme_backdrop,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -1635,9 +1635,7 @@ impl View for Wizard {
         }
         self.poll(cx);
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
         let before = self.choices.clone();
         let done = self.done;
         let confirming = self.preview.is_some();

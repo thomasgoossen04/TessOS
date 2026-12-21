@@ -10,8 +10,8 @@ use g1::ui::{
     column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    LucideIcon, Mode, ThemePreset, Tone, apply_theme, badge, card, current_theme, icon_styled, kbd,
-    ornate, search_input, separator, tone_text,
+    LucideIcon, Mode, ThemePreset, Tone, badge, card, current_theme, icon_styled, kbd, ornate,
+    search_input, separator, tone_text,
 };
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -280,9 +280,7 @@ fn copy_to_wl_clipboard(text: &str) {
 impl View for SpotlightView {
     fn render(&mut self, cx: &mut Cx) -> Element {
         let theme = self.look.theme();
-        if cx.theme() != theme.to_ui_theme() {
-            apply_theme(cx, theme);
-        }
+        tess_ui::use_theme(cx, theme);
 
         self.ensure_worker(cx);
         self.poll_worker();
