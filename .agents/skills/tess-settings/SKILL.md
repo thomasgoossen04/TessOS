@@ -31,6 +31,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
   order and drops volume changes a later one replaces.
+- `src/bar.rs`: the Bar & dock page: `tess_bar::SetupPanels` read from and applied to `bar.conf` and
+  `shell.conf`, and to the choices setup saved (`appearance::save_setup_state`).
 - `src/admin.rs`: `Admin`, the password dialog over the whole window (`app_shell`'s overlay).
   `Admin::ask(what, job)` returns a receiver for the job's `Outcome`; the job gets a `Sudo` that runs
   commands and writes files as root. It checks the password first and keeps itself open on a

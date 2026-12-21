@@ -3,6 +3,7 @@
 //! controls the bar's popups share with the settings app.
 
 pub mod bluetooth;
+pub mod preview;
 pub mod profiles;
 mod props;
 pub mod wifi;
@@ -457,10 +458,42 @@ impl SetupPanels {
         }
     }
 
+    /// The preset that looks like these choices. What a panel that is off would look like doesn't
+    /// count.
     pub fn matching_preset(self) -> Option<Preset> {
+        let visible = |panels: SetupPanels| {
+            (
+                panels
+                    .bar_enabled
+                    .then_some((panels.bar_edge, panels.windows_in_bar)),
+                panels
+                    .taskbar_enabled
+                    .then_some((panels.taskbar_edge, panels.taskbar_dock)),
+            )
+        };
         Preset::ALL
             .into_iter()
-            .find(|&preset| SetupPanels::from_preset(preset) == self)
+            .find(|&preset| visible(SetupPanels::from_preset(preset)) == visible(self))
+    }
+
+    /// The choices that `bar.conf` and `shell.conf` hold. A panel is on when `shell.conf` shows
+    /// it; `bar.conf` may keep the settings of one that is off.
+    pub fn read(bar_conf: &str, shell_conf: &str) -> SetupPanels {
+        let bars = parse(bar_conf).0.bars;
+        let mut panels = SetupPanels {
+            bar_enabled: shell_shows(shell_conf, "bar"),
+            taskbar_enabled: shell_shows(shell_conf, "taskbar"),
+            ..SetupPanels::default()
+        };
+        if let Some(bar) = bars.get("bar") {
+            panels.bar_edge = bar.edge;
+            panels.windows_in_bar = has_windows(bar);
+        }
+        if let Some(taskbar) = bars.get("taskbar") {
+            panels.taskbar_edge = taskbar.edge;
+            panels.taskbar_dock = taskbar.mode == BarMode::Dock;
+        }
+        panels
     }
 
     /// Generates `bar.conf` contents for these setup choices.
@@ -990,6 +1023,41 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
     (config, problems)
 }
 
+/// The settings of a bar's section, in the order `bar.conf` lists them.
+fn bar_lines(bar: &BarConfig) -> Vec<(&'static str, String)> {
+    let mut lines = vec![
+        ("edge", bar.edge.name().to_owned()),
+        ("mode", bar.mode.name().to_owned()),
+        ("display", bar.display.name().to_owned()),
+        ("style", bar.style.name().to_owned()),
+        ("thickness", bar.thickness.to_string()),
+    ];
+    if bar.length > 0 {
+        lines.push(("length", bar.length.to_string()));
+    }
+    lines.extend([
+        ("exclusive", bar.exclusive.format()),
+        ("margin", format!("{} {}", bar.margin.0, bar.margin.1)),
+        ("padding", format!("{} {}", bar.padding.0, bar.padding.1)),
+        ("gap", bar.gap.to_string()),
+        ("radius", bar.radius.format()),
+        ("border", bar.border.to_string()),
+        ("transparent", bar.transparent.to_string()),
+        ("start", bar.start.join(", ")),
+        ("center", bar.center.join(", ")),
+        ("end", bar.end.join(", ")),
+    ]);
+    lines
+}
+
+fn format_bar(name: &str, bar: &BarConfig) -> String {
+    let mut out = format!("[{name}]\n");
+    for (key, value) in bar_lines(bar) {
+        out.push_str(&format!("{key} = {value}\n"));
+    }
+    out
+}
+
 /// Serializes `config` into `bar.conf` INI text.
 pub fn format_config(config: &Config) -> String {
     let mut out = String::from(
@@ -1002,25 +1070,7 @@ pub fn format_config(config: &Config) -> String {
 
     for (name, bar) in &config.bars {
         out.push('\n');
-        out.push_str(&format!("[{name}]\n"));
-        out.push_str(&format!("edge = {}\n", bar.edge.name()));
-        out.push_str(&format!("mode = {}\n", bar.mode.name()));
-        out.push_str(&format!("display = {}\n", bar.display.name()));
-        out.push_str(&format!("style = {}\n", bar.style.name()));
-        out.push_str(&format!("thickness = {}\n", bar.thickness));
-        if bar.length > 0 {
-            out.push_str(&format!("length = {}\n", bar.length));
-        }
-        out.push_str(&format!("exclusive = {}\n", bar.exclusive.format()));
-        out.push_str(&format!("margin = {} {}\n", bar.margin.0, bar.margin.1));
-        out.push_str(&format!("padding = {} {}\n", bar.padding.0, bar.padding.1));
-        out.push_str(&format!("gap = {}\n", bar.gap));
-        out.push_str(&format!("radius = {}\n", bar.radius.format()));
-        out.push_str(&format!("border = {}\n", bar.border));
-        out.push_str(&format!("transparent = {}\n", bar.transparent));
-        out.push_str(&format!("start = {}\n", bar.start.join(", ")));
-        out.push_str(&format!("center = {}\n", bar.center.join(", ")));
-        out.push_str(&format!("end = {}\n", bar.end.join(", ")));
+        out.push_str(&format_bar(name, bar));
     }
 
     for (name, module) in &config.modules {
@@ -1105,7 +1155,12 @@ pub fn format_config(config: &Config) -> String {
 /// Sets `key = value` in `[module.<module>]` of a `bar.conf`, keeping every other line and
 /// comment; adds the line or the section when it is missing.
 pub fn set_module_key(text: &str, module: &str, key: &str, value: &str) -> String {
-    let header = format!("[module.{module}]");
+    set_key(text, &format!("module.{module}"), key, value)
+}
+
+/// [`set_module_key`] for any section of `bar.conf` or `shell.conf`.
+fn set_key(text: &str, section: &str, key: &str, value: &str) -> String {
+    let header = format!("[{section}]");
     let line = format!("{key} = {value}");
     let mut out: Vec<String> = Vec::new();
     let mut in_section = false;
@@ -1155,57 +1210,170 @@ pub fn set_module_key(text: &str, module: &str, key: &str, value: &str) -> Strin
     joined
 }
 
-/// Updates `shell.conf` so `[bar]` and `[taskbar]` match `panels`, keeping all other sections and
-/// comments intact.
+fn has_windows(bar: &BarConfig) -> bool {
+    [&bar.start, &bar.center, &bar.end]
+        .into_iter()
+        .any(|modules| modules.iter().any(|module| module == "windows"))
+}
+
+/// Changes `bar.conf` from the choices it holds to `panels`. Only what the choice brings along is
+/// changed: comments, modules and settings the owner gave another value stay, and so does the
+/// section of a panel that is turned off. `shell_conf` is the file before the change.
+pub fn update_bar_conf(existing: &str, shell_conf: &str, panels: SetupPanels) -> String {
+    if existing.trim().is_empty() {
+        return format_config(&panels.to_config());
+    }
+    let before = SetupPanels::read(existing, shell_conf);
+    let owner = parse(existing).0;
+    // Both with every panel, since a panel that was off may have a section too.
+    let all = |panels: SetupPanels| {
+        SetupPanels {
+            bar_enabled: true,
+            taskbar_enabled: true,
+            ..panels
+        }
+        .to_config()
+        .bars
+    };
+    let (old, new) = (all(before), all(panels));
+    let mut text = existing.to_owned();
+    for (name, enabled) in [
+        ("bar", panels.bar_enabled),
+        ("taskbar", panels.taskbar_enabled),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let Some(bar) = owner.bars.get(name) else {
+            text = format!("{}\n\n{}", text.trim_end(), format_bar(name, &new[name]));
+            continue;
+        };
+        let target = follow(bar, &old[name], &new[name]);
+        let current = bar_lines(bar);
+        for line in bar_lines(&target) {
+            if !current.contains(&line) {
+                text = set_key(&text, name, line.0, &line.1);
+            }
+        }
+    }
+    let style = |panels: SetupPanels| panels.to_config().start_menu.style;
+    if owner.start_menu.style == style(before) && style(before) != style(panels) {
+        text = set_key(&text, "start_menu", "style", style(panels).name());
+    }
+    text
+}
+
+/// The owner's `bar` after a choice that turns the generated `old` into `new`.
+fn follow(bar: &BarConfig, old: &BarConfig, new: &BarConfig) -> BarConfig {
+    fn pick<T: PartialEq + Copy>(owner: T, old: T, new: T) -> T {
+        if owner == old { new } else { owner }
+    }
+    let mut out = BarConfig {
+        edge: new.edge,
+        mode: new.mode,
+        thickness: pick(bar.thickness, old.thickness, new.thickness),
+        margin: pick(bar.margin, old.margin, new.margin),
+        padding: pick(bar.padding, old.padding, new.padding),
+        gap: pick(bar.gap, old.gap, new.gap),
+        transparent: pick(bar.transparent, old.transparent, new.transparent),
+        ..bar.clone()
+    };
+    if (&bar.start, &bar.center, &bar.end) == (&old.start, &old.center, &old.end) {
+        out.start.clone_from(&new.start);
+        out.center.clone_from(&new.center);
+        out.end.clone_from(&new.end);
+    } else if has_windows(new) && !has_windows(bar) {
+        out.start.push("windows".into());
+    } else if has_windows(old) && !has_windows(new) {
+        for modules in [&mut out.start, &mut out.center, &mut out.end] {
+            modules.retain(|module| module != "windows");
+        }
+    }
+    out
+}
+
+/// The settings of `[section]` in `shell.conf`, or `None` without the section.
+fn shell_section<'a>(text: &'a str, section: &str) -> Option<BTreeMap<&'a str, &'a str>> {
+    let mut found = None;
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            inside = header.trim() == section;
+            if inside {
+                found.get_or_insert_with(BTreeMap::new);
+            }
+        } else if inside
+            && !line.starts_with('#')
+            && let Some((key, value)) = line.split_once('=')
+            && let Some(settings) = &mut found
+        {
+            settings.insert(key.trim(), value.trim());
+        }
+    }
+    found
+}
+
+/// Whether `shell.conf` puts the widget of `section` on the desktop.
+fn shell_shows(text: &str, section: &str) -> bool {
+    shell_section(text, section).is_some_and(|keys| keys.get("hidden") != Some(&"true"))
+}
+
+/// Updates `shell.conf` so it shows the panels that are on in `panels`. Other sections, comments
+/// and the owner's settings of a panel that stays, such as its monitor, are kept.
 pub fn update_shell_conf(existing: &str, panels: SetupPanels) -> String {
-    let mut kept = Vec::new();
+    let mut text = existing.to_owned();
+    for (name, enabled, edge) in [
+        ("bar", panels.bar_enabled, panels.bar_edge),
+        ("taskbar", panels.taskbar_enabled, panels.taskbar_edge),
+    ] {
+        let shown = shell_shows(&text, name);
+        match (enabled, shell_section(&text, name)) {
+            (true, Some(keys)) => {
+                let mut wanted = vec![("widget", "bar"), ("anchor", edge.name())];
+                if !shown {
+                    wanted.push(("hidden", "false"));
+                }
+                wanted.retain(|(key, value)| keys.get(key) != Some(value));
+                for (key, value) in wanted {
+                    text = set_key(&text, name, key, value);
+                }
+            }
+            (true, None) => {
+                let kept = text.trim_end();
+                let gap = if kept.is_empty() { "" } else { "\n\n" };
+                text = format!(
+                    "{kept}{gap}[{name}]\nwidget = bar\nmonitor = all\nlayer = top\nanchor = {}\n",
+                    edge.name()
+                );
+            }
+            // One that is hidden until it is toggled is off already.
+            (false, Some(_)) if shown => text = remove_section(&text, name),
+            (false, _) => {}
+        }
+    }
+    text
+}
+
+fn remove_section(text: &str, section: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
     let mut skip = false;
-    for line in existing.lines() {
+    for line in text.lines() {
         let trimmed = line.trim();
         if let Some(header) = trimmed.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            let name = header.trim();
-            skip = name == "bar" || name == "taskbar";
-            if skip {
-                // Drop a single blank line that immediately preceded the replaced section.
-                if kept.last().is_some_and(|l: &String| l.trim().is_empty()) {
-                    kept.pop();
-                }
-                continue;
+            skip = header.trim() == section;
+            // The blank line before the section goes with it.
+            if skip && kept.last().is_some_and(|l| l.trim().is_empty()) {
+                kept.pop();
             }
         }
         if !skip {
-            kept.push(line.to_owned());
+            kept.push(line);
         }
     }
-    while kept.last().is_some_and(|l| l.trim().is_empty()) {
-        kept.pop();
-    }
-
-    let mut out = kept.join("\n");
+    let mut out = kept.join("\n").trim_end().to_owned();
     if !out.is_empty() {
         out.push('\n');
     }
-
-    if panels.bar_enabled {
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&format!(
-            "[bar]\nwidget = bar\nmonitor = all\nlayer = top\nanchor = {}\n",
-            panels.bar_edge.name()
-        ));
-    }
-
-    if panels.taskbar_enabled {
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&format!(
-            "[taskbar]\nwidget = bar\nmonitor = all\nlayer = top\nanchor = {}\n",
-            panels.taskbar_edge.name()
-        ));
-    }
-
     out
 }
 
@@ -1342,6 +1510,71 @@ anchor = top
         assert!(removed.contains("[clock]"));
         assert!(!removed.contains("[bar]"));
         assert!(!removed.contains("[taskbar]"));
+    }
+
+    #[test]
+    fn choices_are_read_back_from_the_files() {
+        for from in Preset::ALL {
+            for to in Preset::ALL {
+                let (old, new) = (SetupPanels::from_preset(from), SetupPanels::from_preset(to));
+                let bar = format_config(&old.to_config());
+                let shell = update_shell_conf("", old);
+                assert_eq!(
+                    SetupPanels::read(&bar, &shell).matching_preset(),
+                    Some(from)
+                );
+                let bar = update_bar_conf(&bar, &shell, new);
+                let shell = update_shell_conf(&shell, new);
+                assert_eq!(SetupPanels::read(&bar, &shell).matching_preset(), Some(to));
+                let (config, problems) = parse(&bar);
+                assert!(problems.is_empty(), "{problems:?}");
+                // An untouched file ends up as setup would have written it.
+                for (name, wanted) in new.to_config().bars {
+                    assert_eq!(config.bars[&name], wanted, "{from:?} to {to:?}");
+                }
+                assert_eq!(config.start_menu, new.to_config().start_menu);
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_mode_keeps_what_the_owner_changed() {
+        let mac = SetupPanels::from_preset(Preset::Mac);
+        let shell = update_shell_conf("", mac);
+        let bar = format!(
+            "# mine\n{}\n[module.vm]\nexec = vm.sh\n",
+            format_config(&mac.to_config())
+                .replace("thickness = 36", "thickness = 30")
+                .replace("center = clock", "center = clock, vm")
+                .replace("pinned = ghostty", "pinned = ghostty, firefox")
+        );
+        let windows = SetupPanels::from_preset(Preset::Windows);
+        let changed = update_bar_conf(&bar, &shell, windows);
+        assert!(changed.starts_with("# mine\n"));
+        let config = parse(&changed).0;
+        assert_eq!(config.bars["bar"].edge, Edge::Bottom);
+        assert_eq!(config.bars["bar"].thickness, 30);
+        assert_eq!(config.bars["bar"].center, ["clock", "vm"]);
+        assert!(has_windows(&config.bars["bar"]));
+        assert_eq!(config.modules["windows"].pinned, ["ghostty", "firefox"]);
+        assert_eq!(config.modules["vm"].exec.as_deref(), Some("vm.sh"));
+        assert!(config.bars.contains_key("taskbar"), "kept while it is off");
+
+        let back = update_bar_conf(&changed, &update_shell_conf(&shell, windows), mac);
+        assert_eq!(parse(&back).0, parse(&bar).0);
+    }
+
+    #[test]
+    fn the_panels_keep_their_own_settings_in_shell_conf() {
+        let mac = SetupPanels::from_preset(Preset::Mac);
+        let text = "[bar]\nwidget = bar\nmonitor = DP-1\nanchor = bottom\n\n[taskbar]\nwidget = bar\nhidden = true\n";
+        assert!(!SetupPanels::read("", text).taskbar_enabled);
+        let top = update_shell_conf(text, SetupPanels::from_preset(Preset::TopBar));
+        assert!(top.contains("monitor = DP-1\nanchor = top\n"));
+        assert!(top.contains("hidden = true"));
+        let both = update_shell_conf(&top, mac);
+        assert!(SetupPanels::read("", &both).taskbar_enabled);
+        assert_eq!(both.matches("[taskbar]").count(), 1);
     }
 
     #[test]

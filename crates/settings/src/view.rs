@@ -13,6 +13,7 @@ use crate::about::AboutPage;
 use crate::admin::Admin;
 use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
+use crate::bar::BarPage;
 use crate::bluetooth::BluetoothPage;
 use crate::displays::DisplaysPage;
 use crate::input::InputPage;
@@ -26,6 +27,7 @@ use crate::work::Work;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Appearance,
+    Bar,
     Displays,
     Sound,
     Network,
@@ -52,7 +54,7 @@ pub(crate) const SIDEBAR: f32 = 232.0;
 const GROUPS: [(&str, &[Page]); 3] = [
     (
         "Personal",
-        &[Page::Appearance, Page::Keybinds, Page::Widgets],
+        &[Page::Appearance, Page::Bar, Page::Keybinds, Page::Widgets],
     ),
     (
         "Hardware",
@@ -72,8 +74,9 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 13] = [
+    pub(crate) const ALL: [Page; 14] = [
         Page::Appearance,
+        Page::Bar,
         Page::Displays,
         Page::Sound,
         Page::Network,
@@ -91,6 +94,7 @@ impl Page {
     pub(crate) fn title(self) -> &'static str {
         match self {
             Page::Appearance => "Appearance",
+            Page::Bar => "Bar & dock",
             Page::Displays => "Displays",
             Page::Sound => "Sound",
             Page::Network => "Network",
@@ -110,6 +114,7 @@ impl Page {
     pub(crate) fn slug(self) -> &'static str {
         match self {
             Page::Appearance => "appearance",
+            Page::Bar => "bar",
             Page::Displays => "displays",
             Page::Sound => "sound",
             Page::Network => "network",
@@ -128,6 +133,7 @@ impl Page {
     fn glyph(self) -> UiIcon {
         match self {
             Page::Appearance => UiIcon::Palette,
+            Page::Bar => UiIcon::Menu,
             Page::Displays => UiIcon::Monitor,
             Page::Sound => UiIcon::Volume,
             Page::Network => UiIcon::Wifi,
@@ -146,6 +152,7 @@ impl Page {
     fn summary(self) -> &'static str {
         match self {
             Page::Appearance => "The theme and wallpaper of the whole desktop.",
+            Page::Bar => "The bar, the taskbar or dock, and where they are.",
             Page::Displays => "Resolution, refresh rate, scale and rotation of each monitor.",
             Page::Sound => "Where sound plays and records, and how loud.",
             Page::Network => "Wired and Wi-Fi connections.",
@@ -154,7 +161,7 @@ impl Page {
             Page::Power => "The power profile, and when the computer locks and sleeps.",
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
             Page::DefaultApps => "Which app opens links and each kind of file.",
-            Page::Widgets => "The bar, dock, clock, Spotlight and Tess.",
+            Page::Widgets => "The clock, Spotlight and Tess.",
             Page::Updates => "System, TessOS and AUR package updates.",
             Page::Ai => "AI providers and the models on this computer.",
             Page::About => "This computer and its TessOS.",
@@ -167,6 +174,9 @@ impl Page {
             Page::Appearance => {
                 "theme dark light mode accent color colour title bars style look wallpaper background picture"
             }
+            Page::Bar => {
+                "taskbar panel mode position edge top bottom left right open windows start menu"
+            }
             Page::Displays => "monitor screen resolution refresh rate scale zoom rotation hz",
             Page::Sound => "audio volume mute speakers headphones microphone output input",
             Page::Network => "wifi wi-fi wireless ethernet internet connection",
@@ -177,7 +187,7 @@ impl Page {
             Page::Power => "battery performance saver suspend sleep idle lock screen off timeout",
             Page::Keybinds => "shortcuts keys hotkeys bindings command",
             Page::DefaultApps => "browser open with file types mime",
-            Page::Widgets => "bar dock taskbar clock spotlight tess",
+            Page::Widgets => "clock spotlight tess desktop",
             Page::Updates => "update upgrade packages pacman aur software store",
             Page::Ai => "tess strata models llm provider server local store",
             Page::About => "system version computer hardware cpu memory kernel",
@@ -201,7 +211,7 @@ impl Page {
                 "The browser is chosen in desktop setup (run tess-setup). Other file types use xdg-mime."
             }
             Page::Widgets => {
-                "Widgets are listed in ~/.config/tessos/shell.conf, and the bar and dock in bar.conf, which reloads when saved."
+                "Widgets are listed in ~/.config/tessos/shell.conf, which is read again when saved."
             }
             _ => "",
         }
@@ -228,6 +238,7 @@ pub(crate) struct Settings {
     shown: Option<Page>,
     pub(crate) work: Work,
     pub(crate) appearance: AppearancePage,
+    bar: BarPage,
     pub(crate) displays: DisplaysPage,
     sound: SoundPage,
     network: NetworkPage,
@@ -252,6 +263,7 @@ impl Settings {
             shown: None,
             work,
             appearance: AppearancePage::new(look),
+            bar: BarPage::new(),
             displays: DisplaysPage::new(),
             sound: SoundPage::new(),
             network: NetworkPage::new(),
@@ -352,6 +364,7 @@ impl Settings {
         let page = self.page;
         let body = match page {
             Page::Appearance => self.appearance.render(&mut self.admin),
+            Page::Bar => self.bar.render(),
             Page::Displays => self.displays.render(&self.work),
             Page::Sound => self.sound.render(),
             Page::Network => self.network.render(cx, &self.work),
@@ -387,6 +400,7 @@ impl Settings {
     fn refresh(&mut self) {
         match self.page {
             Page::Appearance => self.appearance.refresh(&self.work),
+            Page::Bar => self.bar.refresh(&self.work),
             Page::Displays => self.displays.refresh(&self.work),
             Page::Sound => self.sound.refresh(&self.work),
             Page::Ai => self.ai.refresh(&self.work),
@@ -408,6 +422,7 @@ impl View for Settings {
         let theme = self.appearance.look.theme();
         tess_ui::use_theme(cx, theme);
         self.appearance.poll(&self.work);
+        self.bar.poll(&self.work);
         self.displays.poll(cx, &self.work);
         self.sound.poll(&self.work);
         self.ai.poll(&self.work);
@@ -507,6 +522,8 @@ mod tests {
         let mut ui = Ui::new(Theme::dark());
         click(&mut ui, &mut settings, "sound");
         assert_eq!(settings.page, Page::Sound);
+        // The last page is below the window until a group is folded.
+        click(&mut ui, &mut settings, "group Personal");
         click(&mut ui, &mut settings, "about");
         assert_eq!(settings.page, Page::About);
     }
@@ -518,6 +535,21 @@ mod tests {
         click(&mut ui, &mut settings, "theme Pixel");
         assert_eq!(settings.appearance.look.preset, ThemePreset::Pixel);
         assert!(!settings.appearance.busy(), "simulation applies nothing");
+    }
+
+    #[test]
+    fn a_bar_mode_is_chosen_and_changed() {
+        let mut settings = simulated(Page::Bar);
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut settings, "bar-mode Bottom taskbar");
+        assert_eq!(
+            settings.bar.panels.matching_preset(),
+            Some(tess_bar::Preset::Windows)
+        );
+        assert!(ui.rect_of(ElementId::new("taskbar-edge")).is_none());
+        click(&mut ui, &mut settings, "bar-windows");
+        assert_eq!(settings.bar.panels.matching_preset(), None);
+        assert!(!settings.bar.panels.windows_in_bar);
     }
 
     #[test]

@@ -27,6 +27,7 @@ computer. On an installed system, run `tess-settings`.
 | Page | What it changes |
 |------|-----------------|
 | Appearance | The theme, light or dark, the icon set, window opacity, the wallpaper, the accent color and the title bars |
+| Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others |
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
@@ -58,6 +59,14 @@ The disk unlock screen and boot splash belong to the whole computer, so they kee
 [the dialog](#the-password-dialog) and runs `tess-boot-theme` with the theme file, which writes
 `/etc/tessos/boot-theme.conf` and the Plymouth artwork and rebuilds the initramfs. The section shows
 the theme the unlock screen has and whether it matches the desktop.
+
+### Bar & dock
+
+The modes are the ones [desktop setup](../bar/index.md#choosing-a-mode) offers. A choice applies at
+once: the page changes `bar.conf` and `shell.conf`, which the bar and `tess-shell` follow. Only what
+the mode brings along changes, so modules, pins, sizes and comments of the owner's own stay, and so do
+the settings of a panel while it is off. The choice also goes into the one desktop setup saved, so
+running setup again starts from it.
 
 ### Displays
 

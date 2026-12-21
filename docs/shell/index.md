@@ -44,6 +44,8 @@ hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
 - A widget that ends is started again after 1, 2, 4 and 8 seconds. After a fifth end in a row it stays
   closed until its section changes. A run of a minute starts the count again. A toggled widget that
   closes itself stays closed.
+- A widget that closes without an error after running for a second or more is started again at once,
+  however often. The bar does this when its size or place changes.
 - A monitor that is plugged in gets its widgets, and they end with it.
 - Widgets end with the shell.
 

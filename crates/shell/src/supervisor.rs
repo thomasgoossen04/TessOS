@@ -81,6 +81,9 @@ struct Restarts {
 /// A run at least this long was no failure to start.
 const STEADY: Duration = Duration::from_secs(60);
 const ATTEMPTS: u32 = 5;
+/// A widget that ran this long and closed without an error did so to start again, as the bar does
+/// when its size or place changes.
+const RESTART: Duration = Duration::from_secs(1);
 
 impl Restarts {
     /// How long to wait before the next start, or `None` to give up.
@@ -152,8 +155,14 @@ impl Supervisor {
                     closed.push(name.clone());
                     continue;
                 }
-                report(&running.spec.program, &format!("ended: {status}"));
-                running.after_an_end(running.started.elapsed());
+                let ran = running.started.elapsed();
+                if status.success() && ran >= RESTART {
+                    running.restarts = Restarts::default();
+                    running.due = Some(Instant::now());
+                } else {
+                    report(&running.spec.program, &format!("ended: {status}"));
+                    running.after_an_end(ran);
+                }
             }
             if running.due.is_some_and(|due| due <= Instant::now()) {
                 running.started = Instant::now();
@@ -248,6 +257,26 @@ mod tests {
             .collect();
         assert_eq!(waits, [1, 2, 4, 8]);
         assert_eq!(restarts.after(STEADY), Some(Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_widget_that_closes_to_start_again_is_never_given_up() {
+        let mut supervisor = Supervisor::default();
+        let key = ("true".to_string(), None);
+        let spec = Spec {
+            program: "true".into(),
+            environment: Vec::new(),
+        };
+        supervisor.want(BTreeMap::from([(key.clone(), spec)]));
+        for _ in 0..ATTEMPTS * 2 {
+            supervisor.tend(&BTreeSet::new(), "");
+            let running = supervisor.running.get_mut(&key).expect("running");
+            let child = running.child.as_mut().expect("started at once");
+            child.wait().expect("ended");
+            running.started = Instant::now()
+                .checked_sub(RESTART)
+                .expect("a clock past its start");
+        }
     }
 
     #[test]

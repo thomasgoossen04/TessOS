@@ -6,12 +6,15 @@ One binary serves any number of panels: a top menu bar (`[bar]`) and a bottom do
 sidebars. Its buttons open popups next to the bar: a start menu, a calendar, sound and network
 settings, tray menus and the dock's app menus.
 
-## Enabling in setup
+## Choosing a mode
 
 [Desktop setup](../setup/index.md) includes a **Bars** page where the owner chooses a preset
 (**Top bar + bottom dock**, **Bottom taskbar**, **Top bar only**, or **Off**) or toggles the bar
 and taskbar independently with their screen edges and styles. Setup writes `~/.config/tessos/bar.conf`
 and updates the `[bar]` and `[taskbar]` sections in `~/.config/tessos/shell.conf`.
+
+**Settings → Bar & dock** has the same choices for later. It changes only the settings a choice brings
+along and [keeps the owner's own](../settings/index.md#bar--dock), where setup writes `bar.conf` anew.
 
 The default top bar floats a few pixels from the screen's edges with rounded corners, and the
 default dock is a panel as long as the apps it holds.

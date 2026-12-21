@@ -5,6 +5,7 @@ mod about;
 mod admin;
 mod ai;
 mod appearance;
+mod bar;
 mod bluetooth;
 mod displays;
 mod hypr;

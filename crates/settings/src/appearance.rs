@@ -578,7 +578,7 @@ fn icon_set_title(name: &str) -> &str {
 }
 
 /// A selectable tile, as in desktop setup.
-fn pick(key: &str, active: bool, content: Element) -> Element {
+pub(crate) fn pick(key: &str, active: bool, content: Element) -> Element {
     let theme = current_theme();
     let p = theme.palette;
     column()
@@ -595,7 +595,7 @@ fn pick(key: &str, active: bool, content: Element) -> Element {
         .child(content)
 }
 
-fn write(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -697,40 +697,31 @@ fn json_escape(value: &str) -> String {
     out
 }
 
-/// Replaces the string value of `key` in a flat JSON object while keeping all other fields intact.
-fn update_json_string(json: &str, key: &str, value: &str) -> String {
+/// Replaces the value of `key`, a string, number or boolean, in a flat JSON object while keeping
+/// all other fields intact. `value` is JSON.
+fn update_json(json: &str, key: &str, value: &str) -> String {
     let needle = format!("\"{key}\"");
-    let escaped = json_escape(value);
-    if let Some(pos) = json.find(&needle) {
-        let after_key = pos + needle.len();
-        let bytes = json.as_bytes();
-        let mut i = after_key;
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i < bytes.len() && bytes[i] == b':' {
-            i += 1;
-            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            if i < bytes.len() && bytes[i] == b'"' {
-                let start = i;
-                i += 1;
-                while i < bytes.len() {
-                    if bytes[i] == b'\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if bytes[i] == b'"' {
-                        let mut out = String::with_capacity(json.len() + escaped.len());
-                        out.push_str(&json[..start]);
-                        out.push_str(&escaped);
-                        out.push_str(&json[i + 1..]);
-                        return out;
-                    }
-                    i += 1;
-                }
-            }
+    let field = json.find(&needle).and_then(|at| {
+        let rest = json[at + needle.len()..].trim_start().strip_prefix(':')?;
+        Some(json.len() - rest.trim_start().len())
+    });
+    if let Some(start) = field {
+        let old = &json[start..];
+        let len = if old.starts_with('"') {
+            let mut escaped = false;
+            old.char_indices()
+                .skip(1)
+                .find(|&(_, c)| {
+                    let ends = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    ends
+                })
+                .map(|(i, _)| i + 1)
+        } else {
+            old.find([',', '}'])
+        };
+        if let Some(len) = len {
+            return format!("{}{value}{}", &json[..start], &old[len..]);
         }
     }
     if let Some(end) = json.rfind('}') {
@@ -740,25 +731,35 @@ fn update_json_string(json: &str, key: &str, value: &str) -> String {
         } else {
             ","
         };
-        return format!("{before}{comma}{needle}:{escaped}{}", &json[end..]);
+        return format!("{before}{comma}{needle}:{value}{}", &json[end..]);
     }
-    format!("{{{needle}:{escaped}}}")
+    format!("{{{needle}:{value}}}")
 }
 
-fn save_wallpaper_state(home: &Path, choice: &WallpaperChoice) -> Result<(), String> {
+/// Changes the choices desktop setup saved, so running it again starts from what the desktop has.
+/// The values are JSON.
+pub(crate) fn save_setup_state(home: &Path, fields: &[(&str, String)]) -> Result<(), String> {
     let state = home.join(".local/state/tessos");
     for file in ["completed.json", "setup.json"] {
         let path = state.join(file);
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let updated = update_json_string(
-                &update_json_string(&text, "wallpaper", &choice.preset),
-                "picture",
-                &choice.picture,
-            );
-            return write(&path, &updated);
+        if let Ok(mut text) = std::fs::read_to_string(&path) {
+            for (key, value) in fields {
+                text = update_json(&text, key, value);
+            }
+            return write(&path, &text);
         }
     }
     Ok(())
+}
+
+fn save_wallpaper_state(home: &Path, choice: &WallpaperChoice) -> Result<(), String> {
+    save_setup_state(
+        home,
+        &[
+            ("wallpaper", json_escape(&choice.preset)),
+            ("picture", json_escape(&choice.picture)),
+        ],
+    )
 }
 
 fn resolve_wallpaper_file(choice: &WallpaperChoice) -> Result<PathBuf, String> {

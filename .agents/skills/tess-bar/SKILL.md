@@ -13,7 +13,8 @@ The config format, built-in modules, custom script widgets and presets:
 - `src/lib.rs`: shared configuration schema (`Config`, `BarConfig`, `ModuleConfig`, `Edge`,
   `BarMode`, `ModuleStyle`, `Radius`, `Exclusive`, `Preset`, `SetupPanels`, `StartMenuConfig`),
   the INI parser and formatter, `set_module_key` (edits one key of `bar.conf` and keeps comments),
-  the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers. The library also
+  `SetupPanels::read` and `update_bar_conf` (the bar mode in the owner's files, changed without
+  losing what they customized), the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers. The library also
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a
   passphrase agent on a second connection while the join waits), `bluetooth` (BlueZ over D-Bus, no
   pairing agent), `wired` (`/sys/class/net` and `ip`), `profiles`
@@ -23,6 +24,7 @@ The config format, built-in modules, custom script widgets and presets:
   (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`, `set_window_frame`,
   and the blocks of `tess-settings`: `Block`, `keep_settings_blocks`). `tess-setup`
   and `tess-settings` use them too.
+- `src/preview.rs`: the picture of a bar mode on its tile in setup and settings.
 - `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or
   `keyword` forms, which that Hyprland rejects. `.socket2.sock` streams the events. Switching the
@@ -62,7 +64,7 @@ The config format, built-in modules, custom script widgets and presets:
 - Never block the UI thread on subprocesses, D-Bus, Hyprland IPC or icon files; keep probes and
   actions on background threads and wake the view with `Cx::waker()`.
 - Keep `bar.conf` and `shell.conf` updates non-destructive: `update_shell_conf` only manages
-  `[bar]` and `[taskbar]`, and the dock's pin menu edits only `pinned` with `set_module_key`.
+  `[bar]` and `[taskbar]`, `update_bar_conf` keeps values that differ from the generated ones, and the dock's pin menu edits only `pinned` with `set_module_key`.
 - `bar.conf` sizes are surface pixels; layout units are those divided by `Cx::zoom()` (the
   theme's zoom). Divide before using a configured size in the layout, as `render` and
   `At::place` do. Headless tests click in surface pixels: multiply rects by the zoom.
