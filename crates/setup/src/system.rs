@@ -583,7 +583,13 @@ impl Home {
                 &choices.theme,
             )?;
         }
-        write(&config.join("desktop.lua"), &choices.desktop())?;
+        // The displays chosen in the settings app stay.
+        let desktop = config.join("desktop.lua");
+        let old = std::fs::read_to_string(&desktop).unwrap_or_default();
+        write(
+            &desktop,
+            &format!("{}{}", choices.desktop(), tess_bar::displays_block(&old)),
+        )?;
         let panels = choices.panels();
         let bar_conf = tess_bar::format_config(&panels.to_config());
         write(&config.join("bar.conf"), &bar_conf)?;

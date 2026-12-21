@@ -19,7 +19,8 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   so browsing never executes shell code. The package check compares names to upstream.
   Check color variables and startup behavior when updating `pkg/oh-my-bash/PKGBUILD`.
 - `src/system.rs` owns the paths, desktop files (including `bar.conf` and the `[bar]`/`[taskbar]`
-  sections of `shell.conf` via `tess-bar`), notes, package resolution (pacman for official
+  sections of `shell.conf` via `tess-bar`, and `desktop.lua`, keeping the displays block that
+  `tess-settings` writes), notes, package resolution (pacman for official
   repositories, `tess-aur check` and `/usr/local/bin/yay` for AUR) and confirmation transaction.
 - `src/bin/tess-boot-theme.rs` validates the canonical `Appearance::file()` passed by installation
   and desktop setup. It writes `/etc/tessos/boot-theme.conf`, renders the Plymouth theme in
