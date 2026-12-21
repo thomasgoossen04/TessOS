@@ -2,10 +2,10 @@
 
 use std::str::FromStr;
 
-use g1::ui::{Cx, Element, View, column, row};
+use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
-    LucideIcon, app_shell, apply_theme, current_theme, empty_state, heading, icon, muted, ornate,
-    overline, sidebar_item,
+    LucideIcon, app_shell, apply_theme, current_theme, empty_state, heading, icon, icon_muted,
+    muted, ornate, overline, search_input, sidebar_item,
 };
 use tess_ui::Appearance;
 
@@ -136,6 +136,34 @@ impl Page {
         }
     }
 
+    /// More words the search finds the page by.
+    fn keywords(self) -> &'static str {
+        match self {
+            Page::Appearance => "theme dark light mode accent color colour title bars style look",
+            Page::Displays => "monitor screen resolution refresh rate scale zoom rotation hz",
+            Page::Sound => "audio volume mute speakers headphones microphone output input",
+            Page::Network => "wifi wi-fi wireless ethernet internet connection",
+            Page::Bluetooth => "pair devices headphones wireless",
+            Page::Input => "keyboard layout mouse touchpad trackpad pointer",
+            Page::Power => "battery suspend sleep idle shut down restart lock",
+            Page::Keybinds => "shortcuts keys hotkeys",
+            Page::DefaultApps => "browser open with file types mime",
+            Page::Widgets => "bar dock taskbar clock spotlight tess",
+            Page::Ai => "tess strata models llm provider",
+            Page::About => "system version computer hardware cpu memory kernel",
+        }
+    }
+
+    /// Whether every word of `query` is in the page's title, summary or keywords.
+    pub(crate) fn matches(self, query: &str) -> bool {
+        let text =
+            format!("{} {} {}", self.title(), self.summary(), self.keywords()).to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| text.contains(word))
+    }
+
     /// For the pages that change nothing yet: where these settings are today.
     fn elsewhere(self) -> &'static str {
         match self {
@@ -191,6 +219,9 @@ pub(crate) struct Settings {
     displays: DisplaysPage,
     sound: SoundPage,
     about: AboutPage,
+    search: TextField,
+    /// Per group of [`GROUPS`]: whether the owner folded it.
+    folded: [bool; GROUPS.len()],
 }
 
 impl Settings {
@@ -203,36 +234,83 @@ impl Settings {
             displays: DisplaysPage::new(),
             sound: SoundPage::new(),
             about: AboutPage::new(),
+            search: TextField::default().with_placeholder("Search settings"),
+            folded: [false; GROUPS.len()],
         }
     }
 
     fn sidebar(&mut self) -> Element {
-        let mut side = column()
-            .width(220.0)
-            .full_height()
-            .padding(12.0)
-            .gap(2.0)
-            .background(current_theme().surface_fill())
-            .backdrop_blur(current_theme().surface_blur())
-            .child(
-                row()
-                    .gap(10.0)
-                    .align_center()
-                    .padding_xy(8.0, 10.0)
-                    .child(icon(LucideIcon::Settings, 20.0))
-                    .child(heading("Settings", 3)),
-            );
-        for (group, pages) in GROUPS {
-            side = side.child(column().padding_xy(10.0, 10.0).child(overline(group)));
-            for &page in pages {
+        let theme = current_theme();
+        let search = search_input("settings-search", &mut self.search, "");
+        let query = self.search.text.trim().to_owned();
+        let mut groups = column().gap(2.0);
+        let mut found = false;
+        for (g, (group, pages)) in GROUPS.iter().enumerate() {
+            let shown: Vec<Page> = pages
+                .iter()
+                .copied()
+                .filter(|page| page.matches(&query))
+                .collect();
+            if shown.is_empty() {
+                continue;
+            }
+            if found {
+                groups = groups.child(div().height(8.0));
+            }
+            found = true;
+            // A search shows every match, folded or not.
+            let open = !query.is_empty() || !self.folded[g];
+            let header = row()
+                .id(ElementId::new(&format!("group {group}")))
+                .padding_xy(10.0, 8.0)
+                .align_center()
+                .rounded(theme.style.radius.min(8.0))
+                .hover(Visual::background(theme.palette.field))
+                .focusable()
+                .child(overline(group).grow(1.0))
+                .child(icon_muted(
+                    if open {
+                        LucideIcon::ChevronDown
+                    } else {
+                        LucideIcon::ChevronRight
+                    },
+                    14.0,
+                ));
+            if header.clicked() && query.is_empty() {
+                self.folded[g] = !self.folded[g];
+            }
+            groups = groups.child(header);
+            if !open {
+                continue;
+            }
+            for page in shown {
                 let item = sidebar_item(page.slug(), page.title(), self.page == page, "");
                 if item.clicked() {
                     self.page = page;
                 }
-                side = side.child(item);
+                groups = groups.child(item);
             }
         }
-        side
+        if !found {
+            groups = groups.child(column().padding(10.0).child(muted("No settings match.")));
+        }
+        column()
+            .width(232.0)
+            .full_height()
+            .padding(12.0)
+            .gap(8.0)
+            .background(theme.surface_fill())
+            .backdrop_blur(theme.surface_blur())
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .padding_xy(8.0, 6.0)
+                    .child(icon(LucideIcon::Settings, 20.0))
+                    .child(heading("Settings", 3)),
+            )
+            .child(search)
+            .child(scroll_y("settings-pages").grow(1.0).child(groups))
     }
 
     fn content(&mut self) -> Element {
@@ -305,7 +383,7 @@ impl View for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use g1::ui::{ElementId, InputEvent, MouseButton, Point, Size, Theme, Ui};
+    use g1::ui::{InputEvent, MouseButton, Point, Size, Theme, Ui};
     use g1::uic::ThemePreset;
 
     const SIZE: Size = Size::new(1000.0, 700.0);
@@ -379,6 +457,24 @@ mod tests {
         click(&mut ui, &mut settings, "theme Pixel");
         assert_eq!(settings.appearance.look.preset, ThemePreset::Pixel);
         assert!(!settings.appearance.busy(), "simulation applies nothing");
+    }
+
+    #[test]
+    fn groups_fold_and_the_search_finds_pages_by_their_words() {
+        let mut settings = simulated(Page::Appearance);
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut settings, "group Hardware");
+        frames(&mut ui, &mut settings, 2);
+        assert!(ui.rect_of(ElementId::new("sound")).is_none());
+        settings.search.set_text("volume");
+        frames(&mut ui, &mut settings, 3);
+        assert!(
+            ui.rect_of(ElementId::new("sound")).is_some(),
+            "a search unfolds"
+        );
+        assert!(ui.rect_of(ElementId::new("about")).is_none());
+        assert!(Page::Displays.matches("Monitor  RESOLUTION"));
+        assert!(!Page::Displays.matches("monitor volume"));
     }
 
     #[test]

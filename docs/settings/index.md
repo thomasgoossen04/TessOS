@@ -5,6 +5,10 @@ The cog on the [bar](../bar/index.md) (the `settings` module), the Settings butt
 menu's footer and the start menu's `settings` pin open it. `tess-settings --page sound` opens it
 on a page.
 
+The sidebar groups the pages under Personal, Hardware and System; clicking a group's name folds
+it. The search field above them keeps the pages whose name, description or keywords hold every
+word typed ("volume" finds Sound, "resolution" Displays) and unfolds their groups.
+
 ## Try it
 
 `cargo run -p tess-settings -- --simulate` shows it with sample devices and changes nothing on the
