@@ -34,7 +34,7 @@ enough. Audience: the owner first, shareable later.
 | Hyprland updates | The title bar plugin only loads into the Hyprland it was built for, so a pacman hook compiles it on the system when Hyprland changes. Pinning the version would hold back every update until TessOS released. |
 | Title bars | Floating windows have title bars in the style of a g1-uic theme, which the owner can change or turn off. Desktop setup previews the same decoration that tess-ui renders for the Hyprland plugin. The plugin draws the window title and handles the mouse. It is the only code outside Rust. |
 | Models | AI model files live once, in a [central store](models/index.md) on the system drive by default, on its own subvolume. Apps that need their own folder get symlinks into it. |
-| AI providers | The owner can run [Strata on the computer](strata/index.md), connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). |
+| AI providers | The owner can run [a model on the computer](strata/index.md), connect to an existing Strata server over a trusted network or skip AI setup. The installer and agent share the [Strata settings](agent/index.md#connection-settings). Between the small models and Strata's, mixtures of experts keep their experts in memory and about 3 GB on the graphics card, and while a game runs the model leaves the card, so that a gaming computer can keep it running. |
 | Development | ISO built with archiso, tested in QEMU with KVM and OVMF. Never on the development host. |
 
 ## Shape of the system (intended)

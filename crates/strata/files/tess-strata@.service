@@ -9,9 +9,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=exec
 User=%i
+# It keeps running to watch for games, with the server it started.
 ExecStart=/usr/bin/tess-strata
-# The server Strata starts stays in the service after the command has ended.
-RemainAfterExit=yes
 Restart=on-failure
 RestartSec=60
 

@@ -1,5 +1,7 @@
-//! The model this computer serves: the small ones llama.cpp runs, installing Strata's Terminal,
-//! reading its model list, and the model the owner chose.
+//! The model this computer serves: the ones llama.cpp runs, installing Strata's Terminal, reading
+//! its model list, and the model the owner chose.
+
+pub mod games;
 
 use g1::llm::DeJson;
 use std::os::unix::fs::chown;
@@ -81,43 +83,100 @@ impl Choice {
     }
 }
 
-/// The small models, each with what it is for, its download in GB and the memory it needs.
-const SMALL_MODELS: [(&str, &str, f64, f64); 3] = [
-    (
-        "Qwen3.5-2B",
-        "Simple questions and app suggestions.",
-        1.3,
-        4.0,
-    ),
-    (
-        "Qwen3.5-4B",
-        "Everyday questions. Light for most computers.",
-        2.7,
-        6.0,
-    ),
-    (
-        "Qwen3.5-9B",
-        "Better answers, on a stronger computer.",
-        5.7,
-        10.0,
-    ),
+/// A model `llama-server` runs, downloaded from Hugging Face.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LlamaModel {
+    pub model: &'static str,
+    /// The Hugging Face repository and the quantization, as `-hf` takes them.
+    pub source: &'static str,
+    pub about: &'static str,
+    pub download_gb: f64,
+    pub ram_gb: f64,
+    /// A mixture of experts whose experts stay in memory, so that the graphics card holds only
+    /// the rest, about 3 GB.
+    pub experts_in_ram: bool,
+}
+
+/// The models `llama-server` runs: dense small ones, then larger mixtures of experts.
+pub const LLAMA_MODELS: [LlamaModel; 5] = [
+    LlamaModel {
+        model: "Qwen3.5-2B",
+        source: "unsloth/Qwen3.5-2B-GGUF:Q4_K_M",
+        about: "Simple questions and app suggestions.",
+        download_gb: 1.3,
+        ram_gb: 4.0,
+        experts_in_ram: false,
+    },
+    LlamaModel {
+        model: "Qwen3.5-4B",
+        source: "unsloth/Qwen3.5-4B-GGUF:Q4_K_M",
+        about: "Everyday questions. Light for most computers.",
+        download_gb: 2.7,
+        ram_gb: 6.0,
+        experts_in_ram: false,
+    },
+    LlamaModel {
+        model: "Qwen3.5-9B",
+        source: "unsloth/Qwen3.5-9B-GGUF:Q4_K_M",
+        about: "Better answers, on a stronger computer.",
+        download_gb: 5.7,
+        ram_gb: 10.0,
+        experts_in_ram: false,
+    },
+    LlamaModel {
+        model: "Gemma-4-26B-A4B",
+        source: "unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M",
+        about: "Far better answers and tool use. Its experts stay in memory, so it takes about \
+            3 GB of the graphics card.",
+        download_gb: 17.0,
+        ram_gb: 24.0,
+        experts_in_ram: true,
+    },
+    LlamaModel {
+        model: "Qwen3.6-35B-A3B",
+        source: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M",
+        about: "The best answers and tool use without a large graphics card. Its experts stay \
+            in memory, so it takes about 3 GB of the graphics card.",
+        download_gb: 22.1,
+        ram_gb: 32.0,
+        experts_in_ram: true,
+    },
 ];
 /// The one chosen unless the owner picks another.
 pub const SMALL_DEFAULT: &str = "Qwen3.5-4B";
 
-pub fn small_models() -> Vec<Model> {
-    SMALL_MODELS
+impl LlamaModel {
+    /// The one `choice` names, if it is a model `llama-server` runs.
+    pub fn of(choice: &Choice) -> Option<Self> {
+        let found = LLAMA_MODELS.iter().find(|m| m.model == choice.model);
+        found.filter(|_| choice.small()).copied()
+    }
+
+    /// What the server calls it in requests.
+    pub fn name(&self) -> String {
+        self.model.to_ascii_lowercase()
+    }
+}
+
+/// The models `llama-server` runs, as the list shows them.
+pub fn llama_models() -> Vec<Model> {
+    LLAMA_MODELS
         .iter()
-        .map(|&(model, about, download_gb, ram_gb)| Model {
+        .map(|m| Model {
             family: SMALL.into(),
-            title: "Small models".into(),
-            model: model.into(),
-            name: model.to_ascii_lowercase(),
-            about: about.into(),
-            download_gb,
-            ram_gb,
+            title: if m.experts_in_ram {
+                "Larger models, experts in memory"
+            } else {
+                "Small models"
+            }
+            .into(),
+            model: m.model.into(),
+            name: m.name(),
+            about: m.about.into(),
+            download_gb: m.download_gb,
+            ram_gb: m.ram_gb,
             words: "fits".into(),
-            recommended: model == SMALL_DEFAULT,
+            recommended: m.model == SMALL_DEFAULT,
         })
         .collect()
 }
