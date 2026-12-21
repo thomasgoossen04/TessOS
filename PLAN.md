@@ -64,27 +64,22 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 
 ## Later
 
-- The desktop simulator draws its own copy of the bar, dock and popups. Move `tess-bar`'s view
-  and popups into its library so the simulator shows the real ones.
-
-- Add provider sign-in and API key setup to the wizard alongside the corresponding providers.
-  Keep keys readable by the owner only and verify the configured provider answers after reboot.
-- Add `claude -p`, `agy -p`, codex and hosted OpenAI-compatible endpoints to `tess-agent`
-  with the same snapshot and approval rules. Verify "install htop" through two providers in the VM.
+- Share the bar, dock and popups through the `tess-bar` library so the desktop simulator renders
+  the same controls as the installed desktop.
+- Add `claude -p`, `agy -p`, Codex and hosted OpenAI-compatible endpoints to `tess-agent` under
+  the same snapshot and approval rules. Add sign-in and owner-only API key storage to the wizard
+  and redact secrets before sending data to cloud providers. After reboot, verify "install htop"
+  through two providers in the VM.
 - Theme popular apps through their own theme files: VS Code, Zed, Neovim, btop, Obsidian and
   Chromium's color policy. Colors only, a theme the owner chose wins, and each has a switch in Settings.
-- More apps: image viewer, text viewer, calculator.
-- More widgets: calendar, weather, media player, system stats, sticky notes. Widgets that show
-  the wallpaper through their background can use `WindowOptions::transparent`.
+- Add standalone apps for viewing images, reading text files and doing calculations.
+- Add desktop widgets for the calendar, weather, media playback, system stats and sticky notes.
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).
 - A safe-mode boot entry that starts a clean session.
-- Secret redaction before anything is sent to a cloud provider.
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.
-- NVIDIA, laptops (power, brightness), Secure Boot, TPM unlock of LUKS, hibernation.
+- Support Secure Boot, TPM unlock of LUKS and hibernation.
 - Automated install tests in QEMU for full, partial and no encryption. Cover normal and snapshot
   boots, including a non-US keyboard at unlock.
-- Apps render on the GPU that drives the screen. With a second card, Vulkan may pick that one and the
-  compositor refuse its frames: the likely, unconfirmed, cause of the wizard failing in the GPU VM.
 - CI on GitHub, checking out g1 from its mirror (<https://github.com/thomasgoossen04/g1>) into
   `vendor/g1`.
 
