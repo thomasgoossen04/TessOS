@@ -29,7 +29,7 @@ computer. On an installed system, run `tess-settings`.
 | Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
-| Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others |
+| Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
@@ -86,6 +86,13 @@ undoes itself. Kept settings are `hl.monitor` lines between the markers
 `-- tess-settings: displays` and `-- tess-settings: end of displays` at the end of `desktop.lua`,
 after the catch-all monitor rule of `hyprland.lua`. Desktop setup keeps the block when it writes
 the file again. Monitors are placed with `position = "auto"`.
+
+### OLED protection
+
+Below the monitors, each has a section for its [OLED protection](../oled/index.md): when its bar and
+dock show, how fast they come and go, and whether their icons move. A change applies and is saved in
+`~/.config/tessos/oled.conf` at once, without **Apply**. Rows that have no effect in the chosen modes
+are left out.
 
 ### Sound
 

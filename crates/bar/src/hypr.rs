@@ -1,5 +1,6 @@
 //! Hyprland IPC client for workspaces, open windows and layout mode toggling.
 
+use crate::presence::{Answer, Area, Question};
 use g1::llm::DeJson;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -231,6 +232,116 @@ fn desktop_lua() -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".config/tessos/desktop.lua"))
 }
 
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct Screen {
+    id: i64,
+    name: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scale: f64,
+    #[nserde(default)]
+    transform: i32,
+    #[nserde(rename = "activeWorkspace")]
+    workspace: RawWorkspaceRef,
+    #[nserde(default, rename = "specialWorkspace")]
+    special: RawWorkspaceRef,
+}
+
+impl Screen {
+    fn area(&self) -> Area {
+        let scale = self.scale.max(0.1);
+        let (width, height) = (self.width / scale, self.height / scale);
+        // The odd transforms are the ones on their side.
+        if self.transform % 2 == 1 {
+            [self.x, self.y, height, width]
+        } else {
+            [self.x, self.y, width, height]
+        }
+    }
+}
+
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct Placed {
+    #[nserde(default)]
+    mapped: bool,
+    #[nserde(default)]
+    hidden: bool,
+    at: Vec<f64>,
+    size: Vec<f64>,
+    workspace: RawWorkspaceRef,
+    monitor: i64,
+    #[nserde(default)]
+    floating: bool,
+    #[nserde(default)]
+    pinned: bool,
+}
+
+/// Whether the mouse, or a window that shows, is where `question` asks on the monitor `name`.
+fn answer(
+    name: &str,
+    question: &Question,
+    monitors: &str,
+    cursor: Option<&str>,
+    clients: Option<&str>,
+) -> Option<Answer> {
+    let screens = Vec::<Screen>::deserialize_json(monitors).ok()?;
+    let screen = screens.iter().find(|s| s.name == name)?;
+    let mouse = question.mouse.zip(cursor).is_some_and(|(place, cursor)| {
+        let [x, y, width, height] = place.area(screen.area());
+        Point::deserialize_json(cursor)
+            .is_ok_and(|p| p.x >= x && p.x < x + width && p.y >= y && p.y < y + height)
+    });
+    let covered = question.windows.zip(clients).is_some_and(|(place, json)| {
+        let [x, y, width, height] = place.area(screen.area());
+        let windows = Vec::<Placed>::deserialize_json(json).unwrap_or_default();
+        windows.iter().any(|w| {
+            let (&[left, top], &[wide, high]) = (w.at.as_slice(), w.size.as_slice()) else {
+                return false;
+            };
+            let title = if w.floating { question.title } else { 0.0 };
+            let id = w.workspace.id;
+            let here = w.pinned
+                || id == screen.workspace.id
+                || (screen.special.id != 0 && id == screen.special.id);
+            w.mapped
+                && !w.hidden
+                && w.monitor == screen.id
+                && here
+                && left < x + width
+                && left + wide > x
+                && top - title < y + height
+                && top + high > y
+        })
+    });
+    Some(Answer { mouse, covered })
+}
+
+/// Asks Hyprland what `question` needs. None without an answer.
+pub(crate) fn look(monitor: &str, question: &Question) -> Option<Answer> {
+    let monitors = request("j/monitors").ok()?;
+    let ask = |needed: bool, command| needed.then(|| request(command).ok()).flatten();
+    let cursor = ask(question.mouse.is_some(), "j/cursorpos");
+    let clients = ask(question.windows.is_some(), "j/clients");
+    answer(
+        monitor,
+        question,
+        &monitors,
+        cursor.as_deref(),
+        clients.as_deref(),
+    )
+}
+
 /// Listens to Hyprland's event stream (`.socket2.sock`) and invokes `on_event` whenever state
 /// changes. Returns when the socket closes or is unavailable.
 pub(crate) fn watch_events(mut on_event: impl FnMut()) {
@@ -427,6 +538,59 @@ mod tests {
         assert_eq!(first.workspace_id, 2);
         assert!(first.minimized && !first.focused);
         assert!(!state.windows[1].minimized);
+    }
+
+    #[test]
+    fn the_mouse_and_windows_count_on_their_own_monitor() {
+        use crate::presence::Place;
+        use tess_bar::Edge;
+        // The second one is on its side and scaled.
+        let monitors = r#"[
+            {"id":0,"name":"DP-1","x":0,"y":0,"width":1920,"height":1080,"scale":1.0,"transform":0,
+             "activeWorkspace":{"id":1,"name":"1"},"specialWorkspace":{"id":0,"name":""}},
+            {"id":1,"name":"DP-2","x":1920,"y":0,"width":3840,"height":2160,"scale":2.0,"transform":1,
+             "activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":-98,"name":"special:music"}}]"#;
+        let place = Place {
+            edge: Edge::Bottom,
+            depth: 66.0,
+            length: Some(400.0),
+        };
+        let question = Question {
+            mouse: Some(place),
+            windows: Some(place),
+            title: 30.0,
+        };
+        let ask = |monitor: &str, cursor: &str, clients: &str| {
+            answer(monitor, &question, monitors, Some(cursor), Some(clients)).expect("a monitor")
+        };
+        let window = |at: &str, size: &str, workspace: i32, monitor: i32| {
+            format!(
+                r#"[{{"mapped":true,"hidden":false,"at":[{at}],"size":[{size}],"floating":true,
+                "workspace":{{"id":{workspace},"name":"w"}},"monitor":{monitor}}}]"#
+            )
+        };
+        // DP-2 is 1080 by 1920 at 1920, so its dock is 2260 to 2660 and 1854 to 1920.
+        assert!(ask("DP-2", r#"{"x": 2300, "y": 1919}"#, "[]").mouse);
+        assert!(!ask("DP-2", r#"{"x": 2300, "y": 1853}"#, "[]").mouse);
+        assert!(!ask("DP-1", r#"{"x": 2300, "y": 1919}"#, "[]").mouse);
+        let covered = |clients: String| ask("DP-2", r#"{"x":0,"y":0}"#, &clients).covered;
+        assert!(covered(window("2000,1000", "600,900", 2, 1)));
+        assert!(!covered(window("2000,1000", "600,800", 2, 1)));
+        // Beside the dock.
+        assert!(!covered(window("2700,1000", "200,900", 2, 1)));
+        assert!(
+            !covered(window("2000,1000", "600,900", 5, 1)),
+            "another workspace"
+        );
+        assert!(
+            covered(window("2000,1000", "600,900", -98, 1)),
+            "shown special"
+        );
+        assert!(
+            !covered(window("2000,1000", "600,900", 2, 0)),
+            "another monitor"
+        );
+        assert!(answer("DP-3", &question, monitors, None, None).is_none());
     }
 
     #[test]

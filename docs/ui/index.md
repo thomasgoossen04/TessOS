@@ -18,6 +18,7 @@ each app, so it has no package.
 - **The rest of the desktop.** `Appearance::apply_desktop` writes the theme for other programs into
   the owner's home and has running ones pick it up. See
   [the desktop theme](#the-desktop-theme).
+- **OLED protection.** `oled` reads and writes the [protection of each monitor](../oled/index.md).
 - **Package progress.** `Packages` reads pacman's lines and says how far a transaction is, for the
   progress bars of the installer and desktop setup.
 - **OpenGL where Vulkan can't start.** `avoid_broken_vulkan` starts the program again with the Vulkan

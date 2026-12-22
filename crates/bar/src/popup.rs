@@ -231,24 +231,41 @@ fn state_path() -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("tess-bar-popup"))
 }
 
+/// The panel a popup belongs to, as the second line of its state names it.
+fn panel_name(section: &str, monitor: Option<&str>) -> String {
+    format!("{section}@{}", monitor.unwrap_or_default())
+}
+
+/// The open popup's process, tag and panel.
+fn read_open() -> Option<(u32, String, String)> {
+    let text = std::fs::read_to_string(state_path()?).ok()?;
+    let (pid, tag, panel) = parse_state(&text)?;
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    (comm.trim() == "tess-bar").then_some((pid, tag, panel))
+}
+
+fn parse_state(text: &str) -> Option<(u32, String, String)> {
+    let (first, panel) = text.split_once('\n').unwrap_or((text, ""));
+    let (pid, tag) = first.trim().split_once(' ')?;
+    Some((pid.parse().ok()?, tag.to_owned(), panel.trim().to_owned()))
+}
+
+/// Whether a popup of this panel is open.
+pub(crate) fn is_open(section: &str, monitor: Option<&str>) -> bool {
+    read_open().is_some_and(|(_, _, panel)| panel == panel_name(section, monitor))
+}
+
 /// Closes the open popup, if any, and says which it was.
 fn close_open() -> Option<String> {
-    let path = state_path()?;
-    let text = std::fs::read_to_string(&path).ok()?;
-    let (pid, tag) = text.trim().split_once(' ')?;
-    let pid: u32 = pid.parse().ok()?;
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    if comm.trim() != "tess-bar" {
-        return None;
-    }
-    let _ = std::fs::remove_file(&path);
+    let (pid, tag, _) = read_open()?;
+    let _ = std::fs::remove_file(state_path()?);
     let _ = Command::new("kill")
         .arg(pid.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-    Some(tag.to_owned())
+    Some(tag)
 }
 
 /// Opens `popup` next to the bar item at `item` (in the bar surface's coordinates), or closes it
@@ -393,7 +410,14 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     let popup = Popup::parse(args).ok_or("unknown popup")?;
     tess_ui::avoid_broken_vulkan()?;
     if !simulate && let Some(path) = state_path() {
-        let _ = std::fs::write(&path, format!("{} {}", std::process::id(), popup.tag()));
+        // A popup the bar opened has the bar's environment.
+        let panel = tess_shell::section().map_or(String::new(), |section| {
+            panel_name(&section, tess_shell::monitor().as_deref())
+        });
+        let _ = std::fs::write(
+            &path,
+            format!("{} {}\n{panel}\n", std::process::id(), popup.tag()),
+        );
     }
     let config = crate::load_config(crate::config_path().as_deref());
     let at = std::env::var(AT)
@@ -1991,6 +2015,17 @@ fn set_pinned(key: &str, pinned: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_popup_names_its_panel() {
+        let panel = panel_name("taskbar", Some("DP-1"));
+        let state = format!("42 app:org.my app\n{panel}\n");
+        let read = parse_state(&state).expect("a popup");
+        assert_eq!(read, (42, "app:org.my app".into(), "taskbar@DP-1".into()));
+        // One opened by a key belongs to none.
+        let read = parse_state("42 start\n\n").expect("a popup");
+        assert_eq!(read, (42, "start".into(), String::new()));
+    }
 
     #[test]
     fn popups_pass_through_their_arguments() {

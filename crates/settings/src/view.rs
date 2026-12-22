@@ -166,7 +166,7 @@ impl Page {
             Page::Appearance => "The theme of the whole desktop.",
             Page::Wallpaper => "Pictures, live scenes and videos behind the windows, and icons.",
             Page::Bar => "The bar, the taskbar or dock, and where they are.",
-            Page::Displays => "Resolution, refresh rate, scale and rotation of each monitor.",
+            Page::Displays => "Resolution, scale, rotation and OLED protection of each monitor.",
             Page::Sound => "Where sound plays and records, and how loud.",
             Page::Network => "Wired and Wi-Fi connections.",
             Page::Bluetooth => "Pairing and connecting Bluetooth devices.",
@@ -191,7 +191,9 @@ impl Page {
             Page::Bar => {
                 "taskbar panel mode position edge top bottom left right open windows start menu"
             }
-            Page::Displays => "monitor screen resolution refresh rate scale zoom rotation hz",
+            Page::Displays => {
+                "monitor screen resolution refresh rate scale zoom rotation hz oled burn-in protection auto-hide dim bar dock"
+            }
             Page::Sound => "audio volume mute speakers headphones microphone output input",
             Page::Network => "wifi wi-fi wireless ethernet internet connection",
             Page::Bluetooth => "pair devices headphones wireless",

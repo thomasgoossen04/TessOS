@@ -9,16 +9,17 @@ mod icons;
 mod ipc;
 mod popup;
 mod power;
+mod presence;
 mod system;
 mod tray;
 mod view;
 
-use g1::gpu::{Anchor, Margin, WindowOptions};
+use g1::gpu::{Anchor, Layer, Margin, WindowOptions};
 use g1::ui::AppOptions;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
-use view::BarView;
+use view::{BarView, STRIP, Strip, Surface};
 
 const USAGE: &str = "usage: tess-bar [power-menu | popup <kind> | refresh [module] | \
      --simulate [bar|taskbar|power|popup <kind>]]";
@@ -237,22 +238,55 @@ fn run_widget() -> Result<(), String> {
     let exclusive = bar.exclusive.pixels(bar.thickness, bar.margin, bar.edge);
     let margin = bar.margin;
     let transparent = transparent(&bar);
+    let vertical = bar.edge.is_vertical();
     let namespace = format!("tess-{section}");
 
     let mut view = BarView::new(section, monitor, path, config, bar, false);
-    tess_shell::run_with(&mut view, &namespace, size, move |window| {
-        window.transparent = transparent;
-        if let Some(layer) = &mut window.linux.layer {
+    // A surface keeps the size it opens with, so a panel that hides gives way to a strip at the
+    // edge, which the mouse touches to bring it back.
+    loop {
+        let (surface, mode) = view.open();
+        let configure = move |window: &mut WindowOptions| {
+            let Some(layer) = &mut window.linux.layer else {
+                return;
+            };
             layer.anchor = anchor;
-            layer.exclusive_zone = exclusive;
+            // One that hides comes out over the windows.
+            if mode.hides() && matches!(layer.layer, Layer::Background | Layer::Bottom) {
+                layer.layer = Layer::Top;
+            }
+            if surface == Surface::Strip {
+                window.transparent = true;
+                layer.exclusive_zone = -1;
+                layer.margin = Margin::default();
+                return;
+            }
+            window.transparent = transparent;
+            layer.exclusive_zone = if mode.hides() { 0 } else { exclusive };
             layer.margin = Margin {
                 top: margin.1,
                 bottom: margin.1,
                 left: margin.0,
                 right: margin.0,
             };
+        };
+        match surface {
+            Surface::Panel => tess_shell::run_with(&mut view, &namespace, size, configure)?,
+            Surface::Strip => {
+                // As long as the dock itself, which is shorter than its surface.
+                let dock = view.dock_length.map(|length| length as u32);
+                let size = if vertical {
+                    (STRIP, dock.unwrap_or(size.1))
+                } else {
+                    (dock.unwrap_or(size.0), STRIP)
+                };
+                tess_shell::run_with(&mut Strip(&mut view), "tess-edge", size, configure)?;
+            }
         }
-    })
+        if !view.reopens() {
+            return Ok(());
+        }
+    }
 }
 
 fn run_simulate(section: &str) -> Result<(), String> {

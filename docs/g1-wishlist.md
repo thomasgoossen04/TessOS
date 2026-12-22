@@ -53,6 +53,18 @@ popups (`xdg_popup` / grab-based click-outside dismissal) sized to the panel its
 cold-starting a GPU context and redrawing a full-screen transparent surface on every popup open
 and pointer move.
 
+### The mouse leaving a surface
+
+`g1-ui` doesn't say when the pointer leaves a window: the last element stays hovered, and a view
+can't tell that nobody points at it. `tess-bar` asks Hyprland for the cursor's position instead
+to know when a panel may hide or dim. An `InputEvent` for it, which also ends the hover, would do.
+
+### Changing a layer surface while it is open
+
+The size, margin, exclusive zone and input region of a layer surface are fixed when it opens. A
+panel that hides closes its surface and opens a strip at the edge, which starts the GPU again each
+time. Changing them on the open surface would let it slide out and in.
+
 ### Files dragged between programs
 
 `g1-ui` has no drag and drop between windows, so files are dragged inside `tess-files` only. It

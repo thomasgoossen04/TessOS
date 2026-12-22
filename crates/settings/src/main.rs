@@ -13,6 +13,7 @@ mod hypr;
 mod input;
 mod keybinds;
 mod network;
+mod oled;
 mod power;
 mod sound;
 mod updates;

@@ -4,6 +4,7 @@ mod buttons;
 mod desktop;
 mod gpu;
 pub mod keyboard;
+pub mod oled;
 mod packages;
 pub mod prompt;
 mod theme;

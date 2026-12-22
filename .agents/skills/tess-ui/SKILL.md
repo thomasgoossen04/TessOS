@@ -25,6 +25,8 @@ What it offers and why: `docs/ui/index.md`.
 - `src/keyboard.rs`: the keyboard layouts that the installer and the settings app offer, with their
   console and XKB names, and the line that sets one in the system's Hyprland configs (`set_in`). It
   goes above the line that loads `desktop.lua`, which may choose another.
+- `src/oled.rs`: `Oled` and `Protection`, the [protection of each monitor](../../../docs/oled/index.md).
+  A key goes into `set`, `text`, their test, the docs and the Displays page of `tess-settings`.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
 - `src/gpu.rs`: `avoid_broken_vulkan`.
 - `src/prompt.rs`: the Oh My Bash prompt: the themes of `files/prompts.txt`, their colors, the

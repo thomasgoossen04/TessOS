@@ -15,17 +15,6 @@ display only.
   wallpapers pause when covered, locked, on battery and during a game.
 - **Needs:** a graphics card with Vulkan for the icons.
 
-### OLED protection for the bar and dock
-Reduce the time bright, static elements stay on an OLED display. Give each panel on each monitor
-four modes in Settings → Displays: always visible, auto-hide, hide on window overlap or dim until
-hovered.
-- Let the owner adjust edge reveal and hide delays and the dim level. Keep panels visible while
-  their menus are open.
-- Optionally shift icons and text a few pixels within the panel every few minutes, pausing during
-  interaction.
-- **Done when:** in a two-monitor VM, each mode works independently on the selected display,
-  hidden panels reveal at the edge, and shifting leaves windows in place and buttons clickable.
-
 ### OLED protection presets in setup and display settings
 Offer opt-in Balanced, Protective and Maximum presets per monitor, with individual overrides.
 - Pair a dimming or hidden bar and hidden dock with optional dark panel backgrounds, softer text
@@ -34,7 +23,6 @@ Offer opt-in Balanced, Protective and Maximum presets per monitor, with individu
   and presentations.
 - **Done when:** in the VM, a preset chosen in setup and overrides made in Displays survive a
   reboot, leave the second monitor unchanged and resume idle timers when an inhibitor ends.
-- **Needs:** OLED protection for the bar and dock.
 
 ### Settings: default apps and widgets
 Default apps per file type and turning widgets on and off with their settings.

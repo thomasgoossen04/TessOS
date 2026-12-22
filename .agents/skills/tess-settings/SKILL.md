@@ -32,6 +32,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   desktop are `tess_bar::set_desktop_icons`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
+- `src/oled.rs`: `OledRows`, the OLED protection of each monitor on the Displays page. It saves at
+  once, apart from the page's **Apply**.
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
   order and drops volume changes a later one replaces.
 - `src/bar.rs`: the Bar & dock page: `tess_bar::SetupPanels` read from and applied to `bar.conf` and

@@ -54,8 +54,12 @@ The config format, built-in modules, custom script widgets and presets:
 - `src/view.rs`: the `g1::ui::View` of a bar or dock: modules, hover and wheel handling, app
   grouping for the dock, live reload of `bar.conf` and `theme.conf`, and the poll thread, which
   reads the current config from a shared `Mutex`.
+- `src/presence.rs`: how a panel shows on an [OLED monitor](../../../docs/oled/index.md):
+  `Presence` (the delays, a pure state machine), `Watch` (the thread that asks Hyprland about the
+  mouse and the windows, only while there is a `Question`) and `Shift` (the moves of its contents).
 - `src/main.rs`: widget entry point (`tess_shell::run_with`), surface geometry, `refresh`,
-  `popup` and `--simulate`.
+  `popup` and `--simulate`. `run_widget` is a loop: a panel that hides closes its surface and the
+  same `BarView` goes on behind a `Strip`.
 
 ## Invariants
 
@@ -70,6 +74,10 @@ The config format, built-in modules, custom script widgets and presets:
   `At::place` do. Headless tests click in surface pixels: multiply rects by the zoom.
 - A change to the surface's size or place (`geometry` in `main.rs`) closes the bar so
   `tess-shell` starts it again with the new surface.
+- `BarView` outlives its surface: threads wake it through the shared `waker`, which each frame
+  sets, never through a `Waker` kept from one surface. A close without `reopen` ends the bar.
+- The popup's state file names the panel it belongs to on its second line, which keeps that panel on
+  the screen.
 - Multiple instances (`[bar]`, `[taskbar]`, multi-monitor) share `org.kde.StatusNotifierWatcher`
   gracefully: the first owns the bus name and others follow its signals.
 - The float rule in `desktop.lua` is named `tess-float` so the layout button can turn it on and

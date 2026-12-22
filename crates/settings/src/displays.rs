@@ -1,6 +1,7 @@
 //! The Displays page: each monitor's resolution and refresh rate, scale and rotation. A change
 //! applies to the running session and reverts unless the owner keeps it within
-//! [`CONFIRM`]; kept settings go into the displays block of `desktop.lua`.
+//! [`CONFIRM`]; kept settings go into the displays block of `desktop.lua`. Under each monitor is its
+//! OLED protection (`crate::oled`).
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -13,7 +14,9 @@ use g1::uic::{
     settings_section,
 };
 use tess_bar::Block;
+use tess_ui::oled::Oled;
 
+use crate::oled::OledRows;
 use crate::work::{Job, Work};
 
 /// How long a change waits to be kept before it reverts.
@@ -180,6 +183,9 @@ fn sample() -> Vec<Display> {
     ]
 }
 
+/// The monitors and their protection, as the page reads them.
+type Found = (Vec<Display>, Oled);
+
 enum Stage {
     Idle,
     /// Changed in the session; reverts to `previous` at `until` unless kept.
@@ -196,7 +202,8 @@ pub(crate) struct DisplaysPage {
     edits: Vec<Display>,
     open: Vec<[bool; 3]>,
     stage: Stage,
-    reading: Option<Receiver<Result<Vec<Display>, String>>>,
+    reading: Option<Receiver<Result<Found, String>>>,
+    oled: OledRows,
     job: Option<Receiver<Result<(), String>>>,
     error: String,
     read_once: bool,
@@ -210,6 +217,7 @@ impl DisplaysPage {
             open: Vec::new(),
             stage: Stage::Idle,
             reading: None,
+            oled: OledRows::default(),
             job: None,
             error: String::new(),
             read_once: false,
@@ -226,7 +234,8 @@ impl DisplaysPage {
             }
             return;
         }
-        self.reading = Some(work.spawn(read));
+        let home = work.home.clone().unwrap_or_default();
+        self.reading = Some(work.spawn(move || Ok((read()?, Oled::load(&home)))));
     }
 
     fn set(&mut self, displays: Vec<Display>) {
@@ -238,7 +247,10 @@ impl DisplaysPage {
 
     pub(crate) fn poll(&mut self, cx: &mut Cx, work: &Work) {
         match self.reading.poll() {
-            Some(Ok(displays)) => self.set(displays),
+            Some(Ok((displays, oled))) => {
+                self.set(displays);
+                self.oled.read(oled);
+            }
             Some(Err(e)) => {
                 self.error = e;
                 self.read_once = true;
@@ -246,6 +258,9 @@ impl DisplaysPage {
             None => {}
         }
         if let Some(Err(e)) = self.job.poll() {
+            self.error = e;
+        }
+        if let Some(e) = self.oled.poll(work) {
             self.error = e;
         }
         if let Stage::Confirming { until, .. } = self.stage {
@@ -292,7 +307,7 @@ impl DisplaysPage {
 
     #[cfg(test)]
     pub(crate) fn menu_open(&self) -> bool {
-        self.open.iter().flatten().any(|open| *open)
+        self.open.iter().flatten().any(|open| *open) || self.oled.menu_open()
     }
 
     pub(crate) fn render(&mut self, work: &Work) -> Element {
@@ -332,7 +347,12 @@ impl DisplaysPage {
         if apply.clicked() && changed && !confirming {
             self.try_out(work);
         }
-        page.child(row().justify(Justify::End).child(apply))
+        page = page.child(row().justify(Justify::End).child(apply));
+        for (i, display) in self.displays.iter().enumerate() {
+            page = page.child(self.oled.section(&display.name, i));
+        }
+        self.oled.flush(work);
+        page
     }
 }
 

@@ -72,6 +72,11 @@ center = windows
 | `transparent` | `true` lets the wallpaper show around rounded corners; docks always are | `false` |
 | `start`, `center`, `end` | Comma-separated list of module names; `center` sits in the middle | see above |
 
+## On an OLED monitor
+
+A panel can dim, hide or hide behind windows, with its own mode on each monitor. See
+[OLED protection](../oled/index.md#the-bar-and-dock).
+
 ## Built-in modules
 
 Add, remove or reorder any module in `start`, `center` or `end`, and tune it under

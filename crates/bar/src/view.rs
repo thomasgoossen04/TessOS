@@ -5,6 +5,7 @@ use crate::hypr::{self, HyprState, WindowItem};
 use crate::icons::{self, AppIcon, IconCache};
 use crate::ipc;
 use crate::popup::{self, Popup};
+use crate::presence::{Answer, Held, Place, Presence, Question, Shift, Show, Watch};
 use crate::system::{
     self, AudioState, BatteryState, CustomState, ModuleTone, NetworkState, StrataState,
     StrataStatus,
@@ -24,6 +25,7 @@ use std::time::{Duration, Instant};
 use tess_bar::{
     BarConfig, BarMode, Config, DisplayMode, Layout, ModuleConfig, ModuleStyle, Radius,
 };
+use tess_ui::oled::{Oled, PanelMode, Protection};
 use tess_ui::{Appearance, Titlebar};
 
 /// The modules the bar draws itself; any other name is a `[module.<name>]` script.
@@ -53,7 +55,31 @@ enum Update {
     Strata(StrataState),
     Tray(Vec<TrayItem>),
     Custom(String, CustomState),
+    Look(Question, Answer),
     ConfigChanged,
+}
+
+/// How deep the strip at the edge is that brings a hidden panel back, in logical pixels.
+pub(crate) const STRIP: u32 = 1;
+/// How often an open menu is looked for while it keeps the panel on the screen.
+const MENU: Duration = Duration::from_millis(300);
+
+/// What a bar shows on the screen: itself, or the strip at the edge while it is hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Surface {
+    Panel,
+    Strip,
+}
+
+/// The strip in place of the hidden panel `0`.
+pub(crate) struct Strip<'a>(pub(crate) &'a mut BarView);
+
+impl View for Strip<'_> {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        self.0.begin(cx);
+        self.0.present(cx);
+        div().full_size()
+    }
 }
 
 /// What the poll thread reads, replaced when `bar.conf` changes.
@@ -90,6 +116,24 @@ pub(crate) struct BarView {
     hovered_module: Option<String>,
     /// The window to focus next in each app group of the dock, for cycling.
     cycle: HashMap<String, usize>,
+    pub(crate) protection: Protection,
+    presence: Presence,
+    shift: Shift,
+    watch: Watch,
+    question: Question,
+    mouse: bool,
+    covered: bool,
+    /// How long the dock is, in surface pixels.
+    pub(crate) dock_length: Option<f64>,
+    surface: Surface,
+    /// The mode the open surface was made for.
+    opened: PanelMode,
+    /// The surface closes to open again as `surface` says.
+    reopen: bool,
+    /// The bar closes for good.
+    ending: bool,
+    /// Wakes the open surface, whichever that is.
+    waker: Arc<Mutex<Waker>>,
 }
 
 impl Drop for BarView {
@@ -239,6 +283,12 @@ impl BarView {
             Default::default()
         };
 
+        let protection = if config_path.is_some() {
+            read_protection(monitor.as_deref())
+        } else {
+            Protection::default()
+        };
+        let now = Instant::now();
         BarView {
             section,
             monitor,
@@ -267,7 +317,135 @@ impl BarView {
             hover_hit: Cell::new(false),
             hovered_module: None,
             cycle: HashMap::new(),
+            protection,
+            presence: Presence::new(now),
+            shift: Shift::new(now),
+            watch: Watch::default(),
+            question: Question::default(),
+            mouse: false,
+            covered: false,
+            dock_length: None,
+            surface: Surface::Panel,
+            opened: PanelMode::Always,
+            reopen: false,
+            ending: false,
+            waker: Arc::default(),
         }
+    }
+
+    pub(crate) fn mode(&self) -> PanelMode {
+        self.protection.panel(&self.section)
+    }
+
+    /// The surface to open next, right before it is.
+    pub(crate) fn open(&mut self) -> (Surface, PanelMode) {
+        self.opened = self.mode();
+        self.reopen = false;
+        (self.surface, self.opened)
+    }
+
+    /// Whether the surface that closed opens again.
+    pub(crate) fn reopens(&self) -> bool {
+        self.reopen && !self.ending
+    }
+
+    fn switch(&mut self, surface: Surface, cx: &mut Cx) {
+        self.surface = surface;
+        self.reopen = true;
+        cx.close();
+    }
+
+    /// Starts a frame of either surface: the workers and what they found.
+    fn begin(&mut self, cx: &mut Cx) {
+        if let Ok(mut waker) = self.waker.lock() {
+            *waker = cx.waker();
+        }
+        if !self.workers_started {
+            let waker = self.waker.clone();
+            self.start_workers(Waker::new(move || {
+                if let Ok(waker) = waker.lock() {
+                    waker.wake();
+                }
+            }));
+        }
+        self.drain_updates(cx);
+        self.icons.poll();
+    }
+
+    fn place(&self, depth: u32) -> Place {
+        let margin = if self.bar.edge.is_vertical() {
+            self.bar.margin.0
+        } else {
+            self.bar.margin.1
+        };
+        Place {
+            edge: self.bar.edge,
+            depth: f64::from(depth) + f64::from(margin.max(0)),
+            length: self.dock_length.filter(|_| self.bar.mode == BarMode::Dock),
+        }
+    }
+
+    /// Follows the panel's mode: how it shows now, after changing the surface when that takes
+    /// another one.
+    fn present(&mut self, cx: &mut Cx) -> Show {
+        let now = Instant::now();
+        let mode = self.mode();
+        let pointer = |e: &InputEvent| {
+            matches!(
+                e,
+                InputEvent::MouseMoved(_) | InputEvent::MouseDown(_) | InputEvent::Scroll { .. }
+            )
+        };
+        self.mouse |= cx.events().iter().any(pointer);
+        let menu = mode != PanelMode::Always
+            && !self.mouse
+            && !self.simulate
+            && popup::is_open(&self.section, self.monitor.as_deref());
+        let held = Held {
+            mouse: self.mouse,
+            menu,
+            covered: self.covered,
+        };
+        let (show, again) = self.presence.step(now, mode, &self.protection, held);
+        for wait in again.into_iter().chain(menu.then_some(MENU)) {
+            cx.request_redraw_after(wait);
+        }
+
+        let watched = mode != PanelMode::Always || self.protection.shift;
+        let around = match self.surface {
+            Surface::Panel => self.place(self.bar.thickness),
+            // The strip itself lies on the edge, whatever the panel's margin is.
+            Surface::Strip => Place {
+                depth: f64::from(STRIP),
+                ..self.place(0)
+            },
+        };
+        let floating_titles = self.look.titlebar != Titlebar::Off;
+        self.question = Question {
+            mouse: (self.mouse && watched).then_some(around),
+            windows: (mode == PanelMode::Overlap).then(|| self.place(self.bar.thickness)),
+            title: if floating_titles {
+                f64::from(self.look.theme().style.height)
+            } else {
+                0.0
+            },
+        };
+        if !self.simulate {
+            self.watch.ask(&self.question);
+        }
+
+        let surface = if show == Show::Hidden {
+            Surface::Strip
+        } else {
+            Surface::Panel
+        };
+        if surface != self.surface {
+            self.switch(surface, cx);
+        } else if surface == Surface::Panel && mode.hides() != self.opened.hides() {
+            // Whether windows stay out of its place is fixed when the surface opens.
+            self.switch(surface, cx);
+        }
+        show
     }
 
     fn start_workers(&mut self, waker: Waker) {
@@ -340,6 +518,17 @@ impl BarView {
             });
         }
 
+        // The mouse and the windows around the panel.
+        if let Some(monitor) = self.monitor.clone() {
+            let tx = self.tx.clone();
+            let wake = waker.clone();
+            self.watch.start(monitor, move |question, answer| {
+                let sent = tx.send(Update::Look(question, answer)).is_ok();
+                wake.wake();
+                sent
+            });
+        }
+
         // The tray, whether or not this bar shows it now, so a reload can add it.
         {
             let (tray_tx, tray_rx) = mpsc::channel();
@@ -389,6 +578,13 @@ impl BarView {
                 Update::Custom(name, state) => {
                     self.custom.insert(name, state);
                 }
+                Update::Look(question, answer) => {
+                    // An answer to an earlier question says nothing about this one.
+                    if question == self.question {
+                        self.mouse &= question.mouse.is_none() || answer.mouse;
+                        self.covered = answer.covered;
+                    }
+                }
                 Update::ConfigChanged => self.reload_config(cx),
             }
         }
@@ -417,6 +613,7 @@ impl BarView {
         let Some(path) = &self.config_path else {
             return;
         };
+        self.protection = read_protection(self.monitor.as_deref());
         let Ok(text) = std::fs::read_to_string(path) else {
             return;
         };
@@ -432,6 +629,7 @@ impl BarView {
         if crate::geometry(&bar) != crate::geometry(&self.bar) {
             // The surface's size and place are fixed when it is made: tess-shell starts the bar
             // again with the new ones.
+            self.ending = true;
             cx.close();
         }
         if let Ok(mut shared) = self.shared.lock() {
@@ -1291,11 +1489,8 @@ impl BarView {
 
 impl View for BarView {
     fn render(&mut self, cx: &mut Cx) -> Element {
-        if !self.workers_started {
-            self.start_workers(cx.waker());
-        }
-        self.drain_updates(cx);
-        self.icons.poll();
+        self.begin(cx);
+        let show = self.present(cx);
         self.handle_wheel(cx);
         self.hovered_module = None;
 
@@ -1350,6 +1545,16 @@ impl View for BarView {
             self.bar.padding.0 as f32 / zoom,
             self.bar.padding.1 as f32 / zoom,
         );
+        let shifted = if self.protection.shift {
+            let used = self.mouse || self.question.mouse.is_some();
+            let (offset, again) = self.shift.offset(Instant::now(), used, vertical, (px, py));
+            if let Some(wait) = again {
+                cx.request_redraw_after(wait);
+            }
+            offset
+        } else {
+            (0.0, 0.0)
+        };
         let line = |vertical: bool| {
             if vertical {
                 div().width(22.0).height(1.0).background(colors.line)
@@ -1430,13 +1635,35 @@ impl View for BarView {
                 .backdrop_blur(blur)
                 .rounded(surface_radius)
                 .border(if bordered { 1.0 } else { 0.0 }, border_color)
-                .child(content);
+                .child(content.offset(shifted.0, shifted.1));
             if bordered { panel_frame(panel) } else { panel }
         };
+        let target = if show == Show::Dimmed {
+            1.0 - f32::from(self.protection.dim_level) / 100.0
+        } else {
+            0.0
+        };
+        let dark = cx.animate("dim", target);
+        // Black over the panel, as a see-through one would show a bright wallpaper instead.
+        let dimmed = |panel: Element| {
+            if dark < 0.005 {
+                return panel;
+            }
+            let shade = div()
+                .absolute(0.0, 0.0)
+                .full_size()
+                .rounded(surface_radius)
+                .background(Color::BLACK.with_alpha(dark));
+            panel.child(shade)
+        };
+        if dock && let Some(rect) = cx.rect_of("dock-panel") {
+            let length = if vertical { rect.height } else { rect.width };
+            self.dock_length = Some(f64::from((length * zoom).round()));
+        }
 
         ornate(|| {
             if dock {
-                let panel = surface(content, false);
+                let panel = dimmed(div().id("dock-panel").child(surface(content, false)));
                 let holder = if vertical { column() } else { row() };
                 holder
                     .full_size()
@@ -1444,10 +1671,18 @@ impl View for BarView {
                     .justify(Justify::Center)
                     .child(panel)
             } else {
-                surface(content, true)
+                dimmed(div().full_size().child(surface(content, true)))
             }
         })
     }
+}
+
+/// The protection of this monitor. Without a monitor of its own a panel has none.
+fn read_protection(monitor: Option<&str>) -> Protection {
+    std::env::var_os("HOME")
+        .zip(monitor)
+        .map(|(home, monitor)| Oled::load(&PathBuf::from(home)).of(monitor))
+        .unwrap_or_default()
 }
 
 fn uses(bar: &BarConfig, name: &str) -> bool {
@@ -1754,6 +1989,73 @@ mod tests {
             assert_eq!(view.hypr.windows[0].minimized, minimized);
             assert_ne!(view.hypr.windows[0].focused, minimized);
         }
+    }
+
+    #[test]
+    fn a_panel_that_hides_makes_way_for_the_strip_and_comes_back() {
+        use g1::ui::{Point, Size, Theme, Ui};
+        let mut view = simulated("bar");
+        view.protection = Protection {
+            bar: PanelMode::AutoHide,
+            hide_delay: 0,
+            reveal_delay: 0,
+            ..Protection::default()
+        };
+        assert_eq!(view.open(), (Surface::Panel, PanelMode::AutoHide));
+        let mut ui = Ui::new(Theme::default());
+        ui.frame(&mut view, Size::new(1280.0, 36.0), 1.0, 0.0);
+        assert!(ui.close_requested() && view.reopens());
+
+        assert_eq!(view.open(), (Surface::Strip, PanelMode::AutoHide));
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, STRIP as f32);
+        ui.frame(&mut Strip(&mut view), size, 1.0, 0.0);
+        assert!(!ui.close_requested());
+        ui.push_event(InputEvent::MouseMoved(Point::new(400.0, 0.0)));
+        ui.frame(&mut Strip(&mut view), size, 1.0, 0.016);
+        assert!(ui.close_requested() && view.reopens());
+        assert_eq!(view.open().0, Surface::Panel);
+
+        // Windows get the place back when the panel stays.
+        view.protection.bar = PanelMode::Dim;
+        let mut ui = Ui::new(Theme::default());
+        ui.frame(&mut view, Size::new(1280.0, 36.0), 1.0, 0.0);
+        assert!(ui.close_requested() && view.reopens());
+    }
+
+    #[test]
+    fn a_dimmed_and_shifted_bar_takes_clicks_where_its_buttons_are() {
+        use g1::ui::{Point, Size, Theme, Ui};
+        let mut view = simulated("bar");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, 36.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        let (before, zoom) = button_rect(&mut view, &mut ui, size, "ws-2");
+        view.protection = Protection {
+            bar: PanelMode::Dim,
+            hide_delay: 0,
+            shift: true,
+            ..Protection::default()
+        };
+        let past = Instant::now().checked_sub(Duration::from_secs(600));
+        view.shift = Shift::new(past.expect("a clock past ten minutes"));
+        for _ in 0..90 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        let (after, _) = button_rect(&mut view, &mut ui, size, "ws-2");
+        assert_eq!((after.x - before.x, after.y - before.y), (2.0, 0.0));
+        assert_eq!(view.presence.show, Show::Dimmed);
+        click(
+            &mut ui,
+            Point::new(
+                (after.x + after.width / 2.0) * zoom,
+                (after.y + after.height / 2.0) * zoom,
+            ),
+        );
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.presence.show, Show::Bright);
+        assert_eq!(view.hypr.active_workspace, 2);
+        assert!(!ui.close_requested());
     }
 
     #[test]
