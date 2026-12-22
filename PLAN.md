@@ -56,6 +56,7 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 - Add desktop widgets for the calendar, weather, media playback, system stats and sticky notes.
 - Search Pexels for video wallpapers from Settings, with the owner's own free key. Its API terms rule
   out wallpaper apps, so it needs Pexels' written approval for an operating system's picker first.
+- Show the Epic, GOG and Amazon games an owner has in `tess-proton`, and install them from there.
 - Play Wallpaper Engine's wallpapers for owners who have it on Steam, through
   [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine).
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).

@@ -12,6 +12,7 @@ plugin: `docs/plugins/nvim.md`.
 
 - `src/lib.rs`: `Plugin`, its manifest, `all` (`OFFICIAL` and the ones installed packages bring) and
   the commands root runs (`after_install`, `before_remove`).
+- `src/graphics.rs`: the 32-bit drivers of the cards in sysfs, for plugins with `graphics32`.
 - `src/owner.rs`: `Owner`, the plugins one owner has on (`~/.config/tessos/plugins.conf`) and
   running their hooks.
 - `src/main.rs`: the `tess-plugins` command.
@@ -24,6 +25,8 @@ plugin's `hyprland.lua`.
 ## Invariants
 
 - Everything from a manifest or `plugins.conf` that ends up in a command or path passes `word`.
+- Install what `Plugin::packages` returns in one pacman command, never `package` alone: the drivers
+  have to be there when pacman looks for one.
 - Root runs only what `after_install` and `before_remove` return. Hooks run as the owner.
 - The order is: package, root's commands, `enable`. Removing is the reverse, so that `disable` still
   has its files.

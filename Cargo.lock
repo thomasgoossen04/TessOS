@@ -290,6 +290,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-proton"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-files",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-search"
 version = "0.1.6"
 dependencies = [

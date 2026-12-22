@@ -24,6 +24,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [clock/](clock/index.md): `tess-clock`, the clock widget.
 - [notifications/](notifications/index.md) covers notification history, Do not disturb and media keys.
 - [plugins/](plugins/index.md): plugins, the optional parts of TessOS, and how to make one.
+- [proton/](proton/index.md): `tess-proton`, the plugin for Windows apps and games.
 - [vm/](vm/index.md): `tess-vm`, the virtual machine plugin.
 - [settings/](settings/index.md): `tess-settings`, the system settings app.
 - [store/](store/index.md): `tess-store`, the app store and shared package/update logic.

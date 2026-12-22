@@ -5,6 +5,7 @@ system, which TessOS sets up completely for the owner who wants it. This page co
 are, how they are used and how one is made.
 
 - [nvim.md](nvim.md): the Neovim plugin.
+- [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.
 
 ## Using them
@@ -50,6 +51,7 @@ The manifest has a `key = value` on each line:
 | `next` | What to do once it is on |
 | `icon` | The name of a g1-uic `UiIcon`, such as `code`. A puzzle piece without it |
 | `services` | systemd units to enable and start on installing, and to disable before removing |
+| `graphics32` | `yes` installs the 32-bit drivers of the computer's graphics cards in the same go. pacman can't tell which one fits, and would take the first by name |
 | `groups` | Groups to add the owner to, which takes effect at their next login. Removing the plugin leaves them |
 
 Root runs only pacman and the two commands made from `services` and `groups`. Anything else that

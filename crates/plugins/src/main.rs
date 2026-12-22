@@ -55,10 +55,11 @@ fn sudo(command: &[String]) -> Result<(), String> {
         .ok_or_else(|| format!("{} failed", command.join(" ")))
 }
 
-fn pacman(args: &[&str], package: &str) -> Vec<String> {
+fn pacman(args: &[&str], packages: &[String]) -> Vec<String> {
     let mut command = vec!["/usr/bin/pacman".to_owned()];
     command.extend(args.iter().map(|arg| (*arg).to_owned()));
-    command.extend(["--".into(), package.into()]);
+    command.push("--".into());
+    command.extend_from_slice(packages);
     command
 }
 
@@ -89,7 +90,7 @@ fn run(action: Action) -> Result<(), String> {
         }
         Action::Install { plugin } => {
             let plugin = find(&plugin)?;
-            sudo(&pacman(&["-S", "--needed"], &plugin.package))?;
+            sudo(&pacman(&["-S", "--needed"], &plugin.packages()))?;
             for command in plugin.after_install(&std::env::var("USER").unwrap_or_default())? {
                 sudo(&command)?;
             }
@@ -103,7 +104,7 @@ fn run(action: Action) -> Result<(), String> {
             for command in plugin.before_remove() {
                 sudo(&command)?;
             }
-            sudo(&pacman(&["-Rs"], &plugin.package))
+            sudo(&pacman(&["-Rs"], &[plugin.package]))
         }
         Action::Enable { plugin } => {
             let plugin = find(&plugin)?;

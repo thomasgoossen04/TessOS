@@ -217,7 +217,7 @@ impl Choices {
 
     pub(crate) fn packages(&self) -> Vec<String> {
         let mut packages = self.apps.clone();
-        packages.extend(self.chosen_plugins().into_iter().map(|p| p.package));
+        packages.extend(self.chosen_plugins().into_iter().flat_map(|p| p.packages()));
         let browser = BROWSERS[self.browser].1;
         if !browser.is_empty() {
             packages.push(browser.into());

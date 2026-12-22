@@ -69,6 +69,7 @@ A game that finds the graphics card full won't start, so the model gives the car
 runs. Every three seconds the service looks for a game among the owner's processes:
 
 - a game Steam started, which has `SteamGameId` in its environment (Steam itself has not);
+  [Windows programs](../proton/index.md) that are no games have it too, and `TESSOS_NO_GAME` beside it;
 - a game started with `gamemoderun`, which preloads `libgamemodeauto`;
 - the flag `/run/user/<uid>/tessos-games`, for any other game: `tess-strata --games on` sets it and
   `tess-strata --games off` clears it. It is gone after a restart.

@@ -1,6 +1,7 @@
 //! Plugins: optional parts of TessOS. A plugin is a package with a manifest, `plugin.conf`, and
 //! hooks that turn it on and off for one owner. See `docs/plugins/index.md`.
 
+mod graphics;
 mod owner;
 
 pub use owner::Owner;
@@ -12,8 +13,12 @@ use std::path::Path;
 pub const DIR: &str = "/usr/share/tessos/plugins";
 
 /// The manifests of TessOS's own plugins, so that they can be offered before they are installed.
-const OFFICIAL: [(&str, &str); 2] = [
+const OFFICIAL: [(&str, &str); 3] = [
     ("nvim", include_str!("../../../pkg/tess-nvim/plugin.conf")),
+    (
+        "proton",
+        include_str!("../../../pkg/tess-proton/plugin.conf"),
+    ),
     ("vm", include_str!("../../../pkg/tess-vm/plugin.conf")),
 ];
 
@@ -34,6 +39,8 @@ pub struct Plugin {
     pub services: Vec<String>,
     /// The groups that its owner has to be in, which takes effect at the next login.
     pub groups: Vec<String>,
+    /// Whether its programs draw with the 32-bit drivers of the graphics cards.
+    pub graphics32: bool,
 }
 
 /// Whether `text` can be a folder, package, unit, group or user name in a command.
@@ -72,6 +79,7 @@ impl Plugin {
                 "icon" => plugin.icon = value.into(),
                 "services" => plugin.services = list(),
                 "groups" => plugin.groups = list(),
+                "graphics32" => plugin.graphics32 = value == "yes",
                 _ => {}
             }
         }
@@ -92,6 +100,15 @@ impl Plugin {
 
     pub fn installed(&self) -> bool {
         Path::new(DIR).join(&self.id).join("plugin.conf").is_file()
+    }
+
+    /// What to install in one go: the plugin's package and the drivers this computer needs for it.
+    pub fn packages(&self) -> Vec<String> {
+        let mut packages = vec![self.package.clone()];
+        if self.graphics32 {
+            packages.extend(graphics::packages());
+        }
+        packages
     }
 
     /// The commands root runs once the package of the plugin is there, for the owner `user`.

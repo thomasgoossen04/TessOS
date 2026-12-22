@@ -1,0 +1,26 @@
+# The plugin for Windows programs. Built from this checkout by `cargo xtask repo`; the version is the
+# crate's.
+pkgname=tess-proton
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/proton/Cargo.toml")
+pkgrel=1
+pkgdesc="TessOS plugin: Windows apps and games with Proton"
+arch=('x86_64')
+license=('MIT')
+depends=('gamemode' 'gcc-libs' 'glibc' 'icoutils' 'imagemagick' 'lib32-gamemode' 'lib32-mangohud'
+    'libglvnd' 'libxkbcommon' 'mangohud' 'steam' 'tess-files' 'tess-plugins' 'umu-launcher'
+    'util-linux' 'vulkan-icd-loader' 'wayland')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-proton \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-proton" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/proton/files/tess-proton.desktop" \
+        -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/pkg/tess-proton/plugin.conf" \
+        -t "$pkgdir/usr/share/tessos/plugins/proton"
+}

@@ -42,8 +42,13 @@ pub fn playing(flag: &Path) -> bool {
 }
 
 /// Steam sets `SteamGameId` for the games it starts, never for itself, and `gamemoderun` preloads
-/// its library.
+/// its library. `tess-proton` runs every Windows program as Steam would, and marks the ones that are no
+/// games with `TESSOS_NO_GAME`.
 fn a_game(environ: &[u8]) -> bool {
+    let marked = |var: &[u8]| var.starts_with(b"TESSOS_NO_GAME=");
+    if environ.split(|&b| b == 0).any(marked) {
+        return false;
+    }
     environ.split(|&b| b == 0).any(|var| {
         let var = String::from_utf8_lossy(var);
         match var.split_once('=') {
@@ -64,6 +69,7 @@ mod tests {
         assert!(a_game(b"LD_PRELOAD=/usr/$LIB/libgamemodeauto.so.0\0"));
         assert!(!a_game(b"SteamGameId=0\0SteamGameId=\0"));
         assert!(!a_game(b"STEAM_RUNTIME=1\0LD_PRELOAD=libmangohud.so\0"));
+        assert!(!a_game(b"SteamGameId=notes\0TESSOS_NO_GAME=1\0"));
         assert!(!a_game(b""));
     }
 

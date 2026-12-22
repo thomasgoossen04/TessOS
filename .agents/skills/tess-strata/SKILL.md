@@ -13,7 +13,8 @@ What it does and the files and service it uses: `docs/strata/index.md`.
   experts stay in memory), the chosen model, Strata's list and running its installer.
   `tess-installer` uses it.
 - `src/games.rs`: whether a game runs (Steam's `SteamGameId`, `gamemoderun`'s preload, or the flag
-  file in `/run/user/<uid>`).
+  file in `/run/user/<uid>`). `TESSOS_NO_GAME`, which `tess-proton` sets for plain apps, overrules
+  them.
 - `src/status.rs`: what the model is doing for the apps that show it (Settings' AI page): the
   service's state, the bytes downloaded (files under the model's folder whose path holds its
   repository's name, not following the Hugging Face cache's links), whether the server answers and

@@ -28,7 +28,10 @@ fn root(password: &str, commands: Vec<Vec<String>>) -> Result<(), String> {
 }
 
 pub(crate) fn install(password: &str, plugin: &Plugin) -> Result<String, String> {
-    pacman::install_official_with_sudo(password, &plugin.package)?;
+    let packages = plugin.packages();
+    let mut arguments = vec!["-S", "--needed", "--noconfirm", "--"];
+    arguments.extend(packages.iter().map(String::as_str));
+    pacman::run_sudo(password, "/usr/bin/pacman", &arguments)?;
     let user = std::env::var("USER").unwrap_or_default();
     root(password, plugin.after_install(&user)?)?;
     owner()?.enable(&plugin.id)?;

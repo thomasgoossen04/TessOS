@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Windows apps
+Comment=Open Windows programs and games
+Exec=tess-proton %f
+Icon=applications-games
+Categories=System;Emulator;
+MimeType=application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-ms-dos-executable;application/x-dosexec;application/x-msi;
+Keywords=windows;exe;msi;wine;proton;games;
