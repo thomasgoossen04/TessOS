@@ -6,20 +6,29 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Quick settings panel
-Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
-the bar. It shares its controls with the settings app.
-- **Done when:** each control works from the panel in the VM.
+### Desktop plumbing
+What everyday apps expect of a desktop, with existing tools: a polkit agent, a keyring that the login
+unlocks, screen sharing through the portal, sound for PulseAudio, ALSA and JACK programs, fonts for
+every language and emoji, swap in compressed memory, and apps for common file types.
+- **Done when:** in the VM a browser shares the screen and plays sound, a program gets a password
+  prompt and stores a secret, and every common file type opens.
 
 ### Screenshots, clipboard history and window switcher
 Region and window capture with annotation, a searchable clipboard history, and Alt+Tab.
 - **Done when:** each works from its keybind in the VM.
 
-### Desktop plumbing
-Polkit agent, screen sharing through the portal, keyring and default apps for common file types,
-using existing tools.
-- **Done when:** in the VM a browser shares the screen, a program gets a password prompt and every
-  common file type opens.
+### Signed packages and the first release
+Updates of TessOS's own packages reach no installed system: there is no release, and pacman takes
+the packages unsigned.
+- Sign the packages and the database in `cargo xtask release`, ship the public key and make the
+  signature required.
+- **Done when:** an installed system updates from a release, refuses a changed package, and rolls
+  the update back.
+
+### Quick settings panel
+Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
+the bar. It shares its controls with the settings app.
+- **Done when:** each control works from the panel in the VM.
 
 ### Graphics card passthrough for virtual machines
 Give a machine of `tess-vm` a graphics card of its own for near-native Windows, shown with Looking
@@ -62,6 +71,8 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).
 - A safe-mode boot entry that starts a clean session.
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.
+- Printing: CUPS, finding printers on the network and a Settings page.
+- Installing beside another system or in free space instead of on a whole disk.
 - Support Secure Boot, TPM unlock of LUKS and hibernation.
 - Automated install tests in QEMU for full, partial and no encryption. Cover normal and snapshot
   boots, including a non-US keyboard at unlock.
