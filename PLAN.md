@@ -6,15 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Try the live desktop in the VM and on real hardware
-The wallpaper service, video wallpapers and the icons on the desktop are covered by tests without a
-display only.
-- Check that Hyprland answers `j/locked` as `tess-wallpaper` reads it, that a video pauses behind a
-  window and goes on, and that hovering the icons takes the keyboard from no window.
-- **Done when:** a video, a live scene and the icons work on two monitors after a login, and moving
-  wallpapers pause when covered, locked, on battery and during a game.
-- **Needs:** a graphics card with Vulkan for the icons.
-
 ### OLED protection presets in setup and display settings
 Offer opt-in Balanced, Protective and Maximum presets per monitor, with individual overrides.
 - Pair a dimming or hidden bar and hidden dock with optional dark panel backgrounds, softer text
