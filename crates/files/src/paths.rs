@@ -4,9 +4,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 
-use crate::entry::split_name;
-
-pub(crate) fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from)
 }
 
@@ -17,29 +15,29 @@ fn base(variable: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| home().join(fallback))
 }
 
-pub(crate) fn config() -> PathBuf {
+pub fn config() -> PathBuf {
     base("XDG_CONFIG_HOME", ".config")
 }
 
-pub(crate) fn data() -> PathBuf {
+pub fn data() -> PathBuf {
     base("XDG_DATA_HOME", ".local/share")
 }
 
-pub(crate) fn cache() -> PathBuf {
+pub fn cache() -> PathBuf {
     base("XDG_CACHE_HOME", ".cache")
 }
 
-pub(crate) fn state() -> PathBuf {
+pub fn state() -> PathBuf {
     base("XDG_STATE_HOME", ".local/state")
 }
 
 /// The folder for sockets and what windows share until the owner logs out.
-pub(crate) fn runtime() -> PathBuf {
+pub fn runtime() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
 }
 
 /// The system's data folders, the owner's first.
-pub(crate) fn data_dirs() -> Vec<PathBuf> {
+pub fn data_dirs() -> Vec<PathBuf> {
     let system = std::env::var("XDG_DATA_DIRS")
         .ok()
         .filter(|dirs| !dirs.is_empty())
@@ -55,7 +53,7 @@ pub(crate) fn data_dirs() -> Vec<PathBuf> {
 }
 
 /// `path` with the home folder as `~`.
-pub(crate) fn short(path: &Path) -> String {
+pub fn short(path: &Path) -> String {
     match path.strip_prefix(home()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~/{}", rest.display()),
@@ -64,7 +62,7 @@ pub(crate) fn short(path: &Path) -> String {
 }
 
 /// What the owner typed as a folder: `~`, a full path, or one inside `dir`.
-pub(crate) fn typed(text: &str, dir: &Path) -> PathBuf {
+pub fn typed(text: &str, dir: &Path) -> PathBuf {
     let text = text.trim();
     if let Some(path) = from_uri(text) {
         return path;
@@ -78,7 +76,7 @@ pub(crate) fn typed(text: &str, dir: &Path) -> PathBuf {
 }
 
 /// `path` without `.` and `..`, by its names only.
-pub(crate) fn clean(path: &Path) -> PathBuf {
+pub fn clean(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
@@ -92,7 +90,7 @@ pub(crate) fn clean(path: &Path) -> PathBuf {
     out
 }
 
-pub(crate) fn encode(path: &Path) -> String {
+pub fn encode(path: &Path) -> String {
     let mut out = String::new();
     for byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"/-_.~".contains(byte) {
@@ -104,7 +102,7 @@ pub(crate) fn encode(path: &Path) -> String {
     out
 }
 
-pub(crate) fn decode(text: &str) -> PathBuf {
+pub fn decode(text: &str) -> PathBuf {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -120,19 +118,19 @@ pub(crate) fn decode(text: &str) -> PathBuf {
     PathBuf::from(OsString::from_vec(out))
 }
 
-pub(crate) fn uri(path: &Path) -> String {
+pub fn uri(path: &Path) -> String {
     format!("file://{}", encode(path))
 }
 
 /// The path of a `file://` address on this computer.
-pub(crate) fn from_uri(uri: &str) -> Option<PathBuf> {
+pub fn from_uri(uri: &str) -> Option<PathBuf> {
     let rest = uri.trim().strip_prefix("file://")?;
     let path = &rest[rest.find('/')?..];
     Some(decode(path))
 }
 
 /// Why `name` can't name a file, if it can't.
-pub(crate) fn bad_name(name: &str) -> Option<&'static str> {
+pub fn bad_name(name: &str) -> Option<&'static str> {
     if name.trim().is_empty() {
         Some("Enter a name.")
     } else if name == "." || name == ".." || name.contains(['/', '\0']) {
@@ -144,12 +142,12 @@ pub(crate) fn bad_name(name: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn exists(path: &Path) -> bool {
+pub fn exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
 /// `path`, or the first of `name (2).ext`, `name (3).ext`.. that is free.
-pub(crate) fn free(path: &Path) -> PathBuf {
+pub fn free(path: &Path) -> PathBuf {
     if !exists(path) {
         return path.to_owned();
     }
@@ -164,6 +162,19 @@ pub(crate) fn free(path: &Path) -> PathBuf {
         .map(|n| path.with_file_name(format!("{stem} ({n}){ext}")))
         .find(|p| !exists(p))
         .unwrap_or_else(|| path.to_owned())
+}
+
+/// The name and its extension with the dot, keeping `.tar.gz` and its like together.
+pub fn split_name(name: &str) -> (&str, &str) {
+    let Some(dot) = name.rfind('.').filter(|dot| *dot > 0) else {
+        return (name, "");
+    };
+    let stem = &name[..dot];
+    let dot = match stem.rfind('.') {
+        Some(tar) if tar > 0 && stem[tar..].eq_ignore_ascii_case(".tar") => tar,
+        _ => dot,
+    };
+    name.split_at(dot)
 }
 
 /// `photo` of `photo (3)`.
@@ -189,6 +200,15 @@ mod tests {
         assert_eq!(from_uri("https://x/y"), None);
         assert_eq!(decode("100%"), Path::new("100%"));
         assert_eq!(decode("%é1"), Path::new("%é1"));
+    }
+
+    #[test]
+    fn names_split_before_their_extension() {
+        assert_eq!(split_name("photo.jpg"), ("photo", ".jpg"));
+        assert_eq!(split_name("src.tar.gz"), ("src", ".tar.gz"));
+        assert_eq!(split_name(".bashrc"), (".bashrc", ""));
+        assert_eq!(split_name("README"), ("README", ""));
+        assert_eq!(split_name(".tar.gz"), (".tar", ".gz"));
     }
 
     #[test]

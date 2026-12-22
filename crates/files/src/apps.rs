@@ -10,7 +10,8 @@ use std::sync::OnceLock;
 
 use crate::paths;
 
-/// What the file types and their programs are read from, once.
+/// The shared MIME database.
+#[derive(Debug, Default)]
 struct Types {
     /// Endings after the first dot, such as `tar.gz`, with the weight of each.
     endings: HashMap<String, (u32, String)>,
@@ -21,7 +22,11 @@ struct Types {
 
 fn types() -> &'static Types {
     static TYPES: OnceLock<Types> = OnceLock::new();
-    TYPES.get_or_init(|| {
+    TYPES.get_or_init(Types::load)
+}
+
+impl Types {
+    fn load() -> Types {
         let read = |name: &str| {
             paths::data_dirs()
                 .iter()
@@ -30,10 +35,8 @@ fn types() -> &'static Types {
                 .join("\n")
         };
         Types::parse(&read("globs2"), &read("subclasses"))
-    })
-}
+    }
 
-impl Types {
     fn parse(globs: &str, subclasses: &str) -> Types {
         let mut types = Types {
             endings: HashMap::new(),
@@ -99,7 +102,7 @@ impl Types {
 }
 
 /// The MIME type of `path`, by its name and otherwise by whether it holds text.
-pub(crate) fn mime(path: &Path) -> String {
+pub fn mime(path: &Path) -> String {
     if path.is_dir() {
         return "inode/directory".into();
     }
@@ -114,7 +117,7 @@ pub(crate) fn mime(path: &Path) -> String {
     }
 }
 
-pub(crate) fn is_text(path: &Path) -> bool {
+pub fn is_text(path: &Path) -> bool {
     // Reading a pipe or a device could wait forever.
     if !path.is_file() {
         return false;
@@ -126,10 +129,10 @@ pub(crate) fn is_text(path: &Path) -> bool {
 
 /// A program that can open files.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct App {
+pub struct App {
     /// The name of its `.desktop` file.
-    pub(crate) id: String,
-    pub(crate) name: String,
+    pub id: String,
+    pub name: String,
     exec: String,
     terminal: bool,
     shown: bool,
@@ -137,7 +140,8 @@ pub(crate) struct App {
 }
 
 impl App {
-    fn parse(id: &str, text: &str) -> Option<App> {
+    /// The program of a `.desktop` file, unless it is hidden or no program.
+    pub fn parse(id: &str, text: &str) -> Option<App> {
         let mut app = App {
             id: id.into(),
             name: String::new(),
@@ -212,7 +216,7 @@ impl App {
             .collect()
     }
 
-    pub(crate) fn open(&self, files: &[PathBuf]) -> Result<(), String> {
+    pub fn open(&self, files: &[PathBuf]) -> Result<(), String> {
         let dir = files.first().and_then(|f| f.parent());
         for command in self.commands(files) {
             if self.terminal {
@@ -274,7 +278,7 @@ fn start(command: &mut Command, dir: Option<&Path>) -> Result<(), String> {
 }
 
 /// Opens Ghostty in `dir`, running `command` unless it is empty.
-pub(crate) fn terminal(dir: Option<&Path>, command: &[String]) -> Result<(), String> {
+pub fn terminal(dir: Option<&Path>, command: &[String]) -> Result<(), String> {
     let mut ghostty = Command::new("ghostty");
     if let Some(dir) = dir {
         let mut option = std::ffi::OsString::from("--working-directory=");
@@ -298,18 +302,18 @@ pub(crate) fn terminal(dir: Option<&Path>, command: &[String]) -> Result<(), Str
 }
 
 /// Runs a program file itself.
-pub(crate) fn run(path: &Path) -> Result<(), String> {
+pub fn run(path: &Path) -> Result<(), String> {
     start(&mut Command::new(path), path.parent())
 }
 
 /// Another window on `dir`.
-pub(crate) fn window(dir: &Path) -> Result<(), String> {
+pub fn window(dir: &Path) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     start(Command::new(program).arg(dir), None)
 }
 
 /// The page of the settings with the wallpaper and the icons of the desktop.
-pub(crate) fn wallpaper() -> Result<(), String> {
+pub fn wallpaper() -> Result<(), String> {
     start(
         Command::new("tess-settings").args(["--page", "wallpaper"]),
         None,
@@ -317,7 +321,7 @@ pub(crate) fn wallpaper() -> Result<(), String> {
 }
 
 /// A window with `files` selected in their folder.
-pub(crate) fn show(files: &[PathBuf]) -> Result<(), String> {
+pub fn show(files: &[PathBuf]) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command.arg("--select");
@@ -328,12 +332,12 @@ pub(crate) fn show(files: &[PathBuf]) -> Result<(), String> {
 }
 
 /// `mime` and everything it also is.
-pub(crate) fn lineage(mime: &str) -> Vec<String> {
+pub fn lineage(mime: &str) -> Vec<String> {
     types().lineage(mime)
 }
 
 /// Every installed program, by name. The owner's own `.desktop` files hide the system's.
-pub(crate) fn all() -> Vec<App> {
+pub fn all() -> Vec<App> {
     let mut found: HashMap<String, Option<App>> = HashMap::new();
     for dir in paths::data_dirs() {
         collect(&dir.join("applications"), "", &mut found);
@@ -408,7 +412,7 @@ impl Choices {
 }
 
 /// The programs for `mime`, the one that opens it first.
-pub(crate) fn for_mime(mime: &str) -> Vec<App> {
+pub fn for_mime(mime: &str) -> Vec<App> {
     rank(mime, &all(), &Choices::load(), types())
 }
 
@@ -436,14 +440,15 @@ fn rank(mime: &str, apps: &[App], choices: &Choices, types: &Types) -> Vec<App> 
 }
 
 /// The programs an owner can pick for any file.
-pub(crate) fn pickable() -> Vec<App> {
+pub fn pickable() -> Vec<App> {
     all().into_iter().filter(|a| a.shown).collect()
 }
 
-/// Makes `app` the one that opens `mime`.
-pub(crate) fn set_default(mime: &str, app: &App) -> Result<(), String> {
+/// Makes `app` the one that opens `mimes`.
+pub fn set_default(mimes: &[&str], app: &App) -> Result<(), String> {
     let out = Command::new("xdg-mime")
-        .args(["default", &app.id, mime])
+        .args(["default", &app.id])
+        .args(mimes)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("xdg-mime can't run: {e}"))?;
@@ -454,8 +459,76 @@ pub(crate) fn set_default(mime: &str, app: &App) -> Result<(), String> {
     }
 }
 
+/// The installed programs, the owner's choices and the file types, read once, for looking up many
+/// types.
+#[derive(Debug, Default)]
+pub struct Programs {
+    apps: Vec<App>,
+    choices: Choices,
+    types: Types,
+}
+
+impl Programs {
+    pub fn load() -> Programs {
+        Programs {
+            apps: all(),
+            choices: Choices::load(),
+            types: Types::load(),
+        }
+    }
+
+    /// Programs that aren't read from the computer, with file types as lines of `globs2`.
+    pub fn new(apps: Vec<App>, globs: &str) -> Programs {
+        Programs {
+            apps,
+            choices: Choices::default(),
+            types: Types::parse(globs, ""),
+        }
+    }
+
+    /// The programs for `mime`, the one that opens it first.
+    pub fn able(&self, mime: &str) -> Vec<App> {
+        rank(mime, &self.apps, &self.choices, &self.types)
+    }
+
+    /// Whether the owner or the system chose a program for exactly `mime`, which then comes first
+    /// in [`Programs::able`].
+    pub fn is_chosen(&self, mime: &str) -> bool {
+        let ids = self.choices.defaults.get(mime);
+        ids.is_some_and(|ids| ids.iter().any(|id| self.apps.iter().any(|a| a.id == *id)))
+    }
+
+    /// Every program an owner can pick.
+    pub fn pickable(&self) -> impl Iterator<Item = &App> {
+        self.apps.iter().filter(|a| a.shown)
+    }
+
+    /// The type of files whose name ends in `ending`, such as `jpg`, `.jpg` or `tar.gz`.
+    pub fn type_of(&self, ending: &str) -> Option<&str> {
+        let ending = ending
+            .trim()
+            .trim_start_matches('*')
+            .trim_start_matches('.');
+        self.types.by_name(&format!("x.{ending}"))
+    }
+
+    /// Whether `app` says it opens `mime` or something `mime` also is.
+    pub fn handles(&self, app: &App, mime: &str) -> bool {
+        let lineage = self.types.lineage(mime);
+        lineage.iter().any(|mime| app.mimes.contains(mime))
+    }
+
+    /// Notes that `app` opens `mimes`, as [`set_default`] keeps it.
+    pub fn choose(&mut self, mimes: &[&str], app: &App) {
+        for mime in mimes {
+            let ids = vec![app.id.clone()];
+            self.choices.defaults.insert((*mime).to_owned(), ids);
+        }
+    }
+}
+
 /// Opens `files` with the program for each. The error is the first file no program opens.
-pub(crate) fn open(files: &[PathBuf]) -> Result<(), Unopened> {
+pub fn open(files: &[PathBuf]) -> Result<(), Unopened> {
     let mut groups: Vec<(App, Vec<PathBuf>)> = Vec::new();
     for file in files {
         let app = for_mime(&mime(file)).into_iter().next();
@@ -471,7 +544,7 @@ pub(crate) fn open(files: &[PathBuf]) -> Result<(), Unopened> {
     Ok(())
 }
 
-pub(crate) enum Unopened {
+pub enum Unopened {
     NoApp(PathBuf),
     Failed(String),
 }
@@ -553,5 +626,23 @@ mod tests {
             ids("[Removed Associations]\ntext/rust=b.desktop;\n"),
             ["a.desktop"]
         );
+    }
+
+    #[test]
+    fn a_choice_counts_for_its_type_only() {
+        let apps = vec![
+            app("a.desktop", "a", "image/png;"),
+            app("b.desktop", "b", "image/png;image/jpeg;"),
+        ];
+        let mut programs = Programs::new(apps, "50:image/png:*.png\n50:x/tar:*.tar.gz\n");
+        assert_eq!(programs.type_of(".PNG"), Some("image/png"));
+        assert_eq!(programs.type_of("tar.gz"), Some("x/tar"));
+        assert_eq!(programs.type_of("nope"), None);
+        assert!(!programs.is_chosen("image/png"));
+        let b = programs.able("image/jpeg").remove(0);
+        assert!(programs.handles(&b, "image/png") && !programs.handles(&b, "x/tar"));
+        programs.choose(&["image/png"], &b);
+        assert!(programs.is_chosen("image/png") && !programs.is_chosen("image/jpeg"));
+        assert_eq!(programs.able("image/png")[0], b);
     }
 }

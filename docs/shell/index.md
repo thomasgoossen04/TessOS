@@ -22,6 +22,7 @@ margin = 48 48
 | `layer` | `background`, `bottom`, `top`, `overlay`; windows are between `bottom` and `top` | `bottom` |
 | `exclusive` | Logical pixels reserved along the anchored edge so windows stay out of it (`-1` overlaps others) | `0` |
 | `hidden` | `true` keeps the widget closed until it is toggled | `false` |
+| `enabled` | `false` turns the widget off, for `toggle` too, and keeps its settings | `true` |
 | `persistent` | `true` keeps a toggled widget running and forwards `toggle` to it over `TESS_TOGGLE_SOCK` | `false` |
 | `widget` | The widget to show, which lets two sections show the same one | the section's name |
 

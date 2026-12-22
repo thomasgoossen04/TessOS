@@ -1159,7 +1159,7 @@ pub fn set_module_key(text: &str, module: &str, key: &str, value: &str) -> Strin
 }
 
 /// [`set_module_key`] for any section of `bar.conf` or `shell.conf`.
-fn set_key(text: &str, section: &str, key: &str, value: &str) -> String {
+pub fn set_key(text: &str, section: &str, key: &str, value: &str) -> String {
     let header = format!("[{section}]");
     let line = format!("{key} = {value}");
     let mut out: Vec<String> = Vec::new();
@@ -1293,7 +1293,7 @@ fn follow(bar: &BarConfig, old: &BarConfig, new: &BarConfig) -> BarConfig {
 }
 
 /// The settings of `[section]` in `shell.conf`, or `None` without the section.
-fn shell_section<'a>(text: &'a str, section: &str) -> Option<BTreeMap<&'a str, &'a str>> {
+pub fn shell_section<'a>(text: &'a str, section: &str) -> Option<BTreeMap<&'a str, &'a str>> {
     let mut found = None;
     let mut inside = false;
     for line in text.lines().map(str::trim) {
@@ -1315,7 +1315,9 @@ fn shell_section<'a>(text: &'a str, section: &str) -> Option<BTreeMap<&'a str, &
 
 /// Whether `shell.conf` puts the widget of `section` on the desktop.
 pub fn shell_shows(text: &str, section: &str) -> bool {
-    shell_section(text, section).is_some_and(|keys| keys.get("hidden") != Some(&"true"))
+    shell_section(text, section).is_some_and(|keys| {
+        keys.get("hidden") != Some(&"true") && keys.get("enabled") != Some(&"false")
+    })
 }
 
 /// The section of `shell.conf` that shows the icons on the desktop.
@@ -1332,8 +1334,22 @@ pub fn set_desktop_icons(existing: &str, on: bool) -> String {
     }
     if shell_shows(&text, DESKTOP_ICONS) != on {
         text = set_key(&text, DESKTOP_ICONS, "hidden", &(!on).to_string());
+        if on {
+            text = enable(&text, DESKTOP_ICONS);
+        }
     }
     text
+}
+
+/// Turns a section with `enabled = false` on again.
+fn enable(text: &str, section: &str) -> String {
+    let off =
+        shell_section(text, section).is_some_and(|keys| keys.get("enabled") == Some(&"false"));
+    if off {
+        set_key(text, section, "enabled", "true")
+    } else {
+        text.to_owned()
+    }
 }
 
 /// `shell.conf` with the icons on the desktop, unless the owner has chosen about them already.
@@ -1363,6 +1379,7 @@ pub fn update_shell_conf(existing: &str, panels: SetupPanels) -> String {
                 for (key, value) in wanted {
                     text = set_key(&text, name, key, value);
                 }
+                text = enable(&text, name);
             }
             (true, None) => {
                 let kept = text.trim_end();
@@ -1637,6 +1654,9 @@ anchor = top
     fn the_desktop_icons_are_switched_and_a_choice_about_them_stays() {
         let first = ensure_desktop_icons("[clock]\nanchor = top\n");
         assert_eq!(first, "[clock]\nanchor = top\n\n[desktop]\nmonitor = any\n");
+        let off = "[desktop]\nenabled = false\n";
+        assert!(!shell_shows(off, DESKTOP_ICONS));
+        assert!(shell_shows(&set_desktop_icons(off, true), DESKTOP_ICONS));
         let own = first.replace("any", "DP-1");
         let off = set_desktop_icons(&own, false);
         assert!(!shell_shows(&off, DESKTOP_ICONS));

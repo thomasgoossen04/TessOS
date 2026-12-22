@@ -820,7 +820,7 @@ struct Monitor {
     name: String,
 }
 
-fn monitors() -> Vec<String> {
+pub(crate) fn monitors() -> Vec<String> {
     use g1::llm::DeJson;
 
     crate::hypr::request("j/monitors")

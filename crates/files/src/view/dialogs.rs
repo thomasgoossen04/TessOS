@@ -173,7 +173,7 @@ impl Files {
                 if one.is_dir() {
                     name.into_owned()
                 } else {
-                    entry::split_name(&name).0.to_owned()
+                    paths::split_name(&name).0.to_owned()
                 }
             }
             _ => folder_name(&dir),
@@ -686,7 +686,7 @@ impl Files {
             let (file, mime, always) = (file.clone(), mime.clone(), *always);
             self.attempt("It didn't open", move || {
                 if always {
-                    apps::set_default(&mime, &app)?;
+                    apps::set_default(&[mime.as_str()], &app)?;
                 }
                 app.open(&[file])
             });

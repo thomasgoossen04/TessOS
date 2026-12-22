@@ -7,6 +7,7 @@ mod ai;
 mod appearance;
 mod bar;
 mod bluetooth;
+mod default_apps;
 mod displays;
 mod hardware;
 mod hypr;
@@ -19,6 +20,7 @@ mod sound;
 mod updates;
 mod view;
 mod wallpaper;
+mod widgets;
 mod work;
 
 use g1::cli::Args;

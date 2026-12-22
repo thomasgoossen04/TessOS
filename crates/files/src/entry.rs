@@ -184,21 +184,8 @@ impl Entry {
         if self.dir {
             return self.name.len();
         }
-        split_name(&self.name).0.len()
+        crate::paths::split_name(&self.name).0.len()
     }
-}
-
-/// The name and its extension with the dot, keeping `.tar.gz` and its like together.
-pub(crate) fn split_name(name: &str) -> (&str, &str) {
-    let Some(dot) = name.rfind('.').filter(|dot| *dot > 0) else {
-        return (name, "");
-    };
-    let stem = &name[..dot];
-    let dot = match stem.rfind('.') {
-        Some(tar) if tar > 0 && stem[tar..].eq_ignore_ascii_case(".tar") => tar,
-        _ => dot,
-    };
-    name.split_at(dot)
 }
 
 /// Everything in `dir`. An entry that goes away meanwhile is left out.
@@ -339,15 +326,6 @@ mod tests {
             ["a", "img", "img9.png", "img009b.png", "img10.png", "Ünal"]
         );
         assert_eq!(natural("a1", "a01"), Ordering::Equal);
-    }
-
-    #[test]
-    fn names_split_before_their_extension() {
-        assert_eq!(split_name("photo.jpg"), ("photo", ".jpg"));
-        assert_eq!(split_name("src.tar.gz"), ("src", ".tar.gz"));
-        assert_eq!(split_name(".bashrc"), (".bashrc", ""));
-        assert_eq!(split_name("README"), ("README", ""));
-        assert_eq!(split_name(".tar.gz"), (".tar", ".gz"));
     }
 
     #[test]

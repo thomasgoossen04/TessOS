@@ -12,7 +12,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/main.rs`: the command line (`--simulate`, `--page <name>`) and the window.
 - `src/view.rs`: `Settings`, the `g1::ui::View`: the sidebar (`GROUPS`, folded per group, and the
   search, which filters with `Page::matches`), `Page` with its title, icon, summary, search
-  `keywords` and `--page` name, and the text of the pages that change nothing (`elsewhere`).
+  `keywords` and `--page` name.
   A page's state is read again each time it is opened (`refresh`). `SIDEBAR + CONTENT_MIN` is the
   window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`, and a switch that
   needs its own id is `switch(id, on)`, since `.id(..)` on g1's switch stops its clicks. The sidebar and page
@@ -57,6 +57,11 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `crates/installer/files/hyprland.lua` (a test compares them), `Binds` is the keybinds block, whose
   lines end in the action's id. A new shortcut in `hyprland.lua` gets an entry in `ACTIONS`, or in
   `Keys::fixed` and `fixed` when it can't change.
+- `src/default_apps.rs`: the Default apps page: `KINDS` (each kind's first type decides which apps
+  are on offer) over `tess_files::apps::Programs`, saved one at a time with `set_default`.
+- `src/widgets.rs`: the Widgets page: `Edit`s to `shell.conf`, applied to the page's copy at once and
+  to the file as it is when they are saved. Turning a widget off sets `enabled = false`. A setting of
+  the clock goes in here when `tess-clock` gets one.
 - `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
   button to open `tess-store`.

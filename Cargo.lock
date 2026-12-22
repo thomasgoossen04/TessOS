@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "tess-files"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "g1",
  "tess-shell",
@@ -298,6 +298,9 @@ dependencies = [
  "g1",
  "tess-agent",
  "tess-bar",
+ "tess-chat",
+ "tess-files",
+ "tess-search",
  "tess-shell",
  "tess-store",
  "tess-strata",
