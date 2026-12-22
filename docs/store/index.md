@@ -9,6 +9,8 @@ used by both `tess-store` and `tess-settings` (*System → Updates*).
 - **Discover** (`--page discover`): curated applications grouped by category (*Browsers*,
   *Development*, *Creative & Media*, *Productivity*, *Gaming*, *System & Tools*) with one-click
   *Install* and *Remove* actions.
+- **Plugins** (`--page plugins`): the [plugins](../plugins/index.md), with *Install*, *Remove* and a switch for
+  installed ones. A plugin's package that is installed or removed on another page is set up or cleaned up the same way.
 - **Search** (`--page search`): live package search across official Arch repositories (`pacman -Ss`)
   and the AUR (`yay -Ss --aur`), with a source toggle (*Official + AUR* / *Official only*).
 - **Installed** (`--page installed`): virtualized list of installed packages filtered by *Explicit*,

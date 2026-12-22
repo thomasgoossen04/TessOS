@@ -7,6 +7,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
+use tess_plugins::Owner;
 use tess_ui::Appearance;
 use tess_ui::oled::Oled;
 use tess_wallpaper::{Config, Source};
@@ -315,6 +316,14 @@ fn lists_admins(groups: &str) -> bool {
     groups.split_whitespace().any(|group| group == "wheel")
 }
 
+fn owner_name() -> Result<String, String> {
+    let output = Command::new("/usr/bin/id")
+        .arg("-un")
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
 #[derive(Clone)]
 pub(crate) struct Home(pub PathBuf);
 
@@ -563,6 +572,17 @@ impl Home {
             progress("Checking and building AUR packages…", PACKAGES_FROM);
             install_aur(&plan.aur, &password, &output, log)?;
         }
+        let plugins = choices.chosen_plugins();
+        if !plugins.is_empty() {
+            progress("Setting up plugins…", PACKAGES_TO);
+        }
+        for plugin in &plugins {
+            for command in plugin.after_install(&owner_name()?)? {
+                let args: Vec<&str> = command.iter().map(String::as_str).collect();
+                let failure = format!("Could not set up {}.", plugin.name);
+                privileged(&args, &password, &failure, &output, log)?;
+            }
+        }
         progress("Updating the disk unlock screen…", PACKAGES_TO);
         privileged(
             &["/usr/bin/tess-boot-theme", &choices.theme],
@@ -588,6 +608,10 @@ impl Home {
         }
         self.personalize(choices)?;
         let changed = self.protect(choices)?;
+        for plugin in &plugins {
+            log(format!("Turning on {}", plugin.name));
+            Owner::new(&self.0).enable(&plugin.id)?;
+        }
         progress("Applying the theme…", THEMING);
         Appearance::parse(&choices.theme)
             .apply_desktop(&self.0)
@@ -819,6 +843,13 @@ Version         : 1.99.0-1
         choices.apps.push("--help".into());
         assert!(choices.check().is_err());
         choices.apps.clear();
+        choices.plugins = vec!["nvim".into()];
+        assert!(choices.check().is_ok());
+        assert_eq!(choices.packages(), ["firefox", "tess-nvim"]);
+        assert!(choices.summary().contains("Plugins: Neovim\n"));
+        choices.plugins.push("no-such-plugin".into());
+        assert!(choices.check().is_err());
+        choices.plugins.clear();
         choices.name = "../escape".into();
         assert!(choices.check().is_err());
         std::fs::remove_dir_all(home.0).expect("remove scratch home");

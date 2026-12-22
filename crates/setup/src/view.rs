@@ -11,7 +11,7 @@ use g1::ui::{
 use g1::uic::{
     Mode, Seed, ThemePreset, Tone, UiIcon, accordion, badge, btn_outline, btn_primary, callout,
     card, card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate,
-    progress_bar, sidebar_item, text_field, theme_backdrop, ui_icon_styled,
+    progress_bar, sidebar_item, text_field, theme_backdrop, ui_icon, ui_icon_styled,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -692,6 +692,42 @@ impl Wizard {
         body
     }
 
+    fn plugins(&mut self) -> Element {
+        let mut list = column().gap(10.0);
+        for plugin in tess_plugins::all() {
+            let chosen = self.choices.plugins.contains(&plugin.id);
+            let item = pick(
+                &format!("plugin {}", plugin.id),
+                chosen,
+                row()
+                    .gap(12.0)
+                    .align_center()
+                    .child(ui_icon(plugin.icon(), 24.0))
+                    .child(
+                        column()
+                            .grow(1.0)
+                            .gap(4.0)
+                            .child(heading(&plugin.name, 3))
+                            .child(muted(&plugin.summary)),
+                    )
+                    .children(chosen.then(|| badge("Selected", Tone::Accent))),
+            );
+            if item.clicked() {
+                if chosen {
+                    self.choices.plugins.retain(|id| *id != plugin.id);
+                } else {
+                    self.choices.plugins.push(plugin.id.clone());
+                }
+            }
+            list = list.child(item);
+        }
+        list.child(callout(
+            "Add or remove them at any time",
+            "The App Store has a Plugins page. A plugin follows your theme and is updated with the system.",
+            Tone::Accent,
+        ))
+    }
+
     fn bash(&mut self) -> Element {
         let off = btn_outline("Off").disabled(self.choices.bash.is_empty());
         if off.clicked() {
@@ -792,6 +828,7 @@ impl Wizard {
             .child(kv_text("Windows", LAYOUTS[self.choices.layout]))
             .child(kv_text("Bar & taskbar", &self.choices.panels_summary()))
             .child(kv_text("Browser", BROWSERS[self.choices.browser].0))
+            .child(kv_text("Plugins", &self.choices.plugins_summary()))
             .child(kv_text("Oh My Bash", &self.choices.prompt()));
         let preview = if self.choices.picture.is_empty() {
             column()
@@ -1434,6 +1471,7 @@ impl Wizard {
             "Bar and taskbar",
             "Pick your default browser",
             "Install extra apps",
+            "Add plugins",
             "Choose a Bash prompt",
             "Review your desktop",
         ];
@@ -1444,6 +1482,7 @@ impl Wizard {
             "Enable a bar, a taskbar or dock, or leave the screen clear.",
             "Your selection opens web links and HTML files.",
             "Add Arch repository, multilib or AUR packages by name. Uncheck any package to remove it.",
+            "Bigger extras that TessOS sets up for you. Choose any, or continue without them.",
             "Select a theme to install Oh My Bash and add a line to ~/.bashrc, or leave it off.",
             "Go back to change any choice before finishing.",
         ];
@@ -1482,7 +1521,8 @@ impl Wizard {
                 3 => self.bars(),
                 4 => self.browser(),
                 5 => self.apps(),
-                6 => self.bash(),
+                6 => self.plugins(),
+                7 => self.bash(),
                 _ => self.review(),
             };
             (titles[page], detail[page], body)
@@ -1792,13 +1832,21 @@ mod tests {
         wizard.manual.set_text("krita");
         click(&mut ui, &mut wizard, "Add package");
         assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
+        click(&mut ui, &mut wizard, "Plugins");
+        click(&mut ui, &mut wizard, "plugin vm");
+        click(&mut ui, &mut wizard, "plugin nvim");
+        assert_eq!(
+            wizard.choices.packages(),
+            ["firefox", "krita", "tess-nvim", "tess-vm"]
+        );
+        click(&mut ui, &mut wizard, "plugin nvim");
         click(&mut ui, &mut wizard, "Bash");
         click(&mut ui, &mut wizard, "font");
         click(&mut ui, &mut wizard, "Use system theme colors");
         assert_eq!(wizard.choices.prompt(), "font (system colors)");
         assert_eq!(
             wizard.choices.packages(),
-            ["firefox", "krita", "oh-my-bash"]
+            ["firefox", "krita", "oh-my-bash", "tess-vm"]
         );
         click(&mut ui, &mut wizard, "Review");
         assert_eq!(wizard.choices.title(), "Evening");

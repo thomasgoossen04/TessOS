@@ -1,0 +1,19 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-plugins
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/plugins/Cargo.toml")
+pkgrel=1
+pkgdesc="Installs TessOS plugins and turns them on and off"
+arch=('x86_64')
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'pacman' 'shadow' 'sudo' 'systemd')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-plugins \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-plugins" -t "$pkgdir/usr/bin"
+}

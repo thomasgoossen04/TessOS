@@ -17,9 +17,11 @@ What it offers and why: `docs/store/index.md`.
   update helpers (`run_sudo`, `run_aur_updates`) and simulation data.
 - `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
   and `tess-settings`'s Updates page.
+- `src/plugins.rs`: installs, removes and switches [plugins](../tess-plugins/SKILL.md). The worker sends
+  every package that is a plugin's through it, whatever page it came from.
 - `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
   updates and live theme reloads (`Appearance::load()`).
-- `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Search, virtualized
+- `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Plugins, Search, virtualized
   Installed table, Updates, floating secret `TextField` password modal, status bar and toasts).
 - `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
 

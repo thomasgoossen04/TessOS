@@ -246,7 +246,14 @@ fn newest_input_mtime(
     if let Some(app) = name.strip_prefix("tess-") {
         let crate_dir = root.join("crates").join(app);
         if crate_dir.is_dir() {
-            for dep in workspace_crate_closure(root, app) {
+            let closure = workspace_crate_closure(root, app);
+            if closure.contains("plugins") {
+                // `tess-plugins` holds the manifests of the plugin packages.
+                for package in subdirs(&root.join("pkg")).unwrap_or_default() {
+                    record_file_mtime(&package.join("plugin.conf"), &mut newest);
+                }
+            }
+            for dep in closure {
                 walk_newest_mtime(&root.join("crates").join(dep), &mut newest);
             }
             for file in ["Cargo.toml", "Cargo.lock"] {

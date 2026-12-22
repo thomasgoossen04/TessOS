@@ -15,6 +15,7 @@ use g1::uic::{
     segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, text_field, toast_layer, ui_icon,
     ui_icon_muted,
 };
+use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
 use tess_store::pacman::{InstalledPkg, PkgSource, SearchResult, UpdateReport};
 use tess_store::updates_ui::{render_update_report, source_tone};
@@ -29,18 +30,25 @@ const SIDEBAR_COLLAPSED: f32 = 58.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     Discover,
+    Plugins,
     Search,
     Installed,
     Updates,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 4] =
-        [Page::Discover, Page::Search, Page::Installed, Page::Updates];
+    pub(crate) const ALL: [Page; 5] = [
+        Page::Discover,
+        Page::Plugins,
+        Page::Search,
+        Page::Installed,
+        Page::Updates,
+    ];
 
     pub(crate) fn title(self) -> &'static str {
         match self {
             Page::Discover => "Discover",
+            Page::Plugins => "Plugins",
             Page::Search => "Search",
             Page::Installed => "Installed",
             Page::Updates => "Updates",
@@ -50,6 +58,7 @@ impl Page {
     pub(crate) fn slug(self) -> &'static str {
         match self {
             Page::Discover => "discover",
+            Page::Plugins => "plugins",
             Page::Search => "search",
             Page::Installed => "installed",
             Page::Updates => "updates",
@@ -59,6 +68,7 @@ impl Page {
     fn icon(self) -> UiIcon {
         match self {
             Page::Discover => UiIcon::Sparkles,
+            Page::Plugins => UiIcon::Puzzle,
             Page::Search => UiIcon::Search,
             Page::Installed => UiIcon::Layers,
             Page::Updates => UiIcon::Download,
@@ -149,6 +159,9 @@ pub(crate) struct AppStore {
     installed_cache_key: InstalledCacheKey,
     installed_indices: Vec<usize>,
 
+    plugins: Vec<Plugin>,
+    plugins_on: Vec<String>,
+
     // Updates (shared report)
     updates: UpdateReport,
     updates_loaded: bool,
@@ -192,6 +205,8 @@ impl AppStore {
             installed_filter: 0,
             installed_cache_key: InstalledCacheKey::default(),
             installed_indices: Vec::new(),
+            plugins: Vec::new(),
+            plugins_on: Vec::new(),
             updates: UpdateReport::default(),
             updates_loaded: false,
             checking_updates: false,
@@ -222,6 +237,11 @@ impl AppStore {
                     for r in &mut self.search_results {
                         r.installed = self.installed_map.contains_key(&r.name);
                     }
+                    changed = true;
+                }
+                Event::Plugins { all, on } => {
+                    self.plugins = all;
+                    self.plugins_on = on;
                     changed = true;
                 }
                 Event::Updates(report) => {
@@ -442,6 +462,7 @@ impl AppStore {
     fn content(&mut self, cx: &Cx) -> Element {
         match self.page {
             Page::Discover => self.render_discover(),
+            Page::Plugins => self.render_plugins(),
             Page::Search => self.render_search(cx),
             Page::Installed => self.render_installed(cx),
             Page::Updates => self.render_updates(),
@@ -599,6 +620,97 @@ impl AppStore {
                 )
                 .child(
                     label(app.summary)
+                        .text_size(12.5)
+                        .text_color(p.muted)
+                        .line_height(1.4),
+                ),
+        )
+    }
+
+    fn render_plugins(&mut self) -> Element {
+        let mut list = column().gap(12.0);
+        for plugin in self.plugins.clone() {
+            list = list.child(self.plugin_card(&plugin));
+        }
+        column()
+            .padding(20.0)
+            .gap(16.0)
+            .min_width(CONTENT_MIN)
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(ui_icon(UiIcon::Puzzle, 22.0))
+                    .child(heading("Plugins", 1)),
+            )
+            .child(muted(
+                "Bigger extras that TessOS sets up for you, in your theme and updated with the system.",
+            ))
+            .child(list)
+    }
+
+    fn plugin_card(&mut self, plugin: &Plugin) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let installed = self.installed_map.contains_key(&plugin.package);
+        let on = self.plugins_on.contains(&plugin.id);
+        let busy = self.busy.is_some();
+        let id = |action: &str| ElementId::new(&format!("plugin-{action}-{}", plugin.id));
+
+        let mut actions = row().gap(6.0).align_center();
+        if installed {
+            let (text, tone) = if on {
+                ("On", Tone::Success)
+            } else {
+                ("Off", Tone::Neutral)
+            };
+            let switch = btn(
+                if on { "Turn off" } else { "Turn on" },
+                Variant::Outline,
+                Size::Sm,
+            )
+            .id(id("switch"));
+            if switch.clicked() && !busy {
+                self.busy = Some(format!("Switching {}...", plugin.name));
+                self.worker.switch_plugin(plugin.clone(), !on);
+            }
+            let remove = btn("Remove", Variant::Outline, Size::Sm).id(id("remove"));
+            if remove.clicked() && !busy {
+                self.trigger_action(PendingAction::Remove {
+                    pkg: plugin.package.clone(),
+                });
+            }
+            actions = actions.child(badge(text, tone)).child(switch).child(remove);
+        } else {
+            let install = btn("Install", Variant::Primary, Size::Sm).id(id("install"));
+            if install.clicked() && !busy {
+                self.trigger_action(PendingAction::Install {
+                    pkg: plugin.package.clone(),
+                    source: PkgSource::TessOs,
+                });
+            }
+            actions = actions.child(install);
+        }
+
+        panel_frame(
+            column()
+                .full_width()
+                .padding(16.0)
+                .gap(10.0)
+                .background(t.surface_fill())
+                .backdrop_blur(t.surface_blur())
+                .border(t.style.border_width.max(1.0), t.panel_border())
+                .rounded(t.style.panel_radius)
+                .child(
+                    row()
+                        .gap(12.0)
+                        .align_center()
+                        .child(ui_icon(plugin.icon(), 24.0))
+                        .child(heading(&plugin.name, 3).grow(1.0))
+                        .child(actions.shrink(0.0)),
+                )
+                .child(
+                    label(&plugin.summary)
                         .text_size(12.5)
                         .text_color(p.muted)
                         .line_height(1.4),
@@ -1194,6 +1306,32 @@ mod tests {
         wait_loaded(&mut ui, &mut app);
         click(&mut ui, &mut app, "cat-Development");
         assert_eq!(app.category, Category::Development);
+    }
+
+    #[test]
+    fn a_plugin_is_installed_switched_and_removed() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Plugins);
+        wait_loaded(&mut ui, &mut app);
+        let mut act = |button: &str, installed: bool, on: bool| {
+            click(&mut ui, &mut app, button);
+            for _ in 0..100 {
+                if app.busy.is_none() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+                ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+            }
+            // The lists follow the message that the action is done.
+            std::thread::sleep(Duration::from_millis(50));
+            ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+            assert_eq!(app.installed_map.contains_key("tess-nvim"), installed);
+            assert_eq!(app.plugins_on.contains(&"nvim".into()), on, "{button}");
+        };
+        act("plugin-install-nvim", true, true);
+        act("plugin-switch-nvim", true, false);
+        act("plugin-switch-nvim", true, true);
+        act("plugin-remove-nvim", false, false);
     }
 
     #[test]

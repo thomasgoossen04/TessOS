@@ -1,6 +1,7 @@
 //! `tess-store`, the TessOS App Store: discover, search, install, remove and update packages.
 //! See `docs/store/index.md`.
 
+mod plugins;
 mod view;
 mod work;
 
@@ -15,7 +16,7 @@ use view::{AppStore, CONTENT_MIN, Page, SIDEBAR_WIDTH};
 struct Cli {
     /// Show realistic sample data and change nothing on this computer.
     simulate: bool,
-    /// The page to open: discover, search, installed or updates.
+    /// The page to open: discover, plugins, search, installed or updates.
     page: Option<Page>,
 }
 

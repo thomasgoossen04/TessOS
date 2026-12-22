@@ -7,8 +7,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use g1::ui::Waker;
+use tess_plugins::Plugin;
 use tess_ui::Appearance;
 
+use crate::plugins;
 use tess_store::pacman::{self, InstalledPkg, PkgSource, SearchResult, UpdateReport};
 
 /// Commands sent from the UI thread to the background worker.
@@ -34,6 +36,10 @@ pub(crate) enum Command {
         include_aur: bool,
         password: Option<String>,
     },
+    SwitchPlugin {
+        plugin: Plugin,
+        on: bool,
+    },
     Stop,
 }
 
@@ -42,6 +48,11 @@ pub(crate) enum Event {
     Installed {
         list: Arc<Vec<InstalledPkg>>,
         map: Arc<HashMap<String, String>>,
+    },
+    /// The plugins there are, and the ids of the ones that are on.
+    Plugins {
+        all: Vec<Plugin>,
+        on: Vec<String>,
     },
     Updates(UpdateReport),
     SearchResults {
@@ -111,6 +122,10 @@ impl Worker {
         });
     }
 
+    pub(crate) fn switch_plugin(&self, plugin: Plugin, on: bool) {
+        let _ = self.tx.send(Command::SwitchPlugin { plugin, on });
+    }
+
     pub(crate) fn drain(&self) -> Vec<Event> {
         let mut out = Vec::new();
         while let Ok(ev) = self.rx.try_recv() {
@@ -132,6 +147,17 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
     let mut sim_updates = pacman::simulated_updates();
     let mut last_theme_check = Instant::now();
 
+    let mut sim_on: Vec<String> = Vec::new();
+
+    let send_plugins = |sim_on: &[String], tx: &Sender<Event>| {
+        let on = if simulate {
+            sim_on.to_vec()
+        } else {
+            plugins::owner().map(|o| o.enabled()).unwrap_or_default()
+        };
+        let all = tess_plugins::all();
+        tx.send(Event::Plugins { all, on }).is_ok()
+    };
     let send_installed = |list: Vec<InstalledPkg>, tx: &Sender<Event>| {
         let map = Arc::new(pacman::installed_map(&list));
         let list = Arc::new(list);
@@ -144,7 +170,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
     } else {
         pacman::read_installed()
     };
-    if !send_installed(initial, &tx) {
+    if !send_plugins(&sim_on, &tx) || !send_installed(initial, &tx) {
         return;
     }
     waker.wake();
@@ -178,9 +204,35 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 } else {
                     pacman::read_installed()
                 };
-                if !send_installed(list, &tx) {
+                if !send_plugins(&sim_on, &tx) || !send_installed(list, &tx) {
                     return;
                 }
+                waker.wake();
+            }
+            Command::SwitchPlugin { plugin, on } => {
+                let outcome = if simulate {
+                    sim_on.retain(|id| *id != plugin.id);
+                    if on {
+                        sim_on.push(plugin.id.clone());
+                    }
+                    Ok(())
+                } else {
+                    plugins::owner().and_then(|owner| {
+                        if on {
+                            owner.enable(&plugin.id)
+                        } else {
+                            owner.disable(&plugin.id)
+                        }
+                    })
+                };
+                let name = &plugin.name;
+                let (ok, title, message) = match outcome {
+                    Ok(()) if on => (true, format!("{name} is on"), plugins::next(&plugin)),
+                    Ok(()) => (true, format!("{name} is off"), "It stays installed.".into()),
+                    Err(error) => (false, format!("Could not switch {name}"), error),
+                };
+                let _ = tx.send(Event::ActionDone { ok, title, message });
+                let _ = send_plugins(&sim_on, &tx);
                 waker.wake();
             }
             Command::CheckUpdates => {
@@ -231,15 +283,15 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                             name_lower: pkg.to_lowercase(),
                         });
                         sim_installed.sort_by(|a, b| a.name_lower.cmp(&b.name_lower));
+                        sim_on.extend(plugins::of_package(&pkg).map(|plugin| plugin.id));
                     }
                     Ok(format!("Installed {pkg}."))
                 } else {
                     let pw = password.as_deref().unwrap_or("");
-                    match source {
-                        PkgSource::Aur => pacman::install_aur_with_sudo(pw, &pkg),
-                        PkgSource::Official | PkgSource::TessOs => {
-                            pacman::install_official_with_sudo(pw, &pkg)
-                        }
+                    match (source, plugins::of_package(&pkg)) {
+                        (PkgSource::Aur, _) => pacman::install_aur_with_sudo(pw, &pkg),
+                        (_, Some(plugin)) => plugins::install(pw, &plugin),
+                        (_, None) => pacman::install_official_with_sudo(pw, &pkg),
                     }
                 };
                 let (ok, title, message) = match outcome {
@@ -247,6 +299,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     Err(err) => (false, format!("Could not install {pkg}"), err),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
+                let _ = send_plugins(&sim_on, &tx);
                 let list = if simulate {
                     sim_installed.clone()
                 } else {
@@ -258,16 +311,23 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
             Command::Remove { pkg, password } => {
                 let outcome = if simulate {
                     sim_installed.retain(|p| p.name != pkg);
+                    if let Some(plugin) = plugins::of_package(&pkg) {
+                        sim_on.retain(|id| *id != plugin.id);
+                    }
                     Ok(format!("Removed {pkg}."))
                 } else {
                     let pw = password.as_deref().unwrap_or("");
-                    pacman::remove_with_sudo(pw, &pkg)
+                    match plugins::of_package(&pkg) {
+                        Some(plugin) => plugins::remove(pw, &plugin),
+                        None => pacman::remove_with_sudo(pw, &pkg),
+                    }
                 };
                 let (ok, title, message) = match outcome {
                     Ok(msg) => (true, format!("Removed {pkg}"), msg),
                     Err(err) => (false, format!("Could not remove {pkg}"), err),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
+                let _ = send_plugins(&sim_on, &tx);
                 let list = if simulate {
                     sim_installed.clone()
                 } else {

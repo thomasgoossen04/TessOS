@@ -1,0 +1,23 @@
+#!/bin/sh
+# Puts the owner's part of the configuration in ~/.config/nvim, beside one that was there already.
+set -eu
+config="$HOME/.config/nvim"
+kept="$HOME/.config/nvim.tessos"
+own="$HOME/.config/nvim.before-tessos"
+
+if grep -qs '^-- TessOS' "$config/init.lua"; then
+    exit 0
+fi
+if [ -e "$config" ] || [ -L "$config" ]; then
+    if [ -e "$own" ] || [ -L "$own" ]; then
+        echo "both $config and $own exist; move one of them away first" >&2
+        exit 1
+    fi
+    mv "$config" "$own"
+fi
+if [ -e "$kept" ]; then
+    mv "$kept" "$config"
+else
+    mkdir -p "$config"
+    cp "$PLUGIN/init.lua" "$config/init.lua"
+fi

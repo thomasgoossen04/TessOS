@@ -12,6 +12,7 @@ publish.workspace = true
 g1 = { workspace = true, features = ["boot", "fs", "gpu", "llm", "ui", "uic"] }
 tess-bar = { workspace = true }
 tess-chat = { workspace = true }
+tess-plugins = { workspace = true }
 tess-search = { workspace = true }
 tess-ui = { workspace = true }
 tess-wallpaper = { workspace = true }

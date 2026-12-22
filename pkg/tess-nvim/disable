@@ -1,0 +1,17 @@
+#!/bin/sh
+# Returns the configuration from before the plugin. What the owner added to this one is kept.
+set -eu
+config="$HOME/.config/nvim"
+kept="$HOME/.config/nvim.tessos"
+own="$HOME/.config/nvim.before-tessos"
+
+if grep -qs '^-- TessOS' "$config/init.lua"; then
+    if [ -e "$kept" ]; then
+        echo "$kept is in the way; move it away first" >&2
+        exit 1
+    fi
+    mv "$config" "$kept"
+fi
+if [ ! -e "$config" ] && { [ -e "$own" ] || [ -L "$own" ]; }; then
+    mv "$own" "$config"
+fi

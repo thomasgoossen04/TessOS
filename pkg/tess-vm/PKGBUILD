@@ -1,0 +1,24 @@
+# The virtual machine plugin. Built from this checkout by `cargo xtask repo`; the version is the
+# crate's.
+pkgname=tess-vm
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/vm/Cargo.toml")
+pkgrel=1
+pkgdesc="TessOS plugin: virtual machines in a few clicks"
+arch=('x86_64')
+license=('MIT')
+depends=('edk2-ovmf' 'gcc-libs' 'glibc' 'libglvnd' 'libvirt' 'libxkbcommon' 'osinfo-db' 'qemu-desktop'
+    'swtpm' 'tess-plugins' 'virt-install' 'virt-viewer' 'vulkan-icd-loader' 'wayland')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-vm \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-vm" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/vm/files/tess-vm.desktop" -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/pkg/tess-vm/plugin.conf" "$_root/pkg/tess-vm/hyprland.lua" \
+        -t "$pkgdir/usr/share/tessos/plugins/vm"
+}

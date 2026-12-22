@@ -35,6 +35,10 @@ const GTK4_CORNERS: &str = "window.csd { --window-radius: 0px; border-radius: 0;
 /// The name of the KDE color scheme.
 const KDE_SCHEME: &str = "TessOS";
 
+/// The name of the theme's colors in the owner's `.config/tessos`, for programs that read them
+/// themselves, such as plugins.
+const PALETTE: &str = "palette.conf";
+
 /// A theme's colors with translucent ones laid over the window background.
 fn colors(look: Appearance) -> ThemeColors {
     let mut c = look.theme().colors();
@@ -52,6 +56,36 @@ fn colors(look: Appearance) -> ThemeColors {
     }
     c.canvas = canvas;
     c
+}
+
+/// The colors as `name=#rrggbb` lines, after the theme's name and its mode.
+fn palette(c: &ThemeColors, look: Appearance) -> String {
+    let mode = match look.mode {
+        Mode::Light => "light",
+        Mode::Dark => "dark",
+    };
+    let named = [
+        ("canvas", c.canvas),
+        ("surface", c.surface),
+        ("field", c.field),
+        ("text", c.text),
+        ("muted", c.muted),
+        ("border", c.border),
+        ("selection", c.selection),
+        ("accent", c.accent),
+        ("on_accent", c.on_accent),
+        ("emphasis", c.emphasis),
+        ("danger", c.danger),
+        ("success", c.success),
+        ("warning", c.warning),
+        ("syntax", c.syntax),
+        ("literal", c.literal),
+    ];
+    let mut file = format!("theme={}\nmode={mode}\n", look.preset.name());
+    for (name, color) in named {
+        file += &format!("{name}={}\n", color.with_alpha(1.).to_hex());
+    }
+    file
 }
 
 fn gtk_colors(c: &ThemeColors) -> String {
@@ -291,8 +325,8 @@ fn use_ghostty_theme(dir: &Path) -> io::Result<()> {
 }
 
 impl Appearance {
-    /// Writes the theme of GTK, Qt, KDE's apps and Ghostty into the owner's home. Returns the name of the GTK
-    /// theme to select; `selected` is the one selected now.
+    /// Writes the theme of GTK, Qt, KDE's apps and Ghostty and the palette for plugins into the
+    /// owner's home. Returns the name of the GTK theme to select; `selected` is the one selected now.
     pub fn write_desktop(self, home: &Path, selected: &str) -> io::Result<&'static str> {
         let c = colors(self);
         let config = home.join(".config");
@@ -334,6 +368,7 @@ impl Appearance {
             self.write_qt(&config, &c, version)?;
         }
         self.write_kde(home, &c)?;
+        write(&config.join("tessos").join(PALETTE), &palette(&c, self))?;
         Ok(name)
     }
 
@@ -426,6 +461,13 @@ impl Appearance {
             .args(["-x", "ghostty"])
             .stdout(Stdio::null())
             .status()?;
+        // A plugin that can't follow the theme says so itself and doesn't hold up the desktop.
+        drop(
+            Command::new("/usr/bin/tess-plugins")
+                .arg("theme")
+                .env("HOME", home)
+                .status(),
+        );
         titlebar
     }
 }
@@ -439,16 +481,21 @@ mod tests {
     fn every_theme_gives_complete_files() {
         for preset in ThemePreset::ALL {
             for mode in [Mode::Light, Mode::Dark] {
-                let c = colors(Appearance {
+                let look = Appearance {
                     preset,
                     mode,
                     ..Default::default()
-                });
+                };
+                let c = colors(look);
                 let terminal = ghostty(&c, mode);
                 assert_eq!(terminal.matches("palette = ").count(), 16);
                 // Every color is opaque `#rrggbb`.
                 for line in terminal.lines() {
                     let hex = line.rsplit_once('#').expect("color").1;
+                    assert_eq!(hex.len(), 6, "{line}");
+                }
+                for line in palette(&c, look).lines().skip(2) {
+                    let hex = line.split_once("=#").expect("color").1;
                     assert_eq!(hex.len(), 6, "{line}");
                 }
                 for (version, roles) in [(5, 21), (6, 22)] {
@@ -496,6 +543,7 @@ mod tests {
             "font-size = 12\ntheme = tessos\n"
         );
         assert!(!home.join(".config/ghostty/config.ghostty").exists());
+        assert!(file(".config/tessos/palette.conf").contains("mode=light\ncanvas=#"));
         let gtk3 = file(&format!(".local/share/themes/{second}/gtk-3.0/gtk.css"));
         assert!(gtk3.contains("themes/adw-gtk3/gtk-3.0"));
         let gtk4 = file(&format!(".local/share/themes/{second}/gtk-4.0/gtk.css"));

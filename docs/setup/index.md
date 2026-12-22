@@ -40,11 +40,13 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
    Uncheck any package to remove it. AUR packages are checked with `tess-aur` before preview
    and built through `/usr/local/bin/yay`; packages listed as compromised are blocked so they can
    be inspected manually in a terminal.
-7. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
+7. **Plugins** offers [bigger extras](../plugins/index.md) such as Neovim as a complete editor or
+   virtual machines. Their packages join the others, and setup turns them on.
+8. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
    Choose **random** to pick a style at shell startup. **Use system theme colors**
    updates the samples with the palette from Appearance and applies it to the prompt at setup.
    Turn it off to keep the theme’s color choices.
-8. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
+9. **Review** shows the desktop and selected apps. Choose **Review and apply** to see the
    packages and versions pacman resolves, including dependencies, and any AUR packages. Cancel to
    change your choices. Enter your account password in the masked field and choose **Authenticate
    and apply**. Setup checks the package list again, takes a Snapper root snapshot, runs pacman

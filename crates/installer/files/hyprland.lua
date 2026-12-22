@@ -76,6 +76,16 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("tess-shell")
     hl.exec_cmd("tess-notifications")
 end)
+-- What the owner's plugins add. One that fails or was removed doesn't stop the others.
+local plugins = io.open(os.getenv("HOME") .. "/.config/tessos/plugins.conf", "r")
+if plugins then
+    for id in plugins:lines() do
+        if id:match("^[%w_][%w_.@+-]*$") then
+            pcall(dofile, "/usr/share/tessos/plugins/" .. id .. "/hyprland.lua")
+        end
+    end
+    plugins:close()
+end
 local desktop = os.getenv("HOME") .. "/.config/tessos/desktop.lua"
 local file = io.open(desktop, "r")
 if file then

@@ -31,6 +31,7 @@ enough. Audience: the owner first, shareable later.
 | Desktop icons | The [file browser](files/index.md#the-desktop) draws them, so they share its operations, undo and previews. They are on by default and one switch turns them off. |
 | Apps | All TessOS apps in Rust 1.100 on g1, in this repo, one crate each (`tess-<app>`). |
 | Source on the system | Apps and widgets ship as prebuilt binaries together with their source, g1's source and their skills, so the owner or the AI can fork one and rebuild it there. An app that isn't forked takes the normal updates. |
+| Plugins | What is too specific, heavy or complicated for every system is a [plugin](plugins/index.md): a package with a manifest and hooks, chosen in setup or the App Store. They are packages because pacman already does dependencies, updates, snapshots and removal, and hooks run as the owner so that a plugin gets no more root than its package. |
 | Without AI | The whole OS is usable without any AI. AI features are settings the owner can leave off, and everything they do can be done by hand. |
 | Updating forks | The shipped source is a git repository, local edits are commits on a local branch and updates rebase it. The AI resolves conflicts if the owner has that turned on; otherwise the owner resolves them, keeps the old fork or returns to the shipped version. A forked app is a local package that pacman updates leave alone until the rebase has built. [`tess`](cli/index.md) does all of this. Configs follow the same rules. |
 | Package hosting | The TessOS pacman repository is hosted on GitHub releases, so installed systems update with pacman. The human releases it with [`cargo xtask release`](packages/index.md). |
@@ -64,7 +65,7 @@ enough. Audience: the owner first, shareable later.
 
 2. **Setup session** runs [tess-setup](setup/index.md) at the owner’s first Hyprland login, without
    AI. The owner chooses appearance, wallpaper, layout, a browser, optional Arch or AUR packages
-   (checked with [tess-aur](aur/index.md)) and an optional [Oh My Bash prompt](setup/index.md#bash-prompt)
+   (checked with [tess-aur](aur/index.md)), [plugins](plugins/index.md) and an optional [Oh My Bash prompt](setup/index.md#bash-prompt)
    using the selected prompt theme’s colors or the desktop palette. The owner reviews the resolved
    packages and enters the account password in the setup window. Setup sends it to sudo through a
    pipe for each privileged command.

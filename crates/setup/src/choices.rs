@@ -3,16 +3,18 @@
 use g1::llm::{DeJson, SerJson};
 use g1::uic::ThemePreset;
 use tess_bar::{Edge, SetupPanels};
+use tess_plugins::Plugin;
 use tess_ui::oled::{Preset, is_connector};
 use tess_ui::{Appearance, Titlebar};
 
-pub(crate) const PAGES: [&str; 8] = [
+pub(crate) const PAGES: [&str; 9] = [
     "Appearance",
     "Wallpaper",
     "Windows",
     "Bars",
     "Browser",
     "More apps",
+    "Plugins",
     "Bash",
     "Review",
 ];
@@ -58,6 +60,9 @@ pub struct Choices {
     /// what the owner changes in Settings stays when setup runs again.
     #[nserde(default)]
     pub oled: Vec<String>,
+    /// The ids of the chosen plugins.
+    #[nserde(default)]
+    pub plugins: Vec<String>,
 }
 
 pub(crate) fn slug(preset: ThemePreset) -> String {
@@ -180,6 +185,7 @@ impl Choices {
                 .into_iter()
                 .any(|preset| slug(preset) == self.wallpaper)
             || self.apps.iter().any(|p| !package(p))
+            || self.chosen_plugins().len() != self.plugins.len()
             || self
                 .name
                 .chars()
@@ -187,13 +193,31 @@ impl Choices {
             || self.name.len() > 64
             || Appearance::parse(&self.theme).file() != self.theme
         {
-            return Err("Check the theme name, wallpaper, layout and package names.".into());
+            return Err(
+                "Check the theme name, wallpaper, layout, plugins and package names.".into(),
+            );
         }
         Ok(())
     }
 
+    pub(crate) fn chosen_plugins(&self) -> Vec<Plugin> {
+        let mut plugins = tess_plugins::all();
+        plugins.retain(|plugin| self.plugins.contains(&plugin.id));
+        plugins
+    }
+
+    pub(crate) fn plugins_summary(&self) -> String {
+        let names: Vec<String> = self.chosen_plugins().into_iter().map(|p| p.name).collect();
+        if names.is_empty() {
+            "None".into()
+        } else {
+            names.join(", ")
+        }
+    }
+
     pub(crate) fn packages(&self) -> Vec<String> {
         let mut packages = self.apps.clone();
+        packages.extend(self.chosen_plugins().into_iter().map(|p| p.package));
         let browser = BROWSERS[self.browser].1;
         if !browser.is_empty() {
             packages.push(browser.into());
@@ -280,7 +304,7 @@ hl.layer_rule({{
             .map(|(monitor, preset)| format!("OLED protection of {monitor}: {}\n", preset.label()))
             .collect();
         format!(
-            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBar & taskbar: {}\n{oled}Browser: {}\nOh My Bash: {}\nPackages: {}",
+            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBar & taskbar: {}\n{oled}Browser: {}\nPlugins: {}\nOh My Bash: {}\nPackages: {}",
             self.title(),
             self.theme,
             if self.picture.is_empty() {
@@ -291,6 +315,7 @@ hl.layer_rule({{
             LAYOUTS[self.layout],
             self.panels_summary(),
             BROWSERS[self.browser].0,
+            self.plugins_summary(),
             self.prompt(),
             if packages.is_empty() {
                 "none".into()
