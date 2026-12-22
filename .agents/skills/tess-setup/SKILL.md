@@ -32,6 +32,14 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   `files/tess-unlock.*` ship in the setup package. Keep XKB data and libxkbcommon in the image.
   Pass the masked field only to cryptsetup on stdin. The following encrypt hook handles Esc and
   errors. Test retries, keyboard layout and console fallback on a fresh VM install.
+- `src/bin/tess-boot.rs` signs the boot files of systems that start with systemd-boot, puts the keys into
+  the firmware and gives the TPM the disk's key: `docs/setup/boot.md`. It does nothing without
+  `/etc/tessos/boot.conf`, which the installer writes. `tess-snapshots` calls `build --root --to` in a
+  rollback, and `tess-settings` reads `report`. Its other files are `files/tess-boot-*` and the
+  `tess-snapshots.*` initramfs hook, which asks for a snapshot.
+- In `tess-unlock.hook`, `tess_measure leave-initrd` has to run after every way out of `tess_open`, and
+  before anything that can start a shell or mount the root. Otherwise the TPM gives the disk's key
+  to whoever puts another system on the disk. The phase names match `--phases` in `tess-boot.rs`.
 - In Windows, use `Appearance::titlebar_preview` for the floating sample. Keep the sample terminal in the desktop theme when the bar has its own preset.
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
 - The wallpaper is a `tess_wallpaper::Config` that setup saves, and `--startup` starts its service.

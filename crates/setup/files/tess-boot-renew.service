@@ -1,0 +1,11 @@
+[Unit]
+Description=Give the TPM the key of the disk again
+ConditionPathExists=/run/tess-boot/passphrase
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tess-boot renew
+ExecStopPost=/usr/bin/rm -f /run/tess-boot/passphrase
+
+[Install]
+WantedBy=multi-user.target

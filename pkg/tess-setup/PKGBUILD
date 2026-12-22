@@ -10,6 +10,9 @@ depends=('cryptsetup' 'libx11' 'xkeyboard-config' 'adw-gtk-theme' 'adwaita-curso
     'tess-aur' 'tess-plugins' 'tess-titlebars' 'tess-wallpaper' 'librsvg' 'mkinitcpio' 'plymouth' 'ttf-dejavu'
     'vulkan-icd-loader' 'wayland' 'xdg-desktop-portal-gtk'
     'xdg-desktop-portal-hyprland' 'xdg-utils' 'yay')
+optdepends=('sbctl: Secure Boot, for systems that start with systemd-boot'
+    'systemd-ukify: signed boot images, for systems that start with systemd-boot'
+    'tpm2-tss: unlocking the disk with the TPM')
 makedepends=('imagemagick' 'libwebp')
 options=('!debug' '!lto')
 
@@ -24,6 +27,13 @@ package() {
     install -Dm755 "$_root/target/release/tess-unlock" -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/setup/files/tess-unlock.install" "$pkgdir/usr/lib/initcpio/install/tess-unlock"
     install -Dm644 "$_root/crates/setup/files/tess-unlock.hook" "$pkgdir/usr/lib/initcpio/hooks/tess-unlock"
+    install -Dm755 "$_root/target/release/tess-boot" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/setup/files/tess-snapshots.install" "$pkgdir/usr/lib/initcpio/install/tess-snapshots"
+    install -Dm644 "$_root/crates/setup/files/tess-snapshots.hook" "$pkgdir/usr/lib/initcpio/hooks/tess-snapshots"
+    install -Dm644 "$_root/crates/setup/files/tess-boot-loader.hook" "$pkgdir/usr/share/libalpm/hooks/95-tess-boot-loader.hook"
+    install -Dm644 "$_root/crates/setup/files/tess-boot-renew.service" -t "$pkgdir/usr/lib/systemd/system"
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../tess-boot-renew.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
     local dir="$pkgdir/usr/share/tessos/wallpapers" file name
     install -d "$dir"
     for file in "$_root"/assets/wallpapers/*.{svg,webp}; do

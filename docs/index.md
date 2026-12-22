@@ -9,7 +9,8 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [iso/](iso/index.md): the live ISO and the VM it is tested in.
 - [packages/](packages/index.md): TessOS's pacman repository and its packages.
 - [installer/](installer/index.md): `tess-installer` and the system it makes.
-- [setup/](setup/index.md) covers first-login desktop and application choices.
+- [setup/](setup/index.md) covers first-login desktop and application choices, and
+  [Secure Boot and the TPM](setup/boot.md).
 - [titlebars/](titlebars/index.md): title bars on floating windows, a Hyprland plugin.
 - [aur/](aur/index.md): `yay`, and `tess-aur`, its check for compromised packages.
 - [models/](models/index.md): `tess-models`, the shared store of AI models.

@@ -1,6 +1,15 @@
 #!/usr/bin/ash
 
-run_hook() {
+# What the TPM has measured since the start.
+tess_measured() {
+    cat /sys/class/tpm/tpm0/pcr-sha256/11 2>/dev/null
+}
+
+tess_measure() {
+    /usr/lib/systemd/systemd-pcrextend --graceful "$1" >/dev/null 2>&1
+}
+
+tess_open() {
     local device
     case "$cryptdevice" in
         UUID=*:root) ;;
@@ -11,4 +20,32 @@ run_hook() {
     device=$(resolve_device "${cryptdevice%:root}" "$(getarg rootdelay)") || return 0
     XKB_CONFIG_ROOT=/usr/share/xkeyboard-config-2 /usr/bin/tess-unlock "$device" ||
         echo 'Using the console to unlock the disk.'
+}
+
+run_hook() {
+    local before tries=0
+    # Only a signed image comes with signatures of what the TPM measures.
+    if [ ! -e /.extra/tpm2-pcr-signature.json ] || [ ! -e /sys/firmware/acpi/tables/TPM2 ]; then
+        tess_open
+        return 0
+    fi
+    while [ ! -c /dev/tpmrm0 ] && [ "$tries" -lt 50 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    mkdir -p /run/systemd
+    cp /.extra/tpm2-pcr-signature.json /run/systemd/
+    tess_measure enter-initrd
+    tess_open
+    # From here on the TPM keeps the disk's key: neither a shell nor another system that starts in
+    # place of this one can have it.
+    before=$(tess_measured)
+    tess_measure leave-initrd
+    if [ -z "$before" ] || [ "$before" = "$(tess_measured)" ]; then
+        [ -e /run/tess-boot/tpm ] || grep -qE '^tpm=(on|pin)$' /etc/tessos/boot.conf 2>/dev/null ||
+            return 0
+        echo 'The TPM does not answer. Turn the computer off and on again.'
+        echo 'If that does not help, turn the TPM off in the firmware and use your passphrase.'
+        while :; do sleep 60; done
+    fi
 }

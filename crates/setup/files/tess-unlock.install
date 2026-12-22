@@ -9,9 +9,26 @@ build() {
     add_file /etc/tessos/boot-theme.conf
     add_module 'virtio_gpu?'
     add_module 'virtio_input?'
+    if [[ -e /etc/tessos/boot.conf ]]; then
+        local library file
+        add_file /etc/tessos/boot.conf
+        add_checked_modules '/drivers/char/tpm/'
+        add_binary /usr/lib/systemd/systemd-pcrextend
+        add_binary /usr/lib/cryptsetup/libcryptsetup-token-systemd-tpm2.so
+        # Loaded by name, so nothing lists them as needed.
+        for library in cryptsetup tss2-esys tss2-rc tss2-mu tss2-tcti-device; do
+            for file in /usr/lib/lib"$library".so.*; do
+                if [[ -L $file ]]; then
+                    add_symlink "$file"
+                else
+                    add_binary "$file"
+                fi
+            done
+        done
+    fi
     add_runscript
 }
 
 help() {
-    echo 'Show the TessOS disk prompt before the encrypt hook.'
+    echo 'Unlock the disk with the TPM or the TessOS prompt, before the encrypt hook.'
 }

@@ -1,0 +1,53 @@
+#!/usr/bin/ash
+
+# The snapshots are chosen here and not in the boot menu, whose signed entries can't change with
+# every snapshot. Only those with the modules of the running kernel can start.
+run_hook() {
+    local device kernel number numbers='' info choice=''
+    [ "$(getarg tessos_snapshots)" = 1 ] || return 0
+    device=$(resolve_device "$root" "$(getarg rootdelay)") || return 0
+    kernel=$(uname -r)
+    mkdir -p /tessos
+    mount -t btrfs -o ro,subvolid=5 "$device" /tessos || return 0
+    printf '\nSnapshots of TessOS with Linux %s\n\n' "$kernel"
+    for number in $(ls /tessos/@snapshots | sort -rn); do
+        [ -d "/tessos/@snapshots/$number/snapshot/usr/lib/modules/$kernel/kernel" ] || continue
+        info="/tessos/@snapshots/$number/info.xml"
+        printf '%6s  %s  %s\n' "$number" \
+            "$(sed -n 's|.*<date>\(.*\)</date>.*|\1|p' "$info")" \
+            "$(sed -n 's|.*<description>\(.*\)</description>.*|\1|p' "$info")"
+        numbers="$numbers $number "
+    done
+    umount /tessos
+    if [ -z "$numbers" ]; then
+        echo 'None. Starting the system as it is in 5 seconds.'
+        rootflags='subvol=@'
+        sleep 5
+        return 0
+    fi
+    printf '\nTimes are in UTC. Nothing done in a snapshot stays, but it can be rolled back to.\n'
+    while :; do
+        printf 'Number of the snapshot to start: '
+        read -r choice
+        case "$choice" in
+            '' | *[!0-9]*) continue ;;
+        esac
+        case "$numbers" in
+            *" $choice "*) break ;;
+        esac
+    done
+    rootflags="subvol=@snapshots/$choice/snapshot"
+    echo "$choice" >/run/tessos-snapshot
+}
+
+# A snapshot is read-only, so what the system writes goes to memory.
+run_latehook() {
+    [ -e /run/tessos-snapshot ] || return 0
+    mkdir -p /tessos-lower /tessos-memory
+    mount --move /sysroot /tessos-lower
+    mount -t tmpfs tessos /tessos-memory
+    mkdir /tessos-memory/upper /tessos-memory/work
+    mount -t overlay -o \
+        lowerdir=/tessos-lower,upperdir=/tessos-memory/upper,workdir=/tessos-memory/work \
+        rootfs /sysroot
+}

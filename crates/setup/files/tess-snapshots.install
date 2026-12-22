@@ -1,0 +1,11 @@
+#!/bin/bash
+
+build() {
+    add_module btrfs
+    add_module overlay
+    add_runscript
+}
+
+help() {
+    echo 'Ask which snapshot to start, for the boot entry that starts them.'
+}

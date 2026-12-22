@@ -90,6 +90,9 @@ Esc, a missing display or an unavailable layout returns control to the console p
 That prompt uses the console keymap. When the graphical prompt opens the volume,
 `encrypt` sees the existing mapping and skips its prompt.
 
+On a system that starts with systemd-boot, `tess-unlock` first has the TPM open the volume, or asks
+for its PIN: [Secure Boot and the TPM](boot.md).
+
 Full encryption uses GRUB followed by Plymouth. Unencrypted installations show the
 Plymouth splash without a disk prompt.
 
