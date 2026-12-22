@@ -34,7 +34,7 @@ fn config(look: Appearance) -> String {
     text
 }
 
-fn runtime(name: &str) -> Result<PathBuf, String> {
+pub(crate) fn runtime(name: &str) -> Result<PathBuf, String> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
     let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
     Ok(Path::new(&dir).join(format!("tess-{name}-{display}")))

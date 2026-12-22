@@ -79,6 +79,8 @@ class CTitleBar;
 
 HANDLE                       handle = nullptr;
 SStyle                       style;
+// The OLED monitors on which windows without focus have dark bars.
+std::vector<std::string>     dimMonitors;
 std::vector<WP<CTitleBar>>   bars;
 std::vector<CHyprSignalListener> listeners;
 
@@ -134,6 +136,15 @@ void loadStyle() {
             next.blur = value == "true";
     }
     style = std::move(next);
+
+    // One connector a line, such as DP-1.
+    std::vector<std::string> names;
+    std::ifstream            dims{styleDir() + "dim"};
+    for (std::string line; names.size() < 32 && std::getline(dims, line);) {
+        if (!line.empty())
+            names.push_back(line);
+    }
+    dimMonitors = std::move(names);
 }
 
 // An image file is "width height\n" and then premultiplied BGRA rows, cairo's ARGB32.
@@ -569,6 +580,14 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a,
 
     static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
     auto        fill   = style.fill;
+    // As if black lay over the bar: what is left of its light.
+    const bool  dim   = window != Desktop::focusState()->window() && std::ranges::find(dimMonitors, monitor->m_name) != dimMonitors.end();
+    const float light = dim ? 0.4F : 1.F;
+    if (dim) {
+        const float alpha = 1.F - (1.F - fill.a) * light;
+        const float part  = alpha > 0 ? light * fill.a / alpha : 0;
+        fill              = CHyprColor(fill.r * part, fill.g * part, fill.b * part, alpha);
+    }
     fill.a *= a;
     const bool blur = style.blur && *blurOn && fill.a < 1.F;
     CRegion    barDamage = bar;
@@ -645,13 +664,13 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a,
 
     // The theme's rules along the bottom of the bar, on a transparent strip.
     if (const auto tex = texture(style.background))
-        g_pHyprOpenGL->renderTexture(ctx, tex, bar, {.a = a});
+        g_pHyprOpenGL->renderTexture(ctx, tex, bar, {.a = a * light});
 
     const auto draw = [&](SImage& image, double x, double y) {
         if (const auto tex = texture(image)) {
             CBox box = {bar.x + x * scale, bar.y + y * scale, image.size.x * scale, image.size.y * scale};
             box.round();
-            g_pHyprOpenGL->renderTexture(ctx, tex, box, {.a = a});
+            g_pHyprOpenGL->renderTexture(ctx, tex, box, {.a = a * light});
         }
     };
 
@@ -674,7 +693,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a,
             CBox minus = {bar.x + (button.x + (BUTTON - width) / 2) * scale,
                           bar.y + (button.y + (BUTTON - 2) / 2) * scale, width * scale, 2 * scale};
             auto ink = color;
-            ink.a *= a;
+            ink.a *= a * light;
             minus.round();
             g_pHyprOpenGL->renderRect(ctx, minus, ink, {.damage = &barDamage});
         }
@@ -706,7 +725,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a,
             x = std::clamp((bar.w - size.x) / 2.0, x, std::max(x, bar.w - right * scale - size.x));
         CBox box = {bar.x + x, bar.y + (bar.h - size.y) / 2.0, size.x, size.y};
         box.round();
-        g_pHyprOpenGL->renderTexture(ctx, m_titleTexture, box, {.a = a});
+        g_pHyprOpenGL->renderTexture(ctx, m_titleTexture, box, {.a = a * light});
     }
 }
 

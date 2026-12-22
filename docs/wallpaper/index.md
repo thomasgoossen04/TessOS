@@ -40,7 +40,8 @@ wallpaper = /home/me/Videos/sea.webm
 | `fps` | Frames a second of live scenes, 5 to 240 | `30` |
 | `keep-gb` | The space downloaded videos may take, in gigabytes | `5` |
 
-A section named after a monitor gives it a wallpaper of its own. Without the file, the picture chosen
+A section named after a monitor gives it a wallpaper of its own. [OLED protection](../oled/index.md#wallpaper) can show black or rotating pictures instead. Without the
+file, the picture chosen
 in desktop setup is shown. When a file is missing, the monitor shows the Glass picture.
 
 ## Pausing

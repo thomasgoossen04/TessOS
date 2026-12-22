@@ -3,6 +3,7 @@
 use g1::llm::{DeJson, SerJson};
 use g1::uic::ThemePreset;
 use tess_bar::{Edge, SetupPanels};
+use tess_ui::oled::{Preset, is_connector};
 use tess_ui::{Appearance, Titlebar};
 
 pub(crate) const PAGES: [&str; 8] = [
@@ -53,6 +54,10 @@ pub struct Choices {
     pub taskbar_dock: bool,
     #[nserde(default)]
     pub windows_in_bar: bool,
+    /// The OLED presets to give monitors, as `DP-1=balanced`. Applying them empties the list, so
+    /// what the owner changes in Settings stays when setup runs again.
+    #[nserde(default)]
+    pub oled: Vec<String>,
 }
 
 pub(crate) fn slug(preset: ThemePreset) -> String {
@@ -99,6 +104,21 @@ impl Choices {
         self.taskbar_edge = panels.taskbar_edge.name().into();
         self.taskbar_dock = panels.taskbar_dock;
         self.windows_in_bar = panels.windows_in_bar;
+    }
+
+    /// The monitors and presets of `oled`; wrong entries are left out.
+    pub(crate) fn protection(&self) -> impl Iterator<Item = (&str, Preset)> {
+        self.oled.iter().filter_map(|entry| {
+            let (monitor, preset) = entry.split_once('=')?;
+            let preset = Preset::parse(preset)?;
+            is_connector(monitor).then_some((monitor, preset))
+        })
+    }
+
+    pub(crate) fn protect(&mut self, monitor: &str, preset: Preset) {
+        let before = format!("{monitor}=");
+        self.oled.retain(|entry| !entry.starts_with(&before));
+        self.oled.push(format!("{before}{}", preset.name()));
     }
 
     pub(crate) fn panels_summary(&self) -> String {
@@ -148,6 +168,9 @@ impl Choices {
         }
         if !self.taskbar_edge.is_empty() && Edge::parse(&self.taskbar_edge).is_none() {
             return Err("Choose a valid edge for the taskbar.".into());
+        }
+        if self.protection().count() != self.oled.len() {
+            return Err("Choose an OLED preset for each monitor.".into());
         }
         if !self.picture_valid()
             || self.page >= PAGES.len()
@@ -252,8 +275,12 @@ hl.layer_rule({{
 
     pub(crate) fn summary(&self) -> String {
         let packages = self.packages();
+        let oled: String = self
+            .protection()
+            .map(|(monitor, preset)| format!("OLED protection of {monitor}: {}\n", preset.label()))
+            .collect();
         format!(
-            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBar & taskbar: {}\nBrowser: {}\nOh My Bash: {}\nPackages: {}",
+            "Desktop and disk unlock theme: {}\n{}Wallpaper: {}\nWindows: {}\nBar & taskbar: {}\n{oled}Browser: {}\nOh My Bash: {}\nPackages: {}",
             self.title(),
             self.theme,
             if self.picture.is_empty() {

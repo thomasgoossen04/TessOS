@@ -4,6 +4,7 @@
 #![allow(clippy::print_stderr)]
 
 mod config;
+mod dim;
 mod lock;
 mod supervisor;
 
@@ -20,7 +21,8 @@ use tess_ui::Appearance;
 /// How long a change of the config or a widget's end may wait to be seen.
 const TICK: Duration = Duration::from_millis(200);
 
-const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | idle]";
+const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | idle |\n     \
+     dim <monitor> | undim <monitor> | standby <monitor> | wake <monitor>]";
 
 /// A request to the running shell, and the call its answer goes to.
 type Request = (String, Call);
@@ -154,6 +156,10 @@ fn main() -> ExitCode {
         ["lock"] => lock::lock(),
         ["suspend"] => lock::suspend(),
         ["idle"] => idle(),
+        ["dim", monitor] => dim::dim(monitor),
+        ["undim", monitor] => dim::undim(monitor),
+        ["standby", monitor] => dim::switch(monitor, false),
+        ["wake", monitor] => dim::switch(monitor, true),
         _ => Err(USAGE.into()),
     };
     match result {

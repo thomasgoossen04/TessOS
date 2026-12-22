@@ -53,6 +53,136 @@ impl PanelMode {
     }
 }
 
+/// What stands behind the windows of a protected monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Backdrop {
+    /// The wallpaper the owner chose.
+    #[default]
+    Keep,
+    /// Another of the shipped pictures every half hour.
+    Rotate,
+    Black,
+}
+
+impl Backdrop {
+    pub const ALL: [Backdrop; 3] = [Backdrop::Keep, Backdrop::Rotate, Backdrop::Black];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Backdrop::Keep => "keep",
+            Backdrop::Rotate => "rotate",
+            Backdrop::Black => "black",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Backdrop::Keep => "Your wallpaper",
+            Backdrop::Rotate => "Rotating pictures",
+            Backdrop::Black => "Black",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Backdrop> {
+        Backdrop::ALL.into_iter().find(|b| b.name() == name)
+    }
+}
+
+/// A named set of all settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preset {
+    Off,
+    Balanced,
+    Protective,
+    Maximum,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 4] = [
+        Preset::Off,
+        Preset::Balanced,
+        Preset::Protective,
+        Preset::Maximum,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Off => "off",
+            Preset::Balanced => "balanced",
+            Preset::Protective => "protective",
+            Preset::Maximum => "maximum",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Preset::Off => "Off",
+            Preset::Balanced => "Balanced",
+            Preset::Protective => "Protective",
+            Preset::Maximum => "Maximum",
+        }
+    }
+
+    pub fn summary(self) -> &'static str {
+        match self {
+            Preset::Off => "Everything stays as it is.",
+            Preset::Balanced => "The bar dims and the dock makes way for windows.",
+            Preset::Protective => "Dark panels, a hidden dock and rotating pictures.",
+            Preset::Maximum => "Hidden panels, a black wallpaper and an early standby.",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    pub fn protection(self) -> Protection {
+        let balanced = Protection {
+            bar: PanelMode::Dim,
+            dock: PanelMode::Overlap,
+            dim_level: 60,
+            shift: true,
+            soft_text: true,
+            dim_windows: true,
+            idle_dim: 300,
+            standby: 600,
+            ..Protection::default()
+        };
+        match self {
+            Preset::Off => Protection::default(),
+            Preset::Balanced => balanced,
+            Preset::Protective => Protection {
+                dock: PanelMode::AutoHide,
+                dim_level: 40,
+                dark_panels: true,
+                backdrop: Backdrop::Rotate,
+                idle_dim: 120,
+                standby: 300,
+                ..balanced
+            },
+            Preset::Maximum => Protection {
+                bar: PanelMode::AutoHide,
+                dock: PanelMode::AutoHide,
+                dim_level: 25,
+                dark_panels: true,
+                backdrop: Backdrop::Black,
+                idle_dim: 60,
+                standby: 180,
+                ..balanced
+            },
+        }
+    }
+
+    /// The preset with exactly these settings.
+    pub fn of(protection: &Protection) -> Option<Preset> {
+        Preset::ALL
+            .into_iter()
+            .find(|preset| preset.protection() == *protection)
+    }
+}
+
+/// The longest wait for idle dimming and standby, in seconds.
+pub const IDLE_MAX: u32 = 86_400;
 /// The longest delay before a panel shows or hides, in milliseconds.
 pub const DELAY_MAX: u32 = 10_000;
 /// How bright a dimmed panel can be, in percent.
@@ -72,6 +202,17 @@ pub struct Protection {
     pub dim_level: u8,
     /// Moves what a panel holds by a few pixels every few minutes.
     pub shift: bool,
+    /// Black panels with light text, whatever the theme's.
+    pub dark_panels: bool,
+    /// Darker text and highlights in the panels.
+    pub soft_text: bool,
+    /// Darker borders and title bars of windows without focus.
+    pub dim_windows: bool,
+    pub backdrop: Backdrop,
+    /// Seconds without input before the monitor darkens; 0 is never.
+    pub idle_dim: u32,
+    /// Seconds without input before the monitor turns off; 0 leaves it to the Power page's time.
+    pub standby: u32,
 }
 
 impl Default for Protection {
@@ -83,6 +224,12 @@ impl Default for Protection {
             hide_delay: 800,
             dim_level: 40,
             shift: false,
+            dark_panels: false,
+            soft_text: false,
+            dim_windows: false,
+            backdrop: Backdrop::Keep,
+            idle_dim: 0,
+            standby: 0,
         }
     }
 }
@@ -100,6 +247,7 @@ impl Protection {
     /// Changes one setting; a wrong value or key changes nothing.
     fn set(&mut self, key: &str, value: &str) {
         let delay = |old: u32| value.parse().map_or(old, |ms: u32| ms.min(DELAY_MAX));
+        let wait = |old: u32| value.parse().map_or(old, |s: u32| s.min(IDLE_MAX));
         let flag = |old: bool| match value {
             "true" => true,
             "false" => false,
@@ -116,19 +264,33 @@ impl Protection {
                 });
             }
             "shift" => self.shift = flag(self.shift),
+            "dark-panels" => self.dark_panels = flag(self.dark_panels),
+            "soft-text" => self.soft_text = flag(self.soft_text),
+            "dim-windows" => self.dim_windows = flag(self.dim_windows),
+            "wallpaper" => self.backdrop = Backdrop::parse(value).unwrap_or(self.backdrop),
+            "idle-dim" => self.idle_dim = wait(self.idle_dim),
+            "standby" => self.standby = wait(self.standby),
             _ => {}
         }
     }
 
     fn text(&self) -> String {
         format!(
-            "bar = {}\ndock = {}\nreveal-delay = {}\nhide-delay = {}\ndim-level = {}\nshift = {}\n",
+            "bar = {}\ndock = {}\nreveal-delay = {}\nhide-delay = {}\ndim-level = {}\nshift = {}\n\
+             dark-panels = {}\nsoft-text = {}\ndim-windows = {}\nwallpaper = {}\n\
+             idle-dim = {}\nstandby = {}\n",
             self.bar.name(),
             self.dock.name(),
             self.reveal_delay,
             self.hide_delay,
             self.dim_level,
             self.shift,
+            self.dark_panels,
+            self.soft_text,
+            self.dim_windows,
+            self.backdrop.name(),
+            self.idle_dim,
+            self.standby,
         )
     }
 }
@@ -179,7 +341,8 @@ impl Oled {
         let mut text = String::from(
             "# Protection of OLED monitors, read again whenever this file is saved.\n\
              # A [section] is a monitor, such as [DP-1].\n\
-             # bar, dock: always, dim, auto-hide or overlap. Delays are in milliseconds.\n",
+             # bar, dock: always, dim, auto-hide or overlap. Delays are in milliseconds.\n\
+             # wallpaper: keep, rotate or black. idle-dim and standby are in seconds, 0 is never.\n",
         );
         for (name, protection) in &self.monitors {
             text += &format!("\n[{name}]\n{}", protection.text());
@@ -220,6 +383,12 @@ mod tests {
                 hide_delay: 2500,
                 dim_level: 25,
                 shift: true,
+                dark_panels: true,
+                soft_text: true,
+                dim_windows: true,
+                backdrop: Backdrop::Rotate,
+                idle_dim: 90,
+                standby: 240,
             };
             oled.monitors.insert(name.into(), protection);
         }
@@ -227,6 +396,18 @@ mod tests {
         assert_eq!(oled.of("eDP-1").panel("bar"), PanelMode::AutoHide);
         assert_eq!(oled.of("eDP-1").panel("taskbar"), PanelMode::Dim);
         assert_eq!(oled.of("DP-9"), Protection::default());
+    }
+
+    #[test]
+    fn presets_are_known_by_their_settings() {
+        for preset in Preset::ALL {
+            let mut protection = preset.protection();
+            assert_eq!(Preset::of(&protection), Some(preset));
+            assert_eq!(Preset::parse(preset.name()), Some(preset));
+            protection.hide_delay += 1;
+            assert_eq!(Preset::of(&protection), None);
+        }
+        assert_eq!(Preset::Off.protection(), Oled::default().of("DP-1"));
     }
 
     #[test]

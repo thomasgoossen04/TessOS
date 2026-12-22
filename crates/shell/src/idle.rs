@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use tess_ui::oled::{Oled, is_connector};
+
 /// The config the package ships.
 pub const SYSTEM: &str = "/etc/tessos/hypridle.conf";
 
@@ -121,6 +123,41 @@ impl Times {
     }
 }
 
+const DIM: &str = "tess-shell dim ";
+const STANDBY: &str = "tess-shell standby ";
+
+/// The config in use: the owner's, or the one the package ships.
+pub fn read(home: &Path) -> Result<String, String> {
+    let own = user_file(home);
+    let path = if own.is_file() { own } else { SYSTEM.into() };
+    std::fs::read_to_string(&path).map_err(|e| format!("can't read {}: {e}", path.display()))
+}
+
+/// The Hypridle config `text` with the idle times of the OLED monitors. The other listeners stay.
+pub fn set_monitors(text: &str, oled: &Oled) -> String {
+    let (rest, listeners) = split(text);
+    let mut parts = vec![rest.trim_end().to_owned()];
+    parts.extend(listeners.iter().filter_map(|listener| {
+        let command = value(listener, "on-timeout").unwrap_or_default();
+        let ours = command.starts_with(DIM) || command.starts_with(STANDBY);
+        (!ours).then(|| listener.trim_end().to_owned())
+    }));
+    for (monitor, protection) in &oled.monitors {
+        for (seconds, command, resume) in [
+            (protection.idle_dim, DIM, "undim"),
+            (protection.standby, STANDBY, "wake"),
+        ] {
+            if seconds > 0 && is_connector(monitor) {
+                parts.push(format!(
+                    "listener {{\n    timeout = {seconds}\n    on-timeout = {command}{monitor}\n    \
+                     on-resume = tess-shell {resume} {monitor}\n}}"
+                ));
+            }
+        }
+    }
+    parts.join("\n\n") + "\n"
+}
+
 /// Becomes Hypridle, in place of one that runs already. Returns only if that fails.
 pub fn start(home: &Path) -> io::Error {
     let own = user_file(home);
@@ -152,6 +189,31 @@ mod tests {
     fn the_shipped_config_has_the_default_times() {
         assert_eq!(Times::parse(SHIPPED), Times::default());
         assert_eq!(Times::default().set_in(SHIPPED), SHIPPED);
+    }
+
+    #[test]
+    fn oled_monitors_have_times_of_their_own() {
+        use tess_ui::oled::Preset;
+        let mut oled = Oled::default();
+        oled.monitors
+            .insert("DP-1".into(), Preset::Protective.protection());
+        oled.monitors
+            .insert("DP-2".into(), Preset::Off.protection());
+        let set = set_monitors(SHIPPED, &oled);
+        assert!(set.contains(
+            "    timeout = 120\n    on-timeout = tess-shell dim DP-1\n    on-resume = tess-shell undim DP-1\n"
+        ));
+        assert!(set.contains("on-timeout = tess-shell standby DP-1\n"));
+        assert!(!set.contains("DP-2"));
+        assert_eq!(set_monitors(&set, &oled), set);
+        // The Power page keeps them, and they keep its times.
+        assert_eq!(Times::parse(&set), Times::default());
+        let later = Times {
+            lock: 900,
+            ..Times::default()
+        };
+        assert!(later.set_in(&set).contains("tess-shell dim DP-1"));
+        assert_eq!(set_monitors(&set, &Oled::default()), SHIPPED);
     }
 
     #[test]

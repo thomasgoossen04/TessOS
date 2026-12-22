@@ -6,15 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### OLED protection presets in setup and display settings
-Offer opt-in Balanced, Protective and Maximum presets per monitor, with individual overrides.
-- Pair a dimming or hidden bar and hidden dock with optional dark panel backgrounds, softer text
-  and highlights, dimmer inactive borders and title bars, and rotating or black wallpaper.
-- Make idle dimming and standby delays adjustable and respect idle inhibitors during playback
-  and presentations.
-- **Done when:** in the VM, a preset chosen in setup and overrides made in Displays survive a
-  reboot, leave the second monitor unchanged and resume idle timers when an inhibitor ends.
-
 ### Quick settings panel
 Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
 the bar. It shares its controls with the settings app.

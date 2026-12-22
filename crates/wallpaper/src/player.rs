@@ -68,6 +68,15 @@ pub(crate) fn spec(source: &Source, monitor: &str, fps: u32, runtime: &Path) -> 
     })
 }
 
+/// The player of a black monitor.
+pub(crate) fn black(monitor: &str) -> Spec {
+    Spec {
+        program: "swaybg".into(),
+        args: ["-o", monitor, "-c", "#000000"].map(String::from).into(),
+        socket: None,
+    }
+}
+
 pub(crate) struct Player {
     pub(crate) spec: Spec,
     child: Option<Child>,

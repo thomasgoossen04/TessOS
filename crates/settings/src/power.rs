@@ -14,7 +14,7 @@ use crate::work::{Job, Work};
 /// The waits offered, in seconds; 0 is never.
 const WAITS: [u32; 10] = [60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 0];
 
-fn wait_name(seconds: u32) -> String {
+pub(crate) fn wait_name(seconds: u32) -> String {
     match seconds {
         0 => "Never".into(),
         60 => "1 minute".into(),
@@ -25,20 +25,9 @@ fn wait_name(seconds: u32) -> String {
     }
 }
 
-/// The Hypridle config in use.
-fn config(home: &Path) -> Result<String, String> {
-    let own = idle::user_file(home);
-    let path = if own.is_file() {
-        own
-    } else {
-        idle::SYSTEM.into()
-    };
-    std::fs::read_to_string(&path).map_err(|e| format!("can't read {}: {e}", path.display()))
-}
-
 fn save(home: &Path, times: Times) -> Result<(), String> {
     let path = idle::user_file(home);
-    g1::fs::write_atomic(&path, times.set_in(&config(home)?).as_bytes())
+    g1::fs::write_atomic(&path, times.set_in(&idle::read(home)?).as_bytes())
         .map_err(|e| format!("can't write {}: {e}", path.display()))?;
     // Hyprland starts it, so it outlives this window.
     crate::hypr::eval("hl.exec_cmd(\"tess-shell idle\")")
@@ -79,7 +68,7 @@ impl PowerPage {
         if self.reading.is_none() {
             self.reading = Some(work.spawn(move || Snapshot {
                 profiles: profiles::read(),
-                times: config(&home).map(|text| Times::parse(&text)),
+                times: idle::read(&home).map(|text| Times::parse(&text)),
             }));
         }
     }

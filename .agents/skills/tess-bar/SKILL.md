@@ -24,6 +24,9 @@ The config format, built-in modules, custom script widgets and presets:
   (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`, `set_window_frame`,
   and the blocks of `tess-settings`: `Block`, `keep_settings_blocks`). `tess-setup`
   and `tess-settings` use them too.
+- `src/oled.rs`: `save`, which writes `oled.conf` and what follows from it for Hyprland, the title
+  bars and Hypridle, and says what a running session has to read again. Settings and setup use it;
+  nothing else should call `Oled::save`.
 - `src/preview.rs`: the picture of a bar mode on its tile in setup and settings.
 - `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or

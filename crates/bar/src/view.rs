@@ -15,7 +15,7 @@ use g1::ui::{
     Align, Color, Cx, Element, InputEvent, Justify, Rect, View, Waker, column, div, image, label,
     row,
 };
-use g1::uic::{ThemeColors, UiIcon, ornate, panel_frame, ui_icon_styled};
+use g1::uic::{Mode, ThemeColors, UiIcon, ornate, panel_frame, ui_icon_styled};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -1494,9 +1494,27 @@ impl View for BarView {
         self.handle_wheel(cx);
         self.hovered_module = None;
 
-        let theme = self.look.theme();
+        let dark_panel = self.protection.dark_panels;
+        let theme = if dark_panel {
+            Appearance {
+                mode: Mode::Dark,
+                ..self.look
+            }
+            .theme()
+        } else {
+            self.look.theme()
+        };
         tess_ui::use_theme(cx, theme);
-        let colors = theme.colors();
+        let mut colors = theme.colors();
+        if self.protection.soft_text {
+            // In a light theme the text is the dark part already.
+            if dark_panel || self.look.mode == Mode::Dark {
+                colors.text = colors
+                    .text
+                    .lerp(Color::BLACK.with_alpha(colors.text.a), 0.3);
+            }
+            colors.accent = colors.accent.lerp(Color::BLACK, 0.3);
+        }
         let vertical = self.bar.edge.is_vertical();
         let dock = self.bar.mode == BarMode::Dock;
         // bar.conf is in surface pixels; the layout is in the theme's zoomed units.
@@ -1620,8 +1638,11 @@ impl View for BarView {
                 )
         };
 
-        let fill = theme.surface_fill();
-        let blur = theme.surface_blur();
+        let (fill, blur) = if dark_panel {
+            (Color::BLACK, 0.0)
+        } else {
+            (theme.surface_fill(), theme.surface_blur())
+        };
         let border_color = if colors.panel_border.a > 0.0 {
             colors.panel_border
         } else {

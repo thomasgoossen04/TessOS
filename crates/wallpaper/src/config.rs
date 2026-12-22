@@ -12,6 +12,25 @@ pub const PICTURES: &str = "/usr/share/tessos/wallpapers";
 const VIDEOS: [&str; 8] = ["mp4", "webm", "mkv", "mov", "m4v", "ogv", "avi", "gif"];
 const IMAGES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
+/// How long a rotating monitor shows a picture, in seconds.
+const ROTATION: u64 = 1800;
+
+/// The shipped picture a rotating monitor shows `seconds` after the epoch.
+pub fn rotating(folder: &Path, seconds: u64) -> Option<Source> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| has_extension(path, &["png", "jpg", "webp"]))
+        .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
+        .collect();
+    names.sort();
+    names.dedup();
+    let turn = (seconds / ROTATION) as usize;
+    let count = names.len().max(1);
+    names.into_iter().nth(turn % count).map(Source::Preset)
+}
+
 /// What a monitor shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -275,6 +294,21 @@ mod tests {
                 ..Config::default()
             }
         );
+    }
+
+    #[test]
+    fn pictures_rotate_and_start_over() {
+        let folder = std::env::temp_dir().join(format!("tess-rotate-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        assert_eq!(rotating(&folder, 0), None);
+        for name in ["b.png", "a.webp", "notes.txt"] {
+            std::fs::write(folder.join(name), "").expect("a file");
+        }
+        let at = |turn: u64| rotating(&folder, turn * ROTATION + 5);
+        assert_eq!(at(0), Some(Source::Preset("a".into())));
+        assert_eq!(at(1), Some(Source::Preset("b".into())));
+        assert_eq!(at(2), at(0));
+        std::fs::remove_dir_all(&folder).expect("clean");
     }
 
     #[test]

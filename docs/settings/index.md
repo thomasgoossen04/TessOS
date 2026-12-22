@@ -89,9 +89,10 @@ the file again. Monitors are placed with `position = "auto"`.
 
 ### OLED protection
 
-Below the monitors, each has a section for its [OLED protection](../oled/index.md): when its bar and
-dock show, how fast they come and go, and whether their icons move. A change applies and is saved in
-`~/.config/tessos/oled.conf` at once, without **Apply**. Rows that have no effect in the chosen modes
+Below the monitors, each has a section for its [OLED protection](../oled/index.md): a preset, and
+each part of it to change on its own. A change applies and is saved in
+`~/.config/tessos/oled.conf` at once, without **Apply**. The colors of inactive windows and the idle
+times go into `desktop.lua`, the title bars' files and `hypridle.conf`. Rows that have no effect in the chosen modes
 are left out.
 
 ### Sound

@@ -28,7 +28,9 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
 4. **Bars** enables or disables the [bar and taskbar](../bar/index.md). Pick a preset (**Top bar +
    bottom dock**, **Bottom taskbar**, **Top bar only**, or **Off**) or toggle the bar and taskbar
    independently, choose their screen edge, and choose between a floating dock or open windows
-   inside the bar.
+   inside the bar. Below that, each monitor can get a preset of [OLED protection](../oled/index.md).
+   Without a choice a monitor keeps what it has, so running setup again leaves changes made in
+   Settings alone.
 5. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
    Decide later leaves browser settings alone.
 6. **More apps** adds Arch repository, multilib or [AUR](../aur/index.md) packages by name.

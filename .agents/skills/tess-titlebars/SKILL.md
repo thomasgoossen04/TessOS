@@ -10,6 +10,8 @@ What it does and the files it reads: `docs/titlebars/index.md`.
 - `plugins/titlebars/titlebars.cpp` is the whole plugin. It only draws and handles the bar; looks
   and choices belong in `crates/ui/src/titlebar.rs`.
 - Keep the two in step: the style keys, the image format, the button size (18) and 2x scale.
+- `dim` in the same folder lists the OLED monitors on which bars of windows without focus are dark;
+  `tess_bar::oled` writes it. The plugin draws them as if black lay over them.
 - `write_titlebar` reuses one `ImageRenderer` across all image sizes in a theme.
   The background stretches horizontally. Keep ornaments and controls at their logical sizes and match the preview padding (10) and gap (8).
 - Keep close, minimize and maximize in the same order as the setup preview. Minimize moves

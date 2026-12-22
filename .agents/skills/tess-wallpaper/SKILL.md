@@ -20,7 +20,8 @@ The library is what `tess-setup` and `tess-settings` share with the service:
 
 The program:
 
-- `src/main.rs`: the command line and `serve`, a loop over monitors, config and players.
+- `src/main.rs`: the command line and `serve`, a loop over monitors, config and players. `source`
+  puts the [OLED protection](../../../docs/oled/index.md#wallpaper) before the config.
 - `src/player.rs`: `spec` gives the program for a source: `swaybg` for a picture, `mpvpaper` for a
   video, `tess-wallpaper --live` for a scene. `Player` starts, restarts and pauses it.
 - `src/live.rs`: a scene on a background layer surface, or in a window with `--window`.

@@ -33,6 +33,8 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
 - The wallpaper is a `tess_wallpaper::Config` that setup saves, and `--startup` starts its service.
   Revisiting setup leaves the config alone when the choice is as before (`Home::wallpaper`).
+- `Choices::oled` holds only presets picked in this run and is emptied once applied
+  (`Home::protect`), so revisiting setup leaves what the owner changed in Settings.
 - `tess_bar::ensure_desktop_icons` puts the icons on the desktop unless `shell.conf` has them.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
   the Arch package and theme presets.

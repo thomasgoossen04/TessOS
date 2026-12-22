@@ -42,12 +42,13 @@ Run `hyprctl reload` to pick up regenerated artwork.
   title and handles the mouse. It also squares the top corners of the window, which Hyprland
   rounds, so the content meets the bar in a straight line. Setup's `desktop.lua` loads it in the floating layout only, and the
   bar's layout button loads and unloads it as it switches layouts.
-- **The look** is rendered by `tess-ui` into `~/.config/tessos/titlebar/`. The plugin reads it when
+- **The look** is rendered by `tess-ui` (`dim` is written by `tess_bar::oled`) into `~/.config/tessos/titlebar/`. The plugin reads it when
   it loads and on every `hyprctl reload`.
 
 | File | Holds |
 |------|-------|
 | `style` | `height`, `fill` (`#rrggbb` or `#rrggbbaa`), `blur`, `text`, `inactive_text`, `font`, `text_size`, `weight`, `italic`, `align`, `buttons` |
+| `dim` | The [OLED monitors](../oled/index.md) on which windows without focus have dark bars, a connector a line |
 | `background` | A transparent strip stretched across the bar with the theme’s horizontal rules. The plugin draws `fill` under it with the window's rounded top corners. |
 | `close`, `minimize`, `maximize`, and each with `-hover` | A button, drawn 18 logical pixels wide |
 | `ornament` | A header ornament or material icon, omitted where space is tight |

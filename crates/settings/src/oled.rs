@@ -6,14 +6,16 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use g1::ui::Element;
-use g1::uic::{select_scrolling, settings_row, settings_section};
-use tess_ui::oled::{Oled, PanelMode, Protection};
+use g1::uic::{segmented, select_scrolling, settings_row, settings_section};
+use tess_ui::oled::{Backdrop, Oled, PanelMode, Preset, Protection};
 
+use crate::power::wait_name;
 use crate::view::switch;
 use crate::work::{Job, Work};
 
 const REVEAL: [u32; 6] = [0, 150, 300, 500, 1000, 2000];
 const HIDE: [u32; 6] = [300, 800, 1500, 3000, 5000, 10_000];
+const IDLE: [u32; 8] = [0, 60, 120, 180, 300, 600, 900, 1800];
 const LEVELS: [u8; 6] = [15, 25, 40, 50, 60, 75];
 
 fn delay_name(ms: u32) -> String {
@@ -100,7 +102,17 @@ impl OledRows {
         let mut new = before;
         let id = |name: &str| format!("oled-{i}-{name}");
         let mode = |mode: PanelMode| mode.label().to_owned();
+        let presets = Preset::ALL.map(Preset::label);
+        let active = Preset::of(&new);
+        // Settings of the owner's own are no preset, so none is lit.
+        let at = active.map_or(presets.len(), |preset| preset as usize);
+        let picker = segmented(&id("preset"), &presets, at);
+        if let Some(preset) = picker.selected().and_then(|i| Preset::ALL.get(i)) {
+            new = preset.protection();
+        }
+        let summary = active.map_or("Settings of your own.", Preset::summary);
         let mut rows = vec![
+            settings_row("Preset", summary, picker),
             settings_row(
                 "Bar",
                 "Windows use the place of a bar that hides.",
@@ -143,6 +155,41 @@ impl OledRows {
             "By a few pixels every three minutes, within the bar.",
             switch(&id("shift"), &mut new.shift),
         ));
+        let backdrop = |backdrop: Backdrop| backdrop.label().to_owned();
+        let wait = |seconds: u32| wait_name(seconds);
+        let (dim, standby) = (with(&IDLE, new.idle_dim), with(&IDLE, new.standby));
+        rows.extend([
+            settings_row(
+                "Black panels",
+                "With light text, in a light theme too.",
+                switch(&id("dark"), &mut new.dark_panels),
+            ),
+            settings_row(
+                "Softer text and highlights",
+                "In the bar and dock.",
+                switch(&id("soft"), &mut new.soft_text),
+            ),
+            settings_row(
+                "Darker inactive windows",
+                "Borders and title bars of windows without focus.",
+                switch(&id("windows"), &mut new.dim_windows),
+            ),
+            settings_row(
+                "Wallpaper",
+                "",
+                self.choice(id("wallpaper"), &Backdrop::ALL, backdrop, &mut new.backdrop),
+            ),
+            settings_row(
+                "Darken when idle",
+                "Playing video holds it off.",
+                self.choice(id("idle"), &dim, wait, &mut new.idle_dim),
+            ),
+            settings_row(
+                "Turn off when idle",
+                "The time on the Power page also counts.",
+                self.choice(id("standby"), &standby, wait, &mut new.standby),
+            ),
+        ]);
         if new != before {
             self.set(monitor, new);
         }
@@ -162,7 +209,14 @@ impl OledRows {
 }
 
 fn save(home: PathBuf, oled: Oled) -> Result<(), String> {
-    oled.save(&home)
+    let changed = {
+        let _writing = crate::hypr::writing();
+        tess_bar::oled::save(&home, &oled)?
+    };
+    for [command, argument] in changed.requests() {
+        crate::hypr::request(format!("{command} {argument}").trim_end())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -176,6 +230,39 @@ mod tests {
         assert_eq!(with(&HIDE, 20_000).last(), Some(&20_000));
         assert_eq!(delay_name(150), "0.15 seconds");
         assert_eq!(delay_name(3000), "3 seconds");
+    }
+
+    #[test]
+    fn a_preset_is_picked_for_the_monitor_of_its_section() {
+        use g1::ui::{
+            Cx, ElementId, InputEvent, MouseButton, Point, Size, Theme, Ui, View, column,
+        };
+        struct Page(OledRows);
+        impl View for Page {
+            fn render(&mut self, _: &mut Cx) -> Element {
+                let first = self.0.section("DP-1", 0);
+                column().child(first).child(self.0.section("DP-2", 1))
+            }
+        }
+        let mut page = Page(OledRows::default());
+        let mut ui = Ui::new(Theme::dark());
+        let size = Size::new(800.0, 2400.0);
+        for _ in 0..3 {
+            ui.frame(&mut page, size, 1.0, 0.016);
+        }
+        // The buttons count from one.
+        let id = ElementId::new("oled-1-preset").child(Preset::Maximum as u64 + 1);
+        let r = ui.rect_of(id).expect("the preset");
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            r.x + r.width / 2.0,
+            r.y + r.height / 2.0,
+        )));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        ui.frame(&mut page, size, 1.0, 0.016);
+        assert_eq!(page.0.oled.of("DP-2"), Preset::Maximum.protection());
+        assert_eq!(page.0.oled.of("DP-1"), Protection::default());
+        assert!(page.0.changed);
     }
 
     #[test]

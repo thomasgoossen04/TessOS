@@ -17,6 +17,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 use tess_bar::{Edge, Preset};
+use tess_ui::oled::{Oled, Preset as Protect};
 use tess_ui::{Appearance, Packages, Titlebar, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
@@ -59,6 +60,19 @@ pub(crate) struct Wizard {
     password: TextField,
     focus_password: bool,
     install: Option<Install>,
+    /// The connected monitors, and the protection each has.
+    monitors: Vec<String>,
+    oled: Oled,
+}
+
+/// The names of the connected monitors, or made-up ones in simulation.
+fn monitors(home: Option<&Home>) -> Vec<String> {
+    if home.is_none() {
+        return vec!["DP-1".into(), "HDMI-A-1".into()];
+    }
+    g1::gpu::Monitors::open().map_or(Vec::new(), |monitors| {
+        monitors.list().iter().map(|m| m.name.clone()).collect()
+    })
 }
 
 impl Wizard {
@@ -69,6 +83,10 @@ impl Wizard {
             _ => String::new(),
         };
         Self {
+            monitors: monitors(home.as_ref()),
+            oled: home
+                .as_ref()
+                .map_or(Oled::default(), |home| Oled::load(&home.0)),
             home,
             look,
             picture: TextField::new(&choices.picture)
@@ -554,14 +572,55 @@ impl Wizard {
 
         self.choices.set_panels(panels);
 
-        column()
+        let mut body = column()
             .gap(12.0)
             .child(presets)
             .child(live)
-            .child(row().gap(10.0).child(bar_card).child(task_card))
+            .child(row().gap(10.0).child(bar_card).child(task_card));
+        if !self.monitors.is_empty() {
+            body = body.child(self.protection());
+        }
+        body.child(muted(
+            "Add, reorder or write custom script modules anytime in ~/.config/tessos/bar.conf.",
+        ))
+    }
+
+    /// The OLED preset of each monitor.
+    fn protection(&mut self) -> Element {
+        let mut body = column()
+            .gap(8.0)
+            .child(heading("OLED protection", 3))
             .child(muted(
-                "Add, reorder or write custom script modules anytime in ~/.config/tessos/bar.conf.",
-            ))
+                "For OLED monitors, which bright things that never move can wear out. Change each part later in Settings → Displays.",
+            ));
+        for monitor in self.monitors.clone() {
+            let chosen = self
+                .choices
+                .protection()
+                .find(|(name, _)| *name == monitor)
+                .map(|(_, preset)| preset)
+                .or_else(|| Protect::of(&self.oled.of(&monitor)));
+            let mut line = row()
+                .gap(6.0)
+                .align(Align::Center)
+                .child(label(&monitor).width(110.0));
+            for preset in Protect::ALL {
+                let item = pick(
+                    &format!("oled-{monitor}-{}", preset.name()),
+                    chosen == Some(preset),
+                    label(preset.label()).text_size(12.0),
+                )
+                .padding_xy(12.0, 6.0);
+                if item.clicked() {
+                    self.choices.protect(&monitor, preset);
+                }
+                line = line.child(item);
+            }
+            body = body.child(line).child(muted(
+                chosen.map_or("Settings of your own.", Protect::summary),
+            ));
+        }
+        body
     }
 
     fn browser(&mut self) -> Element {
@@ -1671,6 +1730,36 @@ mod tests {
         assert_eq!(wizard.choices.bash, "powerline-wizard");
         click(&mut ui, &mut wizard, "Off");
         assert!(wizard.choices.bash.is_empty());
+    }
+
+    #[test]
+    fn a_monitor_gets_the_preset_picked_for_it() {
+        struct Part<'a>(&'a mut Wizard);
+        impl View for Part<'_> {
+            fn render(&mut self, _: &mut Cx) -> Element {
+                self.0.protection()
+            }
+        }
+        let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
+        let mut ui = Ui::new(Theme::dark());
+        let size = Size::new(800., 600.);
+        for _ in 0..3 {
+            ui.frame(&mut Part(&mut wizard), size, 1., 0.016);
+        }
+        let key = ElementId::new("oled-HDMI-A-1-balanced");
+        let r = ui
+            .rect_of(key)
+            .or_else(|| ui.rect_of(key.child(1)))
+            .expect("the preset");
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            r.x + r.width / 2.,
+            r.y + r.height / 2.,
+        )));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        ui.frame(&mut Part(&mut wizard), size, 1., 0.016);
+        assert_eq!(wizard.choices.oled, ["HDMI-A-1=balanced"]);
+        assert!(wizard.choices.summary().contains("HDMI-A-1: Balanced"));
     }
 
     #[test]

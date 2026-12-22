@@ -10,12 +10,13 @@ mod player;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use g1::cli::Args;
 use g1::gpu::Monitors;
-use tess_wallpaper::Config;
+use tess_ui::oled::{Backdrop, Oled};
 use tess_wallpaper::scenes::Scene;
+use tess_wallpaper::{Config, Source};
 
 use player::Player;
 
@@ -24,6 +25,20 @@ const TICK: Duration = Duration::from_millis(250);
 const LOOK: Duration = Duration::from_secs(1);
 /// How often games are looked for, which reads every process.
 const GAMES: Duration = Duration::from_secs(5);
+
+/// What `monitor` shows, its OLED protection included; none is black.
+fn source(config: &Config, oled: &Oled, monitor: &str) -> Option<Source> {
+    match oled.of(monitor).backdrop {
+        Backdrop::Keep => Some(config.of(monitor).clone()),
+        Backdrop::Black => None,
+        Backdrop::Rotate => {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            let folder = Path::new(tess_wallpaper::config::PICTURES);
+            tess_wallpaper::config::rotating(folder, now.map_or(0, |t| t.as_secs()))
+                .or_else(|| Some(config.of(monitor).clone()))
+        }
+    }
+}
 
 /// Show the wallpaper of every monitor.
 #[derive(Args)]
@@ -67,6 +82,8 @@ fn serve() -> Result<(), String> {
 
     let games = tess_strata::games::flag(owner()?);
     let mut config = Config::load(&home);
+    let mut oled = Oled::load(&home);
+    let protected = Oled::file(&home);
     let mut players: BTreeMap<String, Player> = BTreeMap::new();
     let mut leaving: Vec<(Player, Instant)> = Vec::new();
     let mut events = Vec::new();
@@ -76,12 +93,19 @@ fn serve() -> Result<(), String> {
     loop {
         let names: BTreeSet<String> = monitors.list().iter().map(|m| m.name.clone()).collect();
         players.retain(|name, _| names.contains(name));
+        let sources: BTreeMap<&String, Option<Source>> = names
+            .iter()
+            .map(|name| (name, source(&config, &oled, name)))
+            .collect();
+        let moves = |name: &String| sources[name].as_ref().is_some_and(Source::moves);
         for name in &names {
-            let source = config.of(name);
-            // A file that went away leaves the shipped picture.
-            let spec = player::spec(source, name, config.fps, &runtime)
-                .filter(|_| source.file().is_none_or(|f| f.is_file()))
-                .or_else(|| player::spec(&Default::default(), name, config.fps, &runtime));
+            let spec = match &sources[name] {
+                None => Some(player::black(name)),
+                // A file that went away leaves the shipped picture.
+                Some(source) => player::spec(source, name, config.fps, &runtime)
+                    .filter(|_| source.file().is_none_or(|f| f.is_file()))
+                    .or_else(|| player::spec(&Default::default(), name, config.fps, &runtime)),
+            };
             let Some(spec) = spec else { continue };
             if players.get(name).is_some_and(|p| p.spec == spec) {
                 continue;
@@ -98,7 +122,7 @@ fn serve() -> Result<(), String> {
         }
         leaving.retain(|(_, until)| *until > Instant::now());
 
-        let moving = names.iter().any(|name| config.of(name).moves());
+        let moving = names.iter().any(moves);
         if moving && looked.is_none_or(|t| t.elapsed() >= LOOK) {
             looked = Some(Instant::now());
             if config.pause_games && asked.is_none_or(|t| t.elapsed() >= GAMES) {
@@ -114,7 +138,7 @@ fn serve() -> Result<(), String> {
                 Vec::new()
             };
             for (name, player) in &mut players {
-                if config.of(name).moves() {
+                if moves(name) {
                     player.pause(everywhere || covered.contains(name));
                 }
             }
@@ -126,10 +150,11 @@ fn serve() -> Result<(), String> {
         events.clear();
         let mut changed = false;
         while let Ok(Some(event)) = watcher.try_next() {
-            changed |= event.path == file || event.path == folder;
+            changed |= [&file, &folder, &protected].contains(&&event.path);
         }
         if changed {
             config = Config::load(&home);
+            oled = Oled::load(&home);
             looked = None;
         }
     }
@@ -140,4 +165,23 @@ fn owner() -> Result<u32, String> {
     std::fs::metadata(Path::new("/proc/self"))
         .map(|m| m.uid())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tess_ui::oled::Protection;
+
+    #[test]
+    fn a_protected_monitor_leaves_the_others_their_wallpaper() {
+        let config = Config::default();
+        let mut oled = Oled::default();
+        let black = Protection {
+            backdrop: Backdrop::Black,
+            ..Protection::default()
+        };
+        oled.monitors.insert("DP-1".into(), black);
+        assert_eq!(source(&config, &oled, "DP-1"), None);
+        assert_eq!(source(&config, &oled, "DP-2"), Some(config.all.clone()));
+    }
 }

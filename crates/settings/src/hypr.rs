@@ -4,7 +4,7 @@
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tess_bar::Block;
@@ -52,11 +52,15 @@ pub(crate) fn eval(lua: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Held while `desktop.lua` is changed: pages save from threads of their own.
+pub(crate) fn writing() -> MutexGuard<'static, ()> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Puts `lua` into its block of the owner's `desktop.lua` and keeps the rest of the file.
 pub(crate) fn save_block(home: &Path, block: Block, lua: &str) -> Result<(), String> {
-    // Pages save from threads of their own.
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let _writing = writing();
     let path = home.join(".config/tessos/desktop.lua");
     let text = desktop_lua(home)?;
     g1::fs::write_atomic(&path, block.set(&text, lua).as_bytes())

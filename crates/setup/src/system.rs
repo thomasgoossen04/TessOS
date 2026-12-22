@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tess_ui::Appearance;
+use tess_ui::oled::Oled;
 use tess_wallpaper::{Config, Source};
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
@@ -561,12 +562,43 @@ impl Home {
             }
         }
         self.personalize(choices)?;
+        let changed = self.protect(choices)?;
         progress("Applying the theme…", THEMING);
         Appearance::parse(&choices.theme)
             .apply_desktop(&self.0)
             .map_err(|e| format!("Could not apply the desktop theme: {e}"))?;
         run(Command::new("/usr/bin/hyprctl").arg("reload"), log)?;
+        for [command, argument] in changed.requests() {
+            let mut hyprctl = Command::new("/usr/bin/hyprctl");
+            hyprctl.arg(command);
+            if !argument.is_empty() {
+                hyprctl.arg(argument);
+            }
+            run(&mut hyprctl, log)?;
+        }
+        // Settings changes the protection from here on.
+        let choices = Choices {
+            oled: Vec::new(),
+            ..choices.clone()
+        };
+        self.save(&choices)?;
         write(&self.state("completed.json"), &choices.serialize_json())
+    }
+
+    /// Gives the monitors with a chosen preset its protection. The others keep theirs.
+    fn protect(&self, choices: &Choices) -> Result<tess_bar::oled::Changed, String> {
+        let mut oled = Oled::load(&self.0);
+        let mut chosen = false;
+        for (monitor, preset) in choices.protection() {
+            oled.monitors
+                .insert(monitor.to_owned(), preset.protection());
+            chosen = true;
+        }
+        if chosen {
+            tess_bar::oled::save(&self.0, &oled)
+        } else {
+            Ok(Default::default())
+        }
     }
 
     fn personalize(&self, choices: &Choices) -> Result<(), String> {
@@ -627,6 +659,7 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tess_ui::oled::Preset;
 
     #[test]
     fn only_a_sudo_prompt_gets_one_line_of_input() {
@@ -736,6 +769,22 @@ Version         : 1.99.0-1
         home.save_wallpaper(&choices).expect("picture");
         assert!(read(".config/tessos/wallpaper.conf").contains("= /home/me/sea.png\n"));
         assert!(read(".local/share/tessos/system/software/setup.md").contains("kate"));
+        std::fs::write(
+            home.0.join(".config/tessos/hypridle.conf"),
+            "general {\n}\n",
+        )
+        .expect("idle config");
+        choices.protect("DP-1", Preset::Balanced);
+        choices.protect("DP-1", Preset::Maximum);
+        choices.check().expect("a preset");
+        assert_eq!(choices.oled, ["DP-1=maximum"]);
+        assert!(home.protect(&choices).expect("protected").idle);
+        let oled = Oled::load(&home.0);
+        assert_eq!(oled.of("DP-1"), Preset::Maximum.protection());
+        assert_eq!(oled.monitors.len(), 1);
+        choices.oled = vec!["DP-1=most".into()];
+        assert!(choices.check().is_err());
+        choices.oled.clear();
         choices.apps.push("--help".into());
         assert!(choices.check().is_err());
         choices.apps.clear();

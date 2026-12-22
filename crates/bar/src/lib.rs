@@ -3,6 +3,7 @@
 //! controls the bar's popups share with the settings app.
 
 pub mod bluetooth;
+pub mod oled;
 pub mod preview;
 pub mod profiles;
 mod props;
@@ -722,16 +723,19 @@ pub enum Block {
     Displays,
     Input,
     Keybinds,
+    /// The windows on OLED monitors.
+    Oled,
 }
 
 impl Block {
-    pub const ALL: [Block; 3] = [Block::Displays, Block::Input, Block::Keybinds];
+    pub const ALL: [Block; 4] = [Block::Displays, Block::Input, Block::Keybinds, Block::Oled];
 
     fn name(self) -> &'static str {
         match self {
             Block::Displays => "displays",
             Block::Input => "input",
             Block::Keybinds => "keybinds",
+            Block::Oled => "oled",
         }
     }
 

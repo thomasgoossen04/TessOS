@@ -71,7 +71,8 @@ Hyprland starts Hypridle with `tess-shell idle`, which replaces one that runs al
 owner's `~/.config/tessos/hypridle.conf`, which [Settings → Power](../settings/index.md#power)
 writes, or else `/etc/tessos/hypridle.conf`. It honors idle inhibitors. Unless the owner chose other
 times, it locks after five minutes of inactivity and turns the displays off after ten minutes.
-Input or waking from sleep powers them back on.
+Input or waking from sleep powers them back on. [OLED monitors](../oled/index.md#when-idle) can darken
+and turn off after times of their own.
 
 The shell reads the theme for each lock and writes a Hyprlock palette and layout under
 `$XDG_RUNTIME_DIR`. The package supplies a fallback in `/usr/share/tessos/hyprlock.conf`.
