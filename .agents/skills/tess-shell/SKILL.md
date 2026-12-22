@@ -24,7 +24,7 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/windows.rs` provides the bar and Spotlight with the original workspace number and the
   Lua that restores a minimized window. Match the title bar plugin and installer binding.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
-  hidden) and the template written when there is none.
+  hidden, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.
 - `src/main.rs`: the loop over monitors, file changes and `toggle` requests, which arrive on
   `$XDG_RUNTIME_DIR/tess-shell-$WAYLAND_DISPLAY.sock`.

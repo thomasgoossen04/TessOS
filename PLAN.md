@@ -36,10 +36,6 @@ Offer opt-in Balanced, Protective and Maximum presets per monitor, with individu
   reboot, leave the second monitor unchanged and resume idle timers when an inhibitor ends.
 - **Needs:** OLED protection for the bar and dock.
 
-### Settings: default apps and widgets
-Default apps per file type and turning widgets on and off with their settings.
-- **Done when:** each page changes the system in the VM and the change survives a reboot.
-
 ### Quick settings panel
 Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
 the bar. It shares its controls with the settings app.

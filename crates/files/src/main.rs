@@ -1,14 +1,12 @@
 //! `tess-files`, the TessOS file browser. The same program is the file picker other apps open, and
 //! runs the search by meaning in the background. See `docs/files/index.md`.
 
-mod apps;
 mod clipboard;
 mod drives;
 mod engine;
 mod entry;
 mod index;
 mod ops;
-mod paths;
 mod pick;
 mod places;
 mod portal;
@@ -28,6 +26,7 @@ use g1::cli::Args;
 use g1::ipc::Message;
 use g1::ui::{Anchor, AppOptions, KeyboardInteractivity, WindowOptions};
 
+use tess_files::{apps, paths};
 use view::{Files, PICKER_TITLE};
 
 /// Browse, copy, find and open files.

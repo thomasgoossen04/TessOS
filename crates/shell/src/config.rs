@@ -20,6 +20,7 @@ pub(crate) const TEMPLATE: &str = "\
 # exclusive: pixels reserved along the anchored edge (0 reserves none)
 # hidden:  true keeps it closed until `tess-shell toggle <section>`
 # persistent: true keeps the process running and forwards toggle requests to it
+# enabled: false turns the widget off and keeps its settings
 # widget:  the widget to show, if the section is named otherwise
 # Other keys are the widget's own settings.
 
@@ -68,10 +69,11 @@ fn is_name(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// The widgets of a config, and what is wrong with the lines that were left out.
+/// The widgets of a config that aren't turned off, and what is wrong with the lines that were left out.
 pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
     let mut widgets: Vec<Widget> = Vec::new();
     let mut problems = Vec::new();
+    let mut off = Vec::new();
     // Whether the lines read belong to a section that was taken.
     let mut inside = false;
     for (number, line) in text.lines().enumerate() {
@@ -119,6 +121,13 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
             }
             "hidden" if value == "true" || value == "false" => widget.hidden = value == "true",
             "hidden" => wrong("`hidden` is true or false".into()),
+            "enabled" if value == "true" || value == "false" => {
+                off.retain(|name| *name != widget.name);
+                if value == "false" {
+                    off.push(widget.name.clone());
+                }
+            }
+            "enabled" => wrong("`enabled` is true or false".into()),
             "persistent" if value == "true" || value == "false" => {
                 widget.persistent = value == "true";
             }
@@ -134,6 +143,7 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
             _ => wrong(format!("`{key}` is no setting")),
         }
     }
+    widgets.retain(|widget| !off.contains(&widget.name));
     (widgets, problems)
 }
 
@@ -158,6 +168,16 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(widgets[0].widget, "clock");
         assert_eq!(widgets[0].placement.margin, (48, 48));
+    }
+
+    #[test]
+    fn a_widget_that_is_off_is_left_out() {
+        let (widgets, problems) =
+            parse("[a]\nenabled = false\nanchor = top\n[b]\nenabled = true\n[a]\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(widgets.len(), 1);
+        assert_eq!(widgets[0].name, "b");
+        assert!(widgets[0].options.is_empty());
     }
 
     #[test]

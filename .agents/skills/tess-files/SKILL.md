@@ -22,7 +22,9 @@ What it offers and why: `docs/files/index.md`.
 - `src/ops.rs`: every change to files (`Op`), its progress, and the steps that undo it.
 - `src/trash.rs`, `src/places.rs`, `src/clipboard.rs`: the freedesktop trash, the bookmarks GTK
   programs share, and files on the clipboard through `wl-clipboard`.
-- `src/apps.rs`: file types, `.desktop` files, default programs, the terminal.
+- `src/lib.rs`: the library `apps` and `paths` are in, which `tess-settings` uses too.
+- `src/apps.rs`: file types, `.desktop` files, default programs, the terminal. `Programs` answers
+  many lookups from one reading.
 - `src/drives.rs` (udisks over D-Bus), `src/shares.rs` (gvfs through `gio`).
 - `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`.
 - `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.

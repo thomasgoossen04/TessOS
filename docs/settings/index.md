@@ -36,11 +36,11 @@ computer. On an installed system, run `tess-settings`.
 | Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
 | Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
+| Default apps | The app that opens links, folders and [each kind of file](#default-apps) |
+| Widgets | The clock, Spotlight, Tess and the owner's own [widgets](#widgets) on or off, and their settings |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer's [hardware](#about), the kernel and the versions of the TessOS packages |
-
-Default apps and widgets have pages that say where those settings are found.
 
 ### Appearance
 
@@ -143,6 +143,30 @@ The page writes the changes between `-- tess-settings: keybinds` and
 `-- tess-settings: end of keybinds` in `desktop.lua` and reloads Hyprland: an `hl.unbind` for each
 changed shortcut of `hyprland.lua`, then an `hl.bind` for each new one. The keys are picked from a
 list instead of pressed, because Hyprland acts on a shortcut before an app sees it.
+
+### Default apps
+
+Each kind of file, such as pictures, has one app. On offer are the apps that say they open the kind's
+main type (PNG for pictures). A choice counts for every type of the kind that the app opens; the
+others keep theirs. *Not chosen* means no app is set, and then programs may each open the file with
+another one. **One file type** takes a file ending and offers every installed app, those made for
+the type first.
+
+The choices are the ones `xdg-mime` keeps in `~/.config/mimeapps.list`, as *Open with* in the
+[file browser](../files/index.md) and the browser chosen in desktop setup do. The apps and file types
+are read by `tess_files::apps`, so both apps agree on what opens a file.
+
+### Widgets
+
+The widgets are sections of [`shell.conf`](../shell/index.md#the-config), which `tess-shell` follows
+at once. Turning one off writes `enabled = false`, so its settings stay for when it is turned on
+again; a widget without a section gets the one it ships with. While Spotlight or Tess is off, its
+shortcut does nothing.
+
+The [clock](../clock/index.md) has its monitor, position, time and date format, size and style.
+Spotlight and Tess have their monitor and position. A value the owner wrote in the file shows as it
+is until another is chosen. Other sections are listed with a switch only. The bar and dock and the
+icons on the desktop have their switches on their own pages.
 
 ### AI
 

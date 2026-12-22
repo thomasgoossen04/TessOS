@@ -763,7 +763,7 @@ fn extract(run: &mut Run, archive: &Path) -> io::Result<()> {
         let (from, to) = match inside.pop() {
             None => return Err(io::Error::other("The archive is empty.")),
             Some(only) if inside.is_empty() => (only.path(), only.file_name()),
-            Some(_) => (part.clone(), crate::entry::split_name(&name).0.into()),
+            Some(_) => (part.clone(), crate::paths::split_name(&name).0.into()),
         };
         let to = paths::free(&archive.with_file_name(to));
         fs::rename(from, &to)?;

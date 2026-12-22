@@ -12,7 +12,7 @@ The config format, built-in modules, custom script widgets and presets:
 
 - `src/lib.rs`: shared configuration schema (`Config`, `BarConfig`, `ModuleConfig`, `Edge`,
   `BarMode`, `ModuleStyle`, `Radius`, `Exclusive`, `Preset`, `SetupPanels`, `StartMenuConfig`),
-  the INI parser and formatter, `set_module_key` (edits one key of `bar.conf` and keeps comments),
+  the INI parser and formatter, `set_module_key` and `set_key` (edit one key of `bar.conf` or `shell.conf` and keep comments),
   `SetupPanels::read` and `update_bar_conf` (the bar mode in the owner's files, changed without
   losing what they customized), the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers. The library also
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a

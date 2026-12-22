@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
 use g1::uic::{
-    UiIcon, app_shell, current_theme, empty_state, heading, muted, ornate, overline, search_input,
+    UiIcon, app_shell, current_theme, heading, muted, ornate, overline, search_input,
     sidebar_item_ui_icon, switch_toggle, ui_icon, ui_icon_muted,
 };
 use tess_ui::Appearance;
@@ -15,6 +15,7 @@ use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
 use crate::bar::BarPage;
 use crate::bluetooth::BluetoothPage;
+use crate::default_apps::DefaultAppsPage;
 use crate::displays::DisplaysPage;
 use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
@@ -23,6 +24,7 @@ use crate::power::PowerPage;
 use crate::sound::SoundPage;
 use crate::updates::UpdatesPage;
 use crate::wallpaper::WallpaperPage;
+use crate::widgets::WidgetsPage;
 use crate::work::Work;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,8 +202,10 @@ impl Page {
             }
             Page::Power => "battery performance saver suspend sleep idle lock screen off timeout",
             Page::Keybinds => "shortcuts keys hotkeys bindings command",
-            Page::DefaultApps => "browser open with file types mime",
-            Page::Widgets => "clock spotlight tess desktop",
+            Page::DefaultApps => {
+                "browser email open with file types mime extension pictures videos music pdf"
+            }
+            Page::Widgets => "clock time date format 12-hour 24-hour spotlight search tess desktop",
             Page::Updates => "update upgrade packages pacman aur software store",
             Page::Ai => "tess strata models llm provider server local store",
             Page::About => {
@@ -218,19 +222,6 @@ impl Page {
             .to_lowercase()
             .split_whitespace()
             .all(|word| text.contains(word))
-    }
-
-    /// For the pages that change nothing yet: where these settings are today.
-    fn elsewhere(self) -> &'static str {
-        match self {
-            Page::DefaultApps => {
-                "The browser is chosen in desktop setup (run tess-setup). Other file types use xdg-mime."
-            }
-            Page::Widgets => {
-                "Widgets are listed in ~/.config/tessos/shell.conf, which is read again when saved."
-            }
-            _ => "",
-        }
     }
 }
 
@@ -268,6 +259,8 @@ pub(crate) struct Settings {
     input: InputPage,
     power: PowerPage,
     keybinds: KeybindsPage,
+    default_apps: DefaultAppsPage,
+    widgets: WidgetsPage,
     updates: UpdatesPage,
     ai: AiPage,
     about: AboutPage,
@@ -294,6 +287,8 @@ impl Settings {
             input: InputPage::new(),
             power: PowerPage::new(),
             keybinds: KeybindsPage::new(),
+            default_apps: DefaultAppsPage::new(),
+            widgets: WidgetsPage::new(),
             updates: UpdatesPage::new(),
             ai: AiPage::new(),
             about: AboutPage::new(),
@@ -399,11 +394,8 @@ impl Settings {
             Page::Updates => self.updates.render(&self.work, &mut self.admin),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
-            other => empty_state(
-                &format!("{} settings aren't in this app yet", other.title()),
-                other.elsewhere(),
-                None,
-            ),
+            Page::DefaultApps => self.default_apps.render(),
+            Page::Widgets => self.widgets.render(),
         };
         column()
             .padding(28.0)
@@ -436,7 +428,8 @@ impl Settings {
             Page::Keybinds => self.keybinds.refresh(&self.work),
             Page::Updates => self.updates.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
-            _ => {}
+            Page::DefaultApps => self.default_apps.refresh(&self.work),
+            Page::Widgets => self.widgets.refresh(&self.work),
         }
     }
 }
@@ -457,6 +450,8 @@ impl View for Settings {
         self.input.poll(cx, &self.work);
         self.power.poll(&self.work);
         self.keybinds.poll();
+        self.default_apps.poll(&self.work);
+        self.widgets.poll(cx, &self.work);
         self.updates.poll(&self.work);
         self.about.poll();
         if self.shown != Some(self.page) {
@@ -786,6 +781,50 @@ mod tests {
             settings.keybinds.keys_of("close").as_deref(),
             Some("SUPER + Q")
         );
+    }
+
+    #[test]
+    fn a_default_app_is_chosen_and_one_for_an_ending() {
+        let mut settings = simulated(Page::DefaultApps);
+        let mut ui = Ui::new(Theme::dark());
+        let menu = ElementId::new("app-browser");
+        click_id(&mut ui, &mut settings, menu.child(0));
+        frames(&mut ui, &mut settings, 30);
+        // Below "Not chosen".
+        click_id(&mut ui, &mut settings, menu.child(2));
+        for mime in ["x-scheme-handler/https", "text/html"] {
+            assert_eq!(
+                settings.default_apps.chosen(mime).as_deref(),
+                Some("Chromium")
+            );
+        }
+        let ending = ElementId::new("app-ending").child(0);
+        assert!(ui.rect_of(ending).is_none());
+        settings.default_apps.ending.set_text("pdf");
+        frames(&mut ui, &mut settings, 3);
+        assert!(ui.rect_of(ending).is_some());
+    }
+
+    #[test]
+    fn the_clock_turns_off_and_keeps_its_settings() {
+        let mut settings = simulated(Page::Widgets);
+        let mut ui = Ui::new(Theme::dark());
+        let position = ElementId::new("clock-anchor").child(0);
+        frames(&mut ui, &mut settings, 3);
+        assert!(ui.rect_of(position).is_some());
+        click(&mut ui, &mut settings, "widget-clock");
+        assert!(ui.rect_of(position).is_none());
+        let value = |settings: &Settings, key: &str| settings.widgets.value("clock", key);
+        assert_eq!(value(&settings, "enabled").as_deref(), Some("false"));
+        assert_eq!(value(&settings, "anchor").as_deref(), Some("top-right"));
+        click(&mut ui, &mut settings, "widget-clock");
+        assert!(ui.rect_of(position).is_some());
+        click_id(
+            &mut ui,
+            &mut settings,
+            ElementId::new("clock-style").child(2),
+        );
+        assert_eq!(value(&settings, "style").as_deref(), Some("plain"));
     }
 
     #[test]

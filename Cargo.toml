@@ -19,6 +19,7 @@ g1 = { path = "vendor/g1/crates/g1", features = ["cli"] }
 tess-agent = { path = "crates/agent" }
 tess-bar = { path = "crates/bar" }
 tess-chat = { path = "crates/chat" }
+tess-files = { path = "crates/files" }
 tess-search = { path = "crates/search" }
 tess-shell = { path = "crates/shell" }
 tess-store = { path = "crates/store" }
