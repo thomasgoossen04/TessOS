@@ -101,7 +101,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   every window through the `tess-float` window rule, loads the
   [title bar plugin](../titlebars/index.md) when the theme has title bars, and hides the window
   buttons of programs with their own header bar while it is loaded.
-- `strata`: shows and toggles `tess-strata@<user>.service` (or custom `exec` / `on_click`).
+- `strata`: the AI button. Shows the status of `tess-strata@<user>.service` (or of a custom `exec`);
+  click to open or hide [Tess](../chat/index.md), as `Super+T` does (`on_click` replaces it).
 - `clock`: formatted time and date (`format`, a `date(1)` format, default `%a %-d %b  %H:%M`);
   click for the calendar (`on_click` replaces it).
 - `tray`: system tray items over `org.kde.StatusNotifierWatcher`, with their own icons. Click

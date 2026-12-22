@@ -382,26 +382,6 @@ pub(crate) fn read_strata(module: Option<&ModuleConfig>) -> StrataState {
     }
 }
 
-pub(crate) fn toggle_strata(current: StrataStatus, module: Option<&ModuleConfig>) {
-    if let Some(cmd) = module.and_then(|m| m.on_click.as_deref()) {
-        spawn_shell(cmd);
-        return;
-    }
-    let Some(unit) = strata_unit() else {
-        return;
-    };
-    let action = match current {
-        StrataStatus::Running | StrataStatus::Starting => "stop",
-        StrataStatus::Off | StrataStatus::Error => "start",
-    };
-    let _ = Command::new("systemctl")
-        .args([action, &unit])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-}
-
 /// Parses either JSON (`{"text": "...", "icon": "...", "tone": "...", "hidden": false}`) or
 /// plain-text status lines (`running`, `starting`, `stopping`, `busy:...`, `error:...`, `off`,
 /// or arbitrary text) from a custom module's `exec` command.

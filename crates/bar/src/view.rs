@@ -1074,23 +1074,8 @@ impl BarView {
             Look::Plain,
             p,
         );
-        if el.clicked() {
-            if self.simulate {
-                self.strata.status = match self.strata.status {
-                    StrataStatus::Running => StrataStatus::Off,
-                    _ => StrataStatus::Running,
-                };
-            } else {
-                let current = self.strata.status;
-                let refresh = self.refresh_tx.clone();
-                std::thread::spawn(move || {
-                    system::toggle_strata(current, Some(&cfg));
-                    std::thread::sleep(Duration::from_millis(500));
-                    if let Some(tx) = refresh {
-                        let _ = tx.send("strata".into());
-                    }
-                });
-            }
+        if el.clicked() && !self.simulate {
+            system::spawn_shell(cfg.on_click.as_deref().unwrap_or("tess-shell toggle tess"));
         }
         el
     }
