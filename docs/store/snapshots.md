@@ -25,7 +25,8 @@ Snapper keeps the last 20, and 10 marked as important.
 | `sudo tess-snapshots list` | Lists the snapshots |
 | `sudo tess-snapshots rollback <number>` | Goes back to one with the next restart |
 
-When the system doesn't start, choose **TessOS snapshots** in the boot menu and start one. Nothing
+When the system doesn't start, choose **TessOS snapshots** in the boot menu and start one. With systemd-boot the entry is
+[**Snapshots**](../setup/boot.md#snapshots), and the number is asked for next. Nothing
 done to the system there stays, but its page and `tess-snapshots` can roll back to any snapshot.
 
 ## How it goes back
@@ -37,7 +38,9 @@ subvolume, has no effect. `tess-snapshots rollback` does this instead:
 2. It makes a writable copy of the chosen snapshot, without the pacman lock that a snapshot from the
    start of a transaction holds.
 3. With [partial encryption](../installer/index.md#encryption) it copies that copy's kernel and
-   initramfs to the EFI partition, beside the ones in use. They have to fit the modules in the root.
+   initramfs to the EFI partition, beside the ones in use. With systemd-boot `tess-boot build` makes a
+   signed image of them there, and the [TPM setting](../setup/boot.md) stays as it is, because the
+   key it is about is on the disk and not in the snapshot. They have to fit the modules in the root.
 4. It swaps the copy with `@` in one step and renames the kernel files into place. When that fails,
    the old root returns.
 

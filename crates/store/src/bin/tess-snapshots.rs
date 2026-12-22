@@ -2,7 +2,8 @@
 //! the app store and Settings or by hand. See `docs/store/snapshots.md`.
 //!
 //! TessOS boots the subvolume `@` by name, so going back puts a writable copy of a snapshot in its
-//! place. The kernel that partial encryption keeps on the EFI partition goes back with it.
+//! place. The kernel that partial encryption keeps on the EFI partition, or the signed image that
+//! systemd-boot starts, goes back with it.
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
@@ -16,6 +17,12 @@ use tess_store::snapshots::{Listing, Packages, Snapshot, State, changes};
 const SNAPSHOTS: &str = "/.snapshots";
 /// The kernel and initramfs that partial encryption boots.
 const EFI: &str = "/efi/tessos";
+/// The signed image that systemd-boot starts, and the program that makes it.
+const IMAGE: &str = "/efi/EFI/Linux/tessos.efi";
+const IMAGE_BUILDER: &str = "/usr/bin/tess-boot";
+const BOOT_CONFIG: &str = "etc/tessos/boot.conf";
+/// The number of the snapshot that the initramfs of a signed image started.
+const CHOSEN: &str = "/run/tessos-snapshot";
 /// Where the whole filesystem is mounted while subvolumes are swapped.
 const TOP: &str = "/run/tess-snapshots";
 /// Made by a rollback and gone after the restart. A system started from a snapshot has no other sign
@@ -89,6 +96,10 @@ fn state(mountinfo: &str, cmdline: &str) -> State {
 fn now_state() -> Result<State, String> {
     if Path::new(DONE).exists() {
         return Ok(State::Restart);
+    }
+    if let Ok(number) = std::fs::read_to_string(CHOSEN) {
+        let number = number.trim().parse();
+        return Ok(State::Booted(number.map_err(|_| "unknown snapshot")?));
     }
     Ok(state(
         &read("/proc/self/mountinfo")?,
@@ -262,8 +273,8 @@ fn lock() -> Result<File, String> {
 }
 
 /// Removes the roots of earlier rollbacks. One that holds subvolumes with content, such as the
-/// containers of `systemd-machined`, stays.
-fn clean(top: &Top) {
+/// containers of `systemd-machined`, stays. Returns whether there were any.
+fn clean(top: &Top) -> bool {
     let entries = std::fs::read_dir(&top.0).into_iter().flatten().flatten();
     let names: Vec<String> = entries
         .filter_map(|entry| entry.file_name().into_string().ok())
@@ -279,6 +290,7 @@ fn clean(top: &Top) {
             eprintln!("tess-snapshots: {name} stays: {e}");
         }
     }
+    !names.is_empty()
 }
 
 /// Keeps the root as it is now as a snapshot, which Snapper lists and cleans up like its own.
@@ -355,6 +367,50 @@ fn boot_files(efi: &Path, boot: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String
     Ok(files)
 }
 
+/// The files on the EFI partition that start the system at `root`, beside the ones in use, with what
+/// to rename them to.
+/// `old`, the boot config of a snapshot, with what `now` says about the TPM. The TPM's key is on the
+/// disk itself, so going back doesn't change it.
+fn with_tpm_of(old: &str, now: &str) -> String {
+    let tpm = |line: &&str| line.starts_with("tpm=") || line.starts_with("sealed=");
+    let lines = old.lines().filter(|line| !tpm(line));
+    lines
+        .chain(now.lines().filter(tpm))
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+fn keep_tpm(current: &Path, next: &Path) -> Result<(), String> {
+    let to = next.join(BOOT_CONFIG);
+    if !to.exists() || !current.join(BOOT_CONFIG).exists() {
+        return Ok(());
+    }
+    let text = with_tpm_of(&read(&to)?, &read(current.join(BOOT_CONFIG))?);
+    std::fs::write(&to, text).map_err(|e| format!("can't write {}: {e}", to.display()))
+}
+
+fn prepare_boot(root: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let mut files = boot_files(Path::new(EFI), &root.join("boot"))?;
+    if Path::new(IMAGE).exists() && Path::new(IMAGE_BUILDER).exists() {
+        let new = format!("{IMAGE}.back");
+        run(&[
+            IMAGE_BUILDER,
+            "build",
+            "--root",
+            &root.to_string_lossy(),
+            "--to",
+            &new,
+        ])?;
+        files.push((new.into(), IMAGE.into()));
+    }
+    Ok(files)
+}
+
+fn remove_prepared() {
+    remove_copies(Path::new(EFI));
+    drop(std::fs::remove_file(format!("{IMAGE}.back")));
+}
+
 fn roll_back(number: u32) -> Result<(), String> {
     let _lock = lock()?;
     let state = now_state()?;
@@ -406,7 +462,8 @@ fn switch(top: &Top, next: &str) -> Result<(), String> {
         }
         _ => {}
     }
-    let files = boot_files(Path::new(EFI), &Path::new(next).join("boot"));
+    let kept = keep_tpm(&top.0.join("@"), Path::new(next));
+    let files = kept.and_then(|()| prepare_boot(Path::new(next)));
     let swapped = files.and_then(|files| {
         run(&[
             "/usr/bin/mv",
@@ -420,7 +477,7 @@ fn switch(top: &Top, next: &str) -> Result<(), String> {
     let files = match swapped {
         Ok(files) => files,
         Err(e) => {
-            remove_copies(Path::new(EFI));
+            remove_prepared();
             return Err(e);
         }
     };
@@ -434,7 +491,7 @@ fn switch(top: &Top, next: &str) -> Result<(), String> {
                 next,
                 &top.path("@"),
             ])?;
-            boot_files(Path::new(EFI), &top.0.join("@/boot"))?
+            prepare_boot(&top.0.join("@"))?
                 .iter()
                 .try_for_each(|(new, file)| std::fs::rename(new, file))
                 .map_err(|e| format!("can't restore the kernel: {e}"))?;
@@ -495,8 +552,10 @@ fn act(action: Action) -> Result<(), String> {
         Action::Clean => {
             let _lock = lock()?;
             // The old root is in use until the restart.
-            if now_state()? != State::Restart {
-                clean(&Top::mount()?);
+            // The system from before the rollback is a snapshot now, whose kernel may need an image.
+            if now_state()? != State::Restart && clean(&Top::mount()?) && Path::new(IMAGE).exists()
+            {
+                run(&[IMAGE_BUILDER, "build"])?;
             }
         }
     }
@@ -582,6 +641,14 @@ mod tests {
         // The one that is running is always there.
         assert_eq!(list(State::Booted(2)).snapshots.len(), 2);
         std::fs::remove_dir_all(&base).expect("clean");
+    }
+
+    #[test]
+    fn going_back_keeps_the_choice_for_the_tpm() {
+        let old = "options=a b=c\nluks=1\ntpm=on\nsealed=no\n";
+        let now = "options=x\nluks=1\ntpm=pin\nsealed=yes\n";
+        let kept = with_tpm_of(old, now);
+        assert_eq!(kept, "options=a b=c\nluks=1\ntpm=pin\nsealed=yes\n");
     }
 
     #[test]

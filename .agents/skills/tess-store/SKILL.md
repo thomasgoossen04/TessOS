@@ -19,7 +19,8 @@ What it offers and why: `docs/store/index.md`.
   the pages parse, and the `Action`s of the page with the commands they run.
 - `src/snapshots_ui.rs`: `SnapshotsView`, the page of both apps.
 - `src/bin/tess-snapshots.rs`: the program that runs as root: `report`, `list`, `rollback` and
-  `clean`. How it goes back and why: `docs/store/snapshots.md`.
+  `clean`. How it goes back and why: `docs/store/snapshots.md`. `prepare_boot` covers what each boot
+  loader starts.
 - `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
   and `tess-settings`'s Updates page.
 - `src/plugins.rs`: installs, removes and switches [plugins](../tess-plugins/SKILL.md). The worker sends
