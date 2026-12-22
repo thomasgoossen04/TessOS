@@ -20,6 +20,7 @@ mod people;
 mod power;
 mod snapshots;
 mod sound;
+mod startup;
 mod updates;
 mod view;
 mod wallpaper;

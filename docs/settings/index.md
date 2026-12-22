@@ -42,6 +42,7 @@ computer. On an installed system, run `tess-settings`.
 | Widgets | The clock, Spotlight, Tess and the owner's own [widgets](#widgets) on or off, and their settings |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | Snapshots | Earlier states of the system and [rolling back](../store/snapshots.md) to one (shared with `tess-store`) |
+| Startup | [Secure Boot](../setup/boot.md) and whether the passphrase, the TPM or the TPM with a PIN unlocks the disk |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer's [hardware](#about), the kernel and the versions of the TessOS packages |
 

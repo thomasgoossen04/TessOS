@@ -24,6 +24,7 @@ use crate::network::NetworkPage;
 use crate::power::PowerPage;
 use crate::snapshots::SnapshotsPage;
 use crate::sound::SoundPage;
+use crate::startup::StartupPage;
 use crate::updates::UpdatesPage;
 use crate::wallpaper::WallpaperPage;
 use crate::widgets::WidgetsPage;
@@ -47,6 +48,7 @@ pub(crate) enum Page {
     Widgets,
     Updates,
     Snapshots,
+    Startup,
     Ai,
     About,
 }
@@ -88,6 +90,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::DefaultApps,
             Page::Updates,
             Page::Snapshots,
+            Page::Startup,
             Page::Ai,
             Page::About,
         ],
@@ -95,7 +98,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 17] = [
+    pub(crate) const ALL: [Page; 18] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -111,6 +114,7 @@ impl Page {
         Page::Widgets,
         Page::Updates,
         Page::Snapshots,
+        Page::Startup,
         Page::Ai,
         Page::About,
     ];
@@ -132,6 +136,7 @@ impl Page {
             Page::Widgets => "Widgets",
             Page::Updates => "Updates",
             Page::Snapshots => "Snapshots",
+            Page::Startup => "Startup",
             Page::Ai => "AI",
             Page::About => "About",
         }
@@ -155,6 +160,7 @@ impl Page {
             Page::Widgets => "widgets",
             Page::Updates => "updates",
             Page::Snapshots => "snapshots",
+            Page::Startup => "startup",
             Page::Ai => "ai",
             Page::About => "about",
         }
@@ -177,6 +183,7 @@ impl Page {
             Page::Widgets => UiIcon::LayoutDashboard,
             Page::Updates => UiIcon::Download,
             Page::Snapshots => UiIcon::History,
+            Page::Startup => UiIcon::Shield,
             Page::Ai => UiIcon::Sparkles,
             Page::About => UiIcon::Info,
         }
@@ -199,6 +206,7 @@ impl Page {
             Page::Widgets => "The clock, Spotlight and Tess.",
             Page::Updates => "System, TessOS and AUR package updates.",
             Page::Snapshots => "Earlier states of the system, and going back to one.",
+            Page::Startup => "Secure Boot, and what unlocks the disk.",
             Page::Ai => "AI providers and the models on this computer.",
             Page::About => "This computer's hardware and its TessOS.",
         }
@@ -235,6 +243,9 @@ impl Page {
             Page::Updates => "update upgrade packages pacman aur software store",
             Page::Snapshots => {
                 "rollback roll back restore undo update backup snapper btrfs recovery"
+            }
+            Page::Startup => {
+                "secure boot tpm pin disk encryption luks passphrase unlock boot loader grub firmware uefi keys"
             }
             Page::Ai => "tess strata models llm provider server local store",
             Page::About => {
@@ -293,6 +304,7 @@ pub(crate) struct Settings {
     widgets: WidgetsPage,
     updates: UpdatesPage,
     snapshots: SnapshotsPage,
+    startup: StartupPage,
     ai: AiPage,
     about: AboutPage,
     /// The password dialog, floating over every page.
@@ -323,6 +335,7 @@ impl Settings {
             widgets: WidgetsPage::new(),
             updates: UpdatesPage::new(),
             snapshots: SnapshotsPage::default(),
+            startup: StartupPage::new(),
             ai: AiPage::new(),
             about: AboutPage::new(),
             admin: Admin::new(),
@@ -438,6 +451,7 @@ impl Settings {
             Page::Keybinds => self.keybinds.render(&self.work),
             Page::Updates => self.updates.render(&self.work, &mut self.admin),
             Page::Snapshots => self.snapshots.render(&self.work, &mut self.admin),
+            Page::Startup => self.startup.render(&mut self.admin),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
             Page::DefaultApps => self.default_apps.render(),
@@ -480,6 +494,7 @@ impl Settings {
             Page::Keybinds => self.keybinds.refresh(&self.work),
             Page::Updates => self.updates.refresh(&self.work),
             Page::Snapshots => self.snapshots.refresh(&self.work),
+            Page::Startup => self.startup.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
             Page::DefaultApps => self.default_apps.refresh(&self.work),
             Page::Widgets => self.widgets.refresh(&self.work),
@@ -508,6 +523,7 @@ impl View for Settings {
         self.widgets.poll(cx, &self.work);
         self.updates.poll(&self.work);
         self.snapshots.poll(&self.work);
+        self.startup.poll(&self.work);
         self.about.poll();
         if self.shown.is_none() {
             // The sidebar shows the owner on every page.
@@ -602,8 +618,9 @@ mod tests {
         let mut ui = Ui::new(Theme::dark());
         click(&mut ui, &mut settings, "sound");
         assert_eq!(settings.page, Page::Sound);
-        // The last page is below the window until a group is folded.
+        // The last page is below the window until groups are folded.
         click(&mut ui, &mut settings, "group Personal");
+        click(&mut ui, &mut settings, "group Hardware");
         click(&mut ui, &mut settings, "about");
         assert_eq!(settings.page, Page::About);
     }

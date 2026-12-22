@@ -365,7 +365,7 @@ pub(crate) fn log_in_at_start(sudo: &Sudo, user: Option<&str>) -> Outcome {
 }
 
 pub(crate) fn set_password(sudo: &Sudo, login: &str, password: &str) -> Outcome {
-    sudo.feed("/usr/bin/chpasswd", &format!("{login}:{password}\n"))?;
+    sudo.feed("/usr/bin/chpasswd", &[], &format!("{login}:{password}\n"))?;
     Ok("The password is changed.".into())
 }
 

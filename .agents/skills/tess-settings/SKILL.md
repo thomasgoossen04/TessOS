@@ -69,6 +69,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   the clock goes in here when `tess-clock` gets one.
 - `src/snapshots.rs`: the Snapshots page: `tess_store::snapshots` and `snapshots_ui` with the shared
   password dialog.
+- `src/startup.rs`: the Startup page over `tess-boot report`, `enroll` and `tpm` of `tess-setup`. The
+  passphrase and PIN go through `Sudo::feed`.
 - `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
   button to open `tess-store`.

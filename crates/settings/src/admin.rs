@@ -27,8 +27,8 @@ impl Sudo {
     }
 
     /// Runs a program with `input` on its standard input, for what no command line may show.
-    pub(crate) fn feed(&self, program: &str, input: &str) -> Result<(), String> {
-        let args = ["-c", SKIP, "sh", MARK, program];
+    pub(crate) fn feed(&self, program: &str, args: &[&str], input: &str) -> Result<(), String> {
+        let args = [&["-c", SKIP, "sh", MARK, program], args].concat();
         sudo(&self.password, "/usr/bin/sh", &args, Some(input))
     }
 
@@ -52,7 +52,8 @@ impl Sudo {
 /// The line between the password and a program's input. `sudo` reads the password only when it
 /// needs one, so [`SKIP`] drops whatever is left of it before the program starts.
 const MARK: &str = "tess-settings-input";
-const SKIP: &str = r#"while IFS= read -r line; do [ "$line" = "$1" ] && exec "$2"; done; exit 1"#;
+const SKIP: &str =
+    r#"while IFS= read -r line; do [ "$line" = "$1" ] && shift && exec "$@"; done; exit 1"#;
 
 /// `sudo` with the password on its input, then `input` for [`SKIP`]; with no program it only checks
 /// the password.
@@ -274,7 +275,7 @@ mod tests {
         // What sudo leaves on the input: nothing of the password, or all of it.
         for left in ["", "secret\n"] {
             let mut child = Command::new("sh")
-                .args(["-c", SKIP, "sh", MARK, "cat"])
+                .args(["-c", SKIP, "sh", MARK, "cat", "-u"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
