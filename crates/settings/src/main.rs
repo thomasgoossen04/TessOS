@@ -18,6 +18,7 @@ mod network;
 mod oled;
 mod people;
 mod power;
+mod snapshots;
 mod sound;
 mod updates;
 mod view;

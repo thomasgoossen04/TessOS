@@ -18,6 +18,8 @@ use g1::uic::{
 use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
 use tess_store::pacman::{InstalledPkg, PkgSource, SearchResult, UpdateReport};
+use tess_store::snapshots::{Action, Listing};
+use tess_store::snapshots_ui::SnapshotsView;
 use tess_store::updates_ui::{render_update_report, source_tone};
 use tess_ui::Appearance;
 
@@ -34,15 +36,17 @@ pub(crate) enum Page {
     Search,
     Installed,
     Updates,
+    Snapshots,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 5] = [
+    pub(crate) const ALL: [Page; 6] = [
         Page::Discover,
         Page::Plugins,
         Page::Search,
         Page::Installed,
         Page::Updates,
+        Page::Snapshots,
     ];
 
     pub(crate) fn title(self) -> &'static str {
@@ -52,6 +56,7 @@ impl Page {
             Page::Search => "Search",
             Page::Installed => "Installed",
             Page::Updates => "Updates",
+            Page::Snapshots => "Snapshots",
         }
     }
 
@@ -62,6 +67,7 @@ impl Page {
             Page::Search => "search",
             Page::Installed => "installed",
             Page::Updates => "updates",
+            Page::Snapshots => "snapshots",
         }
     }
 
@@ -72,6 +78,7 @@ impl Page {
             Page::Search => UiIcon::Search,
             Page::Installed => UiIcon::Layers,
             Page::Updates => UiIcon::Download,
+            Page::Snapshots => UiIcon::History,
         }
     }
 }
@@ -95,6 +102,7 @@ enum PendingAction {
     Install { pkg: String, source: PkgSource },
     Remove { pkg: String },
     UpdateSystem { include_aur: bool },
+    Snapshot(Action),
 }
 
 impl PendingAction {
@@ -104,6 +112,7 @@ impl PendingAction {
                 format!("Install {pkg} ({})", source.label())
             }
             PendingAction::Remove { pkg } => format!("Remove {pkg}"),
+            PendingAction::Snapshot(action) => action.description(),
             PendingAction::UpdateSystem { include_aur: true } => {
                 "Update all system and AUR packages".into()
             }
@@ -117,6 +126,7 @@ impl PendingAction {
         match self {
             PendingAction::Install { pkg, .. } => format!("Installing {pkg}..."),
             PendingAction::Remove { pkg } => format!("Removing {pkg}..."),
+            PendingAction::Snapshot(action) => action.busy_label().into(),
             PendingAction::UpdateSystem { .. } => "Installing updates...".into(),
         }
     }
@@ -167,6 +177,11 @@ pub(crate) struct AppStore {
     updates_loaded: bool,
     checking_updates: bool,
 
+    // Snapshots (shared list), none until read
+    snapshots: Option<Result<Listing, String>>,
+    snapshots_asked: bool,
+    snapshots_view: SnapshotsView,
+
     // Active package operation + password prompt
     busy: Option<String>,
     pending_auth: Option<PendingAction>,
@@ -210,6 +225,9 @@ impl AppStore {
             updates: UpdateReport::default(),
             updates_loaded: false,
             checking_updates: false,
+            snapshots: None,
+            snapshots_asked: false,
+            snapshots_view: SnapshotsView::default(),
             busy: None,
             pending_auth: None,
             auth_open: false,
@@ -250,6 +268,10 @@ impl AppStore {
                     self.checking_updates = false;
                     changed = true;
                 }
+                Event::Snapshots(listing) => {
+                    self.snapshots = Some(listing);
+                    changed = true;
+                }
                 Event::SearchResults { id, results } => {
                     if id == self.search_id {
                         self.searching = false;
@@ -267,6 +289,8 @@ impl AppStore {
                 }
                 Event::ActionDone { ok, title, message } => {
                     self.busy = None;
+                    // Every change of packages takes snapshots.
+                    self.snapshots_asked = false;
                     self.toasts.push(
                         title,
                         message,
@@ -285,6 +309,10 @@ impl AppStore {
         if self.page == Page::Updates && !self.updates_loaded && !self.checking_updates {
             self.checking_updates = true;
             self.worker.check_updates();
+        }
+        if self.page == Page::Snapshots && !self.snapshots_asked && self.busy.is_none() {
+            self.snapshots_asked = true;
+            self.worker.read_snapshots();
         }
         if changed {
             cx.request_redraw();
@@ -317,6 +345,7 @@ impl AppStore {
             PendingAction::UpdateSystem { include_aur } => {
                 self.worker.update_system(include_aur, password);
             }
+            PendingAction::Snapshot(action) => self.worker.snapshot(action, password),
         }
     }
 
@@ -466,6 +495,7 @@ impl AppStore {
             Page::Search => self.render_search(cx),
             Page::Installed => self.render_installed(cx),
             Page::Updates => self.render_updates(),
+            Page::Snapshots => self.render_snapshots(),
         }
     }
 
@@ -1118,6 +1148,32 @@ impl AppStore {
             .child(body)
     }
 
+    fn render_snapshots(&mut self) -> Element {
+        let (list, asked) = self.snapshots_view.render(
+            self.snapshots.as_ref(),
+            self.busy.as_deref(),
+            self.simulate,
+        );
+        if let Some(action) = asked {
+            self.trigger_action(PendingAction::Snapshot(action));
+        }
+        column()
+            .padding(20.0)
+            .gap(14.0)
+            .min_width(CONTENT_MIN)
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(ui_icon(UiIcon::History, 22.0))
+                    .child(heading("Snapshots", 1)),
+            )
+            .child(muted(
+                "The system as it was before each change of packages. Your home folder is not part of it.",
+            ))
+            .child(list)
+    }
+
     fn bottom_bar(&self) -> Element {
         let t = current_theme();
         let p = &t.palette;
@@ -1332,6 +1388,35 @@ mod tests {
         act("plugin-switch-nvim", true, false);
         act("plugin-switch-nvim", true, true);
         act("plugin-remove-nvim", false, false);
+    }
+
+    #[test]
+    fn rolling_back_waits_for_a_restart() {
+        use tess_store::snapshots::State;
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Snapshots);
+        wait_loaded(&mut ui, &mut app);
+        let wait = |app: &mut AppStore, ui: &mut Ui, done: &dyn Fn(&Listing) -> bool| {
+            for _ in 0..200 {
+                ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+                if matches!(&app.snapshots, Some(Ok(listing)) if done(listing)) {
+                    ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the snapshots did not change");
+        };
+        wait(&mut app, &mut ui, &|l| l.snapshots.len() == 3);
+        click(&mut ui, &mut app, "snapshot-create");
+        wait(&mut app, &mut ui, &|l| l.snapshots.len() == 4);
+        click(&mut ui, &mut app, "snapshot-details-14");
+        click(&mut ui, &mut app, "snapshot-back-14");
+        wait(&mut app, &mut ui, &|l| l.state == State::Restart);
+        assert!(ui.rect_of(ElementId::new("snapshot-restart")).is_some());
+        assert!(ui.rect_of(ElementId::new("snapshot-create")).is_none());
+        click(&mut ui, &mut app, "snapshot-back-12");
+        assert!(app.busy.is_none(), "it waits for the restart");
     }
 
     #[test]

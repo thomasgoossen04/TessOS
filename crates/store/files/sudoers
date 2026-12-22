@@ -1,0 +1,2 @@
+# The snapshot pages list what can be gone back to without a password. It changes nothing.
+%wheel ALL=(root) NOPASSWD: /usr/bin/tess-snapshots report

@@ -12,6 +12,7 @@ use tess_ui::Appearance;
 
 use crate::plugins;
 use tess_store::pacman::{self, InstalledPkg, PkgSource, SearchResult, UpdateReport};
+use tess_store::snapshots::{self, Action, Listing};
 
 /// Commands sent from the UI thread to the background worker.
 pub(crate) enum Command {
@@ -36,6 +37,11 @@ pub(crate) enum Command {
         include_aur: bool,
         password: Option<String>,
     },
+    ReadSnapshots,
+    Snapshot {
+        action: Action,
+        password: Option<String>,
+    },
     SwitchPlugin {
         plugin: Plugin,
         on: bool,
@@ -55,6 +61,7 @@ pub(crate) enum Event {
         on: Vec<String>,
     },
     Updates(UpdateReport),
+    Snapshots(Result<Listing, String>),
     SearchResults {
         id: u64,
         results: Result<Vec<SearchResult>, String>,
@@ -122,6 +129,14 @@ impl Worker {
         });
     }
 
+    pub(crate) fn read_snapshots(&self) {
+        let _ = self.tx.send(Command::ReadSnapshots);
+    }
+
+    pub(crate) fn snapshot(&self, action: Action, password: Option<String>) {
+        let _ = self.tx.send(Command::Snapshot { action, password });
+    }
+
     pub(crate) fn switch_plugin(&self, plugin: Plugin, on: bool) {
         let _ = self.tx.send(Command::SwitchPlugin { plugin, on });
     }
@@ -145,6 +160,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
     let mut waker = Waker::default();
     let mut sim_installed = pacman::simulated_installed();
     let mut sim_updates = pacman::simulated_updates();
+    let mut sim_snapshots = snapshots::simulated();
     let mut last_theme_check = Instant::now();
 
     let mut sim_on: Vec<String> = Vec::new();
@@ -207,6 +223,40 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 if !send_plugins(&sim_on, &tx) || !send_installed(list, &tx) {
                     return;
                 }
+                waker.wake();
+            }
+            Command::ReadSnapshots => {
+                let listing = if simulate {
+                    Ok(sim_snapshots.clone())
+                } else {
+                    snapshots::read()
+                };
+                if tx.send(Event::Snapshots(listing)).is_err() {
+                    return;
+                }
+                waker.wake();
+            }
+            Command::Snapshot { action, password } => {
+                let outcome = if simulate {
+                    action.simulate(&mut sim_snapshots);
+                    Ok(())
+                } else {
+                    let (program, args) = action.command();
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    pacman::run_sudo(password.as_deref().unwrap_or(""), program, &args)
+                };
+                let (ok, message) = match outcome {
+                    Ok(()) => (true, action.done().into()),
+                    Err(err) => (false, err),
+                };
+                let title = match (&action, ok) {
+                    (Action::Create, true) => "Snapshot taken",
+                    (Action::Create, false) => "Could not take a snapshot",
+                    (Action::RollBack { .. }, true) => "Rolled back",
+                    (Action::RollBack { .. }, false) => "Could not roll back",
+                };
+                let title = title.into();
+                let _ = tx.send(Event::ActionDone { ok, title, message });
                 waker.wake();
             }
             Command::SwitchPlugin { plugin, on } => {

@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The TessOS app store and package manager"
 arch=('x86_64')
 license=('MIT')
-depends=('fakeroot' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'sudo' 'tess-plugins' 'vulkan-icd-loader'
+depends=('btrfs-progs' 'fakeroot' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'snapper' 'sudo' 'tess-plugins' 'vulkan-icd-loader'
     'wayland' 'yay')
 options=('!debug' '!lto')
 
@@ -16,7 +16,15 @@ build() {
 }
 
 package() {
-    install -Dm755 "$_root/target/release/tess-store" -t "$pkgdir/usr/bin"
+    install -Dm755 "$_root/target/release/tess-store" "$_root/target/release/tess-snapshots" \
+        -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/store/files/tess-store.desktop" \
         -t "$pkgdir/usr/share/applications"
+    # After 10-wheel, as the last rule that fits is the one sudo uses.
+    install -dm750 "$pkgdir/etc/sudoers.d"
+    install -m440 "$_root/crates/store/files/sudoers" "$pkgdir/etc/sudoers.d/20-tess-snapshots"
+    install -Dm644 "$_root/crates/store/files/tess-snapshots-clean.service" \
+        -t "$pkgdir/usr/lib/systemd/system"
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../tess-snapshots-clean.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 }

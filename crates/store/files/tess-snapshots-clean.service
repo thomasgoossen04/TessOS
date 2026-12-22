@@ -1,0 +1,11 @@
+[Unit]
+Description=Remove the system left behind by a rollback
+ConditionPathIsMountPoint=/.snapshots
+RequiresMountsFor=/.snapshots
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tess-snapshots clean
+
+[Install]
+WantedBy=multi-user.target

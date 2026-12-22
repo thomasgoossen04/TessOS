@@ -118,6 +118,8 @@ system gets it: [packages](packages/index.md).
 ### Recovery
 
 - Boot into an earlier snapshot from the boot menu.
+- [Roll back](store/snapshots.md) to a snapshot from the App Store, Settings or a terminal, also from
+  a system started from a snapshot.
 - `tess fix`, the AI from a TTY, for when the graphical session is broken.
 
 ## Open questions

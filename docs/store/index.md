@@ -19,11 +19,16 @@ used by both `tess-store` and `tess-settings` (*System → Updates*).
   *AUR* updates, with *Check for updates*, *Update system* (`pacman -Syu`) and *Update all*
   (`pacman -Syu` + `yay -Sua`).
 
+- **Snapshots** (`--page snapshots`): earlier states of the system, what changed after each, and
+  [rolling back](snapshots.md), shared with Settings.
+
 ## Shared update logic
 
 A check fetches the package lists into a copy of its own with `checkupdates`, so it needs no password
 and sees what the servers have at that moment. When they can't be fetched the page says so, and shows
 what the lists of the last `pacman -Sy` have.
+
+Below the updates are the [forked apps](../cli/index.md), which updates leave on the owner's build.
 
 `tess-settings` embeds the same `tess_store::pacman` and `tess_store::updates_ui` modules on its
 **Updates** page (`tess-settings --page updates`) and runs privileged updates through its shared

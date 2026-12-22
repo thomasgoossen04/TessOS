@@ -11,10 +11,6 @@ Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and 
 the bar. It shares its controls with the settings app.
 - **Done when:** each control works from the panel in the VM.
 
-### Snapshots and updates app
-Lists snapshots with what changed, rolls back, installs updates and shows which apps are forked.
-- **Done when:** an update is installed and rolled back from the app in the VM.
-
 ### Screenshots, clipboard history and window switcher
 Region and window capture with annotation, a searchable clipboard history, and Alt+Tab.
 - **Done when:** each works from its keybind in the VM.

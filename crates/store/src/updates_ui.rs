@@ -18,6 +18,55 @@ pub fn source_tone(source: PkgSource) -> Tone {
 
 /// Renders the shared summary strip and list of pending updates.
 pub fn render_update_report(report: &UpdateReport, checking: bool, busy: Option<&str>) -> Element {
+    let updates = render_updates(report, checking, busy);
+    if report.forks.is_empty() {
+        return updates;
+    }
+    column()
+        .gap(14.0)
+        .child(updates)
+        .child(render_forks(&report.forks))
+}
+
+/// The apps that updates leave alone.
+fn render_forks(forks: &[(String, String)]) -> Element {
+    let t = current_theme();
+    let mut card = column()
+        .full_width()
+        .padding(14.0)
+        .gap(8.0)
+        .background(t.surface_fill())
+        .backdrop_blur(t.surface_blur())
+        .border(t.style.border_width.max(1.0), t.panel_border())
+        .rounded(t.style.panel_radius)
+        .child(
+            label("Forked apps")
+                .text_size(13.5)
+                .text_color(t.palette.text)
+                .medium(),
+        )
+        .child(muted(
+            "Built from your copy of the source, so an update here keeps your build. Run `tess update` in a terminal to move your changes to the newest release.",
+        ));
+    for (name, version) in forks {
+        card = card.child(
+            row()
+                .gap(10.0)
+                .align_center()
+                .child(
+                    label(name.clone())
+                        .grow(1.0)
+                        .text_size(12.5)
+                        .text_color(t.palette.text),
+                )
+                .child(muted(version))
+                .child(badge("Forked", Tone::Accent)),
+        );
+    }
+    panel_frame(card)
+}
+
+fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> Element {
     let t = current_theme();
     let p = &t.palette;
     let bw = t.style.border_width.max(1.0);

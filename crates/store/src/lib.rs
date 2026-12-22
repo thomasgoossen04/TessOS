@@ -4,4 +4,6 @@
 
 pub mod catalog;
 pub mod pacman;
+pub mod snapshots;
+pub mod snapshots_ui;
 pub mod updates_ui;

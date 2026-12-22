@@ -61,6 +61,9 @@ pub struct PendingUpdate {
 pub struct UpdateReport {
     pub updates: Vec<PendingUpdate>,
     pub note: Option<String>,
+    /// The TessOS apps built from the owner's source, with their versions. The repository never
+    /// updates them.
+    pub forks: Vec<(String, String)>,
 }
 
 impl UpdateReport {
@@ -221,7 +224,23 @@ pub fn check_updates() -> UpdateReport {
             .cmp(&source_rank(b.source))
             .then_with(|| a.name.cmp(&b.name))
     });
-    UpdateReport { updates, note }
+    let forks = forks(&read_installed());
+    UpdateReport {
+        updates,
+        note,
+        forks,
+    }
+}
+
+/// The forked apps among `installed`, with the version of the source they are built from.
+pub fn forks(installed: &[InstalledPkg]) -> Vec<(String, String)> {
+    let forked = installed.iter().filter(|p| p.forked);
+    forked
+        .map(|p| {
+            let version = p.version.split_once(':').map_or("", |(_, v)| v);
+            (p.name.clone(), version.to_string())
+        })
+        .collect()
 }
 
 fn source_rank(s: PkgSource) -> u8 {
@@ -456,6 +475,7 @@ pub fn simulated_updates() -> UpdateReport {
             },
         ],
         note: None,
+        forks: vec![("tess-clock".into(), "0.1.2-1".into())],
     }
 }
 
@@ -582,6 +602,7 @@ aur/zen-browser-bin 1.0.3-1 (+210 8.5)
         let bar = list.iter().find(|p| p.name == "tess-bar").expect("bar");
         assert!(bar.is_tess);
         assert!(bar.forked);
+        assert_eq!(forks(&list), [("tess-bar".into(), "0.1.9-1".into())]);
         let yay = list.iter().find(|p| p.name == "yay").expect("yay");
         assert!(yay.foreign);
     }

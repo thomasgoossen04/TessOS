@@ -22,6 +22,7 @@ use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
 use crate::network::NetworkPage;
 use crate::power::PowerPage;
+use crate::snapshots::SnapshotsPage;
 use crate::sound::SoundPage;
 use crate::updates::UpdatesPage;
 use crate::wallpaper::WallpaperPage;
@@ -45,6 +46,7 @@ pub(crate) enum Page {
     DefaultApps,
     Widgets,
     Updates,
+    Snapshots,
     Ai,
     About,
 }
@@ -82,12 +84,18 @@ const GROUPS: [(&str, &[Page]); 3] = [
     ),
     (
         "System",
-        &[Page::DefaultApps, Page::Updates, Page::Ai, Page::About],
+        &[
+            Page::DefaultApps,
+            Page::Updates,
+            Page::Snapshots,
+            Page::Ai,
+            Page::About,
+        ],
     ),
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 16] = [
+    pub(crate) const ALL: [Page; 17] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -102,6 +110,7 @@ impl Page {
         Page::DefaultApps,
         Page::Widgets,
         Page::Updates,
+        Page::Snapshots,
         Page::Ai,
         Page::About,
     ];
@@ -122,6 +131,7 @@ impl Page {
             Page::DefaultApps => "Default apps",
             Page::Widgets => "Widgets",
             Page::Updates => "Updates",
+            Page::Snapshots => "Snapshots",
             Page::Ai => "AI",
             Page::About => "About",
         }
@@ -144,6 +154,7 @@ impl Page {
             Page::DefaultApps => "default-apps",
             Page::Widgets => "widgets",
             Page::Updates => "updates",
+            Page::Snapshots => "snapshots",
             Page::Ai => "ai",
             Page::About => "about",
         }
@@ -165,6 +176,7 @@ impl Page {
             Page::DefaultApps => UiIcon::AppWindow,
             Page::Widgets => UiIcon::LayoutDashboard,
             Page::Updates => UiIcon::Download,
+            Page::Snapshots => UiIcon::History,
             Page::Ai => UiIcon::Sparkles,
             Page::About => UiIcon::Info,
         }
@@ -186,6 +198,7 @@ impl Page {
             Page::DefaultApps => "Which app opens links and each kind of file.",
             Page::Widgets => "The clock, Spotlight and Tess.",
             Page::Updates => "System, TessOS and AUR package updates.",
+            Page::Snapshots => "Earlier states of the system, and going back to one.",
             Page::Ai => "AI providers and the models on this computer.",
             Page::About => "This computer's hardware and its TessOS.",
         }
@@ -220,6 +233,9 @@ impl Page {
             }
             Page::Widgets => "clock time date format 12-hour 24-hour spotlight search tess desktop",
             Page::Updates => "update upgrade packages pacman aur software store",
+            Page::Snapshots => {
+                "rollback roll back restore undo update backup snapper btrfs recovery"
+            }
             Page::Ai => "tess strata models llm provider server local store",
             Page::About => {
                 "system version computer hardware cpu processor gpu graphics card motherboard mainboard bios memory ram disk ssd drive monitor battery kernel"
@@ -276,6 +292,7 @@ pub(crate) struct Settings {
     default_apps: DefaultAppsPage,
     widgets: WidgetsPage,
     updates: UpdatesPage,
+    snapshots: SnapshotsPage,
     ai: AiPage,
     about: AboutPage,
     /// The password dialog, floating over every page.
@@ -305,6 +322,7 @@ impl Settings {
             default_apps: DefaultAppsPage::new(),
             widgets: WidgetsPage::new(),
             updates: UpdatesPage::new(),
+            snapshots: SnapshotsPage::default(),
             ai: AiPage::new(),
             about: AboutPage::new(),
             admin: Admin::new(),
@@ -419,6 +437,7 @@ impl Settings {
             Page::Power => self.power.render(&self.work),
             Page::Keybinds => self.keybinds.render(&self.work),
             Page::Updates => self.updates.render(&self.work, &mut self.admin),
+            Page::Snapshots => self.snapshots.render(&self.work, &mut self.admin),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
             Page::DefaultApps => self.default_apps.render(),
@@ -460,6 +479,7 @@ impl Settings {
             Page::Power => self.power.refresh(&self.work),
             Page::Keybinds => self.keybinds.refresh(&self.work),
             Page::Updates => self.updates.refresh(&self.work),
+            Page::Snapshots => self.snapshots.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
             Page::DefaultApps => self.default_apps.refresh(&self.work),
             Page::Widgets => self.widgets.refresh(&self.work),
@@ -487,6 +507,7 @@ impl View for Settings {
         self.default_apps.poll(&self.work);
         self.widgets.poll(cx, &self.work);
         self.updates.poll(&self.work);
+        self.snapshots.poll(&self.work);
         self.about.poll();
         if self.shown.is_none() {
             // The sidebar shows the owner on every page.

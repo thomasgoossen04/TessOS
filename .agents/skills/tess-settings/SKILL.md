@@ -67,6 +67,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/widgets.rs`: the Widgets page: `Edit`s to `shell.conf`, applied to the page's copy at once and
   to the file as it is when they are saved. Turning a widget off sets `enabled = false`. A setting of
   the clock goes in here when `tess-clock` gets one.
+- `src/snapshots.rs`: the Snapshots page: `tess_store::snapshots` and `snapshots_ui` with the shared
+  password dialog.
 - `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
   button to open `tess-store`.

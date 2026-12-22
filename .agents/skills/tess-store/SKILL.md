@@ -15,6 +15,11 @@ What it offers and why: `docs/store/index.md`.
 - `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` from
   `pacman-contrib`, `pacman -Qu` with a note when that fails, `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
   update helpers (`run_sudo`, `run_aur_updates`) and simulation data.
+- `src/snapshots.rs`: the `Listing` of snapshots, which `tess-snapshots report` prints as lines and
+  the pages parse, and the `Action`s of the page with the commands they run.
+- `src/snapshots_ui.rs`: `SnapshotsView`, the page of both apps.
+- `src/bin/tess-snapshots.rs`: the program that runs as root: `report`, `list`, `rollback` and
+  `clean`. How it goes back and why: `docs/store/snapshots.md`.
 - `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
   and `tess-settings`'s Updates page.
 - `src/plugins.rs`: installs, removes and switches [plugins](../tess-plugins/SKILL.md). The worker sends
@@ -34,7 +39,14 @@ What it offers and why: `docs/store/index.md`.
 - `--simulate` never runs `sudo`, `pacman` or `yay`.
 - All I/O and package commands run on the background worker thread; `render` never blocks.
 
+- `tess-snapshots report` runs without a password (`files/sudoers`), so it only reads.
+- A rollback never leaves `@` missing: the new root is complete before the exchange, and the kernel
+  on the EFI partition always fits the root. The old root is only removed after a restart.
+
 ## Changing it
+
+Try a change to `tess-snapshots` in the VM only, with partial encryption and a kernel of another
+version: roll back, restart and check `uname -r` against `/usr/lib/modules`.
 
 Run `cargo test -p tess-store` and `cargo test -p tess-settings` (since `tess-settings` links the
 shared library). Preview with `cargo run -p tess-store -- --simulate`. Installed by default via
