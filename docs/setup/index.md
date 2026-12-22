@@ -92,12 +92,12 @@ The wizard saves choices to `~/.local/state/tessos/setup.json`.
 Closing before completion opens setup again where it was. The login's `tess-setup --startup` waits
 for the window and starts another until setup is complete. It gives up after three failures in a
 row, each within seconds, so a broken setup does not loop; the next login tries again. A package
-transaction that is running when the window closes runs to its end. After completion the startup hook
-uses `completed.json` to restore the background with swaybg. Run `tess-setup` to revisit your
-choices. Unchecking a package leaves installed software in place.
+transaction that is running when the window closes runs to its end. The startup hook also starts
+[`tess-wallpaper`](../wallpaper/index.md), before and after completion. Run `tess-setup` to revisit
+your choices. A wallpaper picked in Settings since then stays unless you choose another in setup. Unchecking a package leaves installed software in place.
 
 The owner’s theme, bar and Hyprland settings live in `~/.config/tessos/theme.conf`,
-`~/.config/tessos/bar.conf`, `~/.config/tessos/shell.conf` and `~/.config/tessos/desktop.lua`. Named copies go under `~/.config/tessos/themes/`.
+`~/.config/tessos/bar.conf`, `~/.config/tessos/shell.conf`, `~/.config/tessos/wallpaper.conf` and `~/.config/tessos/desktop.lua`. Named copies go under `~/.config/tessos/themes/`.
 The theme supplies the colors of the TessOS interfaces and window borders, and of
 [GTK, Qt and the terminal](../ui/index.md#the-desktop-theme). Layout rules apply to
 new windows. The [system notes](../architecture.md#the-systems-notes) live in

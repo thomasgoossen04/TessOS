@@ -31,6 +31,9 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
   errors. Test retries, keyboard layout and console fallback on a fresh VM install.
 - In Windows, use `Appearance::titlebar_preview` for the floating sample. Keep the sample terminal in the desktop theme when the bar has its own preset.
 - The desktop theme of other programs comes from `tess-ui`, applied at `--startup` and on apply.
+- The wallpaper is a `tess_wallpaper::Config` that setup saves, and `--startup` starts its service.
+  Revisiting setup leaves the config alone when the choice is as before (`Home::wallpaper`).
+- `tess_bar::ensure_desktop_icons` puts the icons on the desktop unless `shell.conf` has them.
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
   the Arch package and theme presets.
 

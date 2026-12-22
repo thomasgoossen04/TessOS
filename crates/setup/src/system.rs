@@ -3,11 +3,12 @@
 use crate::choices::{BROWSERS, Choices};
 use g1::llm::{DeJson, SerJson};
 use std::io::{self, BufRead, BufReader, Read, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tess_ui::Appearance;
+use tess_wallpaper::{Config, Source};
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
     g1::fs::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
@@ -329,31 +330,28 @@ impl Home {
         Ok(Some(choices))
     }
 
-    pub(crate) fn wallpaper(&self, choices: &Choices) -> Result<(), String> {
-        let path = Path::new("/usr/share/tessos/wallpapers").join(&choices.wallpaper);
-        let file = if !choices.picture.is_empty() && Path::new(&choices.picture).is_file() {
-            PathBuf::from(&choices.picture)
+    /// Gives the monitors the chosen wallpaper and starts the service that shows it. When setup is
+    /// revisited and the choice is as it was `before`, what the owner picked in Settings stays.
+    pub(crate) fn wallpaper(
+        &self,
+        choices: &Choices,
+        before: Option<&Choices>,
+    ) -> Result<(), String> {
+        let same = |b: &Choices| b.wallpaper == choices.wallpaper && b.picture == choices.picture;
+        if !before.is_some_and(same) {
+            self.save_wallpaper(choices)?;
+        }
+        tess_wallpaper::start()
+    }
+
+    fn save_wallpaper(&self, choices: &Choices) -> Result<(), String> {
+        let mut config = Config::load(&self.0);
+        config.all = if choices.picture.is_empty() {
+            Source::Preset(choices.wallpaper.clone())
         } else {
-            ["png", "jpg"]
-                .map(|ext| path.with_extension(ext))
-                .into_iter()
-                .find(|p| p.is_file())
-                .ok_or("Wallpaper is missing from the setup package.")?
+            Source::File(tess_wallpaper::config::check_path(&choices.picture)?)
         };
-        // Replace the one showing the previous wallpaper; pkill fails when there is none.
-        let uid = std::fs::metadata("/proc/self")
-            .map_err(|e| e.to_string())?
-            .uid();
-        Command::new("/usr/bin/pkill")
-            .args(["-u", &uid.to_string(), "-x", "swaybg"])
-            .status()
-            .map_err(|e| e.to_string())?;
-        Command::new("/usr/bin/swaybg")
-            .args(["-m", "fill", "-i"])
-            .arg(file)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        config.save(&self.0)
     }
 
     fn resolve(&self, choices: &Choices) -> Result<Plan, String> {
@@ -595,10 +593,11 @@ impl Home {
         write(&config.join("bar.conf"), &bar_conf)?;
         let shell_path = config.join("shell.conf");
         let existing_shell = std::fs::read_to_string(&shell_path).unwrap_or_default();
-        let updated_shell =
-            tess_chat::ensure_shell_conf_section(&tess_search::ensure_shell_conf_section(
+        let updated_shell = tess_chat::ensure_shell_conf_section(
+            &tess_search::ensure_shell_conf_section(&tess_bar::ensure_desktop_icons(
                 &tess_bar::update_shell_conf(&existing_shell, panels),
-            ));
+            )),
+        );
         write(&shell_path, &updated_shell)?;
         let notes = self.0.join(".local/share/tessos/system");
         for topic in ["customization", "software", "hardware", "troubleshooting"] {
@@ -728,7 +727,14 @@ Version         : 1.99.0-1
         assert!(read(".config/tessos/desktop.lua").contains("float = true"));
         assert!(read(".config/tessos/bar.conf").contains("[bar]"));
         assert!(read(".config/tessos/shell.conf").contains("widget = bar"));
+        assert!(read(".config/tessos/shell.conf").contains("[desktop]\nmonitor = any\n"));
         assert_eq!(read(".config/tessos/themes/Personal.conf"), choices.theme);
+        home.save_wallpaper(&choices).expect("wallpaper");
+        let shown = Config::load(&home.0).all;
+        assert_eq!(shown, Source::Preset(choices.wallpaper.clone()));
+        choices.picture = "/home/me/sea.png".into();
+        home.save_wallpaper(&choices).expect("picture");
+        assert!(read(".config/tessos/wallpaper.conf").contains("= /home/me/sea.png\n"));
         assert!(read(".local/share/tessos/system/software/setup.md").contains("kate"));
         choices.apps.push("--help".into());
         assert!(choices.check().is_err());

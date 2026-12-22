@@ -195,6 +195,7 @@ impl Wizard {
             let choices = self.choices.clone();
             self.install = Some(Install::default());
             self.work("Checking your choices…", move |events| {
+                let before = home.load("completed.json")?;
                 home.apply(
                     &choices,
                     &preview,
@@ -202,7 +203,7 @@ impl Wizard {
                     |stage, percent| drop(events.send(Ok(Event::Progress(stage, percent)))),
                     &|line| drop(events.send(Ok(Event::Line(line)))),
                 )?;
-                home.wallpaper(&choices)?;
+                home.wallpaper(&choices, before.as_ref())?;
                 Ok(Event::Applied)
             });
         } else if password == "wrong" {

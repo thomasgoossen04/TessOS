@@ -18,7 +18,7 @@ use tess_ui::Appearance;
 struct Cli {
     /// Preview setup with no persistent changes.
     simulate: bool,
-    /// Resume unfinished setup at login or restore the wallpaper.
+    /// Show the wallpaper at login and resume unfinished setup.
     startup: bool,
 }
 
@@ -51,8 +51,9 @@ fn main() -> Result<(), String> {
             }
         }
         if cli.startup {
-            if let Some(done) = home.load("completed.json")? {
-                return home.wallpaper(&done);
+            tess_wallpaper::start()?;
+            if home.load("completed.json")?.is_some() {
+                return Ok(());
             }
             let program = std::env::current_exe().map_err(|e| e.to_string())?;
             return reopen::until_done(&mut std::process::Command::new(program), || {
