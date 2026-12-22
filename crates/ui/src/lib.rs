@@ -10,7 +10,7 @@ mod theme;
 mod titlebar;
 
 pub use buttons::{TITLEBARS_PLUGIN, follow_titlebars};
-pub use gpu::avoid_broken_vulkan;
+pub use gpu::{avoid_broken_vulkan, has_vulkan};
 pub use packages::Packages;
 pub use theme::{
     Appearance, ICON_SETS, OPACITY_RANGE, THEME_FILE, Titlebar, WINDOW_OPACITY, custom_seed,

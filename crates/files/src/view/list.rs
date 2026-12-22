@@ -18,8 +18,8 @@ use crate::sys;
 pub(super) const SCROLL: &str = "files-list";
 const PAD: f32 = 10.0;
 const HEADING: f32 = 34.0;
-const TILE: f32 = 128.0;
-const TILE_HEIGHT: f32 = 138.0;
+pub(super) const TILE: f32 = 128.0;
+pub(super) const TILE_HEIGHT: f32 = 138.0;
 
 /// Where every file is in the list. Files found by meaning come after the others, under a heading.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -141,6 +141,9 @@ impl Files {
     /// Moves the cursor with the arrows and their like.
     pub(super) fn steer(&mut self, key: g1::ui::Key, extend: bool, ctrl: bool, cx: &Cx) {
         use g1::ui::Key;
+        if self.desk.is_some() {
+            return self.steer_desk(key, extend, cx);
+        }
         let layout = self.layout(self.tab, Some(cx));
         let last = match self.here().shown.len() {
             0 => return,
@@ -283,7 +286,12 @@ impl Files {
                     .child(muted(&count.to_string()).text_size(12.0)),
             );
         }
-        if let Some(band) = self.band(layout, view, top, cx) {
+        let under = |area: Rect| {
+            let mut near = layout.between(area.y, area.bottom());
+            near.retain(|at| !layout.rect(*at).intersect(area).is_empty());
+            near
+        };
+        if let Some(band) = self.band(under, view, top, cx) {
             rows = rows.child(band);
         }
         if !touched {
@@ -298,7 +306,7 @@ impl Files {
 
     /// Clicks beside the files: they clear the selection, open the folder's menu and start a
     /// rectangle that selects.
-    fn empty_clicks(&mut self, area: &Element, view: Rect, top: f32, cx: &Cx) {
+    pub(super) fn empty_clicks(&mut self, area: &Element, view: Rect, top: f32, cx: &Cx) {
         if area.right_clicked() {
             self.here_mut().selected.clear();
             self.acts.push(Act::Menu(Menu::Folder));
@@ -316,8 +324,14 @@ impl Files {
         }
     }
 
-    /// The rectangle being drawn, which selects what it touches.
-    fn band(&mut self, layout: Layout, view: Rect, top: f32, cx: &Cx) -> Option<Element> {
+    /// The rectangle being drawn, which selects the files `under` it.
+    pub(super) fn band(
+        &mut self,
+        under: impl Fn(Rect) -> Vec<usize>,
+        view: Rect,
+        top: f32,
+        cx: &Cx,
+    ) -> Option<Element> {
         let from = self.band?;
         if !cx.mouse_down() {
             self.band = None;
@@ -334,16 +348,14 @@ impl Files {
         if area.width < 4.0 && area.height < 4.0 {
             return None;
         }
-        let touched = layout.between(area.y, area.bottom());
+        let touched = under(area);
         let keep = cx.modifiers().ctrl;
         let tab = self.here_mut();
         if !keep {
             tab.selected.clear();
         }
         for at in touched {
-            if !layout.rect(at).intersect(area).is_empty() {
-                tab.selected.insert(tab.shown[at].path.clone());
-            }
+            tab.selected.insert(tab.shown[at].path.clone());
         }
         let accent = current_theme().palette.accent;
         Some(
@@ -355,7 +367,7 @@ impl Files {
         )
     }
 
-    fn item_clicks(&mut self, item: &Element, entry: &Entry, at: usize, cx: &Cx) {
+    pub(super) fn item_clicks(&mut self, item: &Element, entry: &Entry, at: usize, cx: &Cx) {
         let keys = cx.modifiers();
         let picked = self.here().selected.contains(&entry.path);
         if cx.just_pressed() == item.element_id() {
@@ -524,13 +536,25 @@ impl Files {
         line
     }
 
-    fn tile(&mut self, entry: &Entry, at: usize, dropping: bool) -> Element {
+    pub(super) fn tile(&mut self, entry: &Entry, at: usize, dropping: bool) -> Element {
         let t = current_theme();
         let p = &t.palette;
         let (fill, border, opacity) = self.look_of(entry, at, dropping);
         let picture = match self.thumbs.get(entry) {
             Some(picture) => image(&picture).size(80.0, 80.0).rounded(4.0),
             None => ui_icon_styled(entry.kind.icon(), 52.0, tint(&t, entry.kind)),
+        };
+        // On a wallpaper of any color, only a ground of their own keeps icons and names readable.
+        let ground = self.desk.is_some().then(|| p.surface.with_alpha(0.72));
+        let picture = match ground {
+            Some(color) => row()
+                .size(76.0, 76.0)
+                .align_center()
+                .justify_center()
+                .rounded(t.style.radius.min(12.0))
+                .background(color)
+                .child(picture.max_width(76.0)),
+            None => picture,
         };
         let mut tile = column()
             .padding(6.0)
@@ -553,18 +577,20 @@ impl Files {
                     .shrink(0.0)
                     .child(picture),
             );
-        for (part, note) in name_lines(&entry.name).into_iter().zip([false, true]) {
-            tile = tile.child(
+        let mut name = column().align_center();
+        for part in name_lines(&entry.name) {
+            name = name.child(
                 label(part)
                     .text_size(12.5)
                     .text_color(p.text)
-                    .max_width(TILE - 16.0)
+                    .max_width(TILE - 24.0)
                     .truncate(),
             );
-            if note {
-                break;
-            }
         }
+        if let Some(color) = ground {
+            name = name.padding_xy(6.0, 1.0).rounded(6.0).background(color);
+        }
+        tile = tile.child(name);
         tile
     }
 }

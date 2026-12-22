@@ -26,6 +26,7 @@ build() {
 package() {
     local files="$_root/crates/files/files"
     install -Dm755 "$_root/target/release/tess-files" -t "$pkgdir/usr/bin"
+    ln -s tess-files "$pkgdir/usr/bin/tess-desktop"
     install -Dm644 "$files/tess-files.desktop" "$files/hyprland-mimeapps.list" \
         -t "$pkgdir/usr/share/applications"
     install -Dm644 "$files/tess-files-index.service" -t "$pkgdir/usr/lib/systemd/user"

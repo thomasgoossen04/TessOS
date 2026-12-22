@@ -308,6 +308,14 @@ pub(crate) fn window(dir: &Path) -> Result<(), String> {
     start(Command::new(program).arg(dir), None)
 }
 
+/// The page of the settings with the wallpaper and the icons of the desktop.
+pub(crate) fn wallpaper() -> Result<(), String> {
+    start(
+        Command::new("tess-settings").args(["--page", "wallpaper"]),
+        None,
+    )
+}
+
 /// A window with `files` selected in their folder.
 pub(crate) fn show(files: &[PathBuf]) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;

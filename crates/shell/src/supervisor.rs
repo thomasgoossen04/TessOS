@@ -47,7 +47,10 @@ pub(crate) fn wanted(
             let mut environment = placement.environment();
             environment.push((SHELL.into(), "1".into()));
             environment.push((SECTION.into(), widget.name.clone()));
-            if !matches!(widget.widget.as_str(), "bar" | "clock" | "search" | "chat") {
+            if !matches!(
+                widget.widget.as_str(),
+                "bar" | "clock" | "desktop" | "search" | "chat"
+            ) {
                 environment.push(("TESS_THEME".into(), theme.into()));
             }
             if widget.persistent

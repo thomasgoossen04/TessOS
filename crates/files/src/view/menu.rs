@@ -36,6 +36,13 @@ fn line(text: &'static str, keys: &'static str, act: Act) -> Line {
 impl Files {
     fn lines(&self, menu: &Menu) -> Vec<Line> {
         match menu {
+            Menu::Folder if self.desk.is_some() => self.desk_lines(),
+            Menu::Files if self.desk.is_some() => {
+                let mut lines = self.file_lines();
+                // Folders open in windows here anyway.
+                lines.retain(|line| !matches!(line.2, Some(Act::Tab(_))));
+                lines
+            }
             Menu::Files if self.here().at == Where::Trash => vec![
                 line("Restore", "", Act::Restore),
                 GAP,
@@ -198,6 +205,34 @@ impl Files {
         }
         lines.push(line("Open a terminal here", "", Act::Terminal(dir.clone())));
         lines.push(line("Properties", "", Act::Properties(dir)));
+        lines
+    }
+
+    /// The menu of the empty desktop.
+    fn desk_lines(&self) -> Vec<Line> {
+        let Some(dir) = self.here().folder().map(Path::to_owned) else {
+            return Vec::new();
+        };
+        let mut lines = vec![
+            line("New folder", "Ctrl+Shift+N", Act::NewFolder),
+            line("New file", "", Act::NewFile),
+            GAP,
+            line("Paste", "Ctrl+V", Act::Paste(dir.clone())),
+            line("Paste as links", "", Act::PasteLink(dir.clone())),
+        ];
+        if !self.undo.is_empty() {
+            lines.push(line("Undo", "Ctrl+Z", Act::Undo));
+        }
+        lines.extend([
+            GAP,
+            line("Select everything", "Ctrl+A", Act::SelectAll),
+            line("Arrange by name", "", Act::Arrange),
+            GAP,
+            line("Open in Files", "", Act::Window(dir.clone())),
+            line("Open a terminal here", "", Act::Terminal(dir)),
+            GAP,
+            line("Wallpaper and icons", "", Act::Wallpaper),
+        ]);
         lines
     }
 

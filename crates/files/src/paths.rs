@@ -29,6 +29,10 @@ pub(crate) fn cache() -> PathBuf {
     base("XDG_CACHE_HOME", ".cache")
 }
 
+pub(crate) fn state() -> PathBuf {
+    base("XDG_STATE_HOME", ".local/state")
+}
+
 /// The folder for sockets and what windows share until the owner logs out.
 pub(crate) fn runtime() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)

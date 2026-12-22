@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 use g1::cli::Args;
 use g1::ipc::Message;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{Anchor, AppOptions, KeyboardInteractivity, WindowOptions};
 
 use view::{Files, PICKER_TITLE};
 
@@ -35,6 +35,9 @@ use view::{Files, PICKER_TITLE};
 struct Cli {
     /// Open the folder the files are in, with them selected.
     select: bool,
+    /// Show the files of ~/Desktop as icons on the desktop, as the program does under the name
+    /// tess-desktop.
+    desktop: bool,
     /// Pick files for another program: the request on stdin, the answer on stdout.
     picker: bool,
     /// Serve the file picker of the desktop portal.
@@ -59,6 +62,9 @@ fn main() -> Result<(), String> {
     if cli.index {
         return index::serve();
     }
+    if cli.desktop || std::env::args_os().next().is_some_and(is_desktop) {
+        return desktop();
+    }
     tess_ui::avoid_broken_vulkan()?;
     if cli.picker {
         return pick_files();
@@ -66,6 +72,37 @@ fn main() -> Result<(), String> {
     let (start, select) = start(&cli.paths, cli.select);
     let mut app = Files::new(&start, select, None);
     g1::ui::run(&mut app, options("Files", (1080, 700))).map_err(|e| e.to_string())
+}
+
+fn is_desktop(program: std::ffi::OsString) -> bool {
+    Path::new(&program).file_name() == Some("tess-desktop".as_ref())
+}
+
+/// Shows the icons on the desktop, over the whole monitor and under the windows.
+fn desktop() -> Result<(), String> {
+    if !tess_ui::has_vulkan() {
+        // They would hide the wallpaper. Waiting keeps the shell from starting them again.
+        if std::env::var_os(tess_shell::SHELL).is_some() {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        }
+        return Err("The icons on the desktop need a graphics card with Vulkan.".into());
+    }
+    let folder = places::desktop();
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("can't make {}: {e}", folder.display()))?;
+    let mut app = Files::desktop(&folder);
+    tess_shell::run_with(&mut app, "tess-desktop", (0, 0), |window| {
+        window.transparent = true;
+        if let Some(layer) = &mut window.linux.layer {
+            layer.anchor = Anchor {
+                top: true,
+                bottom: true,
+                left: true,
+                right: true,
+            };
+            layer.keyboard = KeyboardInteractivity::OnDemand;
+        }
+    })
 }
 
 fn options(title: &str, size: (u32, u32)) -> AppOptions {

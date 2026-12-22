@@ -10,6 +10,11 @@ use g1::gpu::{BackendKind, Device};
 /// Which drivers the Vulkan loader reads; an empty file hides them all.
 const DRIVERS: &str = "VK_DRIVER_FILES";
 
+/// Whether g1 draws with Vulkan, without which a transparent window is black.
+pub fn has_vulkan() -> bool {
+    Device::adapters(BackendKind::Vulkan).is_ok_and(|adapters| !adapters.is_empty())
+}
+
 /// Starts the program again without Vulkan drivers if Vulkan can't list its GPUs. Returns when
 /// there is nothing to do; call it before anything is shown.
 pub fn avoid_broken_vulkan() -> Result<(), String> {

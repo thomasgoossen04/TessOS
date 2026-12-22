@@ -21,6 +21,30 @@ Glass, [like Settings](../settings/index.md).
 
 View, order, hidden files, preview and sidebar are kept in `~/.config/tessos/files.conf`.
 
+## The desktop
+
+The files of `~/Desktop` are icons over the wallpaper and under the windows. A new system shows them;
+*Show icons on the desktop* on the Wallpaper page of [Settings](../settings/index.md#wallpaper) turns
+them off. It is `tess-files` under the name `tess-desktop`, a [widget](../shell/index.md) in
+`shell.conf`:
+
+```ini
+[desktop]
+monitor = any
+```
+
+`monitor` can name the monitor to use, such as `DP-1`; `hidden = true` turns the icons off.
+
+Icons are opened, selected, renamed, copied, pasted and thrown away as in the window, with the same
+keys and menus. A folder opens in a window. Dragging an icon puts it in another place, or into the
+folder it is dropped on. Places are kept by name in `~/.local/state/tessos/desktop-icons`, also for a
+larger monitor that comes back. New files take the first free place, down and then to the right, and
+*Arrange by name* puts all of them in order. Files move between the desktop and a window with copy
+and paste.
+
+The icons need Vulkan. Without it, as in a VM without a graphics card, a transparent surface is black
+and would hide the wallpaper, so they stay off.
+
 ## Changing files
 
 Copying, moving, compressing and the like run in the background, with their progress and a button to

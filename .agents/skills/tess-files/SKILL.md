@@ -9,12 +9,14 @@ What it offers and why: `docs/files/index.md`.
 
 ## Modules
 
-- `src/main.rs`: the command line. One program is the window, the picker (`--picker`), two D-Bus
-  services (`--portal`, `--manager`) and the search by meaning (`--index`).
+- `src/main.rs`: the command line. One program is the window, the picker (`--picker`), the icons on
+  the desktop (`--desktop`, or the name `tess-desktop`), two D-Bus services (`--portal`, `--manager`) and the search by meaning (`--index`).
 - `src/view/mod.rs`: `Files`, the window's state: tabs, `Act` (everything the owner can do, whether
   from a button, menu or key), keys, opening, searching, dropping.
 - `src/view/`: `list.rs` (rows, tiles, selecting), `bars.rs` (tabs, toolbar, search, preview,
   status, picker), `side.rs` (sidebar, running operations), `menu.rs`, `dialogs.rs`, `tests.rs`.
+- `src/view/desk.rs`: the desktop: `Desk` holds the places of the icons, `desk_part` draws them and
+  `desk_act` turns or drops the `Act`s that need tabs. `Files::desk` is set only there.
 - `src/work.rs`: `Work::run` runs a job on a thread; the job sends back closures that change `Files`.
 - `src/entry.rs`: a file as the lists show it, sorting, and sizes and dates in words.
 - `src/ops.rs`: every change to files (`Op`), its progress, and the steps that undo it.
@@ -40,6 +42,9 @@ What it offers and why: `docs/files/index.md`.
   left is dropped.
 - The lists build only what is on screen, at places `list::Layout` works out from the file count.
 - One thread lists the open folder every second and reloads the theme. Shares are asked every ten.
+- The desktop is a widget of `tess-shell` over the whole monitor on the bottom layer, with the keyboard
+  on demand. It follows the theme itself, so the shell doesn't restart it. Without Vulkan it waits
+  instead of ending, or the shell would start it again.
 - The portal starts `tess-files --picker` per request, writes a `pick::Request` to its stdin and reads
   a `pick::Answer` from its stdout. Nothing else may print there.
 - The index listens on `$XDG_RUNTIME_DIR/tessos/files-index.sock` for its own user only.
@@ -61,7 +66,9 @@ What it offers and why: `docs/files/index.md`.
 
 - `cargo test -p tess-files` runs everything, including clicks, keys and drags in a window without a
   display. Tests set `Files::settings` directly: `Act`s that change settings write the owner's file.
-- `cargo run -p tess-files` opens the window on any Linux desktop.
+- `cargo run -p tess-files` opens the window on any Linux desktop, and with `-- --desktop` the icons on
+  one with layer-shell.
+- A new `Act` that needs tabs, the toolbar or the sidebar goes into `Files::desk_act` too.
 - Text is only sent to a focused element, so the list takes the focus whenever nothing else has it.
 - `ui_icon_button` gives its element an id of its own; add `.id(..)` to find it in a test.
 - Don't pass `llama-server` flags that only some versions have. Unknown flags stop it from starting.

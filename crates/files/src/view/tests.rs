@@ -74,6 +74,16 @@ impl Window {
         window
     }
 
+    fn desktop(dir: &Path) -> Window {
+        let mut window = Window::open(dir, None);
+        let mut app = Files::desktop(dir);
+        app.look = Appearance::default();
+        app.desk = Some(Default::default());
+        window.app = app;
+        window.until(|app| !app.here().loading);
+        window
+    }
+
     fn frame(&mut self) {
         self.ui.frame(
             &mut Probe(&mut self.app, &mut self.zoom),
@@ -434,4 +444,58 @@ fn the_trash_opens() {
     window.act(Act::Go(Where::Trash));
     window.until(|app| !app.here().loading);
     assert!(window.ui.rect_of("files-empty").is_some());
+}
+
+#[test]
+fn icons_are_moved_renamed_and_opened_on_the_desktop() {
+    let dir = Dir::new("desktop");
+    let mut window = Window::desktop(&dir.0);
+    let (a, b) = (window.file("a.txt"), window.file("b.txt"));
+    let before = window.rect(a);
+    assert_eq!(window.rect(b).x, before.x, "they go down first");
+    // Next to the others, where nothing is.
+    let from = window.point(a);
+    window.drag(from, Point::new(from.x + 300.0, from.y));
+    let after = window.rect(a);
+    assert!(after.x > before.x + 200.0 && after.y == before.y);
+    assert!(dir.at("a.txt").exists());
+    // The name changes, the place doesn't.
+    window.key(Key::F2);
+    window.text("first");
+    window.key(Key::Enter);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "first.txt"));
+    let first = window.file("first.txt");
+    assert_eq!(window.rect(first), after);
+    // Onto a folder it goes into it.
+    let holiday = window.file("Holiday");
+    let (from, to) = (window.point(first), window.point(holiday));
+    window.drag(from, to);
+    window.until(|app| app.here().shown.len() == 3);
+    assert!(dir.at("Holiday/first.txt").exists());
+    // Keys of a window that has tabs do nothing.
+    window.with(Key::Ctrl, Key::W);
+    assert!(!window.ui.close_requested());
+}
+
+#[test]
+fn the_desktop_has_menus_and_a_rectangle() {
+    let dir = Dir::new("desktop-menu");
+    for preset in ThemePreset::ALL {
+        let mut window = Window::desktop(&dir.0);
+        window.app.look = Appearance {
+            preset,
+            ..Default::default()
+        };
+        window.frame();
+        window.act(Act::Menu(Menu::Folder));
+        assert!(window.ui.rect_of("files-menu").is_some());
+        window.app.menu = None;
+        window.press(Point::new(600.0, 600.0));
+        window.move_to(Point::new(20.0, 20.0));
+        window.frame();
+        window.mouse(InputEvent::MouseUp(MouseButton::Left));
+        assert_eq!(window.selected().len(), 4, "{preset:?}");
+        window.act(Act::Menu(Menu::Files));
+        assert!(window.ui.rect_of("files-menu").is_some());
+    }
 }

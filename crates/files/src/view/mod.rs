@@ -2,6 +2,7 @@
 //! parts draw. Anything that touches a disk or another program runs through [`Work`].
 
 mod bars;
+mod desk;
 mod dialogs;
 mod list;
 mod menu;
@@ -34,6 +35,7 @@ use crate::trash::{self, Trashed};
 use crate::work::Work;
 use crate::{apps, clipboard, drives, paths, search, sys};
 
+use desk::Desk;
 use dialogs::Dialog;
 use menu::Menu;
 
@@ -91,6 +93,10 @@ pub(crate) enum Act {
     Connect,
     Disconnect(PathBuf),
     Meaning,
+    /// Puts the icons of the desktop in order.
+    Arrange,
+    /// Opens the settings of the desktop.
+    Wallpaper,
     Menu(Menu),
     Accept,
     Cancel,
@@ -271,9 +277,23 @@ pub(crate) struct Files {
     /// The folder whose changes the watching thread looks for.
     watched: Arc<Mutex<Option<PathBuf>>>,
     started: bool,
+    /// Set when this is the desktop and not a window.
+    desk: Option<Desk>,
 }
 
 impl Files {
+    /// The icons of the desktop, the files in `dir`.
+    pub(crate) fn desktop(dir: &Path) -> Files {
+        let mut app = Files::new(dir, Vec::new(), None);
+        app.settings = Settings {
+            grid: true,
+            ..Settings::default()
+        };
+        app.meaning.on = false;
+        app.desk = Some(Desk::load());
+        app
+    }
+
     pub(crate) fn new(start: &Path, select: Vec<PathBuf>, picker: Option<Request>) -> Files {
         let work = Work::new();
         let reply = work.reply.clone();
@@ -332,6 +352,7 @@ impl Files {
             title: String::new(),
             watched: Arc::default(),
             started: false,
+            desk: None,
         }
     }
 
@@ -380,6 +401,9 @@ impl Files {
                 }
             }
         });
+        if self.desk.is_some() {
+            return;
+        }
         self.work.run(|reply| {
             // Without udisks there are no drives to show.
             let _ = drives::watch(|list| reply.send(move |app, _| app.drives = list));
@@ -687,6 +711,11 @@ impl Files {
     }
 
     pub(crate) fn run_op(&mut self, op: Op) {
+        if let Op::Rename { from, name } = &op
+            && self.desk.is_some()
+        {
+            self.keep_spot(from, name);
+        }
         let id = self.next;
         self.next += 1;
         let progress = Arc::new(Progress::default());
@@ -792,6 +821,14 @@ impl Files {
             );
             return;
         }
+        if self.desk.is_some() {
+            for dir in dirs.iter().take(8) {
+                self.act(Act::Window(dir.path.clone()), cx);
+            }
+            if files.is_empty() {
+                return;
+            }
+        }
         if files.is_empty() {
             let mut dirs = dirs.into_iter().take(8);
             if let Some(first) = dirs.next() {
@@ -830,6 +867,13 @@ impl Files {
     }
 
     fn act(&mut self, act: Act, cx: &mut Cx) {
+        let act = match self.desk {
+            Some(_) => match Files::desk_act(act) {
+                Some(act) => act,
+                None => return,
+            },
+            None => act,
+        };
         let chosen = self.here().chosen_paths();
         let folder = self.here().folder().map(Path::to_owned);
         match act {
@@ -1042,6 +1086,8 @@ impl Files {
                 });
             }
             Act::Meaning => self.ask_meaning(),
+            Act::Arrange => self.arrange_desk(),
+            Act::Wallpaper => self.attempt("The settings didn't open", apps::wallpaper),
             Act::Menu(menu) => self.menu = Some((menu, cx.mouse_position())),
             Act::Accept => self.accept(cx),
             Act::Cancel => cx.close(),
@@ -1384,6 +1430,8 @@ impl Files {
             && !drag.files.contains(&to)
         {
             self.transfer(drag.files, to, !cx.modifiers().ctrl);
+        } else if drag.moving && self.desk.is_some() {
+            self.drop_icons(&drag.files, drag.from, cx);
         }
     }
 
@@ -1486,9 +1534,16 @@ impl View for Files {
 
         let theme = current_theme();
         let mut frame = row().full_size();
+        let desk = self.desk.is_some();
+        if desk {
+            frame = frame.child(self.desk_part(cx));
+        }
         // The parts are themed in full, but the window has the theme's canvas instead of its
         // decorative backdrop.
         ornate(|| {
+            if desk {
+                return;
+            }
             if self.settings.sidebar && cx.viewport().width > 620.0 {
                 let line = theme.style.border_width.max(1.0);
                 frame = std::mem::take(&mut frame)
@@ -1523,18 +1578,18 @@ impl View for Files {
             Some(_) => PICKER_TITLE.into(),
             None => format!("{} · Files", self.here().title()),
         };
-        if title != self.title {
+        if title != self.title && !desk {
             cx.set_window_title(&title);
             self.title = title;
         }
         if !self.running.is_empty() || self.busy() {
             cx.request_redraw_after(Duration::from_millis(120));
         }
-        column()
-            .full_size()
-            .background(self.look.window_fill())
-            .child(frame)
-            .child(overlay)
+        let mut all = column().full_size();
+        if !desk {
+            all = all.background(self.look.window_fill());
+        }
+        all.child(frame).child(overlay)
     }
 }
 

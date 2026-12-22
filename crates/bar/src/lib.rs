@@ -1314,8 +1314,34 @@ fn shell_section<'a>(text: &'a str, section: &str) -> Option<BTreeMap<&'a str, &
 }
 
 /// Whether `shell.conf` puts the widget of `section` on the desktop.
-fn shell_shows(text: &str, section: &str) -> bool {
+pub fn shell_shows(text: &str, section: &str) -> bool {
     shell_section(text, section).is_some_and(|keys| keys.get("hidden") != Some(&"true"))
+}
+
+/// The section of `shell.conf` that shows the icons on the desktop.
+pub const DESKTOP_ICONS: &str = "desktop";
+
+/// Shows or hides the icons on the desktop in `shell.conf`, keeping the owner's settings of them.
+pub fn set_desktop_icons(existing: &str, on: bool) -> String {
+    let mut text = existing.to_owned();
+    if shell_section(&text, DESKTOP_ICONS).is_none() {
+        if !on {
+            return text;
+        }
+        text = set_key(&text, DESKTOP_ICONS, "monitor", "any");
+    }
+    if shell_shows(&text, DESKTOP_ICONS) != on {
+        text = set_key(&text, DESKTOP_ICONS, "hidden", &(!on).to_string());
+    }
+    text
+}
+
+/// `shell.conf` with the icons on the desktop, unless the owner has chosen about them already.
+pub fn ensure_desktop_icons(existing: &str) -> String {
+    match shell_section(existing, DESKTOP_ICONS) {
+        Some(_) => existing.to_owned(),
+        None => set_desktop_icons(existing, true),
+    }
 }
 
 /// Updates `shell.conf` so it shows the panels that are on in `panels`. Other sections, comments
@@ -1605,6 +1631,19 @@ anchor = top
         let set = set_desktop_layout(keyboard, Layout::Scrolling, false);
         assert!(set.contains("kb_layout = \"de\""));
         assert_eq!(desktop_layout(&set), Some(Layout::Scrolling));
+    }
+
+    #[test]
+    fn the_desktop_icons_are_switched_and_a_choice_about_them_stays() {
+        let first = ensure_desktop_icons("[clock]\nanchor = top\n");
+        assert_eq!(first, "[clock]\nanchor = top\n\n[desktop]\nmonitor = any\n");
+        let own = first.replace("any", "DP-1");
+        let off = set_desktop_icons(&own, false);
+        assert!(!shell_shows(&off, DESKTOP_ICONS));
+        assert_eq!(ensure_desktop_icons(&off), off);
+        let on = set_desktop_icons(&off, true);
+        assert!(shell_shows(&on, DESKTOP_ICONS) && on.contains("DP-1"));
+        assert_eq!(set_desktop_icons("", false), "");
     }
 
     #[test]

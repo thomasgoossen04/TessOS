@@ -21,7 +21,7 @@ backgrounds and buttons) clips the bottom of the smaller image under the OpenGL 
 
 `WindowOptions::transparent` needs an alpha-enabled EGL surface on OpenGL so translucent Glass
 widgets (`tess-search`, `tess-chat`, `tess-bar`) show through instead of clearing to opaque black
-in non-GPU VMs.
+in non-GPU VMs. The icons on the desktop (`tess-desktop`) stay off there because of it.
 
 ## D-Bus
 

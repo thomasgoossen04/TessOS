@@ -43,6 +43,15 @@ pub(crate) fn own() -> Vec<Place> {
     places
 }
 
+/// The folder whose files are on the desktop. One set to the home folder itself counts as none.
+pub(crate) fn desktop() -> PathBuf {
+    let dirs = fs::read_to_string(paths::config().join("user-dirs.dirs")).unwrap_or_default();
+    let home = paths::home();
+    user_dir(&dirs, "DESKTOP", &home)
+        .filter(|path| *path != home)
+        .unwrap_or_else(|| home.join("Desktop"))
+}
+
 /// Reads `XDG_DOCUMENTS_DIR="$HOME/Documents"`.
 fn user_dir(dirs: &str, key: &str, home: &Path) -> Option<PathBuf> {
     let start = format!("XDG_{key}_DIR=");
