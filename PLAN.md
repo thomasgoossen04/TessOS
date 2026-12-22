@@ -6,6 +6,20 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Passwords plugin on Bitwarden's official client
+`tess-vault` brings a Bitwarden or Vaultwarden vault to every program: the owner's own server, a
+Vaultwarden on this computer, or bitwarden.com. `rbw` 1.15.0 can't log in to accounts with the V2
+encryption that Vaultwarden's web vault gives new accounts, so the plugin moves to `bw`.
+- First try `bw` against an old and a V2 account: login with two-step codes, listing, saving and codes.
+- Replace `crates/vault/src/rbw.rs` and the pinentry. The plugin keeps the session key itself, locks
+  after 12 hours unless the owner chooses otherwise, and never puts a password in a command's
+  arguments.
+- Find how to offer the vault's SSH keys, which `rbw`'s agent did, or leave them out.
+- **Done when:** in the VM, the setup connects to an own server with an old account and makes a local
+  vault with a new one. Super+Shift+P types a login into a browser, copies are cleared after 45
+  seconds, the vault locks on time and with the screen if chosen, and removing the plugin takes its
+  certificate's trust back.
+
 ### Screenshots, clipboard history and window switcher
 Region and window capture with annotation, a searchable clipboard history, and Alt+Tab.
 - **Done when:** each works from its keybind in the VM.
