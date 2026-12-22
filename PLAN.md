@@ -73,7 +73,7 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.
 - Printing: CUPS, finding printers on the network and a Settings page.
 - Installing beside another system or in free space instead of on a whole disk.
-- Support Secure Boot, TPM unlock of LUKS and hibernation.
+- Support hibernation.
 - Automated install tests in QEMU for full, partial and no encryption. Cover normal and snapshot
   boots, including a non-US keyboard at unlock.
 - CI on GitHub, checking out g1 from its mirror (<https://github.com/thomasgoossen04/g1>) into

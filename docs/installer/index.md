@@ -10,7 +10,7 @@ The live system opens a full-screen wizard with a centered panel. Each page has 
 its heading and a description underneath. The choices fill the right column, with matching
 outer margins on both sides, in line with the setup phase above and Back and Next below.
 The panel uses the theme's window title style. Its pages are
-keyboard, appearance, language and time zone, network, disk and encryption, account,
+keyboard, appearance, language and time zone, network, disk, boot loader, encryption, account,
 graphics drivers and a review. Back preserves choices. Changing keyboard layout or encryption clears the disk passphrase and its reuse for login. Erasing the disk is confirmed in a dialog that names its model, size and path.
 Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
 review with the choices kept.
@@ -55,6 +55,30 @@ one line per secret, disk passphrase first and account password second. With `--
 supply just the disk passphrase. With `--encryption none` supply just the account password.
 `--keymap` sets the installed layout. The invoking terminal keeps its own layout.
 
+`--loader systemd-boot` chooses the boot loader and `--tpm` has the TPM unlock the disk.
+
+## Windows
+
+The installer looks for Windows on the disk before erasing it.
+
+- **Windows on another disk that starts from this one.** Windows often puts its boot loader on the EFI
+  partition of the first disk it finds. The installer keeps that partition, erases the others and
+  uses the largest free space. Windows stays in the firmware's menu and gets an entry in the boot
+  menu. The kept partition needs 300 MB free for GRUB or 700 MB for systemd-boot.
+- **Windows on this disk.** The installer stops unless told to erase it.
+
+A checkbox in the wizard, or `--erase-windows`, erases the disk regardless. On a kept EFI partition,
+systemd-boot's entries for systems that are on no disk any more are removed.
+
+## Boot loaders
+
+| `--loader` | What it is for |
+|---|---|
+| `grub` (default) | Every kind of encryption. Secure Boot has to be off. |
+| `systemd-boot` | Signed boot files, so that Secure Boot can be on and the [TPM can unlock the disk](../setup/boot.md). Partial or no encryption, because only GRUB opens an encrypted volume by itself. |
+
+The rest of this page on GRUB and its prompts is about the first.
+
 ## Encryption
 
 | `--encryption` | What boots | Where to type the disk passphrase |
@@ -77,9 +101,9 @@ enter the same characters with your desktop layout for sudo and subsequent login
 
 | Part | Choice |
 |------|--------|
-| Partitions | GPT: a 1 GiB EFI partition at `/efi`, the rest btrfs with optional LUKS2 |
+| Partitions | GPT: an EFI partition at `/efi` (1 GiB, or 2 GiB for systemd-boot), the rest btrfs with optional LUKS2 |
 | Filesystem | btrfs with `@` (`/`), `@home`, `@snapshots` (`/.snapshots`), `@log` (`/var/log`), `@cache` (`/var/cache`) and `@models` (`/var/lib/tessos/models`, the [model store](../models/index.md)) |
-| Boot | GRUB with its menu on the EFI partition, also at the firmware's fallback path |
+| Boot | GRUB with its menu on the EFI partition, or systemd-boot with signed images; also at the firmware's fallback path |
 | Snapshots | snapper on `/`, a pair around every pacman transaction (snap-pac), listed in the boot menu by grub-btrfs |
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
 | Packages | Arch packages from the ISO and the [TessOS repository](../packages/index.md), which is copied to `/var/lib/tessos/repo` |
@@ -92,7 +116,7 @@ enter the same characters with your desktop layout for sudo and subsequent login
 
 ## Why
 
-- **No stored unlock key.** The initramfs contains no disk key. Linux asks again after GRUB
+- **No stored unlock key.** The initramfs contains no disk key, and the TPM gives its own only to signed files. Linux asks again after GRUB
   opens an encrypted volume.
 - **A fixed key derivation cost** (argon2id, 64 MiB, 4 passes). GRUB computes it on one core and many
   times slower than Linux, so a cost measured by `cryptsetup` makes boot take a minute.

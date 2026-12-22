@@ -1,6 +1,6 @@
 ---
 name: tess-installer
-description: The TessOS installer and its graphical setup wizard - partitions a disk, installs Arch with optional LUKS2, btrfs, snapper, GRUB and a minimal Hyprland session from the live system. Use when using or changing anything in crates/installer.
+description: The TessOS installer and its graphical setup wizard - partitions a disk, installs Arch with optional LUKS2, btrfs, snapper, GRUB or systemd-boot and a minimal Hyprland session from the live system. Use when using or changing anything in crates/installer.
 ---
 
 # tess-installer
@@ -14,12 +14,14 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   subvolume and service lists. Touches nothing, so it is what the tests check.
 - `src/packages.rs` lists the base packages, local runtime and GPU drivers. `xtask/src/iso.rs`
   compiles this module too so the ISO includes every option and its dependencies.
-- `src/boot.rs`: initramfs hook selection, the optional kernel copy on EFI and the GRUB
-  menu. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after configuring the boot hooks.
+- `src/boot.rs`: initramfs hook selection, the optional kernel copy on EFI, the GRUB menu, and
+  `/etc/tessos/boot.conf` for [tess-boot](../tess-setup/SKILL.md), which sets up systemd-boot. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after configuring the boot hooks.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
   failure.
 - `src/machine.rs`: `Machine`, the live system or made-up hardware (`--simulate`): disks, GPUs, Wi-Fi,
   keyboard layout, installing, restarting.
+  `find_windows` there decides what of Windows a disk holds, and `check_system` refuses to erase it
+  unless `Config::erase_windows` is set.
 - `src/main.rs`: command line, confirmation and password prompts.
 - `src/wizard/`: the graphical wizard on g1-uic. `mod.rs` holds the choices, page order, what blocks
   Next and the background threads; `pages.rs` draws, with `tess-ui`'s `Packages` behind the progress bar; `tests.rs` drives it without a window and checks heading alignment and outer margins across themes.
@@ -55,6 +57,10 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 - `/boot` stays inside `@`: snapshot boot entries take the kernel from the snapshot.
 - Only partial encryption copies boot images to EFI. Keep all initramfs images free of secrets.
 - Use the btrfs device returned by `disk` for every mount, including the snapper remount.
+- With `Config::esp` the EFI partition stays: no wipe of the disk, no `mkfs.fat`, and only the
+  partitions in `Esp::others` are deleted.
+- `Loader::Signed` never goes with full encryption, and the TPM only with `Loader::Signed` and partial
+  encryption: `Config::check`.
 - Plain installs skip disk secrets, autologin, mapper cleanup and all GRUB unlock commands.
 
 ## Changing it

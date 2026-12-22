@@ -96,7 +96,7 @@ fn offline_config(base: &str) -> String {
 /// Resolve against an empty system. Keep Arch's databases with the matching archives so
 /// pacstrap can check their signatures and the installed system inherits the sync databases.
 fn bundle(profile: &Path, sources: &Path, cache: &Path) -> Result<(), String> {
-    use packages::{Gpu, PACKAGES, SERVER};
+    use packages::{Gpu, PACKAGES, SERVER, SIGNED};
     let db = profile.join("db");
     let arch = profile.join("airootfs/usr/share/tessos/arch");
     for dir in [&db, &arch] {
@@ -113,6 +113,7 @@ fn bundle(profile: &Path, sources: &Path, cache: &Path) -> Result<(), String> {
     ];
     args.extend_from_slice(PACKAGES);
     args.extend_from_slice(SERVER);
+    args.extend_from_slice(SIGNED);
     for gpu in Gpu::ALL {
         args.extend_from_slice(gpu.packages());
     }

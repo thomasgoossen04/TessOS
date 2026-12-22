@@ -44,7 +44,9 @@ the sync databases and uses the regular mirror list for Arch updates.
 
 ## The VM
 
-`cargo xtask vm` starts QEMU with KVM, UEFI (OVMF) and virtio devices. Every run starts with an empty
+`cargo xtask vm` starts QEMU with KVM, UEFI (OVMF) and virtio devices. The firmware knows Secure Boot
+and starts in Setup Mode, and `swtpm` gives the machine a TPM 2.0, so that
+[both](../setup/boot.md) work as on a computer. Every run starts with an empty
 200 GB disk and fresh firmware variables in `work/vm/`, so the machine boots the newest ISO in `out/`.
 The image grows only as the guest writes, and has room for a model that Strata downloads.
 The disk comes first in the boot order: once something is installed, a restart boots it.

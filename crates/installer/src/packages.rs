@@ -59,6 +59,9 @@ pub(crate) const PACKAGES: &[&str] = &[
     "yay",
 ];
 
+/// What signed boot files, Secure Boot and the TPM need.
+pub(crate) const SIGNED: &[&str] = &["sbctl", "systemd-ukify", "tpm2-tss"];
+
 pub(crate) const SERVER: &[&str] = &["llama-cpp", "ggml-vulkan"];
 
 /// A kind of graphics hardware and the driver it needs beside Mesa.

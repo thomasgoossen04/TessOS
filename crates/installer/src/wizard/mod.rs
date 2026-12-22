@@ -15,9 +15,11 @@ use g1::ui::{
 };
 use g1::uic::ornate;
 
-use crate::config::{Config, Encryption, Gpu, KEYBOARDS, Keyboard, valid_hostname, valid_user};
+use crate::config::{
+    Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, valid_hostname, valid_user,
+};
 use crate::install::Progress;
-use crate::machine::{Disk, Machine, Security, Wifi};
+use crate::machine::{Disk, Firmware, Machine, Security, Wifi, Windows};
 use crate::plan::{PACKAGES_FROM, PACKAGES_TO};
 use tess_ui::{Appearance, Packages};
 
@@ -53,6 +55,7 @@ pub(crate) enum Page {
     Region,
     Network,
     Disk,
+    Loader,
     Encryption,
     Account,
     Drivers,
@@ -63,12 +66,13 @@ pub(crate) enum Page {
 }
 
 /// The pages the owner walks through.
-const STEPS: [Page; 9] = [
+const STEPS: [Page; 10] = [
     Page::Keyboard,
     Page::Appearance,
     Page::Region,
     Page::Network,
     Page::Disk,
+    Page::Loader,
     Page::Encryption,
     Page::Account,
     Page::Drivers,
@@ -115,6 +119,11 @@ pub(crate) struct Wizard {
     disks: Vec<Disk>,
     disk_error: String,
     disk: Option<String>,
+    /// Erase what of Windows is on the chosen disk.
+    erase_windows: bool,
+    firmware: Firmware,
+    loader: Loader,
+    tpm: bool,
     encryption: Encryption,
     passphrase: TextField,
     passphrase_again: TextField,
@@ -177,6 +186,10 @@ impl Wizard {
             disks: Vec::new(),
             disk_error: String::new(),
             disk: None,
+            erase_windows: false,
+            firmware: machine.firmware(),
+            loader: Loader::default(),
+            tpm: false,
             encryption: Encryption::default(),
             passphrase: TextField::default()
                 .with_placeholder("Disk passphrase")
@@ -222,6 +235,25 @@ impl Wizard {
         }
     }
 
+    /// Only GRUB can open the disk itself, which full encryption takes.
+    fn set_loader(&mut self, loader: Loader) {
+        if self.loader == loader {
+            return;
+        }
+        self.loader = loader;
+        if loader == Loader::Signed && self.encryption == Encryption::Full {
+            self.set_encryption(Encryption::Partial);
+        }
+        self.tpm = loader == Loader::Signed && self.firmware.tpm;
+    }
+
+    fn set_disk(&mut self, path: &str) {
+        if self.disk.as_deref() != Some(path) {
+            self.disk = Some(path.into());
+            self.erase_windows = false;
+        }
+    }
+
     fn typing_keyboard(&self) -> usize {
         if self.page == Page::Encryption && self.encryption == Encryption::Full {
             0
@@ -247,7 +279,19 @@ impl Wizard {
             }
         };
         match self.page {
-            Page::Disk if self.chosen_disk().is_none() => Some("Choose a disk."),
+            Page::Disk => match self.chosen_disk().map(|disk| &disk.windows) {
+                None => Some("Choose a disk."),
+                Some(Windows::Installed) if !self.erase_windows => {
+                    Some("Windows is on this disk. Tick the box to erase it.")
+                }
+                _ => None,
+            },
+            Page::Loader => match self.config().esp {
+                Some(esp) if esp.free < self.loader.room() => {
+                    Some("The EFI partition of Windows is too full for this.")
+                }
+                _ => None,
+            },
             Page::Keyboard | Page::Encryption | Page::Account
                 if !self.keyboard_error.is_empty() =>
             {
@@ -360,6 +404,13 @@ impl Wizard {
     fn config(&self) -> Config {
         let gpus = Gpu::ALL.into_iter().zip(self.gpus);
         Config {
+            loader: self.loader,
+            tpm: self.tpm && self.encryption == Encryption::Partial,
+            esp: match self.chosen_disk().map(|disk| &disk.windows) {
+                Some(Windows::StartsHere(esp)) if !self.erase_windows => Some(esp.clone()),
+                _ => None,
+            },
+            erase_windows: self.erase_windows,
             encryption: self.encryption,
             disk: self.disk.clone().unwrap_or_default(),
             user: self.user.text.clone(),

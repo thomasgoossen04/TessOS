@@ -1,8 +1,8 @@
 //! The installation as a list of steps, built without touching the system.
 
 use crate::boot;
-use crate::config::{Config, Encryption};
-use crate::packages::{PACKAGES, SERVER};
+use crate::config::{Config, Encryption, Esp, Loader};
+use crate::packages::{PACKAGES, SERVER, SIGNED};
 
 /// Where the new system is mounted while it is installed.
 pub(crate) const TARGET: &str = "/mnt";
@@ -36,6 +36,9 @@ const SUBVOLUMES: [(&str, &str); 6] = [
     ("@cache", "/var/cache"),
     ("@models", MODELS),
 ];
+
+/// The packages that only starting with GRUB needs.
+const GRUB: &[&str] = &["grub", "grub-btrfs"];
 
 const SERVICES: &[&str] = &[
     "bluetooth.service",
@@ -129,10 +132,17 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         Some(choice) if choice.small() => SERVER,
         _ => &[],
     };
+    let signed = config.loader == Loader::Signed;
+    let packages: Vec<&str> = PACKAGES
+        .iter()
+        .filter(|package| !signed || !GRUB.contains(package))
+        .chain(SIGNED.iter().filter(|_| signed))
+        .copied()
+        .collect();
     plan.run(
         &[
             &["pacstrap", "-K", "-C", "/etc/tessos/install.conf", TARGET],
-            PACKAGES,
+            &packages[..],
             server,
             &drivers,
         ]
@@ -162,32 +172,62 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     plan.0
 }
 
+/// Makes an empty partition table with an EFI partition, or clears all but the one to keep.
+fn partition_table(plan: &mut Plan, config: &Config) {
+    let disk = config.disk.as_str();
+    let Some(Esp { others, .. }) = &config.esp else {
+        // Signed images hold a kernel each, for the system and its snapshots.
+        let size = match config.loader {
+            Loader::Grub => "--new=1:0:+1G",
+            Loader::Signed => "--new=1:0:+2G",
+        };
+        plan.run(&["wipefs", "--all", "--force", disk]);
+        plan.run(&["sgdisk", "--zap-all", disk]);
+        plan.run(&[
+            "sgdisk",
+            size,
+            "--typecode=1:ef00",
+            "--change-name=1:EFI",
+            disk,
+        ]);
+        return;
+    };
+    for number in others {
+        plan.run(&["wipefs", "--all", "--force", &config.partition(*number)]);
+    }
+    let deleted: Vec<String> = others.iter().map(|n| format!("--delete={n}")).collect();
+    if !deleted.is_empty() {
+        let mut command = vec!["sgdisk"];
+        command.extend(deleted.iter().map(String::as_str));
+        command.push(disk);
+        plan.run(&command);
+    }
+}
+
 /// GPT with an EFI partition and an optionally encrypted btrfs volume.
 fn disk(plan: &mut Plan, config: &Config, ids: &Ids) -> String {
+    let number = config.root_number();
     let (disk, efi, partition) = (
         config.disk.as_str(),
-        config.partition(1),
-        config.partition(2),
+        config.efi_partition(),
+        config.partition(number),
     );
     let encrypted = config.encryption.enabled();
-    plan.run(&["wipefs", "--all", "--force", disk]);
-    plan.run(&["sgdisk", "--zap-all", disk]);
+    partition_table(plan, config);
     plan.run(&[
         "sgdisk",
-        "--new=1:0:+1G",
-        "--typecode=1:ef00",
-        "--change-name=1:EFI",
-        "--new=2:0:0",
-        if encrypted {
-            "--typecode=2:8309"
-        } else {
-            "--typecode=2:8300"
-        },
-        "--change-name=2:TessOS",
+        &format!("--new={number}:0:0"),
+        &format!(
+            "--typecode={number}:{}",
+            if encrypted { "8309" } else { "8300" }
+        ),
+        &format!("--change-name={number}:TessOS"),
         disk,
     ]);
     plan.run(&["udevadm", "settle"]);
-    plan.run(&["mkfs.fat", "-F", "32", "-n", "EFI", "-i", &ids.efi, &efi]);
+    if config.esp.is_none() {
+        plan.run(&["mkfs.fat", "-F", "32", "-n", "EFI", "-i", &ids.efi, &efi]);
+    }
     let device = if encrypted {
         let secret = Some(config.passphrase.clone());
         // GRUB derives the key at boot on one core and many times slower than Linux, so the cost is
@@ -330,7 +370,12 @@ fn settings(plan: &mut Plan, config: &Config, ids: &Ids) {
     if let Some(ai) = &config.ai {
         plan.write(tess_agent::CONFIG, ai.file());
     }
-    plan.chroot(&[&["systemctl", "enable"], SERVICES].concat());
+    let services: Vec<&str> = SERVICES
+        .iter()
+        .filter(|service| config.loader == Loader::Grub || **service != "grub-btrfsd.service")
+        .copied()
+        .collect();
+    plan.chroot(&[&["systemctl", "enable"], &services[..]].concat());
 }
 
 /// One user who may use sudo; root cannot log in.
@@ -690,6 +735,77 @@ mod tests {
                 .any(|a| a.ends_with(&format!("tess-boot-theme {}", config.appearance.file())))
         );
         assert!(written.contains("theme=Terminal"));
+    }
+
+    #[test]
+    fn a_kept_efi_partition_is_neither_wiped_nor_formatted() {
+        let mut config = example();
+        config.disk = "/dev/nvme0n1".into();
+        for (number, others, root) in [(1, vec![2, 3], 2), (3, vec![1, 2], 1)] {
+            config.esp = Some(Esp {
+                number,
+                volume: "feedbeef".into(),
+                free: 1 << 30,
+                others,
+            });
+            let commands = argvs(&steps(&config, &ids()));
+            let esp = format!("/dev/nvme0n1p{number}");
+            for command in &commands {
+                assert!(!command.contains("--zap-all"), "{command}");
+                assert!(!command.starts_with("mkfs.fat"), "{command}");
+                assert!(
+                    !command.contains(&format!("--delete={number}")),
+                    "{command}"
+                );
+                assert!(!command.ends_with("--force /dev/nvme0n1"), "{command}");
+                assert!(
+                    !command.contains(&esp) || command.starts_with("mount "),
+                    "{command}"
+                );
+            }
+            assert!(commands.iter().any(|c| c
+                == &format!(
+                    "sgdisk --new={root}:0:0 --typecode={root}:8309 \
+                 --change-name={root}:TessOS /dev/nvme0n1"
+                )));
+        }
+    }
+
+    #[test]
+    fn signed_boot_leaves_grub_out_and_sets_up_the_tpm() {
+        let mut config = example();
+        config.loader = Loader::Signed;
+        config.tpm = true;
+        let steps = steps(&config, &ids());
+        let commands = argvs(&steps);
+        let written = |end: &str| {
+            steps.iter().find_map(|step| match step {
+                Step::Write { path, contents } if path.ends_with(end) => Some(contents.as_str()),
+                _ => None,
+            })
+        };
+        assert!(!commands.iter().any(|c| c.contains("grub")));
+        assert!(written("grub.cfg").is_none() && written("/post/tessos-esp").is_none());
+        assert_eq!(
+            written("/etc/tessos/boot.conf"),
+            Some(
+                "options=cryptdevice=UUID=luks-id:root root=/dev/mapper/root\n\
+                 luks=luks-id\ntpm=on\nsealed=no\n"
+            )
+        );
+        assert!(written("tessos.conf").is_some_and(|hooks| {
+            hooks.contains(" tess-unlock encrypt tess-snapshots filesystems ")
+        }));
+        // The images are built with the initramfs, which needs the keys and the hook first.
+        let at = |part: &str| {
+            commands
+                .iter()
+                .position(|c| c.contains(part))
+                .expect("a step")
+        };
+        assert!(at("tess-boot keys") < at("tess-boot-theme"));
+        assert!(at("/post/tessos-image") < at("tess-boot-theme"));
+        assert!(at("tess-boot-theme") < at("tess-boot install"));
     }
 
     #[test]

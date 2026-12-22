@@ -1,12 +1,17 @@
 //! `cargo xtask vm`: boots QEMU with KVM, UEFI and virtio devices, the graphics accelerated by the
 //! host's GPU, from the disk in `work/vm/`, or
 //! from the newest ISO in `out/` while that disk holds nothing bootable. The disk and the firmware
-//! variables are kept across runs unless `--fresh` is given. The guest's serial console is the
+//! variables are kept across runs unless `--fresh` is given. The firmware knows Secure Boot and starts
+//! without keys, in Setup Mode, and `swtpm` gives the machine a TPM 2.0. The guest's serial console is the
 //! terminal. `--gpu` instead passes the host's NVIDIA card through (see `gpu`).
 
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::Duration;
 
 pub(crate) const OVMF_CODE: &str = "/usr/share/edk2/x64/OVMF_CODE.4m.fd";
+/// The firmware with Secure Boot, which keeps its variables where only itself can write them.
+const OVMF_SECURE: &str = "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd";
 const OVMF_VARS: &str = "/usr/share/edk2/x64/OVMF_VARS.4m.fd";
 const DISK_SIZE: &str = "200G";
 
@@ -20,6 +25,7 @@ pub(crate) fn prepare(dir: &Path, keep: bool) -> Result<(), String> {
     // Removed first: libvirt may have left them to another owner.
     let _ = std::fs::remove_file(&vars);
     let _ = std::fs::remove_file(&disk);
+    let _ = std::fs::remove_dir_all(dir.join("tpm"));
     std::fs::copy(OVMF_VARS, &vars).map_err(|e| format!("can't copy {OVMF_VARS}: {e}"))?;
     let create = ["qemu-img", "create", "-q", "-f", "qcow2"];
     let mut create: Vec<String> = create.iter().map(|s| s.to_string()).collect();
@@ -52,7 +58,9 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
     let disk = dir.join("disk.qcow2");
     let vars = dir.join("OVMF_VARS.4m.fd");
 
-    let mut qemu = qemu(&iso, &disk, &vars, !gl_only);
+    let tpm = dir.join("tpm.sock");
+    let mut swtpm = start_tpm(&dir.join("tpm"), &tpm)?;
+    let mut qemu = qemu(&iso, &disk, &vars, &tpm, !gl_only);
     if two {
         second_monitor(&mut qemu);
     }
@@ -64,7 +72,31 @@ pub(crate) fn boot(root: &Path, args: &[&str]) -> Result<(), String> {
         ]);
     }
     println!("booting {} (Ctrl-A X quits)", iso.display());
-    crate::run(&qemu)
+    let result = crate::run(&qemu);
+    // It ends with the machine, but not when that failed to start.
+    let _ = swtpm.kill();
+    let _ = swtpm.wait();
+    result
+}
+
+/// A TPM 2.0 that keeps its state in `state` and answers on `socket`.
+fn start_tpm(state: &Path, socket: &Path) -> Result<Child, String> {
+    std::fs::create_dir_all(state).map_err(|e| format!("can't create {}: {e}", state.display()))?;
+    let _ = std::fs::remove_file(socket);
+    let child = Command::new("swtpm")
+        .args(["socket", "--tpm2", "--terminate", "--tpmstate"])
+        .arg(format!("dir={}", state.display()))
+        .arg("--ctrl")
+        .arg(format!("type=unixio,path={}", socket.display()))
+        .spawn()
+        .map_err(|e| format!("can't run swtpm: {e}"))?;
+    for _ in 0..50 {
+        if socket.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(child)
 }
 
 fn second_monitor(qemu: &mut [String]) {
@@ -91,16 +123,16 @@ fn newest_iso(out: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("no ISO in {}; run `cargo xtask iso` first", out.display()))
 }
 
-fn qemu(iso: &Path, disk: &Path, vars: &Path, venus: bool) -> Vec<String> {
+fn qemu(iso: &Path, disk: &Path, vars: &Path, tpm: &Path, venus: bool) -> Vec<String> {
     // QEMU reads a doubled comma in an option value as a literal one.
     let file = |path: &Path| path.display().to_string().replace(',', ",,");
     let (machine, vga) = if venus {
         (
-            "q35,memory-backend=mem1",
+            "q35,smm=on,memory-backend=mem1",
             "virtio-vga-gl,hostmem=2G,blob=true,venus=true",
         )
     } else {
-        ("q35", "virtio-vga-gl")
+        ("q35,smm=on", "virtio-vga-gl")
     };
     let mut args = vec![
         "qemu-system-x86_64".to_string(),
@@ -123,8 +155,16 @@ fn qemu(iso: &Path, disk: &Path, vars: &Path, venus: bool) -> Vec<String> {
         ]);
     }
     args.extend([
+        "-global".into(),
+        "driver=cfi.pflash01,property=secure,value=on".into(),
+        "-chardev".into(),
+        format!("socket,id=tpm,path={}", file(tpm)),
+        "-tpmdev".into(),
+        "emulator,id=tpm0,chardev=tpm".into(),
+        "-device".into(),
+        "tpm-crb,tpmdev=tpm0".into(),
         "-drive".into(),
-        format!("if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}"),
+        format!("if=pflash,format=raw,unit=0,readonly=on,file={OVMF_SECURE}"),
         "-drive".into(),
         format!("if=pflash,format=raw,unit=1,file={}", file(vars)),
         "-drive".into(),
@@ -164,7 +204,7 @@ mod tests {
     #[test]
     fn the_second_monitor_is_on_the_graphics_device() {
         let path = Path::new("x");
-        let mut args = qemu(path, path, path, true);
+        let mut args = qemu(path, path, path, path, true);
         second_monitor(&mut args);
         assert!(
             args.contains(

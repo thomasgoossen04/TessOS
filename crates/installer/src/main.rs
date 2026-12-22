@@ -1,6 +1,6 @@
 //! `tess-installer` installs TessOS on a disk from the live system, erasing the disk: GPT with an
-//! EFI partition and optional LUKS2, btrfs subvolumes for snapper, GRUB with bootable snapshots and a
-//! minimal Hyprland session. The owner makes the choices in a full-screen wizard (`--gui`) or as
+//! EFI partition and optional LUKS2, btrfs subvolumes for snapper, GRUB or systemd-boot with bootable
+//! snapshots and a minimal Hyprland session. The owner makes the choices in a full-screen wizard (`--gui`) or as
 //! command line options; `--simulate` shows the wizard on any machine and changes nothing.
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
@@ -19,8 +19,8 @@ use std::process::{Command, ExitCode};
 
 use g1::cli::Args;
 
-use config::{Config, Encryption};
-use machine::{Machine, check_system, output};
+use config::{Config, Encryption, Loader};
+use machine::{Machine, Windows, check_system, output};
 
 /// Install TessOS. Everything on the disk is erased. The disk passphrase and the user's password
 /// are read in order. With no encryption only the user password is needed.
@@ -51,6 +51,13 @@ struct Cli {
     /// Disk encryption (full, partial or none).
     #[arg(default = "partial")]
     encryption: String,
+    /// Boot loader: grub, or systemd-boot with signed files for Secure Boot.
+    #[arg(default = "grub")]
+    loader: String,
+    /// Have the TPM unlock the disk, with systemd-boot and partial encryption.
+    tpm: bool,
+    /// Erase a Windows on the disk, or the boot loader of one on another disk.
+    erase_windows: bool,
     /// Extra kernel parameters for the installed system.
     kernel_params: Option<String>,
     /// Use the disk passphrase as the user's password and log the user in at startup.
@@ -90,7 +97,19 @@ fn command_line(cli: Cli) -> Result<(), String> {
         return Err("--disk and --user are needed, or --gui for the wizard".into());
     };
     let interactive = std::io::stdin().is_terminal();
+    let windows = machine::windows(&disk)?;
     let mut config = Config {
+        loader: match cli.loader.as_str() {
+            "grub" => Loader::Grub,
+            "systemd-boot" => Loader::Signed,
+            _ => return Err("--loader must be grub or systemd-boot".into()),
+        },
+        tpm: cli.tpm,
+        esp: match windows {
+            Windows::StartsHere(esp) if !cli.erase_windows => Some(esp),
+            _ => None,
+        },
+        erase_windows: cli.erase_windows,
         encryption: match cli.encryption.as_str() {
             "full" => Encryption::Full,
             "partial" => Encryption::Partial,
@@ -121,7 +140,13 @@ fn command_line(cli: Cli) -> Result<(), String> {
         config.disk,
         about.trim()
     );
-    println!("{}", config.encryption.name());
+    if config.esp.is_some() {
+        println!(
+            "Windows on another disk starts from it, so its EFI partition {} stays.",
+            config.efi_partition()
+        );
+    }
+    println!("{}, {}", config.encryption.name(), config.loader.name());
     if !cli.yes {
         let typed = ask(&format!("Type {} to continue: ", config.disk))?;
         if typed != config.disk {

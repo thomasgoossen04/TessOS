@@ -1,0 +1,3 @@
+#!/bin/sh
+# The kernel, the initramfs and the kernel's options start as one signed file.
+exec /usr/bin/tess-boot build

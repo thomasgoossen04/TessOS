@@ -26,7 +26,10 @@ pub(crate) fn install(config: &Config, report: Option<&Sender<Progress>>) -> Res
     let ids = Ids {
         luks: uuid()?,
         btrfs: uuid()?,
-        efi: uuid()?.chars().take(8).collect(),
+        efi: match &config.esp {
+            Some(esp) => esp.volume.clone(),
+            None => uuid()?.chars().take(8).collect(),
+        },
     };
     for step in plan::steps(config, &ids) {
         if let Err(e) = apply(&step, report) {

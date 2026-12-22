@@ -84,17 +84,63 @@ impl Encryption {
             return Some("The disk passphrase is empty.");
         }
         if !value.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
-            return Some("Use printable US characters for GRUB snapshot boots.");
+            return Some("Use printable US characters, which every unlock prompt can type.");
         }
         None
     }
 }
 
+/// What starts the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Loader {
+    #[default]
+    Grub,
+    /// systemd-boot with signed images, for Secure Boot and the TPM.
+    Signed,
+}
+
+impl Loader {
+    pub(crate) const ALL: [Loader; 2] = [Loader::Grub, Loader::Signed];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Grub => "GRUB",
+            Self::Signed => "systemd-boot with Secure Boot",
+        }
+    }
+
+    /// The free space its files need on an EFI partition that is kept.
+    pub(crate) fn room(self) -> u64 {
+        match self {
+            Self::Grub => 300 << 20,
+            Self::Signed => 700 << 20,
+        }
+    }
+}
+
+/// An EFI partition with the boot loader of a Windows on another disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Esp {
+    pub number: u32,
+    /// The volume id, eight lower case hex digits.
+    pub volume: String,
+    pub free: u64,
+    /// The numbers of the other partitions of the disk.
+    pub others: Vec<u32>,
+}
+
 /// One installation. [`Config::check`] must pass before it is planned.
 #[derive(Debug, Clone)]
 pub(crate) struct Config {
+    pub loader: Loader,
     pub encryption: Encryption,
+    /// Have the TPM unlock the disk once Secure Boot is on.
+    pub tpm: bool,
     pub disk: String,
+    /// The EFI partition to keep; the disk's other partitions are erased.
+    pub esp: Option<Esp>,
+    /// Erase a Windows, or the boot loader of one, with the disk.
+    pub erase_windows: bool,
     pub user: String,
     pub hostname: String,
     pub timezone: String,
@@ -154,6 +200,21 @@ impl Config {
                 "kernel parameters may not hold quotes, `$` or `\\`",
             ),
             (
+                self.loader == Loader::Grub || self.encryption != Encryption::Full,
+                "full encryption needs GRUB",
+            ),
+            (
+                !self.tpm
+                    || self.loader == Loader::Signed && self.encryption == Encryption::Partial,
+                "unlocking with the TPM needs systemd-boot and partial encryption",
+            ),
+            (
+                self.esp
+                    .as_ref()
+                    .is_none_or(|esp| esp.free >= self.loader.room()),
+                "the EFI partition that starts Windows has too little free space",
+            ),
+            (
                 !self.autologin || self.encryption.enabled(),
                 "--one-password requires disk encryption",
             ),
@@ -174,6 +235,18 @@ impl Config {
         KEYBOARDS.iter().find(|k| k.keymap == self.keymap)
     }
 
+    pub(crate) fn efi_partition(&self) -> String {
+        self.partition(self.esp.as_ref().map_or(1, |esp| esp.number))
+    }
+
+    /// The number of the partition of the system.
+    pub(crate) fn root_number(&self) -> u32 {
+        match &self.esp {
+            Some(esp) if esp.number != 1 => 1,
+            _ => 2,
+        }
+    }
+
     /// The path of partition `n` of the disk.
     pub(crate) fn partition(&self, n: u32) -> String {
         let p = if self.disk.ends_with(|c: char| c.is_ascii_digit()) {
@@ -188,8 +261,12 @@ impl Config {
 #[cfg(test)]
 pub(crate) fn example() -> Config {
     Config {
+        loader: Loader::default(),
         encryption: Encryption::default(),
+        tpm: false,
         disk: "/dev/vda".into(),
+        esp: None,
+        erase_windows: false,
         user: "tess".into(),
         hostname: "tessos".into(),
         timezone: "Europe/Brussels".into(),
@@ -225,6 +302,33 @@ mod tests {
             change(&mut config);
             assert!(config.check().is_err(), "{config:?}");
         }
+    }
+
+    #[test]
+    fn the_tpm_needs_signed_boot_files() {
+        let mut config = example();
+        config.tpm = true;
+        assert!(config.check().is_err());
+        config.loader = Loader::Signed;
+        assert_eq!(config.check(), Ok(()));
+        config.encryption = Encryption::Full;
+        assert!(config.check().is_err());
+        config.tpm = false;
+        assert!(config.check().is_err(), "systemd-boot can't open the disk");
+    }
+
+    #[test]
+    fn a_kept_efi_partition_needs_room() {
+        let mut config = example();
+        config.esp = Some(Esp {
+            number: 1,
+            volume: "0123abcd".into(),
+            free: 400 << 20,
+            others: vec![2],
+        });
+        assert_eq!(config.check(), Ok(()));
+        config.loader = Loader::Signed;
+        assert!(config.check().is_err());
     }
 
     #[test]

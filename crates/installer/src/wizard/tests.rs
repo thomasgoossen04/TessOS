@@ -56,6 +56,9 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     assert!(w.problem().is_some(), "a disk in use can't be chosen");
     w.disk = Some("/dev/nvme0n1".into());
     w.next();
+    assert_eq!(w.page, Page::Loader);
+    frame(ui, w);
+    w.next();
     assert_eq!(w.page, Page::Encryption);
     w.passphrase.set_text("disk secret");
     w.passphrase_again.set_text("disk secre");
@@ -113,6 +116,43 @@ fn only_full_encryption_switches_to_us() {
     assert_eq!(w.typing_keyboard(), 0);
     w.page = Page::Account;
     assert_eq!(w.typing_keyboard(), 11);
+}
+
+#[test]
+fn windows_is_only_erased_when_told() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    w.enter(Page::Disk);
+    w.set_disk("/dev/sdc");
+    frame(&mut ui, &mut w);
+    assert!(w.problem().is_some(), "Windows is on it");
+    w.erase_windows = true;
+    assert_eq!(w.problem(), None);
+
+    w.set_disk("/dev/nvme1n1");
+    frame(&mut ui, &mut w);
+    assert!(!w.erase_windows, "it was meant for the other disk");
+    assert_eq!(w.problem(), None);
+    assert!(w.config().esp.is_some_and(|esp| esp.others == [2, 3]));
+    w.erase_windows = true;
+    assert_eq!(w.config().esp, None);
+}
+
+#[test]
+fn signed_boot_offers_the_tpm_and_no_full_encryption() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    w.set_encryption(Encryption::Full);
+    w.set_loader(Loader::Signed);
+    assert_eq!(w.encryption, Encryption::Partial);
+    for page in STEPS {
+        w.page = page;
+        frame(&mut ui, &mut w);
+    }
+    assert!(w.config().tpm);
+    w.set_encryption(Encryption::None);
+    assert!(!w.config().tpm);
+    w.set_encryption(Encryption::Partial);
+    w.set_loader(Loader::Grub);
+    assert!(!w.config().tpm);
 }
 
 #[test]

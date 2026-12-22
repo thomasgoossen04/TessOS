@@ -13,8 +13,8 @@ use g1::uic::{
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
-use crate::config::{Encryption, Gpu, KEYBOARDS};
-use crate::machine::Security;
+use crate::config::{Encryption, Gpu, KEYBOARDS, Loader};
+use crate::machine::{Security, Windows};
 use tess_ui::Appearance;
 
 /// The largest size of the panel; a smaller window shrinks it. Its height is not a maximum on a
@@ -39,6 +39,7 @@ impl Wizard {
             Page::Region => self.region(),
             Page::Network => self.network_page(),
             Page::Disk => self.disk_page(),
+            Page::Loader => self.loader_page(),
             Page::Encryption => self.encryption_page(),
             Page::Account => self.account(),
             Page::Drivers => self.drivers(),
@@ -124,7 +125,7 @@ impl Wizard {
         let phase = match self.page {
             Page::Appearance | Page::Keyboard | Page::Region => 0,
             Page::Network => 1,
-            Page::Disk | Page::Encryption | Page::Account | Page::Drivers => 2,
+            Page::Disk | Page::Loader | Page::Encryption | Page::Account | Page::Drivers => 2,
             Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
         };
         let mut phases = row().gap(22.0);
@@ -208,6 +209,11 @@ impl Wizard {
                 UiIcon::HardDrive,
                 "Where to install",
                 "TessOS uses the whole disk. Everything on it will be erased.",
+            ),
+            Page::Loader => (
+                UiIcon::AppWindow,
+                "Boot loader",
+                "The program that starts TessOS. Both can start earlier snapshots of the system.",
             ),
             Page::Encryption => (
                 UiIcon::HardDrive,
@@ -336,8 +342,16 @@ impl Wizard {
             return None;
         }
         let disk = self.chosen_disk()?;
+        let windows = match &disk.windows {
+            Windows::StartsHere(_) if !self.erase_windows => {
+                " Only the partition that Windows starts from stays."
+            }
+            Windows::StartsHere(_) => " Windows on your other disk will no longer start.",
+            Windows::Installed => " That includes Windows and its files.",
+            Windows::None => "",
+        };
         let what = format!(
-            "Everything on {} ({}, {}) will be erased. This can't be undone.",
+            "Everything on {} ({}, {}) will be erased.{windows} This can't be undone.",
             disk.model,
             disk.capacity(),
             disk.path
@@ -544,6 +558,7 @@ impl Wizard {
             body = body.child(callout("Disks", &self.disk_error, Tone::Danger));
         }
         let mut list = column().gap(6.0);
+        let mut chosen = None;
         for disk in &self.disks {
             let why = if disk.in_use {
                 " · in use"
@@ -566,11 +581,81 @@ impl Wizard {
             let selected = self.disk.as_deref() == Some(&disk.path);
             let item = choice(&disk.path, title, &detail, selected, disk.usable());
             if item.clicked() {
-                self.disk = Some(disk.path.clone());
+                chosen = Some(disk.path.clone());
             }
             list = list.child(item);
         }
-        body.child(list)
+        if let Some(path) = chosen {
+            self.set_disk(&path);
+        }
+        body = body.child(list);
+        match self.chosen_disk().map(|disk| disk.windows.clone()) {
+            Some(Windows::StartsHere(_)) => body
+                .child(callout(
+                    "Windows starts from this disk",
+                    "Windows itself is on another disk. TessOS keeps the partition it starts \
+                     from and erases the rest of this disk.",
+                    Tone::Warning,
+                ))
+                .child(checkbox(
+                    "Erase that partition too, so Windows no longer starts",
+                    &mut self.erase_windows,
+                )),
+            Some(Windows::Installed) => body
+                .child(callout(
+                    "Windows is on this disk",
+                    "Installing TessOS here erases Windows and its files. Choose another disk \
+                     to keep it.",
+                    Tone::Danger,
+                ))
+                .child(checkbox(
+                    "Erase Windows and its files",
+                    &mut self.erase_windows,
+                )),
+            _ => body,
+        }
+    }
+
+    fn loader_page(&mut self) -> Element {
+        let mut body = page().gap(8.0);
+        for loader in Loader::ALL {
+            let detail = match loader {
+                Loader::Grub => "Works with every kind of encryption. Secure Boot has to be off.",
+                Loader::Signed => {
+                    "Signed boot files, so Secure Boot can be on and the TPM can unlock the disk."
+                }
+            };
+            let item = choice(
+                loader.name(),
+                loader.name(),
+                detail,
+                loader == self.loader,
+                true,
+            );
+            if item.clicked() {
+                self.set_loader(loader);
+            }
+            body = body.child(item);
+        }
+        if self.loader == Loader::Grub {
+            return body;
+        }
+        body.child(if self.firmware.setup_mode {
+            callout(
+                "Secure Boot will be on",
+                "Your firmware takes new keys. The installer adds those of this computer and \
+                 Microsoft's, which Windows needs.",
+                Tone::Accent,
+            )
+        } else {
+            callout(
+                "One step is left for you",
+                "Your firmware holds other Secure Boot keys. To have it take TessOS's, clear \
+                 them in the firmware settings (Setup Mode), now or later. Settings, Startup \
+                 then finishes the setup.",
+                Tone::Warning,
+            )
+        })
     }
 
     fn encryption_page(&mut self) -> Element {
@@ -582,13 +667,16 @@ impl Wizard {
             ),
             (
                 Encryption::Partial,
-                "Encrypt files. Keep boot images on EFI for themed unlock.",
+                "Encrypt files. Keep boot images on EFI for one themed unlock.",
             ),
             (
                 Encryption::None,
                 "Anyone with the disk can read your files.",
             ),
         ] {
+            if mode == Encryption::Full && self.loader == Loader::Signed {
+                continue;
+            }
             let item = choice(
                 mode.name(),
                 mode.name(),
@@ -606,6 +694,8 @@ impl Wizard {
         }
         let hint = if self.encryption == Encryption::Full {
             "US layout here and at boot. Repeat the same physical keys at both prompts.".to_string()
+        } else if self.loader == Loader::Signed {
+            format!("{} here and at startup.", self.keyboard().name)
         } else {
             format!(
                 "{} here and at startup. GRUB uses US keys for snapshots.",
@@ -620,6 +710,17 @@ impl Wizard {
             .child(field("Disk passphrase", "", first))
             .child(field("Again", "", again))
             .child(checkbox("Show passwords", &mut self.show_secrets));
+        if self.loader == Loader::Signed && self.firmware.tpm {
+            body = body
+                .child(checkbox(
+                    "Let this computer's TPM unlock the disk",
+                    &mut self.tpm,
+                ))
+                .child(muted(
+                    "It starts once Secure Boot is on. Keep your passphrase: the TPM asks for \
+                     it when the firmware changes.",
+                ));
+        }
         if submit {
             self.next();
         }
@@ -640,6 +741,14 @@ impl Wizard {
             body = body.child(checkbox(
                 "Use my disk passphrase and sign me in at startup",
                 &mut self.one_password,
+            ));
+        }
+        if self.one_password && self.config().tpm {
+            body = body.child(callout(
+                "Anyone could get in",
+                "The TPM unlocks the disk and this signs you in, so turning the computer on is \
+                 enough. Set a PIN in Settings, Startup, or leave one of the two off.",
+                Tone::Warning,
             ));
         }
         if self.one_password {
@@ -715,7 +824,15 @@ impl Wizard {
             .child(kv_text("Language", &config.locale))
             .child(kv_text("Time zone", &config.timezone))
             .child(kv_text("Disk", &disk))
-            .child(kv_text("Encryption", self.encryption.name()))
+            .child(kv_text("Boot loader", self.loader.name()))
+            .child(kv_text(
+                "Encryption",
+                &if config.tpm {
+                    format!("{}, unlocked by the TPM", self.encryption.name())
+                } else {
+                    self.encryption.name().into()
+                },
+            ))
             .child(kv_text("User", &config.user))
             .child(kv_text(
                 "Sign in",
@@ -729,7 +846,11 @@ impl Wizard {
             .child(kv_text("Graphics", &drivers));
         page().child(summary).child(callout(
             "The disk will be erased",
-            &format!("All files on {disk} are lost."),
+            &if config.esp.is_some() {
+                format!("All files on {disk} are lost. Windows can still start.")
+            } else {
+                format!("All files on {disk} are lost.")
+            },
             Tone::Danger,
         ))
     }
@@ -770,6 +891,13 @@ impl Wizard {
         };
         let message = format!("{unlock} {login}");
         let mut body = page().child(label(message.trim()).line_height(1.5));
+        if self.loader == Loader::Signed && !self.firmware.setup_mode {
+            body = body.child(callout(
+                "Secure Boot",
+                "Leave it off until the firmware takes TessOS's keys. Settings, Startup says how.",
+                Tone::Warning,
+            ));
+        }
         if !self.install.error.is_empty() {
             body = body.child(callout("Restart", &self.install.error, Tone::Danger));
         }

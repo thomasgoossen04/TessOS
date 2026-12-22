@@ -1,15 +1,24 @@
-//! GRUB loads the kernel from btrfs or, for partial encryption, from an EFI copy.
+//! GRUB loads the kernel from btrfs or, for partial encryption, from an EFI copy. systemd-boot starts
+//! signed images, which `tess-boot` of `tess-setup` builds.
 
-use crate::config::{Config, Encryption, Gpu};
+use crate::config::{Config, Encryption, Gpu, Loader};
 use crate::plan::{Ids, MAPPING, Plan, TARGET};
 
 const ESP_HOOK: &str = "/etc/initcpio/post/tessos-esp";
+const IMAGE_HOOK: &str = "/etc/initcpio/post/tessos-image";
 
 pub(crate) fn steps(plan: &mut Plan, config: &Config, ids: &Ids) {
-    if config.encryption == Encryption::Partial {
+    let hook = match (config.loader, config.encryption) {
+        (Loader::Signed, _) => Some((IMAGE_HOOK, include_str!("../files/tessos-image"))),
+        (Loader::Grub, Encryption::Partial) => {
+            Some((ESP_HOOK, include_str!("../files/tessos-esp")))
+        }
+        (Loader::Grub, _) => None,
+    };
+    if let Some((path, script)) = hook {
         plan.run(&["mkdir", "-p", &format!("{TARGET}/etc/initcpio/post")]);
-        plan.write(ESP_HOOK, include_str!("../files/tessos-esp"));
-        plan.run(&["chmod", "755", &format!("{TARGET}{ESP_HOOK}")]);
+        plan.write(path, script);
+        plan.run(&["chmod", "755", &format!("{TARGET}{path}")]);
     }
     let keymap = if config.encryption == Encryption::Full {
         ""
@@ -28,24 +37,35 @@ pub(crate) fn steps(plan: &mut Plan, config: &Config, ids: &Ids) {
     } else {
         "kms "
     };
+    // Each starts snapshots, before or after the root is mounted.
+    let (choice, overlay) = match config.loader {
+        Loader::Grub => ("", " grub-btrfs-overlayfs"),
+        Loader::Signed => ("tess-snapshots ", ""),
+    };
     plan.write(
         "/etc/mkinitcpio.conf.d/tessos.conf",
         format!(
             "HOOKS=(base udev autodetect microcode modconf {kms}keyboard {keymap}consolefont block \
-             {prompt} filesystems fsck grub-btrfs-overlayfs)\n"
+             {prompt} {choice}filesystems fsck{overlay})\n"
         ),
     );
     plan.write(
         "/etc/plymouth/plymouthd.conf",
         "[Daemon]\nTheme=tessos\nShowDelay=0\n",
     );
+    if config.loader == Loader::Signed {
+        plan.write("/etc/tessos/boot.conf", signed(config, ids));
+        plan.chroot(&["tess-boot", "keys"]);
+    }
     plan.chroot(&["tess-boot-theme", &config.appearance.file()]);
-    grub(plan, config, ids);
+    match config.loader {
+        Loader::Grub => grub(plan, config, ids),
+        Loader::Signed => plan.chroot(&["tess-boot", "install"]),
+    }
 }
 
-/// GRUB with its menu on the EFI partition. The menu is written here rather than by
-/// `grub-mkconfig`, which only knows kernels inside the root.
-fn grub(plan: &mut Plan, config: &Config, ids: &Ids) {
+/// The kernel's options up to the subvolume.
+fn options(config: &Config, ids: &Ids) -> String {
     let root = if config.encryption.enabled() {
         format!(
             "cryptdevice=UUID={}:{MAPPING} root=/dev/mapper/{MAPPING}",
@@ -54,8 +74,27 @@ fn grub(plan: &mut Plan, config: &Config, ids: &Ids) {
     } else {
         format!("root=UUID={}", ids.btrfs)
     };
-    let params = format!("{root} {}", config.kernel_params);
-    let params = params.trim_end();
+    format!("{root} {}", config.kernel_params).trim_end().into()
+}
+
+/// The configuration of `tess-boot`.
+fn signed(config: &Config, ids: &Ids) -> String {
+    let luks = if config.encryption.enabled() {
+        &ids.luks
+    } else {
+        ""
+    };
+    let tpm = if config.tpm { "on" } else { "off" };
+    format!(
+        "options={}\nluks={luks}\ntpm={tpm}\nsealed=no\n",
+        options(config, ids)
+    )
+}
+
+/// GRUB with its menu on the EFI partition. The menu is written here rather than by
+/// `grub-mkconfig`, which only knows kernels inside the root.
+fn grub(plan: &mut Plan, config: &Config, ids: &Ids) {
+    let params = options(config, ids);
     // Read by grub-btrfs for the snapshot entries it writes.
     plan.write(
         "/etc/default/grub",
@@ -67,10 +106,11 @@ fn grub(plan: &mut Plan, config: &Config, ids: &Ids) {
         "--efi-directory=/efi",
         "--boot-directory=/efi",
     ];
+    plan.chroot(&["tess-boot", "forget"]);
     plan.chroot(&[&grub[..], &["--bootloader-id=TessOS"]].concat());
     // The fallback path, for firmware that forgets its boot entries.
     plan.chroot(&[&grub[..], &["--removable"]].concat());
-    plan.write("/efi/grub/grub.cfg", menu(config.encryption, ids, params));
+    plan.write("/efi/grub/grub.cfg", menu(config, ids, &params));
     // A snapshot boots read-only under an overlay, which fstab's btrfs options cannot remount.
     plan.chroot(&[
         "sed",
@@ -85,7 +125,8 @@ fn grub(plan: &mut Plan, config: &Config, ids: &Ids) {
 
 /// `grub.cfg`. grub-btrfs keeps `grub-btrfs.cfg` beside it; its daemon rewrites this file with
 /// `grub-mkconfig` unless it names `snapshots-btrfs`.
-fn menu(mode: Encryption, ids: &Ids, params: &str) -> String {
+fn menu(config: &Config, ids: &Ids, params: &str) -> String {
+    let mode = config.encryption;
     let (high, low) = ids.efi.split_at(4);
     let efi = format!("{}-{}", high.to_uppercase(), low.to_uppercase());
     let unlock = if mode.enabled() {
@@ -97,6 +138,14 @@ fn menu(mode: Encryption, ids: &Ids, params: &str) -> String {
     let (open, uuid, path) = match mode {
         Encryption::Partial => ("", &efi, "/tessos"),
         Encryption::Full | Encryption::None => (unlock.as_str(), &ids.btrfs, "/@/boot"),
+    };
+    let windows = if config.esp.is_some() {
+        format!(
+            "\nmenuentry 'Windows' {{\n    search --no-floppy --fs-uuid --set=root {efi}\n    \
+             chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}}\n"
+        )
+    } else {
+        String::new()
     };
     format!(
         r#"# TessOS boot menu. The snapshot entries are written by grub-btrfs (41_snapshots-btrfs).
@@ -116,6 +165,6 @@ submenu 'TessOS snapshots' {{
 {unlock}    configfile "${{prefix}}/grub-btrfs.cfg"
 }}
 fi
-"#
+{windows}"#
     )
 }

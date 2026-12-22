@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use crate::config::{Config, Gpu, KEYBOARDS, Keyboard};
+use crate::config::{Config, Esp, Gpu, KEYBOARDS, Keyboard};
 use crate::install::{self, Progress};
 use crate::plan::{self, Ids, Step};
 
@@ -42,6 +42,48 @@ pub(crate) struct Disk {
     pub transport: String,
     /// Mounted, such as the stick the live system started from.
     pub in_use: bool,
+    pub windows: Windows,
+}
+
+/// What erasing a disk does to a Windows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum Windows {
+    #[default]
+    None,
+    /// Its files are on the disk.
+    Installed,
+    /// It is on another disk and starts from this one's EFI partition, which can be kept.
+    StartsHere(Esp),
+}
+
+impl Windows {
+    /// Why `config` would break it without the owner having said so, if it would.
+    fn problem(&self, config: &Config) -> Option<String> {
+        let disk = &config.disk;
+        match self {
+            _ if config.erase_windows && config.esp.is_none() => None,
+            Windows::None | Windows::Installed if config.esp.is_some() => {
+                Some(format!("{disk} has no EFI partition to keep"))
+            }
+            Windows::None => None,
+            Windows::Installed => Some(format!(
+                "Windows partitions on {disk} would be erased (--erase-windows allows it)"
+            )),
+            Windows::StartsHere(esp) if config.esp.as_ref() == Some(esp) => None,
+            Windows::StartsHere(_) => Some(format!(
+                "a Windows on another disk starts from {disk} and no longer would"
+            )),
+        }
+    }
+}
+
+/// How the firmware is set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Firmware {
+    /// It has no Secure Boot keys and takes those of the new system.
+    pub setup_mode: bool,
+    /// A TPM 2.0 is there and on.
+    pub tpm: bool,
 }
 
 impl Disk {
@@ -135,6 +177,16 @@ impl Machine {
         match self {
             Machine::Real => real_disks(),
             Machine::Simulated(_) => Ok(simulated_disks()),
+        }
+    }
+
+    pub(crate) fn firmware(&self) -> Firmware {
+        match self {
+            Machine::Real => firmware(),
+            Machine::Simulated(_) => Firmware {
+                setup_mode: false,
+                tpm: true,
+            },
         }
     }
 
@@ -238,7 +290,10 @@ impl Sim {
         let ids = Ids {
             luks: "simulated-luks".into(),
             btrfs: "simulated-btrfs".into(),
-            efi: "0123abcd".into(),
+            efi: config
+                .esp
+                .as_ref()
+                .map_or_else(|| "0123abcd".into(), |esp| esp.volume.clone()),
         };
         let say = |line: String| drop(report.send(Progress::Line(line)));
         for step in plan::steps(config, &ids) {
@@ -286,6 +341,9 @@ pub(crate) fn check_system(config: &Config) -> Result<(), String> {
     if in_use(&config.disk)? {
         return Err(format!("{} is in use", config.disk));
     }
+    if let Some(problem) = windows(&config.disk)?.problem(config) {
+        return Err(problem);
+    }
     if !Path::new("/usr/share/zoneinfo")
         .join(&config.timezone)
         .is_file()
@@ -298,6 +356,99 @@ pub(crate) fn check_system(config: &Config) -> Result<(), String> {
 fn in_use(disk: &str) -> Result<bool, String> {
     let mounts = output(&["lsblk", "-no", "MOUNTPOINTS", disk])?;
     Ok(!mounts.trim().is_empty())
+}
+
+fn firmware() -> Firmware {
+    // A variable starts with four bytes of attributes.
+    let mode = "/sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+    Firmware {
+        setup_mode: std::fs::read(mode).is_ok_and(|bytes| bytes.get(4) == Some(&1)),
+        tpm: std::fs::read_to_string("/sys/class/tpm/tpm0/tpm_version_major")
+            .is_ok_and(|version| version.trim() == "2"),
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Partition {
+    path: String,
+    number: u32,
+    kind: String,
+    filesystem: String,
+    uuid: String,
+    size: u64,
+}
+
+/// The partitions in the `KEY="value"` output of `lsblk -P`.
+fn parse_partitions(list: &str) -> Vec<Partition> {
+    list.lines()
+        .filter_map(|line| {
+            Some(Partition {
+                path: value(line, "PATH")?,
+                number: value(line, "PARTN")?.parse().ok()?,
+                kind: value(line, "PARTTYPE")?.to_lowercase(),
+                filesystem: value(line, "FSTYPE")?,
+                uuid: value(line, "UUID")?,
+                size: value(line, "SIZE")?.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+/// What of Windows is on a disk with these partitions. `starts` gives the free space of an EFI
+/// partition with its boot loader.
+fn find_windows(partitions: &[Partition], starts: impl Fn(&Partition) -> Option<u64>) -> Windows {
+    const EFI: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+    // Smaller ones are recovery partitions.
+    let files = partitions.iter().any(|partition| {
+        ["ntfs", "BitLocker"].contains(&partition.filesystem.as_str()) && partition.size >= MIN_DISK
+    });
+    if files {
+        return Windows::Installed;
+    }
+    let found = partitions
+        .iter()
+        .filter(|partition| partition.kind == EFI && partition.filesystem == "vfat")
+        .find_map(|partition| Some((partition, starts(partition)?)));
+    let Some((partition, free)) = found else {
+        return Windows::None;
+    };
+    Windows::StartsHere(Esp {
+        number: partition.number,
+        volume: partition.uuid.replace('-', "").to_lowercase(),
+        free,
+        others: partitions
+            .iter()
+            .map(|other| other.number)
+            .filter(|number| *number != partition.number)
+            .collect(),
+    })
+}
+
+pub(crate) fn windows(disk: &str) -> Result<Windows, String> {
+    let columns = "PATH,PARTN,PARTTYPE,FSTYPE,UUID,SIZE";
+    let list = output(&["lsblk", "-nbP", "-o", columns, disk])?;
+    Ok(find_windows(&parse_partitions(&list), windows_loader))
+}
+
+/// The free space of the EFI partition if Windows starts from it. A partition that can't be read
+/// counts as one without room, so that nobody erases it unknowingly.
+fn windows_loader(partition: &Partition) -> Option<u64> {
+    let folder = std::env::temp_dir().join(format!("tess-esp-{}", std::process::id()));
+    let at = folder.to_string_lossy();
+    let mounted = std::fs::create_dir_all(&folder).is_ok()
+        && output(&["mount", "-t", "vfat", "-o", "ro", &partition.path, &at]).is_ok();
+    if !mounted {
+        drop(std::fs::remove_dir(&folder));
+        return Some(0);
+    }
+    let there = folder.join("EFI/Microsoft/Boot/bootmgfw.efi").exists();
+    let free = output(&["df", "--output=avail", "-B1", &at])
+        .ok()
+        .and_then(|text| text.lines().nth(1)?.trim().parse().ok())
+        .unwrap_or(0);
+    drop(output(&["umount", &at]));
+    drop(std::fs::remove_dir(&folder));
+    there.then_some(free)
 }
 
 /// Runs a command and returns what it printed.
@@ -345,23 +496,29 @@ fn real_disks() -> Result<Vec<Disk>, String> {
     let mut disks = parse_disks(&list);
     for disk in &mut disks {
         disk.in_use = in_use(&disk.path)?;
+        if disk.usable() {
+            disk.windows = windows(&disk.path)?;
+        }
     }
     Ok(disks)
 }
 
+/// The value of `key` in a line of `lsblk -P`.
+fn value(line: &str, key: &str) -> Option<String> {
+    let start = format!("{key}=\"");
+    let from = if line.starts_with(&start) {
+        start.len()
+    } else {
+        let spaced = format!(" {start}");
+        line.find(&spaced)? + spaced.len()
+    };
+    let rest = line.get(from..)?;
+    Some(rest.get(..rest.find('"')?)?.trim().to_string())
+}
+
 /// The writable whole disks in the `KEY="value"` output of `lsblk -P`.
 fn parse_disks(list: &str) -> Vec<Disk> {
-    let field = |line: &str, key: &str| {
-        let start = format!("{key}=\"");
-        let from = if line.starts_with(&start) {
-            start.len()
-        } else {
-            let spaced = format!(" {start}");
-            line.find(&spaced)? + spaced.len()
-        };
-        let rest = line.get(from..)?;
-        Some(rest.get(..rest.find('"')?)?.trim().to_string())
-    };
+    let field = value;
     list.lines()
         .filter_map(|line| {
             let path = field(line, "PATH")?;
@@ -375,6 +532,7 @@ fn parse_disks(list: &str) -> Vec<Disk> {
                 model: field(line, "MODEL").unwrap_or_default(),
                 transport: field(line, "TRAN").unwrap_or_default(),
                 in_use: false,
+                windows: Windows::None,
                 path,
             })
         })
@@ -510,8 +668,23 @@ fn simulated_disks() -> Vec<Disk> {
         model: model.into(),
         transport: transport.into(),
         in_use,
+        windows: Windows::None,
     };
+    let starts_windows = Windows::StartsHere(Esp {
+        number: 1,
+        volume: "5a1ec0de".into(),
+        free: 1_800_000_000,
+        others: vec![2, 3],
+    });
     vec![
+        Disk {
+            windows: starts_windows,
+            ..disk("/dev/nvme1n1", 2000, "WD_BLACK SN850X 2TB", "nvme", false)
+        },
+        Disk {
+            windows: Windows::Installed,
+            ..disk("/dev/sdc", 500, "Crucial MX500", "sata", false)
+        },
         disk(
             "/dev/nvme0n1",
             1000,
@@ -584,6 +757,57 @@ mod tests {
         assert_eq!(disks[0].path, "/dev/sda");
         assert_eq!(disks[0].model, "WD Blue");
         assert_eq!(disks[0].size, 2000);
+    }
+
+    const EFI_LINE: &str = "PATH=\"/dev/nvme0n1p1\" PARTN=\"1\" \
+        PARTTYPE=\"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\" FSTYPE=\"vfat\" UUID=\"7F2A-19C4\" \
+        SIZE=\"2147483648\"\n";
+
+    #[test]
+    fn windows_on_another_disk_is_found_by_its_boot_loader() {
+        let list = format!(
+            "PATH=\"/dev/nvme0n1\" PARTN=\"\" PARTTYPE=\"\" FSTYPE=\"\" UUID=\"\" SIZE=\"9\"\n\
+             {EFI_LINE}\
+             PATH=\"/dev/nvme0n1p2\" PARTN=\"2\" PARTTYPE=\"x\" FSTYPE=\"btrfs\" UUID=\"a\" \
+             SIZE=\"900000000000\"\n"
+        );
+        let partitions = parse_partitions(&list);
+        assert_eq!(partitions.len(), 2);
+        let esp = Esp {
+            number: 1,
+            volume: "7f2a19c4".into(),
+            free: 1 << 30,
+            others: vec![2],
+        };
+        let found = find_windows(&partitions, |_| Some(1 << 30));
+        assert_eq!(found, Windows::StartsHere(esp.clone()));
+        assert_eq!(find_windows(&partitions, |_| None), Windows::None);
+
+        let mut config = crate::config::example();
+        assert!(found.problem(&config).is_some(), "it would be erased");
+        config.esp = Some(esp.clone());
+        assert_eq!(found.problem(&config), None);
+        assert!(Windows::None.problem(&config).is_some());
+        // The disk changed since it was looked at.
+        config.esp = Some(Esp { number: 4, ..esp });
+        assert!(found.problem(&config).is_some());
+        config.esp = None;
+        config.erase_windows = true;
+        assert_eq!(found.problem(&config), None);
+    }
+
+    #[test]
+    fn windows_on_the_disk_itself_is_erased_only_when_told() {
+        let list = format!(
+            "{EFI_LINE}PATH=\"/dev/nvme0n1p3\" PARTN=\"3\" PARTTYPE=\"y\" FSTYPE=\"ntfs\" \
+             UUID=\"b\" SIZE=\"500000000000\"\n"
+        );
+        let found = find_windows(&parse_partitions(&list), |_| Some(0));
+        assert_eq!(found, Windows::Installed);
+        let mut config = crate::config::example();
+        assert!(found.problem(&config).is_some());
+        config.erase_windows = true;
+        assert_eq!(found.problem(&config), None);
     }
 
     #[test]
