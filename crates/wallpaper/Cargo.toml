@@ -1,0 +1,17 @@
+[package]
+name = "tess-wallpaper"
+description = "The wallpaper of every monitor: pictures, videos and live scenes in the theme's colors."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["fs", "gpu", "llm", "ui", "uic"] }
+tess-shell = { workspace = true }
+tess-strata = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

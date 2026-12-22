@@ -1,0 +1,51 @@
+---
+name: tess-wallpaper
+description: The wallpaper of every monitor - pictures, videos and live scenes, when they pause, and the catalog of videos to download. Use when using or changing anything in crates/wallpaper or assets/live-wallpapers.
+---
+
+# tess-wallpaper
+
+What it shows, its settings and the catalog: [the docs](../../../docs/wallpaper/index.md).
+
+## Modules
+
+The library is what `tess-setup` and `tess-settings` share with the service:
+
+- `src/lib.rs`: `start()` starts the service; a second one ends at once.
+- `src/config.rs`: `Config` (`wallpaper.conf`) and `Source`, what a monitor shows. `Config::load`
+  falls back to the picture in setup's `completed.json`.
+- `src/scenes.rs`: `Scene` and its shaders in one `g1::gpu::shader!` module. `Scene::draw` gives an
+  element with one still frame, so whoever shows it sets the pace.
+- `src/catalog.rs`: `Item`, `parse`, `Item::download` (curl, then `sha256sum` or `sha1sum`), `tidy`.
+
+The program:
+
+- `src/main.rs`: the command line and `serve`, a loop over monitors, config and players.
+- `src/player.rs`: `spec` gives the program for a source: `swaybg` for a picture, `mpvpaper` for a
+  video, `tess-wallpaper --live` for a scene. `Player` starts, restarts and pauses it.
+- `src/live.rs`: a scene on a background layer surface, or in a window with `--window`.
+- `src/desktop.rs`: what Hyprland's socket and `/sys` say about windows, the lock and the battery.
+
+## How it's built
+
+- One player per monitor, so a broken file takes down only its own. One that ends within 30 seconds
+  four times in a row is left closed until its source changes.
+- The last player stays 1.2 seconds under a new one, which needs a moment to draw.
+- A video is paused over mpv's socket `$XDG_RUNTIME_DIR/tess-wallpaper-<monitor>.sock`, a scene with
+  `pause` and `play` on its standard input. The end of that input ends the scene.
+- Only one service runs per Wayland display, through a file lock in `$XDG_RUNTIME_DIR`.
+- Under another compositor than Hyprland nothing counts as covered or locked.
+
+## Changing it
+
+- A new scene is a variant of `Scene` and a `#[fragment]` with its slug as the name. Mix its colors
+  over the canvas so it also works in light themes.
+- In shaders, `hash` folds its value instead of wrapping it. With a plain `fract`, rounding draws
+  seams between the cells of the noise.
+- A new key of the config goes into `parse`, `text`, their test, the docs and the Wallpaper page of
+  `tess-settings`.
+- mpv reads none of the owner's config (`no-config`), so options belong in `player::spec`.
+- Wikimedia turns away clients that ask too much with status 429 and a long wait, which
+  `--retry-max-time` keeps short.
+- `cargo test -p tess-wallpaper` checks the config, the catalog, pausing and the players without a
+  display. `cargo run -p tess-wallpaper -- --live rain --window` shows a scene.

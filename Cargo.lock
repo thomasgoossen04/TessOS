@@ -243,6 +243,7 @@ name = "tess-files"
 version = "0.1.2"
 dependencies = [
  "g1",
+ "tess-shell",
  "tess-store",
  "tess-ui",
 ]
@@ -301,6 +302,7 @@ dependencies = [
  "tess-store",
  "tess-strata",
  "tess-ui",
+ "tess-wallpaper",
 ]
 
 [[package]]
@@ -312,6 +314,7 @@ dependencies = [
  "tess-chat",
  "tess-search",
  "tess-ui",
+ "tess-wallpaper",
 ]
 
 [[package]]
@@ -350,6 +353,16 @@ name = "tess-ui"
 version = "0.1.16"
 dependencies = [
  "g1",
+]
+
+[[package]]
+name = "tess-wallpaper"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-shell",
+ "tess-strata",
+ "tess-ui",
 ]
 
 [[package]]

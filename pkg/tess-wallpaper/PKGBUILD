@@ -1,0 +1,21 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-wallpaper
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/wallpaper/Cargo.toml")
+pkgrel=1
+pkgdesc="Pictures, videos and live scenes as the wallpaper of every monitor"
+arch=('x86_64')
+license=('MIT' 'CC-BY-4.0' 'CC-BY-SA-4.0')
+depends=('coreutils' 'curl' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'mpvpaper' 'swaybg'
+    'vulkan-icd-loader' 'wayland')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-wallpaper \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-wallpaper" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root"/assets/live-wallpapers/* -t "$pkgdir/usr/share/tessos/live-wallpapers"
+}

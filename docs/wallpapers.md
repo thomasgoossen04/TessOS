@@ -1,5 +1,8 @@
 # Wallpapers
 
+The pictures that ship with TessOS. [`tess-wallpaper`](wallpaper/index.md) shows them, and videos and
+live scenes besides.
+
 Each g1-uic preset has one [wallpaper](../assets/wallpapers/) shared by both modes and all seed
 colours. The filename uses the preset name in lowercase with spaces replaced by hyphens.
 

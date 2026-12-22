@@ -5,6 +5,7 @@ How the TessOS repository is laid out and worked in.
 - `crates/<app>/`: one crate per TessOS app, `tess-<app>`, all Rust on g1 (`vendor/g1`, a symlink to
   a local goosestack-1 checkout).
 - `assets/logo/`: the TessOS logo as SVG, described in [branding](../branding.md).
+- `assets/live-wallpapers/`: the [catalog of video wallpapers](../wallpaper/index.md#the-catalog).
 - `crates/installer/`: [`tess-installer`](../installer/index.md).
 - `crates/desktop-simulator/`: `cargo run -p desktop-simulator`, a host-side desktop window for
   testing themes, bars, taskbars, windows and widgets live without a VM.

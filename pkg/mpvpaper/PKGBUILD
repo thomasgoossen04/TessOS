@@ -1,0 +1,25 @@
+# mpvpaper from a pinned release, which plays video wallpapers for tess-wallpaper. Taken from the
+# AUR's PKGBUILD by Lex Black; to update, set pkgver and sha256sums.
+pkgname=mpvpaper
+pkgver=1.9
+pkgrel=1
+pkgdesc="Video wallpaper program for wlroots based wayland compositors"
+arch=('x86_64')
+url="https://github.com/GhostNaN/mpvpaper"
+license=('GPL-3.0-only')
+depends=('glibc' 'libglvnd' 'mpv' 'wayland')
+makedepends=('meson' 'ninja' 'wayland-protocols')
+options=('!debug' '!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/$pkgver.tar.gz")
+sha256sums=('6de941b54941cfd5d00bac62d10ef47c1338f237dac4c78a7185d0f8d30cd4d1')
+
+build() {
+    meson setup --prefix=/usr --buildtype=plain --wipe "$pkgname-$pkgver" build 2>/dev/null \
+        || meson setup --prefix=/usr --buildtype=plain "$pkgname-$pkgver" build
+    meson compile -C build
+}
+
+package() {
+    meson install -C build --destdir "$pkgdir"
+    install -Dm644 "$pkgname-$pkgver/mpvpaper.man" "$pkgdir/usr/share/man/man1/mpvpaper.1"
+}
