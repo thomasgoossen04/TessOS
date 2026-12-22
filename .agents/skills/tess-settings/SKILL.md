@@ -19,6 +19,10 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   are built in `ornate`, `app_shell` outside it, which keeps the theme's backdrop off; its
   background is `Appearance::window_fill`, see-through in Glass for Hyprland's blur, in a window
   that is always `transparent`.
+- `src/accounts.rs`: the Accounts page and the owner's card at the top of the sidebar, which opens it;
+  the page is in no group and draws its own title. `src/people.rs`: reading the accounts and the
+  changes to them (`create`, `delete`, `set_group`, ..), which take a `Sudo`. `PERMISSIONS` are the
+  groups on offer.
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
@@ -41,7 +45,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `shell.conf`, and to the choices setup saved (`appearance::save_setup_state`).
 - `src/admin.rs`: `Admin`, the password dialog over the whole window (`app_shell`'s overlay).
   `Admin::ask(what, job)` returns a receiver for the job's `Outcome`; the job gets a `Sudo` that runs
-  commands and writes files as root. It checks the password first and keeps itself open on a
+  commands and writes files as root, and `feed`s a program input that no command line may show. It checks the password first and keeps itself open on a
   wrong one; cancelling closes the receiver without an outcome. Never runs a job in simulation.
 - `src/network.rs`: the Network page: `tess_bar::wifi` and `tess_bar::wired`, read every three
   seconds while shown; the passphrase row under the network being joined. Row buttons get ids from

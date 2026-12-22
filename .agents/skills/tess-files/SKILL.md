@@ -22,7 +22,9 @@ What it offers and why: `docs/files/index.md`.
 - `src/ops.rs`: every change to files (`Op`), its progress, and the steps that undo it.
 - `src/trash.rs`, `src/places.rs`, `src/clipboard.rs`: the freedesktop trash, the bookmarks GTK
   programs share, and files on the clipboard through `wl-clipboard`.
-- `src/lib.rs`: the library `apps` and `paths` are in, which `tess-settings` uses too.
+- `src/lib.rs`: the library `apps`, `paths` and `picker` are in, which `tess-settings` uses too.
+- `src/picker.rs`: what goes between the picker's window and who opens it, and `pick_file` for other
+  TessOS apps.
 - `src/apps.rs`: file types, `.desktop` files, default programs, the terminal. `Programs` answers
   many lookups from one reading.
 - `src/drives.rs` (udisks over D-Bus), `src/shares.rs` (gvfs through `gio`).
@@ -30,7 +32,7 @@ What it offers and why: `docs/files/index.md`.
 - `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.
   `src/index.rs`: the background program that reads files and answers searches by meaning.
 - `src/portal.rs`: `org.freedesktop.impl.portal.FileChooser` and `org.freedesktop.FileManager1`.
-  `src/pick.rs`: what goes between the portal and a picker's window.
+  `src/pick.rs`: which files a picker's filters let through.
 - `src/settings.rs`, `src/paths.rs`, `src/sys.rs`: `files.conf`, paths and their names, libc calls.
 - `files/`: what the package installs beside the binary.
 
@@ -47,8 +49,8 @@ What it offers and why: `docs/files/index.md`.
 - The desktop is a widget of `tess-shell` over the whole monitor on the bottom layer, with the keyboard
   on demand. It follows the theme itself, so the shell doesn't restart it. Without Vulkan it waits
   instead of ending, or the shell would start it again.
-- The portal starts `tess-files --picker` per request, writes a `pick::Request` to its stdin and reads
-  a `pick::Answer` from its stdout. Nothing else may print there.
+- The portal starts `tess-files --picker` per request, writes a `picker::Request` to its stdin and reads
+  a `picker::Answer` from its stdout. Nothing else may print there.
 - The index listens on `$XDG_RUNTIME_DIR/tessos/files-index.sock` for its own user only.
   `~/.config/tessos/files-meaning` marks it as on, and `tess-files-index.service` starts it at login.
 - `llama-server` listens on the loopback address only, with `--device none`, and dies with its parent.

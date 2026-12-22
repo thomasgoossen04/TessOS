@@ -55,6 +55,10 @@ fn main() -> Result<(), String> {
             if home.load("completed.json")?.is_some() {
                 return Ok(());
             }
+            if !system::is_admin() {
+                // Applying the wizard's choices takes sudo.
+                return home.use_defaults();
+            }
             let program = std::env::current_exe().map_err(|e| e.to_string())?;
             return reopen::until_done(&mut std::process::Command::new(program), || {
                 Ok(home.load("completed.json")?.is_some())

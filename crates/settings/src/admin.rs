@@ -23,7 +23,13 @@ pub(crate) struct Sudo {
 
 impl Sudo {
     pub(crate) fn run(&self, program: &str, args: &[&str]) -> Result<(), String> {
-        sudo(&self.password, program, args)
+        sudo(&self.password, program, args, None)
+    }
+
+    /// Runs a program with `input` on its standard input, for what no command line may show.
+    pub(crate) fn feed(&self, program: &str, input: &str) -> Result<(), String> {
+        let args = ["-c", SKIP, "sh", MARK, program];
+        sudo(&self.password, "/usr/bin/sh", &args, Some(input))
     }
 
     /// Writes `content` to `dest`, readable by everyone.
@@ -43,8 +49,14 @@ impl Sudo {
     }
 }
 
-/// `sudo` with the password on its input; with no program it only checks the password.
-fn sudo(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
+/// The line between the password and a program's input. `sudo` reads the password only when it
+/// needs one, so [`SKIP`] drops whatever is left of it before the program starts.
+const MARK: &str = "tess-settings-input";
+const SKIP: &str = r#"while IFS= read -r line; do [ "$line" = "$1" ] && exec "$2"; done; exit 1"#;
+
+/// `sudo` with the password on its input, then `input` for [`SKIP`]; with no program it only checks
+/// the password.
+fn sudo(password: &str, program: &str, args: &[&str], input: Option<&str>) -> Result<(), String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
         return Err("Enter your account password.".into());
     }
@@ -62,7 +74,8 @@ fn sudo(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("can't run sudo: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
-        drop(writeln!(stdin, "{password}"));
+        let input = input.map_or_else(String::new, |input| format!("{MARK}\n{input}"));
+        drop(write!(stdin, "{password}\n{input}"));
     }
     let out = child
         .wait_with_output()
@@ -238,7 +251,7 @@ impl Admin {
                 if simulated {
                     Ok(password)
                 } else {
-                    sudo(&password, "", &[]).map(|()| password)
+                    sudo(&password, "", &[], None).map(|()| password)
                 }
             }));
         }
@@ -252,8 +265,26 @@ mod tests {
 
     #[test]
     fn a_password_that_could_end_the_line_is_refused() {
-        assert!(sudo("", "/usr/bin/true", &[]).is_err());
-        assert!(sudo("a\nb", "/usr/bin/true", &[]).is_err());
+        assert!(sudo("", "/usr/bin/true", &[], None).is_err());
+        assert!(sudo("a\nb", "/usr/bin/true", &[], None).is_err());
+    }
+
+    #[test]
+    fn a_program_gets_its_input_without_the_password() {
+        // What sudo leaves on the input: nothing of the password, or all of it.
+        for left in ["", "secret\n"] {
+            let mut child = Command::new("sh")
+                .args(["-c", SKIP, "sh", MARK, "cat"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("sh");
+            let mut stdin = child.stdin.take().expect("stdin");
+            write!(stdin, "{left}{MARK}\nalex:a \\ b\n").expect("written");
+            drop(stdin);
+            let out = child.wait_with_output().expect("cat");
+            assert_eq!(out.stdout, b"alex:a \\ b\n");
+        }
     }
 
     #[test]

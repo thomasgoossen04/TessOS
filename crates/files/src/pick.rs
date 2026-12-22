@@ -1,79 +1,30 @@
-//! What the file picker is asked and answers, and which files its filters let through.
+//! Which files the filters of the file picker let through.
 
 use std::path::Path;
-
-use g1::ipc::Message;
 
 use crate::apps;
 use crate::entry::Entry;
 
-#[derive(Message, Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) enum Pick {
-    #[default]
-    Open,
-    Folder,
-    /// A name for one file.
-    Save,
-    /// A folder for files that have names.
-    SaveAll,
+pub(crate) use tess_files::picker::{Answer, Choice, Filter, Pick, Request};
+
+/// Whether `filter` lets `entry` through.
+pub(crate) fn allows(filter: &Filter, entry: &Entry) -> bool {
+    filter
+        .globs
+        .iter()
+        .any(|g| glob(&g.to_lowercase(), &entry.lower))
+        || !filter.mimes.is_empty() && allows_type(filter, &entry.path)
 }
 
-#[derive(Message, Debug, Clone, PartialEq)]
-pub(crate) struct Filter {
-    pub(crate) name: String,
-    pub(crate) globs: Vec<String>,
-    pub(crate) mimes: Vec<String>,
-}
-
-/// Something else the program asks, such as an encoding. Without options it is a checkbox.
-#[derive(Message, Debug, Clone, PartialEq)]
-pub(crate) struct Choice {
-    pub(crate) id: String,
-    pub(crate) label: String,
-    pub(crate) options: Vec<(String, String)>,
-    pub(crate) value: String,
-}
-
-#[derive(Message, Debug, Clone, Default, PartialEq)]
-pub(crate) struct Request {
-    pub(crate) pick: Pick,
-    pub(crate) title: String,
-    /// What the button says, or empty.
-    pub(crate) accept: String,
-    pub(crate) multiple: bool,
-    pub(crate) name: String,
-    pub(crate) folder: String,
-    pub(crate) filters: Vec<Filter>,
-    pub(crate) filter: u64,
-    pub(crate) choices: Vec<Choice>,
-    pub(crate) files: Vec<String>,
-}
-
-#[derive(Message, Debug, Clone, Default, PartialEq)]
-pub(crate) struct Answer {
-    /// `file://` addresses.
-    pub(crate) files: Vec<String>,
-    pub(crate) filter: u64,
-    pub(crate) choices: Vec<(String, String)>,
-}
-
-impl Filter {
-    pub(crate) fn allows(&self, entry: &Entry) -> bool {
-        self.globs
-            .iter()
-            .any(|g| glob(&g.to_lowercase(), &entry.lower))
-            || !self.mimes.is_empty() && self.allows_type(&entry.path)
-    }
-
-    fn allows_type(&self, path: &Path) -> bool {
-        let all = apps::lineage(&apps::mime(path));
-        self.mimes
-            .iter()
-            .any(|wanted| match wanted.strip_suffix("/*") {
-                Some(group) => all.iter().any(|m| m.split('/').next() == Some(group)),
-                None => all.contains(wanted),
-            })
-    }
+fn allows_type(filter: &Filter, path: &Path) -> bool {
+    let all = apps::lineage(&apps::mime(path));
+    filter
+        .mimes
+        .iter()
+        .any(|wanted| match wanted.strip_suffix("/*") {
+            Some(group) => all.iter().any(|m| m.split('/').next() == Some(group)),
+            None => all.contains(wanted),
+        })
 }
 
 /// Whether `text` fits `pattern`, with `*`, `?` and sets such as `[pP]`.

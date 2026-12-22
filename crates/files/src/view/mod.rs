@@ -491,8 +491,9 @@ impl Files {
             .picker
             .as_ref()
             .is_some_and(|p| matches!(p.request.pick, Pick::Folder | Pick::SaveAll));
-        let fits =
-            |e: &Entry| e.dir || !folders_only && filter.is_none_or(|filter| filter.allows(e));
+        let fits = |e: &Entry| {
+            e.dir || !folders_only && filter.is_none_or(|filter| pick::allows(filter, e))
+        };
         let tab = &mut self.tabs[n];
         let cursor = tab
             .cursor

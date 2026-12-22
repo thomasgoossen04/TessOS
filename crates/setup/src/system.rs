@@ -303,10 +303,35 @@ fn privileged(
     Ok(())
 }
 
+/// Whether the owner may use sudo.
+pub(crate) fn is_admin() -> bool {
+    Command::new("/usr/bin/id")
+        .arg("-Gn")
+        .output()
+        .is_ok_and(|out| lists_admins(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn lists_admins(groups: &str) -> bool {
+    groups.split_whitespace().any(|group| group == "wheel")
+}
+
 #[derive(Clone)]
 pub(crate) struct Home(pub PathBuf);
 
 impl Home {
+    /// Gives an account without sudo the desktop the wizard starts with, and finishes setup.
+    pub(crate) fn use_defaults(&self) -> Result<(), String> {
+        let choices = Choices::new(Appearance::load());
+        self.save(&choices)?;
+        self.personalize(&choices)?;
+        self.save_wallpaper(&choices)?;
+        write(&self.state("completed.json"), &choices.serialize_json())?;
+        run(
+            Command::new("/usr/bin/hyprctl").arg("reload"),
+            &|_: String| {},
+        )
+    }
+
     fn state(&self, file: &str) -> PathBuf {
         self.0.join(".local/state/tessos").join(file)
     }
@@ -660,6 +685,12 @@ impl Home {
 mod tests {
     use super::*;
     use tess_ui::oled::Preset;
+
+    #[test]
+    fn only_wheel_may_use_sudo() {
+        assert!(lists_admins("alex wheel uucp\n"));
+        assert!(!lists_admins("sam wheelhouse\n"));
+    }
 
     #[test]
     fn only_a_sudo_prompt_gets_one_line_of_input() {

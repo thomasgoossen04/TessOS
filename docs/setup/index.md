@@ -4,6 +4,9 @@
 finished. It helps them choose a desktop and applications, then records those choices in the system
 notes.
 
+Applying the choices takes sudo. An account outside `wheel` therefore gets the default desktop at its
+first login instead of the wizard, and changes it in [Settings](../settings/index.md).
+
 ## Try it
 
 Run `cargo run -p tess-setup -- --simulate` on a development machine. Simulation keeps its state

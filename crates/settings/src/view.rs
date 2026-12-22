@@ -10,6 +10,7 @@ use g1::uic::{
 use tess_ui::Appearance;
 
 use crate::about::AboutPage;
+use crate::accounts::AccountsPage;
 use crate::admin::Admin;
 use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
@@ -29,6 +30,8 @@ use crate::work::Work;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
+    /// Opened by the card at the top of the sidebar instead of a group.
+    Accounts,
     Appearance,
     Wallpaper,
     Bar,
@@ -84,7 +87,8 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 15] = [
+    pub(crate) const ALL: [Page; 16] = [
+        Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
         Page::Bar,
@@ -104,6 +108,7 @@ impl Page {
 
     pub(crate) fn title(self) -> &'static str {
         match self {
+            Page::Accounts => "Accounts",
             Page::Appearance => "Appearance",
             Page::Wallpaper => "Wallpaper",
             Page::Bar => "Bar & dock",
@@ -125,6 +130,7 @@ impl Page {
     /// The name `--page` takes.
     pub(crate) fn slug(self) -> &'static str {
         match self {
+            Page::Accounts => "accounts",
             Page::Appearance => "appearance",
             Page::Wallpaper => "wallpaper",
             Page::Bar => "bar",
@@ -145,6 +151,7 @@ impl Page {
 
     fn glyph(self) -> UiIcon {
         match self {
+            Page::Accounts => UiIcon::User,
             Page::Appearance => UiIcon::Palette,
             Page::Wallpaper => UiIcon::Image,
             Page::Bar => UiIcon::Menu,
@@ -165,6 +172,7 @@ impl Page {
 
     fn summary(self) -> &'static str {
         match self {
+            Page::Accounts => "Who can log in, and what they may do.",
             Page::Appearance => "The theme of the whole desktop.",
             Page::Wallpaper => "Pictures, live scenes and videos behind the windows, and icons.",
             Page::Bar => "The bar, the taskbar or dock, and where they are.",
@@ -186,6 +194,9 @@ impl Page {
     /// More words the search finds the page by.
     fn keywords(self) -> &'static str {
         match self {
+            Page::Accounts => {
+                "user users account picture avatar name password add delete administrator admin permissions groups login automatic"
+            }
             Page::Appearance => "theme dark light mode accent color colour title bars style look",
             Page::Wallpaper => {
                 "background picture image video animated moving live desktop icons files folders monitor pause battery"
@@ -251,6 +262,7 @@ pub(crate) struct Settings {
     /// The page whose state was last read, so opening a page reads it again.
     shown: Option<Page>,
     pub(crate) work: Work,
+    pub(crate) accounts: AccountsPage,
     pub(crate) appearance: AppearancePage,
     wallpaper: WallpaperPage,
     bar: BarPage,
@@ -279,6 +291,7 @@ impl Settings {
             page,
             shown: None,
             work,
+            accounts: AccountsPage::new(),
             appearance: AppearancePage::new(look),
             wallpaper: WallpaperPage::new(),
             bar: BarPage::new(),
@@ -305,6 +318,14 @@ impl Settings {
         let search = search_input("settings-search", &mut self.search, "");
         let query = self.search.text.trim().to_owned();
         let mut groups = column().gap(2.0);
+        let account = Page::Accounts.matches(&query).then(|| {
+            let card = self.accounts.card(self.page == Page::Accounts);
+            if card.clicked() {
+                self.accounts.open();
+                self.page = Page::Accounts;
+            }
+            card
+        });
         let mut found = false;
         for (g, (group, pages)) in GROUPS.iter().enumerate() {
             let shown: Vec<Page> = pages
@@ -358,10 +379,10 @@ impl Settings {
                 groups = groups.child(item);
             }
         }
-        if !found {
+        if !found && account.is_none() {
             groups = groups.child(column().padding(10.0).child(muted("No settings match.")));
         }
-        column()
+        let mut sidebar = column()
             .width(SIDEBAR)
             .full_height()
             .padding(12.0)
@@ -376,13 +397,17 @@ impl Settings {
                     .child(ui_icon(UiIcon::Settings, 20.0))
                     .child(heading("Settings", 3)),
             )
-            .child(search)
-            .child(scroll_y("settings-pages").grow(1.0).child(groups))
+            .child(search);
+        if let Some(account) = account {
+            sidebar = sidebar.child(account);
+        }
+        sidebar.child(scroll_y("settings-pages").grow(1.0).child(groups))
     }
 
     fn content(&mut self, cx: &mut Cx) -> Element {
         let page = self.page;
         let body = match page {
+            Page::Accounts => self.accounts.render(&self.work, &mut self.admin),
             Page::Appearance => self.appearance.render(&mut self.admin),
             Page::Wallpaper => self.wallpaper.render(cx, &self.work, self.appearance.look),
             Page::Bar => self.bar.render(),
@@ -399,11 +424,16 @@ impl Settings {
             Page::DefaultApps => self.default_apps.render(),
             Page::Widgets => self.widgets.render(),
         };
-        column()
+        let content = column()
             .padding(28.0)
             .gap(20.0)
             .min_width(CONTENT_MIN)
-            .max_width(780.0)
+            .max_width(780.0);
+        // The account's picture and name are the title there.
+        if page == Page::Accounts {
+            return content.child(body);
+        }
+        content
             .child(
                 row()
                     .gap(12.0)
@@ -417,6 +447,7 @@ impl Settings {
 
     fn refresh(&mut self) {
         match self.page {
+            Page::Accounts => self.accounts.refresh(&self.work),
             Page::Appearance => self.appearance.refresh(&self.work),
             Page::Wallpaper => self.wallpaper.refresh(&self.work),
             Page::Bar => self.bar.refresh(&self.work),
@@ -441,6 +472,7 @@ impl View for Settings {
         self.work.waker = cx.waker();
         let theme = self.appearance.look.theme();
         tess_ui::use_theme(cx, theme);
+        self.accounts.poll(&self.work);
         self.appearance.poll(&self.work);
         self.wallpaper.poll(&self.work);
         self.bar.poll(&self.work);
@@ -456,6 +488,10 @@ impl View for Settings {
         self.widgets.poll(cx, &self.work);
         self.updates.poll(&self.work);
         self.about.poll();
+        if self.shown.is_none() {
+            // The sidebar shows the owner on every page.
+            self.accounts.refresh(&self.work);
+        }
         if self.shown != Some(self.page) {
             self.shown = Some(self.page);
             self.refresh();
@@ -827,6 +863,50 @@ mod tests {
             ElementId::new("clock-style").child(2),
         );
         assert_eq!(value(&settings, "style").as_deref(), Some("plain"));
+    }
+
+    #[test]
+    fn the_card_in_the_sidebar_opens_the_accounts() {
+        let mut settings = simulated(Page::Sound);
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut settings, "accounts");
+        assert_eq!(settings.page, Page::Accounts);
+        assert!(ui.rect_of(ElementId::new("account-avatar")).is_some());
+        // The owner can't take their own rights away or delete themselves.
+        assert!(ui.rect_of(ElementId::new("account-admin")).is_none());
+        assert!(ui.rect_of(ElementId::new("account-delete")).is_none());
+        scroll(&mut ui, &mut settings);
+        click(&mut ui, &mut settings, "account sam");
+        assert_eq!(settings.accounts.shown(), Some("sam"));
+        scroll(&mut ui, &mut settings);
+        assert!(ui.rect_of(ElementId::new("account-delete")).is_some());
+        click(&mut ui, &mut settings, "account-admin");
+        assert!(settings.admin.asking());
+    }
+
+    #[test]
+    fn a_new_account_needs_a_login_name_and_a_password() {
+        let mut settings = simulated(Page::Accounts);
+        let mut ui = Ui::new(Theme::dark());
+        scroll(&mut ui, &mut settings);
+        click(&mut ui, &mut settings, "account-add");
+        scroll(&mut ui, &mut settings);
+        click(&mut ui, &mut settings, "account-create");
+        assert!(!settings.admin.asking());
+        settings.accounts.type_new("Robin Bakker", "secret");
+        frames(&mut ui, &mut settings, 3);
+        assert_eq!(settings.accounts.new_login(), "robin");
+        scroll(&mut ui, &mut settings);
+        click(&mut ui, &mut settings, "account-create");
+        assert!(settings.admin.asking());
+    }
+
+    /// Scrolls the page to its end.
+    fn scroll(ui: &mut Ui, settings: &mut Settings) {
+        frames(ui, settings, 3);
+        ui.push_event(InputEvent::MouseMoved(Point::new(600.0, 400.0)));
+        ui.push_event(InputEvent::Scroll { x: 0.0, y: -40.0 });
+        frames(ui, settings, 90);
     }
 
     #[test]

@@ -5,7 +5,8 @@ The cog on the [bar](../bar/index.md) (the `settings` module), the Settings butt
 menu's footer and the start menu's `settings` pin open it. `tess-settings --page sound` opens it
 on a page.
 
-The sidebar groups the pages under Personal, Hardware and System; clicking a group's name folds
+The owner's picture and name at the top of the sidebar open the [Accounts](#accounts) page.
+The sidebar groups the other pages under Personal, Hardware and System; clicking a group's name folds
 it. The search field above them keeps the pages whose name, description or keywords hold every
 word typed ("volume" finds Sound, "resolution" Displays) and unfolds their groups.
 
@@ -26,6 +27,7 @@ computer. On an installed system, run `tess-settings`.
 
 | Page | What it changes |
 |------|-----------------|
+| Accounts | [Who can log in](#accounts): their picture, name, password and permissions, and adding or deleting accounts |
 | Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
@@ -41,6 +43,36 @@ computer. On an installed system, run `tess-settings`.
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | AI | The AI provider (`/etc/tessos/ai.conf`), the local model (`/etc/tessos/strata.conf` and `tess-strata`), and the shared model store |
 | About | Nothing: the computer's [hardware](#about), the kernel and the versions of the TessOS packages |
+
+### Accounts
+
+The page opens on the owner's own account, with its picture, name and login name at the top. The
+other accounts are listed below and open the same way. The accounts are the ones the
+[login screen](../greeter/index.md) lists.
+
+An **administrator** is a member of `wheel`: they may use sudo, change Wi-Fi and use the administrator
+password dialog. A **standard** account can only change its own password here. Every other change is
+made by an administrator, who can't delete their own account or take their own rights away, so there
+is always one left.
+
+| Setting | What it changes |
+|---------|-----------------|
+| Picture | `/var/lib/tessos/avatars/<login>.png`, a square of 256 pixels, outside the homes because others can't read those |
+| Full name | The comment in `/etc/passwd`, which the start menu shows |
+| Password | The owner's own through `passwd`, which asks for the current one; another account's through `chpasswd`. The passphrase of an encrypted disk is separate and stays |
+| Administrator | Membership of `wheel` |
+| Log in automatically | `initial_session` in `/etc/greetd/config.toml`, for one account at most |
+| Other permissions | Membership of `systemd-journal`, `uucp`, `wireshark`, `libvirt` and `docker`, where the group exists. The last two give as much control as an administrator has, and say so |
+
+A group counts from the next login. The login name can't be changed, since the home folder and
+services are named after it.
+
+A new account gets a home folder of its own. An administrator goes through
+[desktop setup](../setup/index.md) at their first login; a standard account starts with the default
+desktop. Deleting an account needs it to be logged out, and keeps its files unless **Delete their
+files too** is on.
+
+Passwords go to `passwd` and `chpasswd` through a pipe, never on a command line or in a file.
 
 ### Appearance
 

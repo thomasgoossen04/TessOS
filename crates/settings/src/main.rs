@@ -2,6 +2,7 @@
 //! The bar's cog and the start menu open it. See `docs/settings/index.md`.
 
 mod about;
+mod accounts;
 mod admin;
 mod ai;
 mod appearance;
@@ -15,6 +16,7 @@ mod input;
 mod keybinds;
 mod network;
 mod oled;
+mod people;
 mod power;
 mod sound;
 mod updates;
@@ -35,7 +37,7 @@ use work::Work;
 struct Cli {
     /// Show the app with sample data and change nothing on this computer.
     simulate: bool,
-    /// The page to open: appearance, wallpaper, bar, displays, sound, network, bluetooth, input,
+    /// The page to open: accounts, appearance, wallpaper, bar, displays, sound, network, bluetooth, input,
     /// power, keybinds, default-apps, widgets, updates, ai or about.
     page: Option<Page>,
 }

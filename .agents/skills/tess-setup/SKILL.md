@@ -8,7 +8,8 @@ description: First-login desktop choices, package selection and installation. Us
 See [desktop setup](../../../docs/setup/index.md) for the pages, installed files, resume
 behavior and simulation. The installer’s `files/hyprland.lua` starts the app as the owner.
 
-- `src/main.rs` chooses simulation, startup or the interactive window.
+- `src/main.rs` chooses simulation, startup or the interactive window, and gives an account outside `wheel`
+  the default desktop (`Home::use_defaults`) instead of the wizard.
 - `src/reopen.rs` starts the window again at login until setup is complete.
 - `src/choices.rs` validates the checkpoint and generates the layout and transaction summary.
 - `src/view.rs` draws the pages and the install page, saves edits and polls preview and apply
