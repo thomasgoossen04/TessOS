@@ -17,6 +17,7 @@ mod power;
 mod sound;
 mod updates;
 mod view;
+mod wallpaper;
 mod work;
 
 use g1::cli::Args;
@@ -31,8 +32,8 @@ use work::Work;
 struct Cli {
     /// Show the app with sample data and change nothing on this computer.
     simulate: bool,
-    /// The page to open: appearance, displays, sound, network, bluetooth, input, power, keybinds,
-    /// default-apps, widgets, updates, ai or about.
+    /// The page to open: appearance, wallpaper, bar, displays, sound, network, bluetooth, input,
+    /// power, keybinds, default-apps, widgets, updates, ai or about.
     page: Option<Page>,
 }
 

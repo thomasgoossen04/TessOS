@@ -22,11 +22,13 @@ use crate::network::NetworkPage;
 use crate::power::PowerPage;
 use crate::sound::SoundPage;
 use crate::updates::UpdatesPage;
+use crate::wallpaper::WallpaperPage;
 use crate::work::Work;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Appearance,
+    Wallpaper,
     Bar,
     Displays,
     Sound,
@@ -54,7 +56,13 @@ pub(crate) const SIDEBAR: f32 = 232.0;
 const GROUPS: [(&str, &[Page]); 3] = [
     (
         "Personal",
-        &[Page::Appearance, Page::Bar, Page::Keybinds, Page::Widgets],
+        &[
+            Page::Appearance,
+            Page::Wallpaper,
+            Page::Bar,
+            Page::Keybinds,
+            Page::Widgets,
+        ],
     ),
     (
         "Hardware",
@@ -74,8 +82,9 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 14] = [
+    pub(crate) const ALL: [Page; 15] = [
         Page::Appearance,
+        Page::Wallpaper,
         Page::Bar,
         Page::Displays,
         Page::Sound,
@@ -94,6 +103,7 @@ impl Page {
     pub(crate) fn title(self) -> &'static str {
         match self {
             Page::Appearance => "Appearance",
+            Page::Wallpaper => "Wallpaper",
             Page::Bar => "Bar & dock",
             Page::Displays => "Displays",
             Page::Sound => "Sound",
@@ -114,6 +124,7 @@ impl Page {
     pub(crate) fn slug(self) -> &'static str {
         match self {
             Page::Appearance => "appearance",
+            Page::Wallpaper => "wallpaper",
             Page::Bar => "bar",
             Page::Displays => "displays",
             Page::Sound => "sound",
@@ -133,6 +144,7 @@ impl Page {
     fn glyph(self) -> UiIcon {
         match self {
             Page::Appearance => UiIcon::Palette,
+            Page::Wallpaper => UiIcon::Image,
             Page::Bar => UiIcon::Menu,
             Page::Displays => UiIcon::Monitor,
             Page::Sound => UiIcon::Volume,
@@ -151,7 +163,8 @@ impl Page {
 
     fn summary(self) -> &'static str {
         match self {
-            Page::Appearance => "The theme and wallpaper of the whole desktop.",
+            Page::Appearance => "The theme of the whole desktop.",
+            Page::Wallpaper => "Pictures, live scenes and videos behind the windows, and icons.",
             Page::Bar => "The bar, the taskbar or dock, and where they are.",
             Page::Displays => "Resolution, refresh rate, scale and rotation of each monitor.",
             Page::Sound => "Where sound plays and records, and how loud.",
@@ -171,8 +184,9 @@ impl Page {
     /// More words the search finds the page by.
     fn keywords(self) -> &'static str {
         match self {
-            Page::Appearance => {
-                "theme dark light mode accent color colour title bars style look wallpaper background picture"
+            Page::Appearance => "theme dark light mode accent color colour title bars style look",
+            Page::Wallpaper => {
+                "background picture image video animated moving live desktop icons files folders monitor pause battery"
             }
             Page::Bar => {
                 "taskbar panel mode position edge top bottom left right open windows start menu"
@@ -245,6 +259,7 @@ pub(crate) struct Settings {
     shown: Option<Page>,
     pub(crate) work: Work,
     pub(crate) appearance: AppearancePage,
+    wallpaper: WallpaperPage,
     bar: BarPage,
     pub(crate) displays: DisplaysPage,
     sound: SoundPage,
@@ -270,6 +285,7 @@ impl Settings {
             shown: None,
             work,
             appearance: AppearancePage::new(look),
+            wallpaper: WallpaperPage::new(),
             bar: BarPage::new(),
             displays: DisplaysPage::new(),
             sound: SoundPage::new(),
@@ -371,6 +387,7 @@ impl Settings {
         let page = self.page;
         let body = match page {
             Page::Appearance => self.appearance.render(&mut self.admin),
+            Page::Wallpaper => self.wallpaper.render(cx, &self.work, self.appearance.look),
             Page::Bar => self.bar.render(),
             Page::Displays => self.displays.render(&self.work),
             Page::Sound => self.sound.render(),
@@ -407,6 +424,7 @@ impl Settings {
     fn refresh(&mut self) {
         match self.page {
             Page::Appearance => self.appearance.refresh(&self.work),
+            Page::Wallpaper => self.wallpaper.refresh(&self.work),
             Page::Bar => self.bar.refresh(&self.work),
             Page::Displays => self.displays.refresh(&self.work),
             Page::Sound => self.sound.refresh(&self.work),
@@ -429,6 +447,7 @@ impl View for Settings {
         let theme = self.appearance.look.theme();
         tess_ui::use_theme(cx, theme);
         self.appearance.poll(&self.work);
+        self.wallpaper.poll(&self.work);
         self.bar.poll(&self.work);
         self.displays.poll(cx, &self.work);
         self.sound.poll(&self.work);
@@ -665,9 +684,40 @@ mod tests {
         assert!("nope".parse::<Page>().is_err());
     }
 
+    /// Frames until the page has read its sample data.
+    fn wallpapers() -> (Ui, Settings) {
+        let mut settings = simulated(Page::Wallpaper);
+        let mut ui = Ui::new(Theme::dark());
+        while ui.rect_of(ElementId::new("wallpaper-kind")).is_none() {
+            frames(&mut ui, &mut settings, 1);
+            std::thread::yield_now();
+        }
+        (ui, settings)
+    }
+
+    #[test]
+    fn a_wallpaper_of_each_kind_is_chosen() {
+        use tess_wallpaper::{Source, scenes::Scene};
+
+        let (mut ui, mut settings) = wallpapers();
+        click(&mut ui, &mut settings, "wallpaper dusk");
+        let shown = settings.wallpaper.config.all.clone();
+        assert_eq!(shown, Source::Preset("dusk".into()));
+        let kind = |i: u64| ElementId::new("wallpaper-kind").child(i + 1);
+        click_id(&mut ui, &mut settings, kind(1));
+        click(&mut ui, &mut settings, "wallpaper-live waves");
+        assert_eq!(settings.wallpaper.config.all, Source::Live(Scene::Waves));
+        click_id(&mut ui, &mut settings, kind(2));
+        settings.wallpaper.search.set_text("crab nebula");
+        frames(&mut ui, &mut settings, 3);
+        click(&mut ui, &mut settings, "wallpaper-video hubble-heic2607b");
+        assert!(settings.wallpaper.config.all.moves());
+    }
+
     #[test]
     fn wallpaper_search_and_ai_page_work_in_simulation() {
-        assert!(Page::Appearance.matches("wallpaper"));
+        assert!(Page::Wallpaper.matches("wallpaper"));
+        assert!(Page::Wallpaper.matches("desktop icons"));
         assert!(Page::Ai.matches("strata"));
         let mut settings = simulated(Page::Ai);
         let mut ui = Ui::new(Theme::dark());

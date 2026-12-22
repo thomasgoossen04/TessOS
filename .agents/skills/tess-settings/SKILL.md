@@ -22,12 +22,14 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
-  chosen look; the opacity slider only saves `theme.conf`, through `save`; the Wallpaper section
-  updates `~/.local/state/tessos/completed.json` and restarts `swaybg`) and `apply`: `theme.conf`,
+  chosen look; the opacity slider only saves `theme.conf`, through `save`) and `apply`: `theme.conf`,
   the window frame and title bar plugin in `desktop.lua` (`tess_bar::set_window_frame`,
   `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
   `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
   with the theme and runs `tess-boot-theme` through `Admin`.
+- `src/wallpaper.rs`: the Wallpaper page over `tess_wallpaper`'s `Config`, `Scene` and `catalog`. One
+  download at a time; pictures of the tiles are decoded by `magick` on a thread. The icons on the
+  desktop are `tess_bar::set_desktop_icons`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
 - `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in

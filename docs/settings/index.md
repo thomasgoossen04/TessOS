@@ -26,7 +26,8 @@ computer. On an installed system, run `tess-settings`.
 
 | Page | What it changes |
 |------|-----------------|
-| Appearance | The theme, light or dark, the icon set, window opacity, the wallpaper, the accent color and the title bars |
+| Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
+| Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others |
 | Sound | The output and input device, their volume and mute |
@@ -46,9 +47,7 @@ Default apps and widgets have pages that say where those settings are found.
 A choice applies at once, as [desktop setup](../setup/index.md) applies it. The app writes
 `~/.config/tessos/theme.conf`, gives the window frame in `~/.config/tessos/desktop.lua` the
 theme's shape, themes [GTK, Qt, the terminal and the title bars](../ui/index.md#the-desktop-theme)
-and reloads Hyprland. The bar and the app itself change with it. Picking one of the shipped
-wallpapers or entering a custom PNG, JPEG or WebP path updates `~/.local/state/tessos/completed.json`
-and restarts `swaybg` right away so the choice persists across logins.
+and reloads Hyprland. The bar and the app itself change with it.
 
 An [Oh My Bash prompt](../setup/index.md#bash-prompt) in the desktop theme's colors gets the new
 theme's colors, in the prompt theme the owner chose; a prompt in the terminal's colors or a script
@@ -59,6 +58,17 @@ The disk unlock screen and boot splash belong to the whole computer, so they kee
 [the dialog](#the-password-dialog) and runs `tess-boot-theme` with the theme file, which writes
 `/etc/tessos/boot-theme.conf` and the Plymouth artwork and rebuilds the initramfs. The section shows
 the theme the unlock screen has and whether it matches the desktop.
+
+### Wallpaper
+
+*Pictures* are the shipped ones, *Live* the scenes in the theme's colors, moving in their tiles, and
+*Videos* the [catalog](../wallpaper/index.md#the-catalog) with a search and groups. Clicking a video
+downloads it and then shows it; clicking it again meanwhile stops the download. A file of the owner's
+own is given by its path. With several monitors the choice is for all of them or the one picked
+above. The page writes `~/.config/tessos/wallpaper.conf`, which `tess-wallpaper` follows at once, and
+gives a picture for all monitors to the choices desktop setup saved.
+
+**Show icons on the desktop** switches the [desktop](../files/index.md#the-desktop) in `shell.conf`.
 
 ### Bar & dock
 
