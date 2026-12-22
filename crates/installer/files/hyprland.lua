@@ -53,6 +53,8 @@ hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
 hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
 hl.window_rule({ match = { title = "^Choose files · Files$" }, float = true, center = true })
+-- What to share of the screen, which a browser asks for.
+hl.window_rule({ match = { class = "^hyprland-share-picker$" }, float = true, center = true })
 hl.curve("snappy", { type = "bezier", points = { {0.2, 0.9}, {0.2, 1.0} } })
 hl.animation({ leaf = "global",        enabled = true, speed = 2.0, bezier = "snappy" })
 hl.animation({ leaf = "windows",       enabled = true, speed = 1.6, bezier = "snappy", style = "popin 90%" })
@@ -75,6 +77,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
     hl.exec_cmd("tess-shell")
     hl.exec_cmd("tess-notifications")
+    -- Asks for the password when a program needs an administrator.
+    hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
 end)
 -- What the owner's plugins add. One that fails or was removed doesn't stop the others.
 local plugins = io.open(os.getenv("HOME") .. "/.config/tessos/plugins.conf", "r")

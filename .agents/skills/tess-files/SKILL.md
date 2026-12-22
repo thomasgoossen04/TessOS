@@ -31,6 +31,8 @@ What it offers and why: `docs/files/index.md`.
 - `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`.
 - `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.
   `src/index.rs`: the background program that reads files and answers searches by meaning.
+- `files/hyprland-mimeapps.list`: [what opens files](../../../docs/desktop/index.md#opening-files)
+  until the owner chooses; its apps are in the installer's `PACKAGES`.
 - `src/portal.rs`: `org.freedesktop.impl.portal.FileChooser` and `org.freedesktop.FileManager1`.
   `src/pick.rs`: which files a picker's filters let through.
 - `src/settings.rs`, `src/paths.rs`, `src/sys.rs`: `files.conf`, paths and their names, libc calls.

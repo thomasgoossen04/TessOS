@@ -54,6 +54,8 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 - UUIDs are chosen before the filesystems are made, so the plan is complete before anything runs.
 - Values from the owner go into commands as single arguments and into files only after
   `Config::check` accepts them.
+- `plumbing` in `plan.rs` sets up [what apps expect of the desktop](../../../docs/desktop/index.md).
+  Keep `pipewire-jack` in `PACKAGES`, or pacman installs the JACK server that conflicts with it.
 - `/boot` stays inside `@`: snapshot boot entries take the kernel from the snapshot.
 - Only partial encryption copies boot images to EFI. Keep all initramfs images free of secrets.
 - Use the btrfs device returned by `disk` for every mount, including the snapper remount.

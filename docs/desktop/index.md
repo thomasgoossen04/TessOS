@@ -1,0 +1,58 @@
+# What apps expect of the desktop
+
+Everyday programs count on services that a bare Hyprland session lacks. TessOS installs existing
+tools for them and only configures them; the packages are in `crates/installer/src/packages.rs` and
+the settings in `plumbing` of `crates/installer/src/plan.rs`.
+
+| For | Tool | Set up in |
+|-----|------|-----------|
+| Password prompts of programs that need an administrator | `hyprpolkitagent` | `/etc/xdg/hypr/hyprland.lua` starts it |
+| Saved passwords and logins | `gnome-keyring` | `/etc/pam.d/greetd`, `/etc/pam.d/passwd` |
+| Sharing the screen | `xdg-desktop-portal-hyprland` | works as installed |
+| Sound of PulseAudio, ALSA and JACK programs | PipeWire with WirePlumber | works as installed |
+| Every language and emoji | Noto fonts | works as installed |
+| Swap | `zram-generator` | `/etc/systemd/zram-generator.conf`, `/etc/sysctl.d/90-tessos-swap.conf` |
+
+## Keyring
+
+The login password opens the keyring, so no program asks for it. Changing your own password in
+Settings or with `passwd` changes the keyring's too. Two cases still ask:
+
+- **Automatic login** has no password to open it with. The first program that needs the keyring asks.
+- **A password an administrator set for you** isn't the keyring's. It asks for the old one.
+
+Sandboxed programs reach it through the Secret portal, which `hyprland-portals.conf` of `tess-files`
+sends to it.
+
+## Sharing the screen
+
+A browser that asks to share gets a window to choose a screen, a window or a region. The picture
+goes through PipeWire.
+
+## Sound
+
+The installer names `pipewire-jack` itself. `mpv` needs JACK, and without the name pacman would take
+JACK's own server, which can't be installed beside PipeWire's.
+
+## Swap
+
+Half the memory, 8 GB at most, is swap that lives compressed in memory (zram). Nothing is written to
+the disk, so a computer can't hibernate with it. The kernel's own compressed cache (zswap) is off, as
+it would compress the same pages twice.
+
+## Opening files
+
+`/usr/share/applications/hyprland-mimeapps.list`, from `tess-files`, says what opens files until you
+choose something else in [Settings → Default apps](../settings/index.md):
+
+| Files | App |
+|-------|-----|
+| Folders | [Files](../files/index.md) |
+| Pictures | Loupe |
+| Videos and sound | mpv |
+| PDF, comics and DjVu | Papers |
+| Text, code and settings files | Text Editor |
+| Archives | File Roller |
+
+Web pages open in the browser chosen in [setup](../setup/index.md). Office documents have no app until
+you install one.

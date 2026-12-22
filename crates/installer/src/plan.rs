@@ -153,6 +153,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     extra_software(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
+    plumbing(&mut plan);
     models(&mut plan);
     local_model(&mut plan, config);
     snapshots(&mut plan, &device);
@@ -394,6 +395,42 @@ fn accounts(plan: &mut Plan, config: &Config) {
     plan.chroot(&["passwd", "--lock", "root"]);
     plan.write("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n");
     plan.run(&["chmod", "440", "/mnt/etc/sudoers.d/10-wheel"]);
+}
+
+/// The keyring that the login unlocks, and swap in compressed memory. See `docs/desktop/index.md`.
+fn plumbing(plan: &mut Plan) {
+    // The password that logs in also opens the keyring, and a new one is given to it.
+    let keyring = "optional pam_gnome_keyring.so";
+    plan.chroot(&[
+        "sed",
+        "-i",
+        "-e",
+        &format!("$a auth {keyring}"),
+        "-e",
+        &format!("$a session {keyring} auto_start"),
+        "/etc/pam.d/greetd",
+    ]);
+    plan.chroot(&[
+        "sed",
+        "-i",
+        "-e",
+        &format!("$a password {keyring}"),
+        "/etc/pam.d/passwd",
+    ]);
+    plan.write(
+        "/etc/systemd/zram-generator.conf",
+        "[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n",
+    );
+    // Swapping to memory is cheap, so it starts early and reads single pages.
+    plan.write(
+        "/etc/sysctl.d/90-tessos-swap.conf",
+        "vm.swappiness = 180\nvm.page-cluster = 0\n",
+    );
+    // The kernel's own compressed cache in front of it would compress twice.
+    plan.write(
+        "/etc/tmpfiles.d/tessos-swap.conf",
+        "w /sys/module/zswap/parameters/enabled - - - - N\n",
+    );
 }
 
 /// Lets the owner put models in the store, and points the programs that have a setting for their
@@ -701,6 +738,45 @@ mod tests {
             "[tessos]\nServer = file:///copy\n"
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn the_login_opens_the_keyring_and_the_session_asks_for_passwords() {
+        let file = std::env::temp_dir().join(format!("tess-pam-{}", std::process::id()));
+        for (path, added) in [
+            (
+                "/etc/pam.d/greetd",
+                "auth optional pam_gnome_keyring.so\n\
+                 session optional pam_gnome_keyring.so auto_start\n",
+            ),
+            (
+                "/etc/pam.d/passwd",
+                "password optional pam_gnome_keyring.so\n",
+            ),
+        ] {
+            let steps = steps(&example(), &ids());
+            let change = steps.iter().find_map(|step| match step {
+                Step::Run { argv, .. } if argv.last().is_some_and(|a| a == path) => Some(argv),
+                _ => None,
+            });
+            let sed = change.expect("a change").iter().skip_while(|a| *a != "sed");
+            let args: Vec<&String> = sed.skip(1).filter(|a| *a != path).collect();
+            std::fs::write(&file, "auth include login\n").expect("a file");
+            let status = std::process::Command::new("sed")
+                .args(args)
+                .arg(&file)
+                .status();
+            assert!(status.expect("sed").success());
+            let pam = std::fs::read_to_string(&file).expect("a file");
+            assert_eq!(pam, format!("auth include login\n{added}"));
+        }
+        std::fs::remove_file(&file).expect("clean");
+        let agent = "/usr/lib/hyprpolkitagent/hyprpolkitagent";
+        assert!(include_str!("../files/hyprland.lua").contains(agent));
+        // Chosen by name, or pacman picks JACK's own server, which excludes PipeWire's.
+        for package in ["hyprpolkitagent", "gnome-keyring", "pipewire-jack"] {
+            assert!(PACKAGES.contains(&package), "{package}");
+        }
     }
 
     #[test]

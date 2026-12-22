@@ -87,7 +87,8 @@ fn installs_after_every_choice() {
     w.start_install();
     wait(&mut ui, &mut w, |w| w.page == Page::Done);
     assert_eq!(w.install.percent, 97);
-    assert!(w.install.log.iter().any(|l| l.contains("pacstrap")));
+    // Only the last lines are kept.
+    assert!(w.install.log.iter().any(|l| l.contains("umount -R /mnt")));
 }
 
 #[test]

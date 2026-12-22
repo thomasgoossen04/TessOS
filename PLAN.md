@@ -6,13 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Desktop plumbing
-What everyday apps expect of a desktop, with existing tools: a polkit agent, a keyring that the login
-unlocks, screen sharing through the portal, sound for PulseAudio, ALSA and JACK programs, fonts for
-every language and emoji, swap in compressed memory, and apps for common file types.
-- **Done when:** in the VM a browser shares the screen and plays sound, a program gets a password
-  prompt and stores a secret, and every common file type opens.
-
 ### Screenshots, clipboard history and window switcher
 Region and window capture with annotation, a searchable clipboard history, and Alt+Tab.
 - **Done when:** each works from its keybind in the VM.
