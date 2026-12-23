@@ -398,11 +398,6 @@ pub fn terminal(dir: Option<&Path>, command: &[String]) -> Result<(), String> {
     start(&mut ghostty, dir)
 }
 
-/// Runs a program file itself.
-pub fn run(path: &Path) -> Result<(), String> {
-    start(&mut Command::new(path), path.parent())
-}
-
 /// Another window on `dir`.
 pub fn window(dir: &Path) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
