@@ -67,6 +67,19 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/widgets.rs`: the Widgets page: `Edit`s to `shell.conf`, applied to the page's copy at once and
   to the file as it is when they are saved. Turning a widget off sets `enabled = false`. A setting of
   the clock goes in here when `tess-clock` gets one.
+- `src/plugins.rs`: the Plugins page over `tess_store::plugins` and `plugins_ui`. `has_page` says
+  whether the plugin of a page is installed, read at start; `Settings::offers` hides the page
+  without it.
+- `src/syncthing/`: the page of the plugin `syncthing` ([docs](../../../docs/plugins/syncthing.md)).
+  - `api.rs`: finds the address and key in `config.xml`, sends requests; `curl` for TLS and sockets.
+  - `state.rs`: `State`, all the page shows, read by `State::read` and kept fresh with the events;
+    the words and colors for folders and devices; `sample` over `sample.json`.
+  - `mod.rs`: `SyncthingPage`, the main page, its notices and `Screen`s. What the owner asks for is a
+    `Go`; changes are `Step`s that run in order on a worker.
+  - `folder.rs`, `device.rs`, `options.rs`: the editors, which turn into `Step`s. `info.rs`: the
+    lists that open from the page.
+  - `form.rs`: `Form`, rows that edit a `JsonValue` by path (`options.natEnabled`); `json.rs` has the
+    paths.
 - `src/snapshots.rs`: the Snapshots page: `tess_store::snapshots` and `snapshots_ui` with the shared
   password dialog.
 - `src/startup.rs`: the Startup page over `tess-boot report`, `enroll` and `tpm` of `tess-setup`. The
@@ -102,11 +115,17 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - Anything that needs root goes through `Admin`; a page never runs `sudo` or asks for a password
   itself.
 
+- A change to Syncthing's configuration is a `Step::Config`, which edits the one that is there when
+  it runs. Never write back the page's copy.
+- Never run or test against the owner's own Syncthing: start one with `syncthing serve --home DIR` on
+  another port, and give `Api::open` a home whose `.local/state/syncthing` is that folder.
+
 ## Adding a page
 
 Add it to `Page` (all its `match`es, `keywords` included), `Page::ALL` and a group in `GROUPS`, give it a module with
 `new`, `refresh`, `poll` and `render` like `sound.rs`, and wire those into `Settings`. Describe it
-in the docs' table. A page that the quick settings panel shares should keep its reading and
+in the docs' table. A page of a plugin is also in `Page::of_plugin`, and its name is the `settings` of
+the plugin's manifest. A page that the quick settings panel shares should keep its reading and
 changing apart from its drawing.
 
 ## Changing it

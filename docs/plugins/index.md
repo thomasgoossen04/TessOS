@@ -5,14 +5,16 @@ system, which TessOS sets up completely for the owner who wants it. This page co
 are, how they are used and how one is made.
 
 - [dev.md](dev.md): the development plugin, with [nvim.md](nvim.md) on its editor.
+- [syncthing.md](syncthing.md): folders that stay the same on several devices.
 - [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
 - [Passwords](../vault/index.md), the plugin of `tess-vault`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.
 
 ## Using them
 
-[Desktop setup](../setup/index.md) has a Plugins page, and so does the [App Store](../store/index.md),
-where they are also turned off and removed. In a terminal:
+[Desktop setup](../setup/index.md) has a Plugins page. After it, [Settings](../settings/index.md) and
+the [App Store](../store/index.md) have one, where plugins are also turned off and removed. In a
+terminal:
 
 | Command | What it does |
 |---------|--------------|
@@ -53,6 +55,7 @@ The manifest has a `key = value` on each line:
 | `summary` | One or two sentences on what it adds |
 | `next` | What to do once it is on |
 | `icon` | The name of a g1-uic `UiIcon`, such as `code`. A puzzle piece without it |
+| `settings` | The page of [Settings](../settings/index.md) that belongs to the plugin, as `--page` takes it. The page is there while the plugin is installed, and **Set up** beside the plugin opens it |
 | `services` | systemd units to enable and start on installing, and to disable before removing |
 | `graphics32` | `yes` installs the 32-bit drivers of the computer's graphics cards in the same go. pacman can't tell which one fits, and would take the first by name |
 | `groups` | Groups to add the owner to, which takes effect at their next login. Removing the plugin leaves them |

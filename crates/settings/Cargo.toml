@@ -8,11 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-g1 = { workspace = true, features = ["fs", "llm", "ui", "uic"] }
+g1 = { workspace = true, features = ["dialog", "doc", "fs", "http", "llm", "ui", "uic"] }
 tess-agent = { workspace = true }
 tess-bar = { workspace = true }
 tess-chat = { workspace = true }
 tess-files = { workspace = true }
+tess-plugins = { workspace = true }
 tess-search = { workspace = true }
 tess-shell = { workspace = true }
 tess-store = { workspace = true }

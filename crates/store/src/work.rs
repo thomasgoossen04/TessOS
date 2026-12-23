@@ -10,8 +10,8 @@ use g1::ui::Waker;
 use tess_plugins::Plugin;
 use tess_ui::Appearance;
 
-use crate::plugins;
 use tess_store::pacman::{self, InstalledPkg, PkgSource, SearchResult, UpdateReport};
+use tess_store::plugins;
 use tess_store::snapshots::{self, Action, Listing};
 
 /// Commands sent from the UI thread to the background worker.
@@ -169,7 +169,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
         let on = if simulate {
             sim_on.to_vec()
         } else {
-            plugins::owner().map(|o| o.enabled()).unwrap_or_default()
+            plugins::enabled()
         };
         let all = tess_plugins::all();
         tx.send(Event::Plugins { all, on }).is_ok()
@@ -265,20 +265,20 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     if on {
                         sim_on.push(plugin.id.clone());
                     }
-                    Ok(())
-                } else {
-                    plugins::owner().and_then(|owner| {
-                        if on {
-                            owner.enable(&plugin.id)
-                        } else {
-                            owner.disable(&plugin.id)
-                        }
+                    Ok(if on {
+                        plugins::next(&plugin)
+                    } else {
+                        "It stays installed.".into()
                     })
+                } else {
+                    plugins::switch(&plugin, on)
                 };
                 let name = &plugin.name;
                 let (ok, title, message) = match outcome {
-                    Ok(()) if on => (true, format!("{name} is on"), plugins::next(&plugin)),
-                    Ok(()) => (true, format!("{name} is off"), "It stays installed.".into()),
+                    Ok(message) => {
+                        let state = if on { "on" } else { "off" };
+                        (true, format!("{name} is {state}"), message)
+                    }
                     Err(error) => (false, format!("Could not switch {name}"), error),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
@@ -340,7 +340,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     let pw = password.as_deref().unwrap_or("");
                     match (source, plugins::of_package(&pkg)) {
                         (PkgSource::Aur, _) => pacman::install_aur_with_sudo(pw, &pkg),
-                        (_, Some(plugin)) => plugins::install(pw, &plugin),
+                        (_, Some(plugin)) => plugins::install(&plugin, &|program, args| {
+                            pacman::run_sudo(pw, program, args)
+                        }),
                         (_, None) => pacman::install_official_with_sudo(pw, &pkg),
                     }
                 };
@@ -368,7 +370,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 } else {
                     let pw = password.as_deref().unwrap_or("");
                     match plugins::of_package(&pkg) {
-                        Some(plugin) => plugins::remove(pw, &plugin),
+                        Some(plugin) => plugins::remove(&plugin, &|program, args| {
+                            pacman::run_sudo(pw, program, args)
+                        }),
                         None => pacman::remove_with_sudo(pw, &pkg),
                     }
                 };

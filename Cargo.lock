@@ -20,6 +20,7 @@ dependencies = [
  "g1-cli",
  "g1-core",
  "g1-dbus",
+ "g1-doc",
  "g1-fs",
  "g1-gpu",
  "g1-http",
@@ -77,6 +78,14 @@ name = "g1-dbus"
 version = "0.1.0"
 dependencies = [
  "g1-core",
+]
+
+[[package]]
+name = "g1-doc"
+version = "0.1.1"
+dependencies = [
+ "g1-core",
+ "g1-ui",
 ]
 
 [[package]]
@@ -343,6 +352,7 @@ dependencies = [
  "tess-bar",
  "tess-chat",
  "tess-files",
+ "tess-plugins",
  "tess-search",
  "tess-shell",
  "tess-store",
