@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use g1::ui::Image;
 
 use crate::entry::Entry;
-use crate::paths;
+use crate::{apps, paths};
 
 /// Both sides of a preview, in pixels.
 const SIDE: u32 = 224;
@@ -26,6 +26,8 @@ const KEPT: usize = 2000;
 const WORKERS: usize = 3;
 /// The longest one may take.
 const PATIENCE: Duration = Duration::from_secs(15);
+/// How long until a missing icon is looked for again.
+const AGAIN: Duration = Duration::from_secs(20);
 /// Larger pictures are left alone.
 const LARGEST: u64 = 200 << 20;
 
@@ -36,6 +38,10 @@ enum Maker {
     Picture(&'static str),
     Video,
     Pdf,
+    /// The icon a `.desktop` file names.
+    Shortcut,
+    /// A program's icon, small ones drawn large.
+    Icon(&'static str),
 }
 
 fn maker(name: &str) -> Option<Maker> {
@@ -56,6 +62,7 @@ fn maker(name: &str) -> Option<Maker> {
             Maker::Video
         }
         "pdf" => Maker::Pdf,
+        "desktop" => Maker::Shortcut,
         _ => return None,
     })
 }
@@ -75,6 +82,8 @@ pub(crate) struct Thumbs {
     queue: Queue,
     results: Receiver<(u64, Option<Image>)>,
     asked: u64,
+    /// When an icon that was missing was looked for again.
+    again: HashMap<u64, Instant>,
 }
 
 fn key(path: &Path, size: u64, modified: i64) -> u64 {
@@ -102,6 +111,7 @@ impl Thumbs {
             queue,
             results,
             asked: 0,
+            again: HashMap::new(),
         }
     }
 
@@ -118,7 +128,13 @@ impl Thumbs {
         self.asked += 1;
         if let Some((image, used)) = self.ready.get_mut(&key) {
             *used = self.asked;
-            return image.clone();
+            // A program may be installed, or its icon written, after its shortcut.
+            let missing = image.is_none() && maker == Maker::Shortcut;
+            let waited = |at: &Instant| at.elapsed() > AGAIN;
+            if !missing || !self.again.get(&key).is_none_or(waited) {
+                return image.clone();
+            }
+            self.again.insert(key, Instant::now());
         }
         let job = Job {
             path: entry.path.clone(),
@@ -176,6 +192,18 @@ fn work(queue: &Queue, send: &Sender<(u64, Option<Image>)>, dir: &Path, wake: &i
             }
         };
         busy = Some(job.key);
+        let asked = job.key;
+        let job = match job.maker {
+            Maker::Shortcut => match icon_job(&job.path) {
+                Some(job) => job,
+                None if send.send((asked, None)).is_err() => return,
+                None => {
+                    wake();
+                    continue;
+                }
+            },
+            _ => job,
+        };
         let kept = dir.join(format!("{:016x}", job.key));
         let pixels = match fs::read(&kept) {
             Ok(pixels) if pixels.len() == BYTES || pixels.is_empty() => pixels,
@@ -187,11 +215,32 @@ fn work(queue: &Queue, send: &Sender<(u64, Option<Image>)>, dir: &Path, wake: &i
             }
         };
         let image = (pixels.len() == BYTES).then(|| Image::from_rgba(SIDE, SIDE, pixels));
-        if send.send((job.key, image)).is_err() {
+        if send.send((asked, image)).is_err() {
             return;
         }
         wake();
     }
+}
+
+/// The job for the icon of a `.desktop` file, kept by the icon's own file so that a changed icon
+/// is drawn again.
+fn icon_job(shortcut: &Path) -> Option<Job> {
+    use std::os::unix::fs::MetadataExt;
+    let path = apps::shortcut_icon(shortcut)?;
+    let format = match maker(&path.to_string_lossy()) {
+        Some(Maker::Picture(format)) => format,
+        _ if path.extension()? == "xpm" => "xpm",
+        _ => return None,
+    };
+    let data = fs::metadata(&path).ok().filter(|d| d.len() <= LARGEST)?;
+    let maker = Maker::Icon(format);
+    let key = key(&path, data.len(), data.mtime());
+    Some(Job {
+        path,
+        // Apart from the preview of the same picture.
+        key: key ^ 1,
+        maker,
+    })
 }
 
 fn magick(input: &str) -> Command {
@@ -213,6 +262,14 @@ fn make(job: &Job) -> Option<Vec<u8>> {
     match job.maker {
         // Through its input, so that no part of the name is read as an instruction.
         Maker::Picture(format) => finish(magick(&format!("{format}:-[0]")).stdin(file()?)),
+        // The density comes before the input, so that a small drawing is drawn large.
+        Maker::Icon(format) => {
+            let mut command = Command::new("magick");
+            command.args(["-density", "384"]);
+            command.args(magick(&format!("{format}:-[0]")).get_args());
+            finish(command.stdin(file()?))
+        }
+        Maker::Shortcut => None,
         Maker::Video => {
             let frame = |at: &str| {
                 let scale = format!(
@@ -301,6 +358,25 @@ fn prune(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_has_the_icon_it_names() {
+        let dir = std::env::temp_dir().join(format!("tess-icons-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("folder");
+        let icon = dir.join("steam.png");
+        fs::write(&icon, "picture").expect("icon");
+        let shortcut = dir.join("steam.desktop");
+        let write = |icon: &str| {
+            let text = format!("[Desktop Entry]\nName=Steam\nIcon={icon}\n");
+            fs::write(&shortcut, text).expect("shortcut");
+        };
+        write(&icon.to_string_lossy());
+        let job = icon_job(&shortcut).expect("an icon");
+        assert_eq!((job.path, job.maker), (icon, Maker::Icon("png")));
+        write("tess-no-such-icon");
+        assert!(icon_job(&shortcut).is_none());
+        fs::remove_dir_all(dir).expect("clean up");
+    }
 
     #[test]
     fn a_picture_becomes_a_square_preview() {

@@ -24,6 +24,8 @@ pub(crate) struct Desk {
     spots: HashMap<String, Spot>,
     /// Where they are kept; tests keep them nowhere.
     file: Option<PathBuf>,
+    /// Names are shown with their extension.
+    pub(super) extensions: bool,
 }
 
 impl Desk {
@@ -31,6 +33,7 @@ impl Desk {
         let file = paths::state().join("tessos/desktop-icons");
         Desk {
             file: Some(file.clone()),
+            extensions: tess_shell::option("extensions").is_some_and(|on| on == "true"),
             ..Desk::parse(&std::fs::read_to_string(file).unwrap_or_default())
         }
     }
@@ -44,7 +47,7 @@ impl Desk {
         });
         Desk {
             spots: spots.collect(),
-            file: None,
+            ..Desk::default()
         }
     }
 

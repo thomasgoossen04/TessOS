@@ -1,7 +1,7 @@
 [package]
 name = "tess-files"
 description = "The TessOS file browser and file picker."
-version = "0.1.3"
+version = "0.1.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 g1 = { workspace = true, features = ["dbus", "fs", "ipc", "llm", "store", "ui", "uic"] }
+tess-bar = { workspace = true }
 tess-shell = { workspace = true }
 tess-store = { workspace = true }
 tess-ui = { workspace = true }

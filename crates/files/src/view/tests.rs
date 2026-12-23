@@ -478,6 +478,33 @@ fn icons_are_moved_renamed_and_opened_on_the_desktop() {
 }
 
 #[test]
+fn a_shortcut_from_elsewhere_asks_before_it_starts() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = Dir::new("shortcut");
+    let (path, made) = (dir.at("game.desktop"), dir.at("started"));
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Game\nExec=touch \"{}\"\n",
+        made.display()
+    );
+    fs::write(&path, text).expect("a shortcut");
+    if fs::metadata(&path).expect("it").uid() == 0 {
+        // Root's files are the system's, which start at once.
+        return;
+    }
+    let mut window = Window::desktop(&dir.0);
+    window.act(Act::Open(vec![path.clone()]));
+    window.until(|app| app.dialog.is_some());
+    assert!(!made.exists());
+    window.click("files-dialog-yes");
+    window.until(|_| made.exists());
+    fs::remove_file(&made).expect("it ran");
+    // It is trusted from now on.
+    window.act(Act::Open(vec![path]));
+    window.until(|_| made.exists());
+    assert!(window.app.dialog.is_none());
+}
+
+#[test]
 fn the_desktop_has_menus_and_a_rectangle() {
     let dir = Dir::new("desktop-menu");
     for preset in ThemePreset::ALL {

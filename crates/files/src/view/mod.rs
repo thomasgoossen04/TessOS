@@ -850,6 +850,19 @@ impl Files {
         let program =
             files.len() == 1 && files[0].lower.ends_with(".appimage") && files[0].mode & 0o100 != 0;
         self.work.run(move |reply| {
+            let mut paths = paths;
+            paths.retain(|path| {
+                let Some(app) = apps::shortcut(path) else {
+                    return true;
+                };
+                if !apps::trusted(path) {
+                    let path = path.clone();
+                    reply.send(move |files, _| files.ask_launch(path, app));
+                } else if let Err(why) = app.launch() {
+                    reply.send(move |files, _| files.fail("It didn't start", why));
+                }
+                false
+            });
             let result = if program {
                 apps::run(&paths[0]).map_err(apps::Unopened::Failed)
             } else {

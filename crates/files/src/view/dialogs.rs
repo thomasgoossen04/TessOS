@@ -52,6 +52,8 @@ pub(crate) enum Dialog {
     },
     Empty,
     Overwrite(PathBuf),
+    /// A shortcut that came from elsewhere, and the program it starts.
+    Launch(PathBuf, App),
     Program {
         file: PathBuf,
         mime: String,
@@ -230,6 +232,10 @@ impl Files {
 
     pub(super) fn ask_overwrite(&mut self, path: PathBuf) {
         self.show_dialog(Dialog::Overwrite(path), None);
+    }
+
+    pub(super) fn ask_launch(&mut self, path: PathBuf, app: App) {
+        self.show_dialog(Dialog::Launch(path, app), None);
     }
 
     pub(super) fn ask_program(&mut self, file: PathBuf) {
@@ -501,6 +507,22 @@ impl Files {
                 let title = format!("Replace {}?", folder_name(path));
                 let text = "A file with this name exists. What is in it is lost.";
                 dialog_card(&title, text, div(), footer)
+            }
+            Dialog::Launch(path, app) => {
+                let (footer, told) = buttons("Trust and start", Variant::Primary, true);
+                if told.yes {
+                    *open = false;
+                    let (path, app) = (path.clone(), app.clone());
+                    self.attempt("It didn't start", move || {
+                        apps::trust(&path)?;
+                        app.launch()
+                    });
+                }
+                *open &= !told.no;
+                let title = format!("Start {}?", app.name);
+                let text = "This shortcut may come from a download. It runs this command:";
+                let command = label(app.command()).text_size(12.5);
+                dialog_card(&title, text, command, footer)
             }
             Dialog::Program { .. } => self.program_card(dialog, open),
             Dialog::Properties(facts) => {
