@@ -20,6 +20,7 @@ use crate::default_apps::DefaultAppsPage;
 use crate::displays::DisplaysPage;
 use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
+use crate::memory::MemoryPage;
 use crate::network::NetworkPage;
 use crate::plugins::PluginsPage;
 use crate::power::PowerPage;
@@ -48,6 +49,7 @@ pub(crate) enum Page {
     Bluetooth,
     Input,
     Power,
+    Memory,
     Keybinds,
     DefaultApps,
     Widgets,
@@ -93,6 +95,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::Bluetooth,
             Page::Input,
             Page::Power,
+            Page::Memory,
         ],
     ),
     (
@@ -112,7 +115,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 22] = [
+    pub(crate) const ALL: [Page; 23] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -124,6 +127,7 @@ impl Page {
         Page::Bluetooth,
         Page::Input,
         Page::Power,
+        Page::Memory,
         Page::Keybinds,
         Page::DefaultApps,
         Page::Widgets,
@@ -150,6 +154,7 @@ impl Page {
             Page::Bluetooth => "Bluetooth",
             Page::Input => "Keyboard & mouse",
             Page::Power => "Power",
+            Page::Memory => "Memory",
             Page::Keybinds => "Keybinds",
             Page::DefaultApps => "Default apps",
             Page::Widgets => "Widgets",
@@ -178,6 +183,7 @@ impl Page {
             Page::Bluetooth => "bluetooth",
             Page::Input => "input",
             Page::Power => "power",
+            Page::Memory => "memory",
             Page::Keybinds => "keybinds",
             Page::DefaultApps => "default-apps",
             Page::Widgets => "widgets",
@@ -205,6 +211,7 @@ impl Page {
             Page::Bluetooth => UiIcon::Bluetooth,
             Page::Input => UiIcon::Keyboard,
             Page::Power => UiIcon::BatteryCharging,
+            Page::Memory => UiIcon::Layers,
             Page::Keybinds => UiIcon::Command,
             Page::DefaultApps => UiIcon::AppWindow,
             Page::Widgets => UiIcon::LayoutDashboard,
@@ -232,6 +239,7 @@ impl Page {
             Page::Bluetooth => "Pairing and connecting Bluetooth devices.",
             Page::Input => "Keyboard layout, mouse and touchpad.",
             Page::Power => "The power profile, and when the computer locks and sleeps.",
+            Page::Memory => "How full the memory is, and what happens when it runs out.",
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
             Page::DefaultApps => "Which app opens links and each kind of file.",
             Page::Widgets => "The clock, Spotlight and Tess.",
@@ -272,6 +280,9 @@ impl Page {
                 "keyboard layout language repeat mouse touchpad trackpad pointer speed acceleration scrolling tap left-handed"
             }
             Page::Power => "battery performance saver suspend sleep idle lock screen off timeout",
+            Page::Memory => {
+                "ram swap page file pagefile swapfile zram compressed low out of memory oom protection freeze"
+            }
             Page::Keybinds => "shortcuts keys hotkeys bindings command",
             Page::DefaultApps => {
                 "browser email open with file types mime extension pictures videos music pdf"
@@ -348,6 +359,7 @@ pub(crate) struct Settings {
     bluetooth: BluetoothPage,
     input: InputPage,
     power: PowerPage,
+    memory: MemoryPage,
     keybinds: KeybindsPage,
     default_apps: DefaultAppsPage,
     widgets: WidgetsPage,
@@ -383,6 +395,7 @@ impl Settings {
             bluetooth: BluetoothPage::new(),
             input: InputPage::new(),
             power: PowerPage::new(),
+            memory: MemoryPage::new(),
             keybinds: KeybindsPage::new(),
             default_apps: DefaultAppsPage::new(),
             widgets: WidgetsPage::new(),
@@ -510,6 +523,7 @@ impl Settings {
             Page::Bluetooth => self.bluetooth.render(cx, &self.work),
             Page::Input => self.input.render(cx, &mut self.admin),
             Page::Power => self.power.render(&self.work),
+            Page::Memory => self.memory.render(cx, &self.work, &mut self.admin),
             Page::Keybinds => self.keybinds.render(&self.work),
             Page::Updates => self.updates.render(&self.work, &mut self.admin),
             Page::Snapshots => self.snapshots.render(&self.work, &mut self.admin),
@@ -563,6 +577,7 @@ impl Settings {
             Page::Bluetooth => self.bluetooth.refresh(&self.work),
             Page::Input => self.input.refresh(&self.work),
             Page::Power => self.power.refresh(&self.work),
+            Page::Memory => self.memory.refresh(&self.work),
             Page::Keybinds => self.keybinds.refresh(&self.work),
             Page::Updates => self.updates.refresh(&self.work),
             Page::Snapshots => self.snapshots.refresh(&self.work),
@@ -595,6 +610,7 @@ impl View for Settings {
         self.bluetooth.poll(&self.work);
         self.input.poll(cx, &self.work);
         self.power.poll(&self.work);
+        self.memory.poll(&self.work);
         self.keybinds.poll();
         self.default_apps.poll(&self.work);
         self.widgets.poll(cx, &self.work);
@@ -1039,6 +1055,30 @@ mod tests {
         frames(&mut ui, &mut settings, 3);
         assert!(ui.rect_of(ElementId::new("power-profile")).is_some());
         assert!(ui.rect_of(ElementId::new("idle-lock").child(0)).is_some());
+    }
+
+    #[test]
+    fn memory_changes_ask_for_the_password() {
+        for (key, option) in [
+            ("memory-compressed", Some(1)),
+            ("memory-page-file", Some(1)),
+            ("memory-protection", None),
+        ] {
+            let mut settings = simulated(Page::Memory);
+            let mut ui = Ui::new(Theme::dark());
+            let id = ElementId::new(key);
+            frames(&mut ui, &mut settings, 3);
+            ui.push_event(InputEvent::MouseMoved(Point::new(700.0, 400.0)));
+            ui.push_event(InputEvent::Scroll { x: 0.0, y: -8.0 });
+            frames(&mut ui, &mut settings, 60);
+            click_id(&mut ui, &mut settings, option.map_or(id, |_| id.child(0)));
+            if let Some(option) = option {
+                assert!(!settings.admin.asking(), "{key} only opened");
+                frames(&mut ui, &mut settings, 30);
+                click_id(&mut ui, &mut settings, id.child(option));
+            }
+            assert!(settings.admin.asking(), "{key}");
+        }
     }
 
     /// Frames until `done`.

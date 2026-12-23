@@ -38,6 +38,7 @@ computer. On an installed system, run `tess-settings`.
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
 | Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
+| Memory | How full the memory is, [swap in compressed memory and in a page file](memory.md), and closing the largest program before the memory runs out |
 | Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
 | Default apps | The app that opens links, folders and [each kind of file](#default-apps) |
 | Widgets | The clock, Spotlight, Tess and the owner's own [widgets](#widgets) on or off, and their settings |

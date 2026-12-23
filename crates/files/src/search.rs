@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn walks_past_what_programs_make() {
-        let dir = std::env::temp_dir().join(format!("tess-files-find-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tess-files-walk-{}", std::process::id()));
         for sub in ["notes/old", "node_modules/x", ".secret"] {
             std::fs::create_dir_all(dir.join(sub)).expect("folder");
             std::fs::write(dir.join(sub).join("Budget.md"), "1").expect("file");

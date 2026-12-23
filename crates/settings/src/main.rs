@@ -15,6 +15,7 @@ mod hypr;
 mod input;
 mod json;
 mod keybinds;
+mod memory;
 mod network;
 mod oled;
 mod people;

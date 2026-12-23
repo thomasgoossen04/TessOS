@@ -43,6 +43,7 @@ const GRUB: &[&str] = &["grub", "grub-btrfs"];
 
 const SERVICES: &[&str] = &[
     "bluetooth.service",
+    "earlyoom.service",
     "greetd.service",
     "grub-btrfsd.service",
     "iwd.service",

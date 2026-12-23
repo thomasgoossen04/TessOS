@@ -63,6 +63,11 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `tess_ui::keyboard` holds the layouts and the line in the system's Hyprland configs.
 - `src/power.rs`: the Power page: `tess_bar::profiles` and `tess_shell::idle::Times`. Saving the
   times has Hyprland run `tess-shell idle`, which restarts Hypridle.
+- `src/memory.rs`: the Memory page over `tess-memory report`, read every two seconds while shown, and
+  its changes through `Admin`. `src/bin/tess-memory.rs` is that helper: zram, the page file on its own
+  btrfs subvolume and earlyoom's limits. [Why it works this way](../../../docs/settings/memory.md).
+  `files/earlyoom.conf` is earlyoom's drop-in. The installer writes the same zram and sysctl files,
+  which a test compares.
 - `src/keybinds.rs`: the Keybinds page: `ACTIONS` mirrors the shortcuts of
   `crates/installer/files/hyprland.lua` (a test compares them), `Binds` is the keybinds block, whose
   lines end in the action's id. A new shortcut in `hyprland.lua` gets an entry in `ACTIONS`, or in

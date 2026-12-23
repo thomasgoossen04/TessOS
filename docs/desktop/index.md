@@ -12,6 +12,7 @@ the settings in `plumbing` of `crates/installer/src/plan.rs`.
 | Sound of PulseAudio, ALSA and JACK programs | PipeWire with WirePlumber | works as installed |
 | Every language and emoji | Noto fonts | works as installed |
 | Swap | `zram-generator` | `/etc/systemd/zram-generator.conf`, `/etc/sysctl.d/90-tessos-swap.conf` |
+| Running out of memory | `earlyoom`, and `systembus-notify` for its notifications | `earlyoom.service.d/tessos.conf` of `tess-settings`, `/etc/xdg/hypr/hyprland.lua` |
 
 ## Keyring
 
@@ -36,8 +37,9 @@ JACK's own server, which can't be installed beside PipeWire's.
 
 ## Swap
 
-Half the memory, 8 GB at most, is swap that lives compressed in memory (zram). Nothing is written to
-the disk, so a computer can't hibernate with it. The kernel's own compressed cache (zswap) is off, as
+Half the memory, 8 GB at most, is swap that lives compressed in memory (zram). Settings → Memory
+changes its size and adds a page file on the disk; see [memory](../settings/memory.md). A computer
+can't hibernate with either. The kernel's own compressed cache (zswap) is off, as
 it would compress the same pages twice.
 
 ## Opening files

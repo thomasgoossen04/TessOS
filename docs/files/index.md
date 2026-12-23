@@ -33,7 +33,12 @@ them off. It is `tess-files` under the name `tess-desktop`, a [widget](../shell/
 monitor = any
 ```
 
-`monitor` can name the monitor to use, such as `DP-1`; `hidden = true` turns the icons off.
+`monitor` can name the monitor to use, such as `DP-1`; `hidden = true` turns the icons off, and
+`extensions = true` shows file names with their extensions.
+
+Names leave out the extension, except where that would make a file pass for another kind, such as
+`photo.jpg.exe`. A shortcut to a program (a `.desktop` file, such as the one Steam puts there) has
+the program's icon, and the name of the installed program it is a copy of.
 
 Icons are opened, selected, renamed, copied, pasted and thrown away as in the window, with the same
 keys and menus. A folder opens in a window. Dragging an icon puts it in another place, or into the
@@ -44,6 +49,13 @@ and paste.
 
 The icons need Vulkan. Without it, as in a VM without a graphics card, a transparent surface is black
 and would hide the wallpaper, so they stay off.
+
+## Shortcuts to programs
+
+Opening a `.desktop` file starts its program, on the desktop and in windows; *Open with* opens the
+file itself. One that isn't executable, as after a download, first shows the command it runs, since
+its name and icon can claim to be anything. **Trust and start** makes it executable, so it starts
+without a question from then on. Shortcuts that belong to the system never ask.
 
 ## Changing files
 
