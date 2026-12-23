@@ -2,7 +2,7 @@
 name = "tess-setup"
 default-run = "tess-setup"
 description = "Personalizes the desktop and selects applications at first login."
-version = "0.1.36"
+version = "0.1.37"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
