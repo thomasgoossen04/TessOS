@@ -10,9 +10,9 @@ use g1::uic::{
 };
 
 use super::form::{Form, Kind, id, lines_of, unavailable};
-use super::json::{at, flag, items_mut, list, number, put, strings, text};
 use super::state::{State, device_label, find, folder_label, replace, share};
 use super::{Asked, Step, footer};
+use crate::json::{at, flag, items_mut, list, number, put, strings, text};
 use crate::view::switch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

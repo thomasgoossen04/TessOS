@@ -13,7 +13,7 @@ use std::path::Path;
 pub const DIR: &str = "/usr/share/tessos/plugins";
 
 /// The manifests of TessOS's own plugins, so that they can be offered before they are installed.
-const OFFICIAL: [(&str, &str); 5] = [
+const OFFICIAL: [(&str, &str); 6] = [
     ("dev", include_str!("../../../pkg/tess-dev/plugin.conf")),
     (
         "proton",
@@ -22,6 +22,10 @@ const OFFICIAL: [(&str, &str); 5] = [
     (
         "syncthing",
         include_str!("../../../pkg/tess-syncthing/plugin.conf"),
+    ),
+    (
+        "tailscale",
+        include_str!("../../../pkg/tess-tailscale/plugin.conf"),
     ),
     ("vault", include_str!("../../../pkg/tess-vault/plugin.conf")),
     ("vm", include_str!("../../../pkg/tess-vm/plugin.conf")),

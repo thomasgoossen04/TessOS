@@ -12,9 +12,9 @@ use g1::uic::{
 
 use super::api::{Api, Error, encode};
 use super::form::{Form, id};
-use super::json::{at, flag, list, members, number, text};
 use super::state::{State, bytes, when};
 use super::{Go, Step};
+use crate::json::{at, flag, list, members, number, text};
 use crate::view::MENU_ROWS;
 
 /// What is shown, with the id of the folder or device it is about.
@@ -577,7 +577,7 @@ fn listeners(state: &State) -> Element {
     let seen: Vec<Element> = members(&state.discovery)
         .iter()
         .map(|(id, found)| {
-            let addresses = super::json::strings(found, "addresses").join(", ");
+            let addresses = crate::json::strings(found, "addresses").join(", ");
             kv_text(&state.device_name(id), &addresses).padding_xy(16.0, 10.0)
         })
         .collect();

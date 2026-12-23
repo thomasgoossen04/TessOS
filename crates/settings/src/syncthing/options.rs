@@ -11,9 +11,9 @@ use g1::uic::{
 
 use super::form::{Form, Kind, id};
 use super::info::About;
-use super::json::{at, flag, items_mut, list, members, number, put, text};
 use super::state::{State, device_label, folder_label, when};
 use super::{Asked, Go, Step, footer};
+use crate::json::{at, flag, items_mut, list, members, number, put, text};
 use crate::view::MENU_ROWS;
 
 pub(super) struct OptionsEditor {

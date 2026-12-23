@@ -1,0 +1,4 @@
+#!/bin/sh
+# Disconnects, and keeps the login. Whoever never logged in on the page can't disconnect it, which
+# is no reason to keep the plugin on.
+tailscale down || true

@@ -723,7 +723,7 @@ impl Wizard {
         }
         list.child(callout(
             "Add or remove them at any time",
-            "The App Store has a Plugins page. A plugin follows your theme and is updated with the system.",
+            "Settings and the App Store have a Plugins page. A plugin follows your theme and is updated with the system.",
             Tone::Accent,
         ))
     }
@@ -1833,11 +1833,11 @@ mod tests {
         click(&mut ui, &mut wizard, "Add package");
         assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
         click(&mut ui, &mut wizard, "Plugins");
-        click(&mut ui, &mut wizard, "plugin vm");
+        click(&mut ui, &mut wizard, "plugin syncthing");
         click(&mut ui, &mut wizard, "plugin dev");
         assert_eq!(
             wizard.choices.packages(),
-            ["firefox", "krita", "tess-dev", "tess-vm"]
+            ["firefox", "krita", "tess-dev", "tess-syncthing"]
         );
         click(&mut ui, &mut wizard, "plugin dev");
         click(&mut ui, &mut wizard, "Bash");
@@ -1846,7 +1846,7 @@ mod tests {
         assert_eq!(wizard.choices.prompt(), "font (system colors)");
         assert_eq!(
             wizard.choices.packages(),
-            ["firefox", "krita", "oh-my-bash", "tess-vm"]
+            ["firefox", "krita", "oh-my-bash", "tess-syncthing"]
         );
         click(&mut ui, &mut wizard, "Review");
         assert_eq!(wizard.choices.title(), "Evening");

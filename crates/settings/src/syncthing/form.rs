@@ -6,7 +6,7 @@ use g1::llm::JsonValue;
 use g1::ui::{Element, ElementId, TextField, column};
 use g1::uic::{TextArea, muted, select_scrolling, settings_row, text_area, text_field};
 
-use super::json::{at, flag, list, put};
+use crate::json::{at, flag, list, put};
 use crate::view::{MENU_ROWS, switch};
 
 const WIDTH: f32 = 220.0;

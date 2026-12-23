@@ -10,9 +10,9 @@ use g1::uic::{
 
 use super::folder::Editing;
 use super::form::{Form, Kind, id, unavailable};
-use super::json::{flag, items_mut, list, members, put, text};
 use super::state::{State, device_label, find, folder_label, replace, share, short};
 use super::{Asked, Step, footer};
+use crate::json::{flag, items_mut, list, members, put, text};
 use crate::view::switch;
 
 pub(super) struct DeviceEditor {
@@ -337,9 +337,9 @@ impl DeviceEditor {
 
 #[cfg(test)]
 mod tests {
-    use super::super::json::at;
     use super::super::state::sample;
     use super::*;
+    use crate::json::at;
 
     const ID: &str = "mfzwi3d-bonsgyc-yltmrwg-c43enr5-qxgzdmm-fzwi3dp-bonsgyy-ltmrwad";
 

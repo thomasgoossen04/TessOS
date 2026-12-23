@@ -197,14 +197,6 @@ pub const FEATURED: &[FeaturedApp] = &[
         icon: UiIcon::Info,
         summary: "Quick system information summary for the terminal.",
     },
-    FeaturedApp {
-        title: "Tailscale",
-        package: "tailscale",
-        source: PkgSource::Official,
-        category: Category::System,
-        icon: UiIcon::Shield,
-        summary: "Zero-config WireGuard mesh VPN for your devices.",
-    },
 ];
 
 /// Returns all curated apps matching `category`.

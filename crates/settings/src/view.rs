@@ -27,7 +27,9 @@ use crate::snapshots::SnapshotsPage;
 use crate::sound::SoundPage;
 use crate::startup::StartupPage;
 use crate::syncthing::SyncthingPage;
+use crate::tailscale::TailscalePage;
 use crate::updates::UpdatesPage;
+use crate::vpn::VpnPage;
 use crate::wallpaper::WallpaperPage;
 use crate::widgets::WidgetsPage;
 use crate::work::Work;
@@ -42,6 +44,7 @@ pub(crate) enum Page {
     Displays,
     Sound,
     Network,
+    Vpn,
     Bluetooth,
     Input,
     Power,
@@ -51,6 +54,8 @@ pub(crate) enum Page {
     Plugins,
     /// There while the plugin is installed; see [`Page::of_plugin`].
     Syncthing,
+    /// There while the plugin is installed.
+    Tailscale,
     Updates,
     Snapshots,
     Startup,
@@ -84,6 +89,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::Displays,
             Page::Sound,
             Page::Network,
+            Page::Vpn,
             Page::Bluetooth,
             Page::Input,
             Page::Power,
@@ -95,6 +101,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::DefaultApps,
             Page::Plugins,
             Page::Syncthing,
+            Page::Tailscale,
             Page::Updates,
             Page::Snapshots,
             Page::Startup,
@@ -105,7 +112,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 20] = [
+    pub(crate) const ALL: [Page; 22] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -113,6 +120,7 @@ impl Page {
         Page::Displays,
         Page::Sound,
         Page::Network,
+        Page::Vpn,
         Page::Bluetooth,
         Page::Input,
         Page::Power,
@@ -121,6 +129,7 @@ impl Page {
         Page::Widgets,
         Page::Plugins,
         Page::Syncthing,
+        Page::Tailscale,
         Page::Updates,
         Page::Snapshots,
         Page::Startup,
@@ -137,6 +146,7 @@ impl Page {
             Page::Displays => "Displays",
             Page::Sound => "Sound",
             Page::Network => "Network",
+            Page::Vpn => "VPN",
             Page::Bluetooth => "Bluetooth",
             Page::Input => "Keyboard & mouse",
             Page::Power => "Power",
@@ -145,6 +155,7 @@ impl Page {
             Page::Widgets => "Widgets",
             Page::Plugins => "Plugins",
             Page::Syncthing => "Syncthing",
+            Page::Tailscale => "Tailscale",
             Page::Updates => "Updates",
             Page::Snapshots => "Snapshots",
             Page::Startup => "Startup",
@@ -163,6 +174,7 @@ impl Page {
             Page::Displays => "displays",
             Page::Sound => "sound",
             Page::Network => "network",
+            Page::Vpn => "vpn",
             Page::Bluetooth => "bluetooth",
             Page::Input => "input",
             Page::Power => "power",
@@ -171,6 +183,7 @@ impl Page {
             Page::Widgets => "widgets",
             Page::Plugins => "plugins",
             Page::Syncthing => "syncthing",
+            Page::Tailscale => "tailscale",
             Page::Updates => "updates",
             Page::Snapshots => "snapshots",
             Page::Startup => "startup",
@@ -188,6 +201,7 @@ impl Page {
             Page::Displays => UiIcon::Monitor,
             Page::Sound => UiIcon::Volume,
             Page::Network => UiIcon::Wifi,
+            Page::Vpn => UiIcon::Lock,
             Page::Bluetooth => UiIcon::Bluetooth,
             Page::Input => UiIcon::Keyboard,
             Page::Power => UiIcon::BatteryCharging,
@@ -196,6 +210,7 @@ impl Page {
             Page::Widgets => UiIcon::LayoutDashboard,
             Page::Plugins => UiIcon::Puzzle,
             Page::Syncthing => UiIcon::Refresh,
+            Page::Tailscale => UiIcon::Globe,
             Page::Updates => UiIcon::Download,
             Page::Snapshots => UiIcon::History,
             Page::Startup => UiIcon::Shield,
@@ -213,6 +228,7 @@ impl Page {
             Page::Displays => "Resolution, scale, rotation and OLED protection of each monitor.",
             Page::Sound => "Where sound plays and records, and how loud.",
             Page::Network => "Wired and Wi-Fi connections.",
+            Page::Vpn => "WireGuard and OpenVPN connections.",
             Page::Bluetooth => "Pairing and connecting Bluetooth devices.",
             Page::Input => "Keyboard layout, mouse and touchpad.",
             Page::Power => "The power profile, and when the computer locks and sleeps.",
@@ -221,6 +237,7 @@ impl Page {
             Page::Widgets => "The clock, Spotlight and Tess.",
             Page::Plugins => "Bigger extras that TessOS sets up for you.",
             Page::Syncthing => "Folders that stay the same on your devices.",
+            Page::Tailscale => "Your devices on one network, wherever they are.",
             Page::Updates => "System, TessOS and AUR package updates.",
             Page::Snapshots => "Earlier states of the system, and going back to one.",
             Page::Startup => "Secure Boot, and what unlocks the disk.",
@@ -247,6 +264,9 @@ impl Page {
             }
             Page::Sound => "audio volume mute speakers headphones microphone output input",
             Page::Network => "wifi wi-fi wireless ethernet internet connection",
+            Page::Vpn => {
+                "wireguard openvpn ovpn private network tunnel privacy work school provider"
+            }
             Page::Bluetooth => "pair devices headphones wireless",
             Page::Input => {
                 "keyboard layout language repeat mouse touchpad trackpad pointer speed acceleration scrolling tap left-handed"
@@ -258,9 +278,12 @@ impl Page {
             }
             Page::Widgets => "clock time date format 12-hour 24-hour spotlight search tess desktop",
             Page::Plugins => {
-                "add-ons extensions extras install remove development passwords windows games virtual machines syncthing"
+                "add-ons extensions extras install remove development passwords windows games virtual machines syncthing tailscale"
             }
             Page::Syncthing => "sync folders files devices share phone backup versions cloud",
+            Page::Tailscale => {
+                "vpn wireguard mesh remote devices exit node private network ssh headscale"
+            }
             Page::Updates => "update upgrade packages pacman aur software store",
             Page::Snapshots => {
                 "rollback roll back restore undo update backup snapper btrfs recovery"
@@ -277,7 +300,7 @@ impl Page {
 
     /// Whether the page belongs to a plugin, and is there only while that is installed.
     fn of_plugin(self) -> bool {
-        self == Page::Syncthing
+        matches!(self, Page::Syncthing | Page::Tailscale)
     }
 
     /// Whether every word of `query` is in the page's title, summary or keywords.
@@ -330,6 +353,8 @@ pub(crate) struct Settings {
     widgets: WidgetsPage,
     plugins: PluginsPage,
     syncthing: SyncthingPage,
+    tailscale: TailscalePage,
+    vpn: VpnPage,
     updates: UpdatesPage,
     snapshots: SnapshotsPage,
     startup: StartupPage,
@@ -363,6 +388,8 @@ impl Settings {
             widgets: WidgetsPage::new(),
             plugins: PluginsPage::new(),
             syncthing: SyncthingPage::new(),
+            tailscale: TailscalePage::new(),
+            vpn: VpnPage::new(),
             updates: UpdatesPage::new(),
             snapshots: SnapshotsPage::default(),
             startup: StartupPage::new(),
@@ -499,6 +526,8 @@ impl Settings {
                 body
             }
             Page::Syncthing => self.syncthing.render(cx, &self.work),
+            Page::Tailscale => self.tailscale.render(cx, &self.work, &mut self.admin),
+            Page::Vpn => self.vpn.render(cx, &self.work, &mut self.admin),
         };
         let content = column()
             .padding(28.0)
@@ -543,6 +572,8 @@ impl Settings {
             Page::Widgets => self.widgets.refresh(&self.work),
             Page::Plugins => self.plugins.refresh(&self.work),
             Page::Syncthing => self.syncthing.refresh(&self.work),
+            Page::Tailscale => self.tailscale.refresh(&self.work),
+            Page::Vpn => self.vpn.refresh(&self.work),
         }
     }
 }
@@ -569,6 +600,8 @@ impl View for Settings {
         self.widgets.poll(cx, &self.work);
         self.plugins.poll(&self.work);
         self.syncthing.poll(&self.work);
+        self.tailscale.poll(&self.work);
+        self.vpn.poll(&self.work);
         self.updates.poll(&self.work);
         self.snapshots.poll(&self.work);
         self.startup.poll(&self.work);
@@ -1152,5 +1185,51 @@ mod tests {
         });
         assert!(ignored);
         assert_eq!(folders(&settings), before);
+    }
+
+    #[test]
+    fn a_vpn_connects_and_one_is_added_from_its_text() {
+        let mut settings = simulated(Page::Vpn);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        assert!(!settings.vpn.connected("work"));
+        click(&mut ui, &mut settings, "vpn-switch work");
+        assert!(settings.vpn.connected("work"));
+        click(&mut ui, &mut settings, "vpn-add");
+        click(&mut ui, &mut settings, "vpn-save");
+        assert!(!settings.admin.asking(), "nothing to add yet");
+        let config = "[Interface]\nPrivateKey = a\n[Peer]\nPublicKey = b\nEndpoint = c:1\nAllowedIPs = 0.0.0.0/0\n";
+        settings.vpn.type_in("School", config);
+        click(&mut ui, &mut settings, "vpn-save");
+        assert!(settings.admin.asking());
+    }
+
+    #[test]
+    fn the_vpn_and_tailscale_pages_fit_the_narrowest_page() {
+        let narrow = Size::new(SIDEBAR + CONTENT_MIN, 700.0);
+        for preset in ThemePreset::ALL {
+            for (page, ids) in [
+                (
+                    Page::Vpn,
+                    ["vpn-switch home", "vpn-remove work", "vpn-startup home"],
+                ),
+                (Page::Tailscale, ["ts-send laptop", "ts-share", "ts-admin"]),
+            ] {
+                let mut settings = simulated(page);
+                settings.appearance.look.preset = preset;
+                let mut ui = Ui::new(Theme::dark());
+                for _ in 0..4 {
+                    ui.frame(&mut settings, narrow, 1.0, 1.0 / 60.0);
+                }
+                for id in ids {
+                    let at = ui.rect_of(ElementId::new(id));
+                    let at = at.unwrap_or_else(|| panic!("no {id} on {page:?}"));
+                    assert!(
+                        at.x + at.width <= narrow.width - 20.0,
+                        "{preset:?}: {id} at {at:?}"
+                    );
+                }
+            }
+        }
     }
 }
