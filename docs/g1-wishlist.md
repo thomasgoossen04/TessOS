@@ -71,6 +71,13 @@ time. Changing them on the open surface would let it slide out and in.
 needs to offer and take `text/uri-list` as a Wayland drag source and target, with the action
 (copy or move) and an image under the pointer.
 
+### File and folder dialogs
+
+`g1-ui` can't ask for a file or folder with the system's own dialog. On Linux that is the
+`FileChooser` of the desktop portal, which `tess-files` serves on TessOS. `tess-code` has a text field
+with suggestions for a project's folder instead. The dialog has to belong to the window that opens it,
+whose handle (`xdg_foreign` on Wayland) only `g1-gpu` can get.
+
 ### Clipboard types
 
 The clipboard of `g1-ui` is text. `tess-files` runs `wl-copy` and `wl-paste` for

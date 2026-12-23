@@ -44,6 +44,12 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 
 ## Blocked
 
+### Choose project folders with the system's dialog
+Typing a path in `tess-code` is slower than picking the folder.
+- **Done when:** New project and Another folder open the desktop's folder dialog, which is `tess-files`
+  on TessOS, and a folder chosen there is filled in.
+- **Needs:** [file and folder dialogs](docs/g1-wishlist.md#file-and-folder-dialogs) in g1.
+
 ## Later
 
 - Share the bar, dock and popups through the `tess-bar` library so the desktop simulator renders
