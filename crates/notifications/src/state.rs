@@ -90,6 +90,14 @@ impl State {
         }
     }
 
+    /// Do not disturb: what is on the screen goes to history too.
+    pub(crate) fn set_quiet(&mut self, on: bool) {
+        self.quiet = on;
+        if on {
+            self.dismiss_all();
+        }
+    }
+
     pub(crate) fn clear(&mut self) {
         self.dismiss_all();
         self.notices.clear();

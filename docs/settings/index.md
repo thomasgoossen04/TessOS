@@ -1,8 +1,8 @@
 # Settings
 
 `tess-settings` is the system settings app: one window with a page for each part of the system.
-The cog on the [bar](../bar/index.md) (the `settings` module), the Settings button in the start
-menu's footer and the start menu's `settings` pin open it. `tess-settings --page sound` opens it
+**All settings** in the bar's [quick settings](../bar/index.md#quick-settings), a right-click on the bar's
+cog, the Settings button in the start menu's footer and the start menu's `settings` pin open it. `tess-settings --page sound` opens it
 on a page.
 
 The owner's picture and name at the top of the sidebar open the [Accounts](#accounts) page.

@@ -5,7 +5,8 @@ the session bus and shows plain text in the top right without taking keyboard fo
 
 Press **Super+N** to open or close history. The panel holds up to 50 messages in memory,
 newest first. **Clear** empties it. **Do not disturb** sends messages straight to history
-while keeping media key feedback visible. Both the history and the switch last for the session.
+while keeping media key feedback visible; [quick settings](../bar/index.md#quick-settings) has the
+same switch. Both the history and the switch last for the session.
 
 A popup lasts five seconds unless the sender specifies a timeout. A zero timeout keeps it
 open until dismissed. The close button leaves a copy in history. Transient messages and

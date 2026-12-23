@@ -12,6 +12,8 @@ See [Notifications](../../../docs/notifications/index.md) for keys, commands and
 - `src/bus.rs` owns the session bus connection. Keep its standard methods and signatures aligned
   with `src/notifications.xml`. Wait for the next deadline or message and send close signals
   from that same connection.
+  The private interface `org.tessos.Notifications` has `Quiet` (toggle), `SetQuiet(b)` and
+  `IsQuiet() -> b`, which `tess_bar::quiet` calls for quick settings.
 - `src/state.rs` owns IDs, expiry, bounded in-memory history and the visible panel. Use injected
   instants to test timeouts.
 - `src/media.rs` runs fixed command arguments in the key handler process. Only display data

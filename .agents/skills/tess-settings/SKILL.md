@@ -26,7 +26,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
-  chosen look; the opacity slider only saves `theme.conf`, through `save`) and `apply`: `theme.conf`,
+  chosen look; the opacity slider only saves `theme.conf`). It applies a look with
+  `tess_bar::theme::apply`, which quick settings shares: `theme.conf`,
   the window frame and title bar plugin in `desktop.lua` (`tess_bar::set_window_frame`,
   `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
   `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
@@ -39,8 +40,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/oled.rs`: `OledRows`, the OLED protection of each monitor on the Displays page. It saves at
   once through `tess_bar::oled::save`, apart from the page's **Apply**. Hold `hypr::writing` while
   changing `desktop.lua`.
-- `src/sound.rs`: `wpctl status` and `get-volume` parsers and a worker thread that runs changes in
-  order and drops volume changes a later one replaces.
+- `src/sound.rs`: the Sound page over `tess_bar::audio`, whose `worker` runs changes in order on a
+  thread and drops volume changes a later one replaces.
 - `src/bar.rs`: the Bar & dock page: `tess_bar::SetupPanels` read from and applied to `bar.conf` and
   `shell.conf`, and to the choices setup saved (`appearance::save_setup_state`).
 - `src/admin.rs`: `Admin`, the password dialog over the whole window (`app_shell`'s overlay).
@@ -106,8 +107,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 
 Add it to `Page` (all its `match`es, `keywords` included), `Page::ALL` and a group in `GROUPS`, give it a module with
 `new`, `refresh`, `poll` and `render` like `sound.rs`, and wire those into `Settings`. Describe it
-in the docs' table. A page that the quick settings panel shares should keep its reading and
-changing apart from its drawing.
+in the docs' table. Reading and changing what quick settings also shows belongs in the `tess-bar` library.
 
 ## Changing it
 

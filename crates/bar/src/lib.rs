@@ -2,12 +2,16 @@
 //! `bar.conf` and `shell.conf` sections that the bar reads, and the Wi-Fi, wired and Bluetooth
 //! controls the bar's popups share with the settings app.
 
+pub mod audio;
+pub mod backlight;
 pub mod bluetooth;
 pub mod icons;
 pub mod oled;
 pub mod preview;
 pub mod profiles;
 mod props;
+pub mod quiet;
+pub mod theme;
 pub mod wifi;
 pub mod wired;
 

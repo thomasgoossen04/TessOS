@@ -1048,7 +1048,7 @@ impl BarView {
         el
     }
 
-    fn render_strata(&mut self, key: &str, p: &Paint) -> Element {
+    fn render_strata(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
         let cfg = self.module_cfg("strata");
         let mode = self.display(&cfg, None);
         let c = &p.colors;
@@ -1075,7 +1075,13 @@ impl BarView {
             p,
         );
         if el.clicked() && !self.simulate {
-            system::spawn_shell(cfg.on_click.as_deref().unwrap_or("tess-shell toggle tess"));
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None if self.strata.status == StrataStatus::Running => {
+                    system::spawn_shell("tess-shell toggle tess")
+                }
+                None => self.open_popup(Popup::Ai, cx, key),
+            }
         }
         el
     }
@@ -1311,8 +1317,8 @@ impl BarView {
         el
     }
 
-    /// The cog that opens the settings app.
-    fn render_settings(&mut self, key: &str, p: &Paint) -> Element {
+    /// The cog that opens quick settings, and the settings app with the right button.
+    fn render_settings(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
         let cfg = self.module_cfg("settings");
         let mode = self.display(&cfg, None);
         let glyph = cfg
@@ -1331,7 +1337,12 @@ impl BarView {
             p,
         );
         if el.clicked() && !self.simulate {
-            system::spawn_shell(cfg.on_click.as_deref().unwrap_or("tess-settings"));
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Quick, cx, key),
+            }
+        } else if el.right_clicked() && !self.simulate {
+            system::spawn_shell(cfg.on_right_click.as_deref().unwrap_or("tess-settings"));
         }
         el
     }
@@ -1401,13 +1412,13 @@ impl BarView {
                 "workspaces" => Some(self.render_workspaces(p)),
                 "windows" => Some(self.render_windows(cx, p)),
                 "layout" => Some(self.render_layout(&key, p)),
-                "strata" => Some(self.render_strata(&key, p)),
+                "strata" => Some(self.render_strata(&key, cx, p)),
                 "clock" => Some(self.render_clock(&key, cx, p)),
                 "tray" => Some(self.render_tray(cx, p)),
                 "audio" => Some(self.render_audio(&key, cx, p)),
                 "network" => Some(self.render_network(&key, cx, p)),
                 "battery" => self.render_battery(&key, p),
-                "settings" => Some(self.render_settings(&key, p)),
+                "settings" => Some(self.render_settings(&key, cx, p)),
                 "power" => Some(self.render_power(&key, p)),
                 custom => self.render_custom(custom, &key, p),
             };
