@@ -36,6 +36,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [store/](store/index.md): `tess-store`, the app store and shared package/update logic.
 - [files/](files/index.md): `tess-files`, the file browser and the file picker of other apps.
 - [disks/](disks/index.md): `tess-disks`, the disk manager.
+- [appimage/](appimage/index.md): `tess-appimage`, which runs AppImage files or adds them to the apps.
 - [snip/](snip/index.md): `tess-snip`, the snipping tool (`Super+S`).
 - [tasks/](tasks/index.md): `tess-tasks`, the task manager and system monitor.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
