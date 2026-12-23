@@ -33,7 +33,7 @@ use crate::shares::{self, Share};
 use crate::thumbs::Thumbs;
 use crate::trash::{self, Trashed};
 use crate::work::Work;
-use crate::{apps, clipboard, drives, paths, search, sys};
+use crate::{apps, clipboard, drives, paths, search};
 
 use desk::Desk;
 use dialogs::Dialog;
@@ -451,7 +451,7 @@ impl Files {
                 Where::Trash => Ok(trashed.iter().filter_map(trash_entry).collect()),
             };
             let space = match &at {
-                Where::Folder(dir) => sys::space(dir),
+                Where::Folder(dir) => tess_disks::space(dir),
                 Where::Trash => None,
             };
             reply.send(move |app, _| {

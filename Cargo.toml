@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # Every app is listed here by path (see .agents/skills/new-app).
-members = ["crates/agent", "crates/aur", "crates/bar", "crates/chat", "crates/cli", "crates/clipboard", "crates/clock", "crates/code", "crates/desktop-simulator", "crates/files", "crates/greeter", "crates/installer", "crates/models", "crates/notifications", "crates/plugins", "crates/proton", "crates/search", "crates/settings", "crates/setup", "crates/shell", "crates/snip", "crates/store", "crates/strata", "crates/switch", "crates/tasks", "crates/ui", "crates/vault", "crates/vm", "crates/wallpaper", "xtask"]
+members = ["crates/agent", "crates/aur", "crates/bar", "crates/chat", "crates/cli", "crates/clipboard", "crates/clock", "crates/code", "crates/desktop-simulator", "crates/disks", "crates/files", "crates/greeter", "crates/installer", "crates/models", "crates/notifications", "crates/plugins", "crates/proton", "crates/search", "crates/settings", "crates/setup", "crates/shell", "crates/snip", "crates/store", "crates/strata", "crates/switch", "crates/tasks", "crates/ui", "crates/vault", "crates/vm", "crates/wallpaper", "xtask"]
 # g1 is its own workspace, reached through a symlink inside this folder.
 exclude = ["vendor"]
 
@@ -19,6 +19,7 @@ g1 = { path = "vendor/g1/crates/g1", features = ["cli"] }
 tess-agent = { path = "crates/agent" }
 tess-bar = { path = "crates/bar" }
 tess-chat = { path = "crates/chat" }
+tess-disks = { path = "crates/disks" }
 tess-files = { path = "crates/files" }
 tess-plugins = { path = "crates/plugins" }
 tess-search = { path = "crates/search" }

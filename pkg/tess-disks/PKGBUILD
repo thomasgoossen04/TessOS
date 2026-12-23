@@ -1,0 +1,22 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-disks
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/disks/Cargo.toml")
+pkgrel=1
+pkgdesc="The TessOS disk manager"
+arch=('x86_64')
+license=('MIT')
+depends=('btrfs-progs' 'dosfstools' 'e2fsprogs' 'exfatprogs' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon'
+    'ntfsprogs' 'polkit' 'tess-files' 'udisks2' 'vulkan-icd-loader' 'wayland')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-disks \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-disks" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/disks/files/tess-disks.desktop" \
+        -t "$pkgdir/usr/share/applications"
+}

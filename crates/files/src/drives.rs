@@ -1,21 +1,13 @@
 //! Drives, through udisks: which there are, mounting, unlocking and ejecting them. udisks lets the
 //! person at the computer mount removable drives without a password.
 
-use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use g1::dbus::{Connection, Error, Value};
+use tess_disks::udisks::{self, Objects, Props, UDISKS, call, flag, number, paths, string};
 
-const UDISKS: &str = "org.freedesktop.UDisks2";
-const ROOT: &str = "/org/freedesktop/UDisks2";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-
-type Props = BTreeMap<String, Value>;
-/// Every object of udisks with the properties of its interfaces, named without their prefix.
-type Objects = BTreeMap<String, BTreeMap<String, Props>>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Drive {
@@ -34,79 +26,6 @@ pub(crate) struct Drive {
     crypt: Option<String>,
 }
 
-fn entries(value: &Value) -> Vec<(&Value, &Value)> {
-    let Value::Array(_, items) = value else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|item| match item {
-            Value::Entry(pair) => Some((&pair.0, &pair.1)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn text(value: &Value) -> String {
-    match value {
-        Value::String(s) | Value::Path(s) => s.clone(),
-        _ => String::new(),
-    }
-}
-
-fn objects(reply: &[Value]) -> Objects {
-    let mut all = Objects::new();
-    for (path, interfaces) in reply.first().map(entries).unwrap_or_default() {
-        let mut object = BTreeMap::new();
-        for (interface, props) in entries(interfaces) {
-            let props = entries(props)
-                .into_iter()
-                .map(|(key, value)| {
-                    let value = match value {
-                        Value::Variant(inner) => (**inner).clone(),
-                        value => value.clone(),
-                    };
-                    (text(key), value)
-                })
-                .collect();
-            let name = text(interface);
-            let name = name.rsplit('.').next().unwrap_or_default().to_owned();
-            object.insert(name, props);
-        }
-        all.insert(text(path), object);
-    }
-    all
-}
-
-/// The paths of an `aay`, which end in a NUL.
-fn mount_points(value: Option<&Value>) -> Vec<PathBuf> {
-    let Some(Value::Array(_, items)) = value else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|item| match item {
-            Value::Bytes(bytes) => Some(bytes.clone()),
-            Value::Array(_, bytes) => Some(
-                bytes
-                    .iter()
-                    .filter_map(|b| match b {
-                        Value::Byte(b) => Some(*b),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        })
-        .map(|mut bytes: Vec<u8>| {
-            while bytes.last() == Some(&0) {
-                bytes.pop();
-            }
-            PathBuf::from(OsString::from_vec(bytes))
-        })
-        .collect()
-}
-
 /// The drives to show: every file system but those of the system itself.
 fn drives(all: &Objects) -> Vec<Drive> {
     let mut found = Vec::new();
@@ -114,18 +33,12 @@ fn drives(all: &Objects) -> Vec<Drive> {
         let Some(block) = object.get("Block") else {
             continue;
         };
-        let string = |props: &Props, key: &str| props.get(key).map(text).unwrap_or_default();
-        let flag = |props: Option<&Props>, key: &str| {
-            matches!(props.and_then(|p| p.get(key)), Some(Value::Bool(true)))
-        };
         let locked = object.contains_key("Encrypted");
         let opened = all
             .values()
             .filter_map(|o| o.get("Block"))
             .any(|b| string(b, "CryptoBackingDevice") == *path);
-        if flag(Some(block), "HintIgnore")
-            || !(object.contains_key("Filesystem") || locked && !opened)
-        {
+        if flag(block, "HintIgnore") || !(object.contains_key("Filesystem") || locked && !opened) {
             continue;
         }
         let crypt = Some(string(block, "CryptoBackingDevice")).filter(|c| c.len() > 1);
@@ -137,9 +50,10 @@ fn drives(all: &Objects) -> Vec<Drive> {
             .unwrap_or(block);
         let drive = string(holder, "Drive");
         let hardware = all.get(&drive).and_then(|o| o.get("Drive"));
-        let system = flag(Some(holder), "HintSystem");
-        let removable = !system || flag(hardware, "Removable") || flag(hardware, "Ejectable");
-        let mounts = mount_points(object.get("Filesystem").and_then(|f| f.get("MountPoints")));
+        let can = |key: &str| hardware.is_some_and(|h: &Props| flag(h, key));
+        let system = flag(holder, "HintSystem");
+        let removable = !system || can("Removable") || can("Ejectable");
+        let mounts = paths(object.get("Filesystem").and_then(|f| f.get("MountPoints")));
         let of_system = |m: &PathBuf| {
             m == Path::new("/")
                 || ["/boot", "/efi", "/home", "/var", "/usr", "/nix"]
@@ -149,10 +63,7 @@ fn drives(all: &Objects) -> Vec<Drive> {
         if mounts.iter().any(of_system) {
             continue;
         }
-        let size = match block.get("Size") {
-            Some(Value::U64(size)) => *size,
-            _ => 0,
-        };
+        let size = number(block, "Size");
         let label = string(block, "IdLabel");
         let model = hardware.map(|h| string(h, "Model")).unwrap_or_default();
         let size_name = format!("{} drive", crate::entry::size_text(size));
@@ -179,14 +90,7 @@ fn drives(all: &Objects) -> Vec<Drive> {
 }
 
 fn read(bus: &mut Connection) -> Result<Vec<Drive>, Error> {
-    let reply = bus.call(
-        UDISKS,
-        ROOT,
-        "org.freedesktop.DBus.ObjectManager",
-        "GetManagedObjects",
-        &[],
-    )?;
-    Ok(drives(&objects(&reply)))
+    Ok(drives(&udisks::read(bus)?))
 }
 
 /// Calls `changed` with the drives now and whenever they change, until it returns false.
@@ -212,40 +116,7 @@ pub(crate) fn watch(mut changed: impl FnMut(Vec<Drive>) -> bool) -> Result<(), E
 }
 
 fn no_options() -> Value {
-    Value::Array("{sv}".into(), Vec::new())
-}
-
-/// Calls udisks, which waits while a drive finishes writing.
-fn call(object: &str, interface: &str, member: &str, body: &[Value]) -> Result<Vec<Value>, String> {
-    let mut bus = Connection::system().map_err(|e| e.to_string())?;
-    bus.call_timeout = Duration::from_secs(600);
-    bus.call(
-        UDISKS,
-        object,
-        &format!("{UDISKS}.{interface}"),
-        member,
-        body,
-    )
-    .map_err(|e| match e {
-        Error::Remote { name, message } => explain(&name, &message),
-        e => e.to_string(),
-    })
-}
-
-fn explain(name: &str, message: &str) -> String {
-    match name.rsplit('.').next().unwrap_or_default() {
-        "DeviceBusy" => "It is in use. Close the programs using it and try again.".into(),
-        "NotAuthorized" | "NotAuthorizedCanObtain" | "NotAuthorizedDismissed" => {
-            "Only an administrator can do this with an internal drive.".into()
-        }
-        _ if message.contains("target is busy") => {
-            "It is in use. Close the programs using it and try again.".into()
-        }
-        _ if message.contains("No key available") || message.contains("Failed to activate") => {
-            "That passphrase is wrong.".into()
-        }
-        _ => message.trim_start_matches("Error ").to_owned(),
-    }
+    udisks::options(Vec::new())
 }
 
 pub(crate) fn mount(drive: &Drive) -> Result<PathBuf, String> {
@@ -331,6 +202,7 @@ pub(crate) fn eject(drive: &Drive, all: &[Drive]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tess_disks::udisks::objects;
 
     fn dict(signature: &str, items: Vec<(Value, Value)>) -> Value {
         let items = items
@@ -340,7 +212,7 @@ mod tests {
         Value::Array(signature.into(), items)
     }
 
-    fn string(s: &str) -> Value {
+    fn text(s: &str) -> Value {
         Value::String(s.into())
     }
 
@@ -349,14 +221,14 @@ mod tests {
         extra: Vec<(&str, Value)>,
         more: Option<(&str, Value)>,
     ) -> (Value, Value) {
-        let prop = |(k, v): (&str, Value)| (string(k), Value::Variant(Box::new(v)));
+        let prop = |(k, v): (&str, Value)| (text(k), Value::Variant(Box::new(v)));
         let mut interfaces = vec![(
-            string("org.freedesktop.UDisks2.Block"),
+            text("org.freedesktop.UDisks2.Block"),
             dict("{sv}", extra.into_iter().map(prop).collect()),
         )];
         if let Some((name, mounts)) = more {
             interfaces.push((
-                string(&format!("org.freedesktop.UDisks2.{name}")),
+                text(&format!("org.freedesktop.UDisks2.{name}")),
                 dict("{sv}", vec![prop(("MountPoints", mounts))]),
             ));
         }
@@ -381,10 +253,7 @@ mod tests {
                 ),
                 block(
                     "/stick",
-                    vec![
-                        ("IdLabel", string("HOLIDAY")),
-                        ("Drive", path("/drives/usb")),
-                    ],
+                    vec![("IdLabel", text("HOLIDAY")), ("Drive", path("/drives/usb"))],
                     Some(("Filesystem", at("/run/media/me/HOLIDAY"))),
                 ),
                 block(
@@ -397,7 +266,7 @@ mod tests {
                     "/inside",
                     vec![
                         ("CryptoBackingDevice", path("/opened")),
-                        ("IdLabel", string("vault")),
+                        ("IdLabel", text("vault")),
                     ],
                     Some(("Filesystem", none())),
                 ),

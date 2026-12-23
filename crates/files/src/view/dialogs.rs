@@ -282,7 +282,7 @@ impl Files {
                     .first()
                     .map_or("No program".into(), |a| a.name.clone()),
                 target: std::fs::read_link(&path).ok(),
-                space: entry.dir.then(|| sys::space(&path)).flatten(),
+                space: entry.dir.then(|| tess_disks::space(&path)).flatten(),
                 program: entry.mode & 0o100 != 0,
                 weight: Arc::clone(&weight),
                 stop: Arc::clone(&stop),
