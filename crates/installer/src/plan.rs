@@ -13,9 +13,10 @@ const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
 /// Where TessOS releases its packages (`cargo xtask release`).
 const RELEASES: &str = "https://github.com/thomasgoossen04/TessOS/releases/download/repo";
-/// Puts the server `$1` ahead of the copy in `$2` in the pacman configuration `$3`, if it has the
-/// database. pacman fails on the copy as well after a server that answers with an error.
-const ADD_RELEASES: &str = r#"if curl -sfL --max-time 20 -o /dev/null "$1/tessos.db"; then
+/// Puts the server `$1` ahead of the copy in `$2` in the pacman configuration `$3`. With `$4`, the
+/// public key of a development build, only if the server has the database: such a build may come
+/// before any release, and pacman fails on the copy as well after a server that answers with an error.
+const ADD_RELEASES: &str = r#"if [ ! -e "$4" ] || curl -sfL --max-time 20 -o /dev/null "$1/tessos.db"; then
     sed -i "\|^Server = file://$2\$|i Server = $1" "$3"
 fi"#;
 
@@ -115,7 +116,8 @@ impl Plan {
 /// The steps of installing `config`, which must have passed [`Config::check`].
 pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     let mut plan = Plan(Vec::new());
-    // pacstrap needs the live system's keyring, which is set up in the background at boot.
+    // pacstrap checks signatures with the live system's keyring, which is set up in the background at
+    // boot, and copies it, so that the installed system trusts the same keys.
     plan.stage("Preparing", 0);
     plan.run(&["systemctl", "start", "pacman-init.service"]);
     plan.stage("Preparing the disk", 2);
@@ -141,7 +143,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         .collect();
     plan.run(
         &[
-            &["pacstrap", "-K", "-C", "/etc/tessos/install.conf", TARGET],
+            &["pacstrap", "-C", "/etc/tessos/install.conf", TARGET],
             &packages[..],
             server,
             &drivers,
@@ -299,17 +301,26 @@ fn fstab(ids: &Ids) -> String {
 }
 
 /// Gives the installed system the TessOS repository: the copy its packages came from, and ahead of it
-/// the releases that updates come from, once there is one.
+/// the releases that updates come from.
 fn repository(plan: &mut Plan) {
     let to = format!("{TARGET}{REPO}");
     plan.run(&["mkdir", "-p", &to]);
     plan.run(&["cp", "-a", &format!("{LIVE_REPO}/."), &to]);
-    let section = format!(
-        "/^\\[core\\]$/i [tessos]\\nSigLevel = Optional TrustAll\\nServer = file://{REPO}\\n"
-    );
+    let section =
+        format!("/^\\[core\\]$/i [tessos]\\nSigLevel = Required\\nServer = file://{REPO}\\n");
     let conf = format!("{TARGET}/etc/pacman.conf");
     plan.run(&["sed", "-i", &section, &conf]);
-    plan.run(&["sh", "-c", ADD_RELEASES, "sh", RELEASES, REPO, &conf]);
+    let development = format!("{LIVE_REPO}/tessos-dev.gpg");
+    plan.run(&[
+        "sh",
+        "-c",
+        ADD_RELEASES,
+        "sh",
+        RELEASES,
+        REPO,
+        &conf,
+        &development,
+    ]);
 }
 
 /// Arch's 32-bit repository, and yay going through the check of `tess-aur`.
@@ -591,7 +602,7 @@ mod tests {
         assert!(argvs(&steps).iter().any(|a| a.ends_with(" vulkan-radeon")));
         assert!(!argvs(&steps).iter().any(|a| a.contains("pacman -Sy")));
         assert!(argvs(&steps).iter().any(|a| {
-            a.starts_with("pacstrap -K -C /etc/tessos/install.conf /mnt ")
+            a.starts_with("pacstrap -C /etc/tessos/install.conf /mnt ")
                 && a.contains(" tess-agent ")
                 && a.contains(" tess-notifications ")
         }));
@@ -720,16 +731,16 @@ mod tests {
     }
 
     #[test]
-    fn the_releases_are_listed_only_when_they_answer() {
+    fn a_development_build_lists_the_releases_only_when_they_answer() {
         let dir = std::env::temp_dir().join(format!("tess-installer-repo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("folder");
         std::fs::write(dir.join("tessos.db"), "").expect("database");
         let conf = dir.join("pacman.conf");
-        let listed = |server: String| {
+        let listed = |server: String, key: &str| {
             std::fs::write(&conf, "[tessos]\nServer = file:///copy\n").expect("conf");
             let status = std::process::Command::new("sh")
                 .args(["-c", ADD_RELEASES, "sh", &server, "/copy"])
-                .arg(&conf)
+                .args([&conf, &dir.join(key)])
                 .status()
                 .expect("sh");
             assert!(status.success());
@@ -737,12 +748,16 @@ mod tests {
         };
         let there = format!("file://{}", dir.display());
         assert_eq!(
-            listed(there.clone()),
+            listed(there.clone(), "tessos.db"),
             format!("[tessos]\nServer = {there}\nServer = file:///copy\n")
         );
         assert_eq!(
-            listed(format!("{there}/none")),
+            listed(format!("{there}/none"), "tessos.db"),
             "[tessos]\nServer = file:///copy\n"
+        );
+        assert_eq!(
+            listed(format!("{there}/none"), "no-key"),
+            format!("[tessos]\nServer = {there}/none\nServer = file:///copy\n")
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

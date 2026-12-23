@@ -9,18 +9,19 @@ use std::time::{Duration, Instant};
 use g1::terminal::Terminal;
 use g1::ui::{
     Action, Align, Cursor, Cx, DialogError, Element, ElementId, FileDialog, FileDialogHandle,
-    FileDialogKind, TextField, View, column, div, label, row, scroll_y, spacer,
+    FileDialogKind, Key, TextField, View, column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
-    btn_primary, callout, card, current_theme, empty_state, field, heading, muted, number_stepper,
-    ornate, overline, segmented, select_scrolling, settings_row, settings_section,
+    btn_primary, callout, card, current_theme, empty_state, field, heading, kbd, muted,
+    number_stepper, ornate, overline, segmented, select_scrolling, settings_row, settings_section,
     sidebar_item_ui_icon, sidebar_toggle, text_field, ui_icon, ui_icon_button,
 };
 use tess_ui::{Appearance, section_header};
 
 use crate::files;
 use crate::git;
+use crate::keys::{Shortcuts, is_modifier};
 use crate::kind::{Kind, Launch, Own, token};
 use crate::pane::{self, Pane, short};
 use crate::project::{self, Agent, Folder, Project, Settings, Store, WIDTHS};
@@ -31,6 +32,8 @@ const NEXT: Action = Action::new(1);
 const PREVIOUS: Action = Action::new(2);
 const WIDER: Action = Action::new(3);
 const NARROWER: Action = Action::new(4);
+/// In the order of [`Shortcuts`].
+const ACTIONS: [Action; Shortcuts::COUNT] = [NEXT, PREVIOUS, WIDER, NARROWER];
 
 const SIDEBAR: f32 = 220.0;
 /// How often the theme is read again.
@@ -91,6 +94,10 @@ pub(crate) struct Code {
     adding: [TextField; 3],
     /// Which of the lists for the theme is open.
     list: Option<usize>,
+    /// The shortcut whose new keys are waited for.
+    recording: Option<usize>,
+    /// Why the keys for this shortcut were refused.
+    refused: Option<(usize, String)>,
     projects: Vec<Project>,
     /// The chosen project.
     chosen: usize,
@@ -191,6 +198,8 @@ impl Code {
             },
             system,
             list: None,
+            recording: None,
+            refused: None,
             settings,
             projects,
             chosen: 0,
@@ -562,7 +571,24 @@ impl Code {
     fn sidebar(&mut self) -> Element {
         let toggle = sidebar_toggle("code-sidebar", &mut self.collapsed);
         if self.collapsed {
-            return column().width(48.0).padding(10.0).child(toggle);
+            let look = if self.page == Page::Settings {
+                Variant::Secondary
+            } else {
+                Variant::Ghost
+            };
+            let settings = ui_icon_button("Settings", UiIcon::Settings, look, Size::Sm);
+            if settings.clicked() {
+                self.clear();
+                self.page = Page::Settings;
+            }
+            return column()
+                .width(48.0)
+                .full_height()
+                .padding(10.0)
+                .align_center()
+                .child(toggle)
+                .child(spacer())
+                .child(settings);
         }
         let mut list = column().gap(4.0);
         for at in 0..self.projects.len() {
@@ -769,13 +795,12 @@ impl Code {
                         .interactive(),
                 );
         }
+        for (at, action) in ACTIONS.into_iter().enumerate() {
+            for keys in self.settings.shortcuts.keys(at) {
+                strip = strip.shortcut(&keys, action);
+            }
+        }
         strip
-            .shortcut("Ctrl+Right", NEXT)
-            .shortcut("Ctrl+Left", PREVIOUS)
-            .shortcut("Ctrl+PageDown", NEXT)
-            .shortcut("Ctrl+PageUp", PREVIOUS)
-            .shortcut("Alt+Right", WIDER)
-            .shortcut("Alt+Left", NARROWER)
     }
 
     fn column(&mut self, cx: &mut Cx, id: &str, index: usize, focused: bool) -> Option<Element> {
@@ -1290,7 +1315,61 @@ impl Code {
         rows
     }
 
-    fn settings(&mut self) -> Element {
+    /// Takes the keys pressed for the shortcut that waits for them. Escape leaves it as it was.
+    fn record(&mut self, cx: &mut Cx) {
+        let Some(at) = self.recording else {
+            return;
+        };
+        // Enter and Space would press the focused button too.
+        cx.blur();
+        let presses = cx.key_presses();
+        let Some(press) = presses.iter().find(|press| !is_modifier(press.key)) else {
+            return;
+        };
+        self.recording = None;
+        if press.key != Key::Escape {
+            let set = self.settings.shortcuts.set(at, press);
+            self.refused = set.err().map(|why| (at, why));
+        }
+    }
+
+    fn shortcut_rows(&mut self, cx: &mut Cx) -> Vec<Element> {
+        self.record(cx);
+        let mut rows = Vec::new();
+        for at in 0..Shortcuts::COUNT {
+            let name = Shortcuts::name(at);
+            let mut keys = row().gap(6.0).align_center();
+            let waiting = self.recording == Some(at);
+            if waiting {
+                keys = keys.child(muted("Press the keys, or Esc"));
+            } else {
+                let current = self.settings.shortcuts.keys(at);
+                keys = keys.children(current.iter().map(|keys| kbd(keys)));
+            }
+            let text = if waiting { "Cancel" } else { "Change" };
+            let change = btn(text, Variant::Outline, Size::Sm)
+                .id(ElementId::new(&format!("change shortcut {at}")));
+            if change.clicked() {
+                self.recording = (!waiting).then_some(at);
+                self.refused = None;
+            }
+            if self.settings.shortcuts.is_changed(at) && !waiting {
+                let reset = btn("Reset", Variant::Ghost, Size::Sm)
+                    .id(ElementId::new(&format!("reset shortcut {at}")));
+                if reset.clicked() {
+                    let reset = self.settings.shortcuts.reset(at);
+                    self.refused = reset.err().map(|why| (at, why));
+                }
+                keys = keys.child(reset);
+            }
+            let refused = self.refused.as_ref().filter(|(of, _)| *of == at);
+            let why = refused.map_or("", |(_, why)| why);
+            rows.push(settings_row(name, why, keys.child(change)));
+        }
+        rows
+    }
+
+    fn settings(&mut self, cx: &mut Cx) -> Element {
         let before = self.settings.clone();
         let own_theme = self.system.as_ref().is_none_or(|system| system.own_theme);
         let theme = own_theme.then(|| {
@@ -1319,6 +1398,7 @@ impl Code {
             self.settings.arguments[index].clone_from(&self.arguments[index].text);
         }
         let own = self.own_programs();
+        let shortcuts = self.shortcut_rows(cx);
         if self.settings != before {
             self.clear();
             if let Some(system) = &self.system {
@@ -1360,12 +1440,9 @@ impl Code {
             ))
             .child(settings_section(
                 "Shortcuts",
-                "",
-                vec![
-                    settings_row("Next or previous agent", "", muted("Ctrl + Right or Left")),
-                    settings_row("The same", "", muted("Ctrl + PageDown or PageUp")),
-                    settings_row("Wider or narrower", "", muted("Alt + Right or Left")),
-                ],
+                "Keys the desktop uses itself don't reach this window. Press Change and then the new \
+                 keys: if nothing happens, the desktop has them.",
+                shortcuts,
             ))
     }
 
@@ -1441,18 +1518,27 @@ impl Code {
             (self.error.clone(), self.note.clone(), self.busy.clone()),
             (self.removing, self.refocus, self.details.len()),
             (self.folder.text.clone(), self.look, self.list),
-            self.settings.own.len(),
+            (
+                self.settings.own.len(),
+                self.settings.shortcuts.clone(),
+                self.recording,
+                self.refused.clone(),
+            ),
         )
     }
 
     fn draw(&mut self, cx: &mut Cx) -> Element {
         let sidebar = self.sidebar();
+        if self.page != Page::Settings {
+            self.recording = None;
+            self.refused = None;
+        }
         let page = match self.page {
             Page::Agents if self.projects.is_empty() => self.new_project(cx),
             Page::Agents => self.agents(cx),
             Page::Folders => self.folders(cx),
             Page::NewProject => self.new_project(cx),
-            Page::Settings => self.settings(),
+            Page::Settings => self.settings(cx),
         };
         let page = if self.page == Page::Agents {
             page
@@ -1596,6 +1682,41 @@ mod tests {
         assert_eq!(focus(&app), 0);
         press(&mut ui, &mut app, Key::Alt, Key::Right);
         assert!((app.projects[0].agents[0].width - 0.55).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_shortcut_takes_the_keys_that_are_pressed_for_it() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "Settings");
+        click(&mut ui, &mut app, "change shortcut 0");
+        press(&mut ui, &mut app, Key::Ctrl, Key::Escape);
+        assert!(app.recording.is_none() && !app.settings.shortcuts.is_changed(0));
+        click(&mut ui, &mut app, "change shortcut 0");
+        press(&mut ui, &mut app, Key::Alt, Key::Right);
+        assert!(app.refused.is_some() && !app.settings.shortcuts.is_changed(0));
+        click(&mut ui, &mut app, "change shortcut 0");
+        press(&mut ui, &mut app, Key::Ctrl, Key::Enter);
+        assert!(app.recording.is_none() && app.refused.is_none());
+        assert_eq!(app.settings.shortcuts.keys(0), ["Ctrl+Enter"]);
+
+        click(&mut ui, &mut app, "project garden");
+        press(&mut ui, &mut app, Key::Ctrl, Key::Right);
+        assert_eq!(app.focus["garden"], 0);
+        press(&mut ui, &mut app, Key::Ctrl, Key::Enter);
+        assert_eq!(app.focus["garden"], 1);
+
+        click(&mut ui, &mut app, "Settings");
+        click(&mut ui, &mut app, "reset shortcut 0");
+        assert!(!app.settings.shortcuts.is_changed(0));
+    }
+
+    #[test]
+    fn a_collapsed_sidebar_still_opens_the_settings() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "code-sidebar");
+        assert!(app.collapsed);
+        click(&mut ui, &mut app, "Settings");
+        assert!(app.page == Page::Settings && app.collapsed);
     }
 
     #[test]

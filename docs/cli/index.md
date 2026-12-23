@@ -43,4 +43,5 @@ forked plugin is rebuilt by `tess update`, so update with it.
 
 Updating needs a repository newer than the installed one. On the development machine, commit a
 change, run `cargo xtask repo` and serve it with `python -m http.server -d out/repo 8000`. In the
-VM, make `Server = http://10.0.2.2:8000` the first server of `[tessos]` in `/etc/pacman.conf`.
+VM, installed from an ISO of the same checkout so that it trusts the [signatures](../packages/index.md#signatures),
+make `Server = http://10.0.2.2:8000` the first server of `[tessos]` in `/etc/pacman.conf`.

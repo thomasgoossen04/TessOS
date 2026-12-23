@@ -39,6 +39,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-code` | [Coding agents side by side](../code/index.md) |
 | `tess-proton` | [The plugin for Windows apps and games](../proton/index.md) |
 | `tess-vault` | [The passwords plugin](../vault/index.md) |
+| `tessos-keyring` | [The key](#signatures) that signs the packages |
 | `tessos-bw` | Bitwarden's client for `tess-vault`, from a pinned release |
 | `tess-vm` | [The virtual machine plugin](../vm/index.md) |
 | `tess-dev` | [The development plugin](../plugins/dev.md): `tess-code`, Neovim and development tools |
@@ -59,20 +60,51 @@ so build tools such as Rust must already be present) and needs no root.
 `cargo xtask iso` builds the repository first and installs the ISO's own TessOS packages from it. The
 ISO carries a copy in `/usr/share/tessos/repo/`; `tess-installer` installs from it and copies it to
 `/var/lib/tessos/repo/` on the new system, which lists it for `tessos`, ahead of Arch's repositories.
-The packages are unsigned, so `SigLevel` is `Optional TrustAll`.
 
-Updates come from the GitHub release. The installer puts its server ahead of the copy if the release
-answers during installation; on a system installed before the first release, add it by hand:
+Updates come from the GitHub release, whose server the installer puts ahead of the copy:
 
 ```ini
+[tessos]
+SigLevel = Required
 Server = https://github.com/thomasgoossen04/TessOS/releases/download/repo
+Server = file:///var/lib/tessos/repo
 ```
 
-It is left out until then because pacman, after a server that answers with an error such as 404,
-fails on the next one too.
+An ISO with development packages lists the release only if it answers during installation, because
+pacman, after a server that answers with an error such as 404, fails on the next one too.
+
+## Signatures
+
+pacman takes a package or the database of `tessos` only with a signature from a key it trusts, so
+nobody who can change files on GitHub or on the way there can change a system. Two keys sign:
+
+| Key | Signs | Where its secret half is | Who trusts it |
+|-----|-------|--------------------------|---------------|
+| Release | `cargo xtask release` and `cargo xtask iso --release` | The human's GnuPG keyring, behind a passphrase | Every system with `tessos-keyring` that was built with the key |
+| Development | `cargo xtask repo`, `dev` and `iso` | `work/signing/` of the checkout, without a passphrase | Systems installed from an ISO of that checkout |
+
+`cargo xtask key` makes the release key, once, and writes its public half to `pkg/tessos-keyring/`,
+which is committed. The package puts it in `/usr/share/pacman/keyrings/` and has `pacman-key` trust
+it. An ISO with development packages also carries the public half of the development key there. The
+installer copies the live system's keyring, so the installed system trusts the same keys.
+
+Anyone with a checkout's `work/signing/` can sign packages for the systems installed from its ISOs. An
+ISO for other people is therefore built with `cargo xtask iso --release`, which knows only the
+release key.
+
+Keep a copy of the secret release key off the computer that signs. Without it no update reaches the
+installed systems. To replace the key while the old one still works, release a `tessos-keyring` that
+holds both, signed with the old one, and sign with the new one after the systems have updated. A key
+that leaked goes into `tessos-revoked` in the same folder, one fingerprint per line.
 
 ## Releasing
 
-`cargo xtask release` builds the repository from committed sources of TessOS and g1 and uploads it to
-the release tagged `repo` of <https://github.com/thomasgoossen04/TessOS>. It needs `gh`, signed in.
-It publishes, so it is the human's to run and refuses a coding agent.
+`cargo xtask release` builds the repository from committed sources of TessOS and g1, signs it with the
+release key in `out/release/` and uploads it to the release tagged `repo` of
+<https://github.com/thomasgoossen04/TessOS>. It uploads the database last and then removes the files of
+earlier versions. It needs `gh`, signed in, and asks for the passphrase of the key. It publishes, so it
+is the human's to run and refuses a coding agent, as `cargo xtask key` and `cargo xtask iso --release`
+do.
+
+pacman updates a package only when its version rises, so a rebuilt package with the same version
+reaches only systems that install it anew.

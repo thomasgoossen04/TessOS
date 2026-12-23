@@ -72,6 +72,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "tess-switch",
     "tess-tasks",
     "tess-wallpaper",
+    "tessos-keyring",
     "ttf-dejavu",
     "vulkan-icd-loader",
     "yay",

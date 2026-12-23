@@ -1,0 +1,21 @@
+# The key TessOS's packages are signed with, which `cargo xtask key` puts in this folder. A checkout
+# without one builds the package empty; its ISO brings the key of the checkout instead. The version
+# counts the commits of this folder, so it rises when the key changes.
+pkgname=tessos-keyring
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(git -C "$_root" rev-list --count HEAD -- pkg/tessos-keyring)
+pkgrel=1
+pkgdesc="The key that signs TessOS packages"
+arch=('any')
+license=('MIT')
+depends=('pacman')
+install=tessos-keyring.install
+
+package() {
+    local file
+    for file in "$_root"/pkg/tessos-keyring/tessos{.gpg,-trusted,-revoked}; do
+        if [ -f "$file" ]; then
+            install -Dm644 "$file" -t "$pkgdir/usr/share/pacman/keyrings"
+        fi
+    done
+}

@@ -33,5 +33,8 @@ without rebuilding the ISO:
    sudo sed -i '/^\[tessos\]$/a Server = http://10.0.2.2:8090' /etc/pacman.conf
    ```
 
+   The VM trusts packages of the checkout its ISO was built in. For those of another checkout, run the
+   `pacman-key` commands that `cargo xtask dev` prints.
+
 3. Pull rebuilt packages anytime with `sudo pacman -Syu` (and install extra dev tools with
    `sudo pacman -S tess-dev`). QEMU forwards host port `2222` to guest SSH (`ssh -p 2222 <user>@localhost`).

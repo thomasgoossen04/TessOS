@@ -6,8 +6,11 @@
 //! - `skills`    only the check that every app has its skill
 //! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
 //! - `dev`       build packages into `out/repo` and serve them over HTTP for the VM
-//! - `iso`       build the live ISO into `out/` (needs no root)
-//! - `release`   build that repository and upload it to GitHub releases (for the human)
+//! - `iso`       build the live ISO into `out/` (needs no root); `--release` signs its packages with
+//!   the release key (for the human)
+//! - `key`       make the release key (for the human, once)
+//! - `release`   build that repository, sign it with the release key and upload it to GitHub
+//!   releases (for the human)
 //! - `vm`        boot the VM in QEMU (keeps disk by default; `--fresh` wipes it, `--gpu` passes
 //!   the card through, `--two-monitors` adds a monitor)
 
@@ -18,6 +21,7 @@ mod gpu;
 mod iso;
 mod release;
 mod repo;
+mod signing;
 mod vm;
 
 use std::collections::BTreeSet;
@@ -39,12 +43,14 @@ fn main() -> ExitCode {
         ["repo"] => succeeded(repo::build(&root)),
         ["repo", "--clean"] => succeeded(repo::build_clean(&root)),
         ["dev", extra @ ..] => succeeded(dev::run(&root, extra)),
-        ["iso"] => succeeded(iso::build(&root)),
+        ["iso"] => succeeded(iso::build(&root, false)),
+        ["iso", "--release"] => succeeded(iso::build(&root, true)),
+        ["key"] => succeeded(signing::create(&root)),
         ["release"] => succeeded(release::publish(&root)),
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso | release | vm [--fresh] [--gpu | --two-monitors | qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso [--release] | key | release | vm [--fresh] [--gpu | --two-monitors | qemu args]"
             );
             false
         }
@@ -121,6 +127,22 @@ fn run(command: &[String]) -> Result<(), String> {
         .success()
         .then_some(())
         .ok_or_else(|| format!("`{}` failed: {status}", command.join(" ")))
+}
+
+/// Agents never publish or hold the release key (see AGENTS.md). They are known by the variables the
+/// pre-push hook looks for.
+fn refuse_agents(what: &str) -> Result<(), String> {
+    if std::env::vars_os().any(|(name, _)| is_agent(&name.to_string_lossy())) {
+        return Err(format!("agents may not {what}; ask the human to run it"));
+    }
+    Ok(())
+}
+
+fn is_agent(variable: &str) -> bool {
+    ["CLAUDE_CODE_", "CODEX_", "ANTIGRAVITY"]
+        .iter()
+        .any(|prefix| variable.starts_with(prefix))
+        || ["AI_AGENT", "CLAUDECODE", "GEMINI_CLI"].contains(&variable)
 }
 
 /// Prints the outcome of a check that returns its problems, and says whether it passed.

@@ -7,6 +7,7 @@ use tess_ui::Appearance;
 
 use crate::files;
 use crate::git;
+use crate::keys::Shortcuts;
 use crate::kind::{Kind, Own};
 
 /// The least and most of the strip a column takes.
@@ -359,6 +360,7 @@ pub(crate) struct Settings {
     pub arguments: [String; Kind::COUNT],
     /// The programs the owner added.
     pub own: Vec<Own>,
+    pub shortcuts: Shortcuts,
 }
 
 impl Default for Settings {
@@ -369,6 +371,7 @@ impl Default for Settings {
             look: Appearance::default(),
             arguments: Default::default(),
             own: Vec::new(),
+            shortcuts: Shortcuts::default(),
         }
     }
 }
@@ -391,6 +394,7 @@ impl Settings {
                     let known = Kind::KNOWN.iter().position(|kind| kind.id() == id);
                     let own = settings.own.iter_mut().find(|own| own.id == id);
                     match (what, known, own) {
+                        ("shortcut", _, _) => settings.shortcuts.read(id, value),
                         ("arguments", Some(at), _) => settings.arguments[at] = value.into(),
                         ("program", None, None) if slug(id) == id => settings.own.push(Own {
                             id: id.into(),
@@ -426,7 +430,7 @@ impl Settings {
                 text += &format!("resume.{} = {}\n", own.id, own.resume.trim());
             }
         }
-        text
+        text + &self.shortcuts.file()
     }
 
     /// Adds a program of the owner's. Its id comes from its name, so that adding it again brings back
@@ -525,6 +529,7 @@ mod tests {
         assert_ne!(settings.look, Appearance::default());
         settings.add_own(" Qwen 3 ", "sh -c a=b", "--continue");
         settings.add_own("Claude", "claude --bare", "");
+        settings.shortcuts.read("next", "Ctrl+= F6");
         assert_eq!(Settings::parse(&settings.file()), settings);
         assert_eq!(Settings::parse("width = 9000\n").width, 100);
     }

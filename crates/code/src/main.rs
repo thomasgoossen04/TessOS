@@ -2,6 +2,7 @@
 
 mod files;
 mod git;
+mod keys;
 mod kind;
 mod mcp;
 mod pane;

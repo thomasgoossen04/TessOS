@@ -19,6 +19,7 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - `src/mcp.rs`: `tess-code mcp`, the same requests as tools.
 - `src/pane.rs`: one open agent, and announcing messages in its prompt.
 - `src/strip.rs`: where the columns are.
+- `src/keys.rs`: `Shortcuts`, the keys the owner can change; `ACTIONS` in `view.rs` has the same order.
 - `src/view.rs`: `Code`, the window. Without a `System` it is a simulation.
 
 ## Invariants

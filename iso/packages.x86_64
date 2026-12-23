@@ -20,6 +20,7 @@ mkinitcpio-archiso
 nano
 parted
 tess-installer
+tessos-keyring
 ttf-dejavu
 vulkan-icd-loader
 vulkan-intel
