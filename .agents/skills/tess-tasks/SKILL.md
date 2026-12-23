@@ -9,20 +9,19 @@ What it offers and why: `docs/tasks/index.md`.
 
 ## Modules
 
-- `src/main.rs`: CLI (`--simulate`, `--page`), theme loading and window startup.
+- `src/main.rs`: CLI (`--simulate`, `--page`, `--theme`, `--light`, `--dark`), theme loading and window startup.
 - `src/sys.rs`: pure Linux `/proc`, `/sys`, `nvidia-smi`, `systemctl` and `kill` readers/parsers.
-- `src/sample.rs`: telemetry snapshots, delta rate calculations, 60-sample ring buffers and
+- `src/sample.rs`: telemetry snapshots, delta rate calculations, `HISTORY_LEN` ring buffers and
   simulated sample generator.
-- `src/chart.rs`: CPU-rasterized antialiased line + translucent area charts (`g1::ui::Image`).
 - `src/work.rs`: background sampling and action thread driven by `mpsc` channels and `g1::ui::Waker`.
 - `src/format.rs`: human-readable byte, throughput, frequency, percent and uptime formatters.
 - `src/view.rs`: `TaskManager` `g1::ui::View` (sidebar, Processes, Performance, Services, Details,
-  status bar, confirmation dialog, toasts and chart image cache).
+  status bar, confirmation dialog and toasts). `history_chart`, `percent_chart` and `thumb_chart` set
+  up the `g1::uic::chart`s of the Performance page.
 
 ## How it's built
 
-- All system polling, theme reloads, signal/service commands and Performance chart rasterization
-  happen on the background thread in `work.rs`; `render` only drains channel events, holds an
+- All system polling, theme reloads and signal/service commands happen on the background thread in `work.rs`; `render` only drains channel events, holds an
   `Arc<Snapshot>`, caches sorted/filtered index lists and virtualizes the Processes, Details and
   Services tables inside dedicated `scroll_y` containers so rendering never blocks on I/O or scales
   with total process count.
@@ -30,7 +29,15 @@ What it offers and why: `docs/tasks/index.md`.
   `surface_fill()` and `surface_blur()` inside `g1::uic::ornate` so Glass and Classic do not draw
   window controls on inner cards.
 - Every icon uses `UiIcon` (`ui_icon`, `ui_icon_muted`, `sidebar_item_ui_icon`) and `tess_ui::use_theme`
-  tracks theme and icon-set changes, reloading `Appearance::load()` periodically while open.
+  tracks theme and icon-set changes, reloading `Appearance::load()` periodically while open, unless a
+  theme option or `--simulate` fixes the look (`follow_theme`).
+- The Performance charts are `g1::uic::chart`s built from the snapshot's histories. Each has its own
+  id (`chart-cpu`, `chart-disk-<name>`, `chart-core-<n>`), which keeps its hidden series and cursor.
+  `slide` is how much of the latest sample has slid in, and the charts show `window(slide, 60)` of a
+  history of 62, so when a sample arrives and the oldest is dropped the picture continues where it
+  was. `axis_top` glides the value axis of disks and networks to a round top. The time marks and
+  tooltip ages are computed from the update speed, so after a speed change they are approximate
+  until the history has refilled.
 
 ## Invariants
 

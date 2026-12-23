@@ -1,30 +1,45 @@
 //! The Task Manager window: sidebar navigation, Processes, Performance, Services and Details.
 //!
-//! All telemetry polling, theme reloads and chart rasterization run on the background worker
+//! All telemetry polling and theme reloads run on the background worker
 //! thread; the UI thread keeps `Arc<Snapshot>`, caches sorted/filtered index lists and virtualizes
 //! process and service tables so rendering stays fast at any process count.
 
-use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use g1::ui::{
-    Align, Color, Cx, Element, ElementId, Image, Justify, TextField, View, Visual, column, div,
-    image, label, row, scroll_y, spacer,
+    Align, Color, Cx, Element, ElementId, Justify, Motion, TextField, View, Visual, column, div,
+    label, row, scroll_y, spacer, with_cx,
 };
 use g1::uic::{
-    Size, ToastPosition, Toasts, Tone, UiIcon, UicTheme, Variant, alert_dialog, app_shell, badge,
-    btn, current_theme, empty_state, heading, kv_text, muted, ornate, overline, panel_frame,
-    progress_bar, search_input, segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar,
-    toast_layer, tone_color, tone_surface, tone_text, ui_icon, ui_icon_muted,
+    Chart, Size, ToastPosition, Toasts, Tone, UiIcon, UicTheme, Variant, alert_dialog, app_shell,
+    badge, btn, chart, current_theme, empty_state, heading, kv_text, muted, ornate, overline,
+    panel_frame, progress_bar, search_input, segmented, sidebar_item_ui_icon, sidebar_toggle,
+    status_bar, toast_layer, tone_color, tone_surface, tone_text, ui_icon, ui_icon_muted,
 };
 use tess_ui::Appearance;
 
-use crate::chart::{ChartStyle, render_chart};
 use crate::format;
-use crate::sample::{ProcessRow, Snapshot};
+use crate::sample::{HISTORY_LEN, ProcessRow, Snapshot};
 use crate::sys::{RawService, ServiceAction, ServiceScope, Signal};
-use crate::work::{ChartPalette, ChartSpec, Event, ResourceKind, Speed, Worker};
+use crate::work::{Event, ResourceKind, Speed, Worker};
+
+/// How many samples a chart shows. The history holds one more that has slid out on the left and one
+/// that slides in on the right.
+const SHOWN: usize = HISTORY_LEN - 2;
+/// The time between frames while charts slide. The graphs of the logical processors are narrow and
+/// many, so they take fewer.
+const SLIDE_FRAME: Duration = Duration::from_millis(16);
+const CORE_SLIDE_FRAME: Duration = Duration::from_millis(33);
+
+/// How many equal spans of time the marks under a chart divide it into.
+const TICKS: usize = 6;
+const CORE_TICKS: usize = 2;
+/// Network histories are in KiB/s, and shown in bits per second.
+const KB_TO_BITS: f64 = 1024.0 * 8.0;
+/// The smallest top of a network chart, in bits per second.
+const NET_LEAST: f64 = 100_000.0;
 
 /// Minimum width of the main content area.
 pub(crate) const CONTENT_MIN: f32 = 640.0;
@@ -138,6 +153,13 @@ pub(crate) struct TaskManager {
     page: Page,
     sidebar_collapsed: bool,
     speed: Speed,
+    /// Seconds between samples, kept while paused.
+    sample_secs: f64,
+    /// When the latest sample arrived, and the seconds the charts take to slide it in.
+    arrived: Instant,
+    slide_secs: f64,
+    /// How much of the latest sample has slid into the charts, `0..=1`.
+    slide: f64,
 
     snapshot: Option<Arc<Snapshot>>,
     services: Vec<RawService>,
@@ -153,11 +175,9 @@ pub(crate) struct TaskManager {
     proc_cache_key: ProcCacheKey,
     proc_indices: Vec<usize>,
 
-    // Performance state + worker-rendered chart images
+    // Performance state
     selected_resource: ResourceKind,
     cpu_per_core: bool,
-    charts: HashMap<String, Image>,
-    last_chart_spec: Option<ChartSpec>,
 
     // Services state + cached filtered indices
     svc_search: TextField,
@@ -174,9 +194,14 @@ pub(crate) struct TaskManager {
 }
 
 impl TaskManager {
-    pub(crate) fn new(simulate: bool, look: Appearance, page: Page) -> TaskManager {
-        let speed = Speed::Normal;
-        let worker = Worker::spawn(simulate, speed, look);
+    pub(crate) fn new(
+        simulate: bool,
+        look: Appearance,
+        follow_theme: bool,
+        page: Page,
+    ) -> TaskManager {
+        let speed = Speed::Fast;
+        let worker = Worker::spawn(simulate, speed, look, follow_theme);
         let mut toasts = Toasts::default();
         toasts.position = ToastPosition::BottomRight;
         TaskManager {
@@ -187,6 +212,10 @@ impl TaskManager {
             page,
             sidebar_collapsed: false,
             speed,
+            sample_secs: 0.5,
+            arrived: Instant::now(),
+            slide_secs: 0.5,
+            slide: 1.0,
             snapshot: None,
             services: Vec::new(),
             services_gen: 0,
@@ -200,8 +229,6 @@ impl TaskManager {
             proc_indices: Vec::new(),
             selected_resource: ResourceKind::Cpu,
             cpu_per_core: false,
-            charts: HashMap::new(),
-            last_chart_spec: None,
             svc_search: TextField::default()
                 .with_placeholder("Filter services by unit or description"),
             svc_scope_filter: 0,
@@ -223,22 +250,13 @@ impl TaskManager {
         let mut changed = false;
         for ev in self.worker.drain() {
             match ev {
-                Event::Snapshot { snapshot, charts } => {
+                Event::Snapshot(snapshot) => {
+                    // Samples come later than the update speed says by the time reading them takes.
+                    let gap = self.arrived.elapsed().as_secs_f64();
+                    self.slide_secs = gap.clamp(self.sample_secs, self.sample_secs * 1.5);
+                    self.arrived = Instant::now();
                     self.snapshot = Some(snapshot);
-                    if !charts.is_empty() {
-                        self.charts = charts;
-                    }
                     changed = true;
-                }
-                Event::Charts { generation, charts } => {
-                    if self
-                        .snapshot
-                        .as_ref()
-                        .is_some_and(|s| s.generation == generation)
-                    {
-                        self.charts = charts;
-                        changed = true;
-                    }
                 }
                 Event::Theme(fresh) => {
                     if fresh != self.look {
@@ -268,18 +286,6 @@ impl TaskManager {
         }
         if changed {
             cx.request_redraw();
-        }
-    }
-
-    fn sync_chart_spec(&mut self, theme: &UicTheme) {
-        let spec = ChartSpec {
-            active: self.page == Page::Performance,
-            cpu_per_core: self.cpu_per_core,
-            palette: chart_palette(theme),
-        };
-        if self.last_chart_spec.as_ref() != Some(&spec) {
-            self.last_chart_spec = Some(spec.clone());
-            self.worker.set_chart_spec(spec);
         }
     }
 
@@ -464,7 +470,7 @@ impl TaskManager {
                     16.0,
                 ));
             if b.clicked() {
-                let next = if paused { Speed::Normal } else { Speed::Paused };
+                let next = if paused { Speed::Fast } else { Speed::Paused };
                 self.speed = next;
                 self.worker.set_speed(next);
             }
@@ -1055,22 +1061,6 @@ impl TaskManager {
             .child(r)
     }
 
-    fn chart_image(
-        &mut self,
-        key: &str,
-        primary: &[f32],
-        secondary: Option<&[f32]>,
-        max_val: f32,
-        style: ChartStyle,
-    ) -> Image {
-        if let Some(img) = self.charts.get(key) {
-            return img.clone();
-        }
-        let img = render_chart(primary, secondary, max_val, style);
-        self.charts.insert(key.to_string(), img.clone());
-        img
-    }
-
     fn render_performance(&mut self, snap: &Snapshot) -> Element {
         let t = current_theme();
         let bw = t.style.border_width.max(1.0);
@@ -1078,8 +1068,7 @@ impl TaskManager {
 
         let mut res_list = column().gap(6.0).width(224.0).shrink(0.0);
 
-        let cpu_thumb =
-            self.thumb_chart("thumb-cpu", &snap.cpu.history, None, 100.0, pal.cpu, None);
+        let cpu_thumb = self.thumb_chart("thumb-cpu", 100.0, &[(&snap.cpu.history, pal.cpu)]);
         res_list = res_list.child(self.resource_tile(
             "res-cpu",
             "CPU",
@@ -1093,8 +1082,7 @@ impl TaskManager {
             ResourceKind::Cpu,
         ));
 
-        let mem_thumb =
-            self.thumb_chart("thumb-mem", &snap.mem.history, None, 100.0, pal.mem, None);
+        let mem_thumb = self.thumb_chart("thumb-mem", 100.0, &[(&snap.mem.history, pal.mem)]);
         res_list = res_list.child(self.resource_tile(
             "res-mem",
             "Memory",
@@ -1112,11 +1100,8 @@ impl TaskManager {
         for d in &snap.disks {
             let thumb = self.thumb_chart(
                 &format!("thumb-disk-{}", d.name),
-                &d.active_history,
-                None,
                 100.0,
-                pal.disk,
-                None,
+                &[(&d.active_history, pal.disk)],
             );
             res_list = res_list.child(self.resource_tile(
                 &format!("res-disk-{}", d.name),
@@ -1129,19 +1114,12 @@ impl TaskManager {
         }
 
         for n in &snap.nets {
-            let peak = n
-                .rx_history
-                .iter()
-                .chain(&n.tx_history)
-                .copied()
-                .fold(10.0_f32, f32::max);
+            let id = format!("thumb-net-{}", n.name);
+            let top = axis_top(&id, NET_LEAST, KB_TO_BITS, &[&n.rx_history, &n.tx_history]);
             let thumb = self.thumb_chart(
-                &format!("thumb-net-{}", n.name),
-                &n.rx_history,
-                Some(&n.tx_history),
-                peak,
-                pal.net,
-                Some(pal.mem),
+                &id,
+                top / KB_TO_BITS,
+                &[(&n.rx_history, pal.net), (&n.tx_history, pal.mem)],
             );
             let title = if n.is_wireless {
                 format!("Wi-Fi ({})", n.name)
@@ -1165,11 +1143,8 @@ impl TaskManager {
         for (i, g) in snap.gpus.iter().enumerate() {
             let thumb = self.thumb_chart(
                 &format!("thumb-gpu-{}", g.id),
-                &g.history,
-                None,
                 100.0,
-                pal.gpu,
-                None,
+                &[(&g.history, pal.gpu)],
             );
             let sub = if let Some(temp) = g.temp_c {
                 format!("{}  {temp:.0}°C", format::percent(g.util_pct))
@@ -1248,7 +1223,7 @@ impl TaskManager {
         title: &str,
         subtitle: &str,
         accent: Color,
-        thumb: Image,
+        thumb: Element,
         kind: ResourceKind,
     ) -> Element {
         let t = current_theme();
@@ -1283,7 +1258,9 @@ impl TaskManager {
                     .rounded(4.0)
                     .clip()
                     .shrink(0.0)
-                    .child(image(&thumb).size(60.0, 36.0)),
+                    .width(60.0)
+                    .background(p.field.with_alpha(0.55))
+                    .child(thumb),
             )
             .child(
                 column()
@@ -1309,59 +1286,50 @@ impl TaskManager {
         tile
     }
 
-    fn thumb_chart(
-        &mut self,
-        key: &str,
-        primary: &[f32],
-        secondary: Option<&[f32]>,
-        max_val: f32,
-        primary_col: Color,
-        secondary_col: Option<Color>,
-    ) -> Image {
-        let t = current_theme();
-        let style = ChartStyle {
-            width: 120,
-            height: 72,
-            background: t.palette.field.with_alpha(0.55),
-            grid: t.palette.line,
-            primary: primary_col,
-            secondary: secondary_col,
-            grid_rows: 2,
-            grid_cols: 3,
-            stroke: 2.0,
-        };
-        self.chart_image(key, primary, secondary, max_val, style)
+    fn thumb_chart(&self, id: &str, top: f64, series: &[(&[f32], Color)]) -> Element {
+        let mut thumb = chart(id).window(self.slide, SHOWN as f64).range(0.0, top);
+        for &(history, color) in series {
+            thumb = thumb.area("", &scaled(history, 1.0)).color(color);
+        }
+        thumb.bare().height(34.0).build()
     }
 
-    fn main_chart(
-        &mut self,
-        key: &str,
-        primary: &[f32],
-        secondary: Option<&[f32]>,
-        max_val: f32,
-        primary_col: Color,
-        secondary_col: Option<Color>,
-    ) -> Element {
-        let t = current_theme();
-        let bw = t.style.border_width.max(1.0);
-        let style = ChartStyle {
-            width: 640,
-            height: 210,
-            background: t.palette.field.with_alpha(0.45),
-            grid: t.palette.line,
-            primary: primary_col,
-            secondary: secondary_col,
-            grid_rows: 4,
-            grid_cols: 10,
-            stroke: 2.2,
-        };
-        let img = self.chart_image(key, primary, secondary, max_val, style);
-        div()
-            .full_width()
-            .border(bw, primary_col.with_alpha(0.55))
-            .rounded(t.style.radius)
-            .clip()
-            .child(image(&img).full_width().height(210.0))
+    /// A chart of histories that slides each sample in from the right, with `ticks` evenly spaced
+    /// spans of time under it. Its right edge is the previous sample when a new one arrives, and
+    /// reaches the new one by the time the next is due.
+    fn history_chart(&self, id: &str, ticks: usize) -> Chart {
+        let ages: Vec<String> = (0..HISTORY_LEN)
+            .rev()
+            .map(|i| self.age(i, " ago"))
+            .collect();
+        let ticks: Vec<(f64, String)> = (0..=ticks)
+            .map(|i| {
+                let text = self.age(SHOWN - i * SHOWN / ticks, "");
+                (i as f64 / ticks as f64, text)
+            })
+            .collect();
+        chart(id)
+            .labels(&ages)
+            .window(self.slide, SHOWN as f64)
+            .ticks(&ticks)
+            .height(230.0)
+    }
+
+    /// How long ago `samples` samples were, such as `25s`.
+    fn age(&self, samples: usize, suffix: &str) -> String {
+        if samples == 0 {
+            "now".into()
+        } else {
+            format!("{}s{suffix}", samples as f64 * self.sample_secs)
+        }
+    }
+
+    fn percent_chart(&self, id: &str, name: &str, history: &[f32], color: Color) -> Chart {
+        self.history_chart(id, TICKS)
+            .area(name, &scaled(history, 1.0))
+            .color(color)
+            .range(0.0, 100.0)
+            .format(|v| format::percent(v as f32))
     }
 
     fn render_cpu_detail(&mut self, snap: &Snapshot, accent: Color) -> Element {
@@ -1388,19 +1356,16 @@ impl TaskManager {
                 for (c_idx, hist) in cores.iter().enumerate() {
                     let core_no = row_idx * cols + c_idx;
                     let pct = snap.cpu.per_core_pct.get(core_no).copied().unwrap_or(0.0);
-                    let style = ChartStyle {
-                        width: 180,
-                        height: 76,
-                        background: p.field.with_alpha(0.45),
-                        grid: p.line,
-                        primary: accent,
-                        secondary: None,
-                        grid_rows: 2,
-                        grid_cols: 4,
-                        stroke: 1.8,
-                    };
-                    let img =
-                        self.chart_image(&format!("core-{core_no}"), hist, None, 100.0, style);
+                    let name = format!("CPU {core_no}");
+                    let id = format!("chart-core-{core_no}");
+                    let chart = self
+                        .history_chart(&id, CORE_TICKS)
+                        .area(&name, &scaled(hist, 1.0))
+                        .color(accent)
+                        .range(0.0, 100.0)
+                        .format(|v| format::percent(v as f32))
+                        .height(96.0)
+                        .build();
                     r = r.child(
                         column()
                             .grow(1.0)
@@ -1408,11 +1373,7 @@ impl TaskManager {
                             .child(
                                 row()
                                     .justify(Justify::SpaceBetween)
-                                    .child(
-                                        label(format!("CPU {core_no}"))
-                                            .text_size(11.0)
-                                            .text_color(p.muted),
-                                    )
+                                    .child(label(name).text_size(11.0).text_color(p.muted))
                                     .child(
                                         label(format::percent(pct))
                                             .text_size(11.0)
@@ -1420,36 +1381,18 @@ impl TaskManager {
                                             .medium(),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .full_width()
-                                    .border(1.0, accent.with_alpha(0.45))
-                                    .rounded(4.0)
-                                    .clip()
-                                    .child(image(&img).full_width().height(64.0)),
-                            ),
+                            .child(chart),
                     );
                 }
                 grid = grid.child(r);
             }
             grid
         } else {
-            let chart = self.main_chart("main-cpu", &snap.cpu.history, None, 100.0, accent, None);
+            let chart = self.percent_chart("chart-cpu", "CPU", &snap.cpu.history, accent);
             column()
                 .gap(4.0)
-                .child(
-                    row()
-                        .justify(Justify::SpaceBetween)
-                        .child(muted("% Utilization"))
-                        .child(muted("100%")),
-                )
-                .child(chart)
-                .child(
-                    row()
-                        .justify(Justify::SpaceBetween)
-                        .child(muted("60 seconds"))
-                        .child(muted("0")),
-                )
+                .child(muted("% Utilization"))
+                .child(chart.build())
         };
 
         let big_stats = row()
@@ -1509,7 +1452,7 @@ impl TaskManager {
     }
 
     fn render_mem_detail(&mut self, snap: &Snapshot, accent: Color) -> Element {
-        let chart = self.main_chart("main-mem", &snap.mem.history, None, 100.0, accent, None);
+        let chart = self.percent_chart("chart-mem", "Memory", &snap.mem.history, accent);
         let frac = if snap.mem.total > 0 {
             snap.mem.used as f32 / snap.mem.total as f32
         } else {
@@ -1537,19 +1480,8 @@ impl TaskManager {
             .child(
                 column()
                     .gap(4.0)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(muted("Memory usage"))
-                            .child(muted(&format::bytes(snap.mem.total))),
-                    )
-                    .child(chart)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(muted("60 seconds"))
-                            .child(muted("0")),
-                    ),
+                    .child(muted("Memory usage"))
+                    .child(chart.build()),
             )
             .child(
                 column()
@@ -1579,20 +1511,19 @@ impl TaskManager {
         read_col: Color,
         write_col: Color,
     ) -> Element {
-        let peak_mb = d
-            .read_history
-            .iter()
-            .chain(&d.write_history)
-            .copied()
-            .fold(10.0_f32, f32::max);
-        let chart = self.main_chart(
-            &format!("main-disk-{}", d.name),
-            &d.read_history,
-            Some(&d.write_history),
-            peak_mb,
-            read_col,
-            Some(write_col),
-        );
+        const MB: f64 = 1024.0 * 1024.0;
+        let read = scaled(&d.read_history, 1.0);
+        let write = scaled(&d.write_history, 1.0);
+        let id = format!("chart-disk-{}", d.name);
+        let top = axis_top(&id, 10.0, 1.0, &[&d.read_history, &d.write_history]);
+        let chart = self
+            .history_chart(&id, TICKS)
+            .range(0.0, top)
+            .area("Read", &read)
+            .color(read_col)
+            .area("Write", &write)
+            .color(write_col)
+            .format(|v| format::bytes_per_sec(v * MB));
         let subtitle = if d.model.is_empty() {
             format::bytes(d.capacity_bytes)
         } else {
@@ -1608,23 +1539,7 @@ impl TaskManager {
                     .child(heading(&format!("Disk ({})", d.name), 2))
                     .child(muted(&subtitle)),
             )
-            .child(
-                column()
-                    .gap(4.0)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(legend_pair("Read", read_col, "Write", write_col))
-                            .child(muted(&format!("{peak_mb:.0} MB/s"))),
-                    )
-                    .child(chart)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(muted("60 seconds"))
-                            .child(muted("0")),
-                    ),
-            )
+            .child(chart.build())
             .child(
                 row()
                     .gap(20.0)
@@ -1649,20 +1564,18 @@ impl TaskManager {
         rx_col: Color,
         tx_col: Color,
     ) -> Element {
-        let peak_kb = n
-            .rx_history
-            .iter()
-            .chain(&n.tx_history)
-            .copied()
-            .fold(16.0_f32, f32::max);
-        let chart = self.main_chart(
-            &format!("main-net-{}", n.name),
-            &n.rx_history,
-            Some(&n.tx_history),
-            peak_kb,
-            rx_col,
-            Some(tx_col),
-        );
+        let receive = scaled(&n.rx_history, KB_TO_BITS);
+        let send = scaled(&n.tx_history, KB_TO_BITS);
+        let id = format!("chart-net-{}", n.name);
+        let top = axis_top(&id, NET_LEAST, KB_TO_BITS, &[&n.rx_history, &n.tx_history]);
+        let chart = self
+            .history_chart(&id, TICKS)
+            .range(0.0, top)
+            .area("Receive", &receive)
+            .color(rx_col)
+            .area("Send", &send)
+            .color(tx_col)
+            .format(|v| format::bits_per_sec(v / 8.0));
         let kind = if n.is_wireless { "Wi-Fi" } else { "Ethernet" };
         let link = n
             .link_mbps
@@ -1681,23 +1594,7 @@ impl TaskManager {
                         if n.up { Tone::Success } else { Tone::Neutral },
                     )),
             )
-            .child(
-                column()
-                    .gap(4.0)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(legend_pair("Receive", rx_col, "Send", tx_col))
-                            .child(muted(&format::bits_per_sec(peak_kb as f64 * 1024.0))),
-                    )
-                    .child(chart)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(muted("60 seconds"))
-                            .child(muted("0")),
-                    ),
-            )
+            .child(chart.build())
             .child(
                 row()
                     .gap(20.0)
@@ -1714,13 +1611,11 @@ impl TaskManager {
     }
 
     fn render_gpu_detail(&mut self, g: &crate::sample::GpuStats, accent: Color) -> Element {
-        let chart = self.main_chart(
-            &format!("main-gpu-{}", g.id),
+        let chart = self.percent_chart(
+            &format!("chart-gpu-{}", g.id),
+            "Utilization",
             &g.history,
-            None,
-            100.0,
             accent,
-            None,
         );
         let vram_frac = if g.vram_total > 0 {
             g.vram_used as f32 / g.vram_total as f32
@@ -1757,19 +1652,8 @@ impl TaskManager {
             .child(
                 column()
                     .gap(4.0)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(muted("3D / Compute utilization"))
-                            .child(muted("100%")),
-                    )
-                    .child(chart)
-                    .child(
-                        row()
-                            .justify(Justify::SpaceBetween)
-                            .child(muted("60 seconds"))
-                            .child(muted("0")),
-                    ),
+                    .child(muted("3D / Compute utilization"))
+                    .child(chart.build()),
             )
             .child(
                 column()
@@ -2106,9 +1990,24 @@ impl TaskManager {
 impl View for TaskManager {
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll_worker(cx);
+        if let Some(interval) = self.speed.interval() {
+            self.sample_secs = interval.as_secs_f64();
+        }
         let theme = self.look.theme();
+        self.slide = if theme.motion == Motion::Off {
+            1.0
+        } else {
+            (self.arrived.elapsed().as_secs_f64() / self.slide_secs).min(1.0)
+        };
+        if self.page == Page::Performance && self.slide < 1.0 {
+            let per_core = self.cpu_per_core && self.selected_resource == ResourceKind::Cpu;
+            cx.request_redraw_after(if per_core {
+                CORE_SLIDE_FRAME
+            } else {
+                SLIDE_FRAME
+            });
+        }
         tess_ui::use_theme(cx, theme);
-        self.sync_chart_spec(&theme);
 
         let page_before = self.page;
         let resource_before = self.selected_resource.clone();
@@ -2147,17 +2046,23 @@ impl View for TaskManager {
             || self.confirm_open != confirm_before;
 
         if ui_changed {
-            self.sync_chart_spec(&theme);
             cx.request_redraw();
         }
         root
     }
 }
 
+/// The colors of the resources.
+struct ChartPalette {
+    cpu: Color,
+    mem: Color,
+    disk: Color,
+    net: Color,
+    gpu: Color,
+}
+
 fn chart_palette(t: &UicTheme) -> ChartPalette {
     ChartPalette {
-        field: t.palette.field,
-        line: t.palette.line,
         cpu: t.palette.accent,
         mem: t.palette.secondary,
         disk: tone_color(t, Tone::Success),
@@ -2175,31 +2080,35 @@ fn metric_big(title: &str, value: &str) -> Element {
         .child(label(value).text_size(19.0).text_color(p.text).medium())
 }
 
-fn legend_pair(a_label: &str, a_col: Color, b_label: &str, b_col: Color) -> Element {
-    let dot = |col: Color| {
-        div()
-            .size(8.0, 8.0)
-            .rounded(999.0)
-            .background(col)
-            .shrink(0.0)
-    };
-    row()
-        .gap(12.0)
-        .align_center()
-        .child(
-            row()
-                .gap(5.0)
-                .align_center()
-                .child(dot(a_col))
-                .child(muted(a_label)),
-        )
-        .child(
-            row()
-                .gap(5.0)
-                .align_center()
-                .child(dot(b_col))
-                .child(muted(b_label)),
-        )
+/// The values of a history in another unit.
+fn scaled(history: &[f32], factor: f64) -> Vec<f64> {
+    history.iter().map(|&v| f64::from(v) * factor).collect()
+}
+
+/// The top of a value axis that holds every history times `factor`: the first of 1, 2 or 5 times a
+/// power of ten, and at least `least`, so an idle device draws a flat line instead of magnified
+/// noise. It glides to a new top.
+fn axis_top(id: &str, least: f64, factor: f64, histories: &[&[f32]]) -> f64 {
+    let values = histories.iter().copied().flatten();
+    let peak = values.fold(0.0, |peak: f64, &v| peak.max(f64::from(v) * factor));
+    let top = round_up(peak.max(least));
+    let key = ElementId::new(id).child(u64::MAX);
+    with_cx(|cx| f64::from(cx.animate(key, top.log10() as f32))).map_or(top, |now| {
+        if (now - top.log10()).abs() < 1e-3 {
+            top
+        } else {
+            10f64.powf(now)
+        }
+    })
+}
+
+fn round_up(v: f64) -> f64 {
+    let power = 10f64.powf(v.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|m| m * power)
+        .find(|&top| top >= v * (1.0 - 1e-9))
+        .unwrap_or(v)
 }
 
 fn heat_color(t: &UicTheme, value: f32, warn: f32, high: f32) -> Color {
@@ -2227,8 +2136,6 @@ fn state_tone(state: char) -> Tone {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
     use g1::ui::{InputEvent, MouseButton, Point, Size as UiSize, Theme, Ui};
     use g1::uic::ThemePreset;
 
@@ -2277,7 +2184,7 @@ mod tests {
                 ..Default::default()
             };
             let mut ui = Ui::new(Theme::dark());
-            let mut app = TaskManager::new(true, look, Page::Processes);
+            let mut app = TaskManager::new(true, look, false, Page::Processes);
             wait_snapshot(&mut ui, &mut app);
             for page in Page::ALL {
                 app.page = page;
@@ -2290,12 +2197,79 @@ mod tests {
     #[test]
     fn switches_to_performance_and_selects_memory() {
         let mut ui = Ui::new(Theme::dark());
-        let mut app = TaskManager::new(true, Appearance::default(), Page::Performance);
+        let mut app = TaskManager::new(true, Appearance::default(), false, Page::Performance);
         wait_snapshot(&mut ui, &mut app);
         ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
 
         click(&mut ui, &mut app, "res-mem");
         assert_eq!(app.selected_resource, ResourceKind::Memory);
+    }
+
+    #[test]
+    fn every_resource_draws_its_chart() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = TaskManager::new(true, Appearance::default(), false, Page::Performance);
+        wait_snapshot(&mut ui, &mut app);
+        let snap = app.snapshot.clone().expect("snapshot");
+        let mut shown = vec![
+            (ResourceKind::Cpu, "chart-cpu".to_string()),
+            (ResourceKind::Memory, "chart-mem".to_string()),
+        ];
+        for d in &snap.disks {
+            let id = format!("chart-disk-{}", d.name);
+            shown.push((ResourceKind::Disk(d.name.clone()), id));
+        }
+        for n in &snap.nets {
+            let id = format!("chart-net-{}", n.name);
+            shown.push((ResourceKind::Network(n.name.clone()), id));
+        }
+        for g in &snap.gpus {
+            let id = format!("chart-gpu-{}", g.id);
+            shown.push((ResourceKind::Gpu(g.id.clone()), id));
+        }
+        let mut check = |app: &mut TaskManager, id: &str, height: f32| {
+            for _ in 0..3 {
+                ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+            }
+            let rect = ui.rect_of(ElementId::new(id)).expect(id);
+            assert!(
+                rect.width > 100.0 && rect.height >= height,
+                "{id}: {rect:?}"
+            );
+        };
+        for (kind, id) in shown {
+            app.selected_resource = kind;
+            check(&mut app, &id, 230.0);
+        }
+        app.selected_resource = ResourceKind::Cpu;
+        app.cpu_per_core = true;
+        for core in 0..snap.cpu.per_core_history.len() {
+            check(&mut app, &format!("chart-core-{core}"), 96.0);
+        }
+    }
+
+    #[test]
+    fn time_marks_are_round_and_even() {
+        let mut app = TaskManager::new(true, Appearance::default(), false, Page::Performance);
+        for (secs, expected) in [
+            (0.5, ["30s", "25s", "20s", "15s", "10s", "5s", "now"]),
+            (1.0, ["60s", "50s", "40s", "30s", "20s", "10s", "now"]),
+            (2.0, ["120s", "100s", "80s", "60s", "40s", "20s", "now"]),
+        ] {
+            app.sample_secs = secs;
+            let marks: Vec<String> = (0..=TICKS)
+                .map(|i| app.age(SHOWN - i * SHOWN / TICKS, ""))
+                .collect();
+            assert_eq!(marks, expected);
+        }
+    }
+
+    #[test]
+    fn axes_end_on_round_numbers() {
+        assert_eq!(round_up(10.0), 10.0);
+        assert_eq!(round_up(10.1), 20.0);
+        assert_eq!(round_up(230_000.0), 500_000.0);
+        assert_eq!(round_up(700.0), 1000.0);
     }
 
     #[test]
