@@ -19,6 +19,7 @@ What it does, what it keeps and its keys: [the docs](../../../docs/clipboard/ind
 
 - The process that stays never opens a window: the graphics driver's memory (80 MB and more) would stay
   with it. Whatever shows something runs in `show`.
+- `show` ends with its standard input, which is how `toggle` closes it.
 - The panel only gets previews, search text and small copies. `SEARCHED` keeps the list within
   `g1::ipc::MAX_MESSAGE_BYTES`; a test checks it.
 - What was copied is never written to a disk, a log or a command's arguments. It goes through pipes.

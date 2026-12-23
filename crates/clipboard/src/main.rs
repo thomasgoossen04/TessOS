@@ -14,8 +14,9 @@ use g1::gpu::{KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOp
 use g1::ipc::{Call, Conn, Listener, Message};
 use g1::ui::AppOptions;
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{ChildStdin, Command, ExitCode, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 use tess_ui::Appearance;
@@ -66,23 +67,29 @@ fn toggle() -> Result<(), String> {
 
 /// Opens the history, or closes it when it is open. A process of its own gives back what the
 /// graphics driver takes when it ends, so nothing of that stays in memory between two uses.
-fn show_or_close(open: &mut Option<Child>) -> Result<(), String> {
-    if let Some(child) = open
-        && matches!(child.try_wait(), Ok(None))
+fn show_or_close(open: &mut Option<Open>) -> Result<(), String> {
+    if let Some(shown) = open.take()
+        && !shown.ended.load(Ordering::Acquire)
     {
-        let _ = child.kill();
-        let _ = child.wait();
-        *open = None;
+        // Dropping its input closes it.
         return Ok(());
     }
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let child = Command::new(program)
+    let mut child = Command::new(program)
         .arg("show")
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()
         .map_err(|e| format!("can't show the history: {e}"))?;
-    *open = Some(child);
+    let ended = Arc::new(AtomicBool::new(false));
+    *open = Some(Open {
+        _input: child.stdin.take(),
+        ended: Arc::clone(&ended),
+    });
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        ended.store(true, Ordering::Release);
+    });
     Ok(())
 }
 
@@ -128,8 +135,13 @@ fn answer(call: &Call, request: &str, shared: &Shared, changed: &Sender<()>) {
 #[derive(Default)]
 struct Shared {
     history: Mutex<History>,
-    /// The process that shows it.
-    open: Mutex<Option<Child>>,
+    open: Mutex<Option<Open>>,
+}
+
+/// The process that shows the history, which ends with its input.
+struct Open {
+    _input: Option<ChildStdin>,
+    ended: Arc<AtomicBool>,
 }
 
 fn serve() -> Result<(), String> {
@@ -159,6 +171,10 @@ fn serve() -> Result<(), String> {
 /// Shows what the other process keeps, and tells it what the owner does.
 fn show() -> Result<(), String> {
     tess_ui::avoid_broken_vulkan()?;
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(0);
+    });
     let items: Vec<Item> = ask("list")?;
     let history = History::shown(items, |id| ask(&format!("thumb {id}")).ok().flatten());
     let (send, requests) = channel::<String>();
