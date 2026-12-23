@@ -29,6 +29,10 @@ subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages the
 system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the build machine's
 `/etc/pacman.d/mirrorlist`.
 
+The packages of TessOS on it have a [signature](../packages/index.md#signatures) from the development
+key of the checkout, which the live and the installed system trust. An ISO for other people comes from
+`cargo xtask iso --release`, with the release key's.
+
 ## Offline installation
 
 The build resolves the [installer](../installer/index.md) package list against an empty pacman
@@ -39,7 +43,7 @@ the background. Check the firmware clock before installing offline.
 
 The ISO holds the selected Arch archives, detached signatures and matching core, extra and multilib databases in
 `/usr/share/tessos/arch/`. The installer passes `/etc/tessos/install.conf` to pacstrap. It points
-only to local files and keeps Arch package signature checks enabled. The installed system keeps
+only to local files and requires a signature on every package. The installed system keeps
 the sync databases and uses the regular mirror list for Arch updates.
 
 ## The VM

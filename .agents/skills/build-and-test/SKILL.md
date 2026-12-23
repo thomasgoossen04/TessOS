@@ -15,10 +15,12 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 | `cargo xtask versions` | Only the version check (see `versioning`) |
 | `cargo xtask skills` | Only the skill check: every `tess-<app>` has `.agents/skills/tess-<app>/SKILL.md` and `docs/<app>/index.md` |
 
-| `cargo xtask repo [--clean]` | Builds stale packages in `pkg/` into `out/repo/` (`--clean` rebuilds all; see `docs/packages/index.md`) |
+| `cargo xtask repo [--clean]` | Builds stale packages in `pkg/` into `out/repo/`, signed with the checkout's development key (`--clean` rebuilds all; see `docs/packages/index.md`) |
 | `cargo xtask dev [--pkg <name>...] [--clean] [--port <port>] [--no-build]` | Rebuilds stale (or named) packages into `out/repo/` and serves them over HTTP for the VM to update with `sudo pacman -Syu` |
 | `cargo xtask iso` | Builds that repository and the ISO into `out/`; no root needed |
-| `cargo xtask release` | Uploads that repository to GitHub releases; publishes, so only the human runs it |
+| `cargo xtask iso --release` | The ISO for other people, signed with the release key; only the human runs it |
+| `cargo xtask key` | Makes the release key, once; only the human runs it (see `docs/packages/index.md`) |
+| `cargo xtask release` | Uploads the repository, signed with the release key, to GitHub releases; publishes, so only the human runs it |
 | `cargo xtask vm --gpu [--fresh]` | The same with the host's NVIDIA card passed through (see `docs/iso/index.md`); for the human to run |
 | `cargo xtask vm [--fresh]` | Boots QEMU from the kept disk (or ISO when empty / `--fresh`), with the serial console on the terminal (see `docs/iso/index.md`) |
 

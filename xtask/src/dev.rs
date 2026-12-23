@@ -7,6 +7,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 
+use crate::signing::{DEV_KEYRING, Key};
+
 const DEFAULT_PORT: u16 = 8090;
 const USAGE: &str =
     "usage: cargo xtask dev [--pkg <name>...] [--clean] [--port <port>] [--no-build]";
@@ -59,15 +61,19 @@ pub(crate) fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         ));
     }
 
-    serve(&repo_dir, port)
+    let key = Key::development(root)?;
+    serve(&repo_dir, port, key.fingerprint())
 }
 
-fn serve(repo_dir: &Path, port: u16) -> Result<(), String> {
+fn serve(repo_dir: &Path, port: u16, key: &str) -> Result<(), String> {
     let listener = TcpListener::bind(("0.0.0.0", port))
         .map_err(|e| format!("can't listen on port {port}: {e}"))?;
     println!("serving {} on http://0.0.0.0:{port}", repo_dir.display());
     println!("In the VM (one-time setup):");
     println!("  sudo sed -i '/^\\[tessos\\]$/a Server = http://10.0.2.2:{port}' /etc/pacman.conf");
+    println!("If it was installed from the ISO of another checkout, also trust this one's key:");
+    println!("  curl -O http://10.0.2.2:{port}/{DEV_KEYRING}");
+    println!("  sudo pacman-key --add {DEV_KEYRING} && sudo pacman-key --lsign-key {key}");
     println!("Then update anytime with:");
     println!("  sudo pacman -Syu");
     println!("Press Ctrl+C to stop.");

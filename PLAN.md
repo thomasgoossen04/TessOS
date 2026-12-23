@@ -10,14 +10,6 @@ is in `docs/architecture.md`.
 Region and window capture with annotation, a searchable clipboard history, and Alt+Tab.
 - **Done when:** each works from its keybind in the VM.
 
-### Signed packages and the first release
-Updates of TessOS's own packages reach no installed system: there is no release, and pacman takes
-the packages unsigned.
-- Sign the packages and the database in `cargo xtask release`, ship the public key and make the
-  signature required.
-- **Done when:** an installed system updates from a release, refuses a changed package, and rolls
-  the update back.
-
 ### Quick settings panel
 Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
 the bar. It shares its controls with the settings app.
@@ -43,6 +35,12 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
   under the same workload on both compositors.
 
 ## Blocked
+
+### Publish the first release
+Installed systems get no updates until the release `repo` exists on GitHub. Only the human can make
+the release key and publish.
+- Run `cargo xtask key`, commit `pkg/tessos-keyring/`, then run `cargo xtask release`.
+- **Done when:** a system installed from a new ISO updates from GitHub with `sudo pacman -Syu`.
 
 ## Later
 

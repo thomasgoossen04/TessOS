@@ -37,7 +37,8 @@ started by `iso/airootfs/etc/profile.d/zz-tessos-setup.sh`. Its terminal, for th
 `SUPER+Return`, is `iso/airootfs/usr/local/bin/tess-terminal`.
 
 Installation works offline. Keep `pacstrap -C /etc/tessos/install.conf` pointed at the ISO repositories
-and leave Arch updates to the installed system. See [the ISO](../../../docs/iso/index.md).
+and leave Arch updates to the installed system. Keep pacstrap without `-K`: the installed system gets
+its trust in the [package signatures](../../../docs/packages/index.md#signatures) from the live keyring. See [the ISO](../../../docs/iso/index.md).
 
 It reads the live system's `/etc/os-release`, `/etc/systemd/network/`, `/var/lib/iwd/` and the TessOS repository in `/usr/share/tessos/repo/`. It
 is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it runs another program.

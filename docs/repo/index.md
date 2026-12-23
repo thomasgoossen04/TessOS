@@ -11,8 +11,9 @@ How the TessOS repository is laid out and worked in.
   testing themes, bars, taskbars, windows and widgets live without a VM.
 - `pkg/`: the `PKGBUILD` of every TessOS package, described in [packages](../packages/index.md).
 - `iso/`: the archiso profile of the live ISO, described in [iso](../iso/index.md).
-- `xtask/`: `cargo xtask check`, the check every commit passes, and `repo`, `iso`, `release` and `vm`, which build
-  the packages and the ISO, release the packages and boot the ISO.
+- `xtask/`: `cargo xtask check`, the check every commit passes, and `repo`, `iso`, `key`, `release` and
+  `vm`, which build the packages and the ISO, make the key that signs a release, release the packages
+  and boot the ISO.
 - `deps.allow`: external crates TessOS adds to its dependency tree.
 - `PLAN.md`: the rolling queue of work.
 - `AGENTS.md` and `.agents/`: instructions and skills for coding agents. `CLAUDE.md` and `.claude`

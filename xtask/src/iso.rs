@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::repo;
+use crate::{release, repo, signing};
 
 #[path = "../../crates/installer/src/packages.rs"]
 mod packages;
@@ -11,10 +11,16 @@ mod packages;
 /// A program and its arguments.
 type Step = Vec<String>;
 
+/// The trust in the signatures of the TessOS repository: a system requires them, while the build reads
+/// the packages it has just made and knows none of the keys.
+const REQUIRED: &str = "Required";
+const UNCHECKED: &str = "Never";
+
 /// Where the live system has its copy of the TessOS repository.
 const SHIPPED_REPO: &str = "/usr/share/tessos/repo";
 
-pub(crate) fn build(root: &Path) -> Result<(), String> {
+/// Builds the ISO with packages signed by the development key, or the release key for a `release`.
+pub(crate) fn build(root: &Path, release: bool) -> Result<(), String> {
     // mkarchiso needs the parent of its work directory to exist.
     for dir in ["out", "work"] {
         let dir = root.join(dir);
@@ -22,8 +28,13 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
             .map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     }
     let [remove, make] = plan(root);
-    repo::build(root)?;
-    stage(root)?;
+    let built = if release {
+        release::prepare(root)?
+    } else {
+        repo::build(root)?;
+        root.join("out").join("repo")
+    };
+    stage(root, &built)?;
     crate::run(&remove)?;
     crate::run(&make)?;
     println!("ISO written to {}", root.join("out").display());
@@ -31,8 +42,8 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
 }
 
 /// Copies the profile to `work/profile` and adds the TessOS repository: the image is built from
-/// `out/repo`, and carries a copy that the live system and the installer use.
-fn stage(root: &Path) -> Result<(), String> {
+/// `built`, and carries a copy that the live system and the installer use.
+fn stage(root: &Path, built: &Path) -> Result<(), String> {
     let profile = root.join("work").join("profile");
     let shipped = profile.join("airootfs").join(&SHIPPED_REPO[1..]);
     let text = |path: &Path| path.display().to_string();
@@ -49,16 +60,24 @@ fn stage(root: &Path) -> Result<(), String> {
     ]))?;
     std::fs::create_dir_all(parent)
         .map_err(|e| format!("can't create {}: {e}", parent.display()))?;
-    let built = root.join("out").join("repo");
-    crate::run(&step(&["cp", "-a", &text(&built), &text(&shipped)]))?;
+    crate::run(&step(&["cp", "-a", &text(built), &text(&shipped)]))?;
+    trust_development_key(built, &profile)?;
 
     // A user cannot write to the system's package cache, and pacman would download into /tmp.
     let cache = root.join("work").join("pkg");
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("can't create {}: {e}", cache.display()))?;
     // A rebuilt package keeps its name, so a cached copy would not match the new repository.
-    for pattern in ["tess-*", "yay-*"] {
-        crate::run(&step(&["find", &text(&cache), "-name", pattern, "-delete"]))?;
+    for package in repo::packages(built)? {
+        let cached = cache.join(package.file_name().ok_or("missing archive name")?);
+        for file in [signing::signature(&cached), cached] {
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("can't remove {}: {e}", file.display()));
+                }
+                _ => {}
+            }
+        }
     }
 
     let conf = profile.join("pacman.conf");
@@ -68,18 +87,37 @@ fn stage(root: &Path) -> Result<(), String> {
         std::fs::write(path, contents).map_err(|e| format!("can't write {}: {e}", path.display()))
     };
     let live = profile.join("airootfs/etc/pacman.conf");
-    write(&live, with_repo(&base, SHIPPED_REPO))?;
-    let online = with_cache(&with_repo(&base, &text(&built)), &text(&cache));
+    write(&live, with_repo(&base, SHIPPED_REPO, REQUIRED))?;
+    let online = with_cache(&with_repo(&base, &text(built), UNCHECKED), &text(&cache));
     write(&conf, online)?;
     let sources = profile.join("sources.conf");
-    let local = format!("{} {}", text(&cache), text(&built));
+    let local = format!("{} {}", text(&cache), text(built));
     write(
         &sources,
-        with_multilib(&with_cache(&with_repo(&base, &text(&built)), &local)),
+        with_multilib(&with_cache(
+            &with_repo(&base, &text(built), UNCHECKED),
+            &local,
+        )),
     )?;
     let install = profile.join("airootfs/etc/tessos/install.conf");
     write(&install, offline_config(&base))?;
     bundle(&profile, &sources, &cache)
+}
+
+/// Lets the live system trust the development key, if `built` is signed with it. The installed system
+/// gets its trust from the live one. `tessos-keyring` ships only the release key.
+fn trust_development_key(built: &Path, profile: &Path) -> Result<(), String> {
+    if !built.join(signing::DEV_KEYRING).is_file() {
+        return Ok(());
+    }
+    let keyrings = profile.join("airootfs/usr/share/pacman/keyrings");
+    std::fs::create_dir_all(&keyrings)
+        .map_err(|e| format!("can't create {}: {e}", keyrings.display()))?;
+    for name in [signing::DEV_KEYRING, signing::DEV_TRUSTED] {
+        std::fs::copy(built.join(name), keyrings.join(name))
+            .map_err(|e| format!("can't copy {name}: {e}"))?;
+    }
+    Ok(())
 }
 
 fn with_multilib(conf: &str) -> String {
@@ -87,7 +125,7 @@ fn with_multilib(conf: &str) -> String {
 }
 
 fn offline_config(base: &str) -> String {
-    with_multilib(&with_repo(base, SHIPPED_REPO)).replace(
+    with_multilib(&with_repo(base, SHIPPED_REPO, REQUIRED)).replace(
         "Include = /etc/pacman.d/mirrorlist",
         "Server = file:///usr/share/tessos/arch",
     )
@@ -173,9 +211,9 @@ fn bundle(profile: &Path, sources: &Path, cache: &Path) -> Result<(), String> {
 }
 
 /// The pacman configuration with the TessOS repository in `dir`, ahead of Arch's.
-fn with_repo(conf: &str, dir: &str) -> String {
+fn with_repo(conf: &str, dir: &str, signatures: &str) -> String {
     let section = format!(
-        "[{}]\nSigLevel = Optional TrustAll\nServer = file://{dir}\n\n[core]\n",
+        "[{}]\nSigLevel = {signatures}\nServer = file://{dir}\n\n[core]\n",
         repo::NAME
     );
     conf.replacen("[core]\n", &section, 1)
@@ -217,17 +255,21 @@ mod tests {
     #[test]
     fn the_repository_comes_before_core() {
         assert_eq!(
-            with_repo("[options]\n[core]\n", "/r"),
-            "[options]\n[tessos]\nSigLevel = Optional TrustAll\nServer = file:///r\n\n[core]\n"
+            with_repo("[options]\n[core]\n", "/r", REQUIRED),
+            "[options]\n[tessos]\nSigLevel = Required\nServer = file:///r\n\n[core]\n"
         );
     }
 
     #[test]
-    fn installation_uses_only_local_servers_and_requires_arch_signatures() {
+    fn installation_uses_only_local_servers_and_requires_signatures() {
         let config = offline_config(include_str!("../../iso/pacman.conf"));
         assert!(!config.contains("Include"));
         assert!(config.contains("SigLevel = Required DatabaseOptional"));
-        assert!(config.contains("Server = file:///usr/share/tessos/repo"));
+        assert!(
+            config.contains(
+                "[tessos]\nSigLevel = Required\nServer = file:///usr/share/tessos/repo\n"
+            )
+        );
         for repo in ["core", "extra", "multilib"] {
             assert!(config.contains(&format!("[{repo}]\nServer = file:///usr/share/tessos/arch")));
         }

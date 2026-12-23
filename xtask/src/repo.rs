@@ -1,13 +1,16 @@
 //! `cargo xtask repo`: builds packages in `pkg/` with `makepkg` into the pacman repository
 //! `out/repo`, named `tessos`. Nothing is installed on the build machine and no root is needed.
 //! By default only packages whose expected archive is missing or older than their source inputs
-//! are rebuilt; pass `--clean` for a full rebuild from scratch.
+//! are rebuilt; pass `--clean` for a full rebuild from scratch. The packages and the database are
+//! signed with the development key of the checkout.
 
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
+
+use crate::signing::{self, Key};
 
 /// The name of the repository in `pacman.conf`.
 pub(crate) const NAME: &str = "tessos";
@@ -49,8 +52,7 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
         }
     }
 
-    let db = out.join(format!("{NAME}.db.tar.gz"));
-    if stale.is_empty() && !orphans_removed && db.is_file() {
+    if stale.is_empty() && !orphans_removed && signed(root, &out)? {
         println!("repository is up to date ({} packages)", dirs.len());
         return Ok(());
     }
@@ -69,7 +71,7 @@ pub(crate) fn build(root: &Path) -> Result<(), String> {
         run_makepkg(pkg_dir, &out, &work)?;
     }
 
-    refresh_db(&out, orphans_removed)
+    finish(root, &out)
 }
 
 /// Wipes `out/repo/` and `work/makepkg/` and builds every package in `pkg/` from scratch.
@@ -85,7 +87,7 @@ pub(crate) fn build_clean(root: &Path) -> Result<(), String> {
     for pkg_dir in &dirs {
         run_makepkg(pkg_dir, &out, &work)?;
     }
-    refresh_db(&out, false)
+    finish(root, &out)
 }
 
 /// Incrementally builds only the named packages in `pkg/<name>` into `out/repo/` and refreshes
@@ -96,7 +98,6 @@ pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|e| format!("can't create {}: {e}", out.display()))?;
     std::fs::create_dir_all(&work).map_err(|e| format!("can't create {}: {e}", work.display()))?;
     let mut dirs = Vec::new();
-    let mut removed = false;
     for name in names {
         let pkg_dir = root.join("pkg").join(name);
         if !pkg_dir.join("PKGBUILD").is_file() {
@@ -111,7 +112,6 @@ pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
                 == Some(name.as_str())
             {
                 let _ = std::fs::remove_file(&existing);
-                removed = true;
             }
         }
         clean_dir(&work.join(name))?;
@@ -120,7 +120,7 @@ pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
     for pkg_dir in &dirs {
         run_makepkg(pkg_dir, &out, &work)?;
     }
-    refresh_db(&out, removed)
+    finish(root, &out)
 }
 
 fn run_makepkg(package: &Path, out: &Path, work: &Path) -> Result<(), String> {
@@ -170,28 +170,55 @@ fn expected_archives(package: &Path, out: &Path, work: &Path) -> Result<Vec<Path
     Ok(paths)
 }
 
-fn refresh_db(out: &Path, reset: bool) -> Result<(), String> {
-    if reset {
-        for suffix in [
-            "db",
-            "db.tar.gz",
-            "db.tar.gz.old",
-            "files",
-            "files.tar.gz",
-            "files.tar.gz.old",
-        ] {
-            let _ = std::fs::remove_file(out.join(format!("{NAME}.{suffix}")));
-        }
+/// Whether the repository has a database signed with the key of this checkout.
+fn signed(root: &Path, out: &Path) -> Result<bool, String> {
+    let key = Key::development(root)?.public()?;
+    let same = std::fs::read(out.join(signing::DEV_KEYRING)).is_ok_and(|there| there == key);
+    Ok(same
+        && databases(out)
+            .iter()
+            .all(|db| db.is_file() && signing::signature(db).is_file()))
+}
+
+/// Writes the database of the packages in `out`, signs both and puts the public key beside them.
+fn finish(root: &Path, out: &Path) -> Result<(), String> {
+    index(out)?;
+    let key = Key::development(root)?;
+    key.sign_repository(out)?;
+    let write = |name: &str, contents: Vec<u8>| {
+        let path = out.join(name);
+        std::fs::write(&path, contents).map_err(|e| format!("can't write {}: {e}", path.display()))
+    };
+    write(signing::DEV_TRUSTED, signing::trusted(&key).into_bytes())?;
+    write(signing::DEV_KEYRING, key.public()?)?;
+    println!("repository written to {}", out.display());
+    Ok(())
+}
+
+/// Writes the database of exactly the packages in `dir`.
+pub(crate) fn index(dir: &Path) -> Result<(), String> {
+    for suffix in [
+        "db",
+        "db.tar.gz",
+        "db.tar.gz.old",
+        "files",
+        "files.tar.gz",
+        "files.tar.gz.old",
+    ] {
+        let _ = std::fs::remove_file(dir.join(format!("{NAME}.{suffix}")));
     }
     let mut add = vec![
         "repo-add".to_string(),
         "--quiet".into(),
-        out.join(format!("{NAME}.db.tar.gz")).display().to_string(),
+        dir.join(format!("{NAME}.db.tar.gz")).display().to_string(),
     ];
-    add.extend(packages(out)?.iter().map(|p| p.display().to_string()));
-    crate::run(&add)?;
-    println!("repository written to {}", out.display());
-    Ok(())
+    add.extend(packages(dir)?.iter().map(|p| p.display().to_string()));
+    crate::run(&add)
+}
+
+/// The databases pacman downloads, the one that says what there is last.
+pub(crate) fn databases(dir: &Path) -> [PathBuf; 2] {
+    ["files", "db"].map(|name| dir.join(format!("{NAME}.{name}")))
 }
 
 fn is_stale(
@@ -375,7 +402,7 @@ fn archive_pkg_name(filename: &str) -> Option<&str> {
     parts.next()
 }
 
-fn clean_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn clean_dir(dir: &Path) -> Result<(), String> {
     unlock(dir);
     match std::fs::remove_dir_all(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -402,7 +429,7 @@ fn unlock(dir: &Path) {
     }
 }
 
-fn entries(dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn entries(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .and_then(|entries| entries.map(|e| e.map(|e| e.path())).collect())
         .map_err(|e| format!("can't list {}: {e}", dir.display()))?;
@@ -414,7 +441,7 @@ fn subdirs(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(entries(dir)?.into_iter().filter(|p| p.is_dir()).collect())
 }
 
-fn packages(dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn packages(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let is_package = |p: &PathBuf| p.to_string_lossy().ends_with(".pkg.tar.zst");
     Ok(entries(dir)?.into_iter().filter(is_package).collect())
 }
