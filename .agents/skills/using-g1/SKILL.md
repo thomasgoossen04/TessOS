@@ -31,9 +31,18 @@ enum per crate, threads/jobs/channels and no async, no `syn`/`quote`/`proc-macro
 
 TessOS apps build their interface inside `g1::uic::ornate(..)`. g1-uic keeps a theme's decorations
 (backgrounds, window buttons, title bars, title and button styling) off unless a call asks for them,
-and without them the themes are mostly recolorings. Put content in `card` with a `card_header`, except
-where its decoration is window buttons (Glass, and Classic's title bar) and the card stands for no
-window: the outermost panel of a full-screen app does, the parts inside it do not.
+and without them the themes are mostly recolorings.
+
+Some of these decorations draw a window, and only something that stands for a window may have them.
+Inside `ornate`, `card_header` has window buttons in Glass and a title bar in Classic, which look like
+controls and do nothing:
+
+- **A card inside a window** (a form, a section, a list entry) gets `tess_ui::section_header`, which
+  leaves those out. An app in an ordinary window has no other cards, since the compositor draws its
+  title bar.
+- **The outermost panel of a full-screen app**, such as the installer, setup or the login screen,
+  stands for a window and gets `card_header`.
+
 Give panels of your own `surface_fill` and `surface_blur`, so a theme's material reaches them.
 Draw icons as `UiIcon` with `ui_icon`, `ui_icon_muted`, `ui_icon_styled`, `ui_icon_button` or
 `sidebar_item_ui_icon`, never `LucideIcon`, so they follow the owner's icon set, and set the theme each frame with `tess_ui::use_theme`.

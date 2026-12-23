@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use g1::ui::{Cx, Element, ElementId, Key, TextField, View, column, row, scroll_y, spacer};
 use g1::uic::{
-    Tone, UiIcon, body_text, btn_ghost, btn_outline, btn_primary, callout, card, card_header,
-    empty_state, field, heading, kbd, muted, ornate, radio_group, search_input, segmented,
-    settings_row, settings_section, switch_toggle, text_field, ui_icon,
+    Tone, UiIcon, body_text, btn_ghost, btn_outline, btn_primary, callout, card, empty_state,
+    field, heading, kbd, muted, ornate, radio_group, search_input, segmented, settings_row,
+    settings_section, switch_toggle, text_field, ui_icon,
 };
-use tess_ui::Appearance;
+use tess_ui::{Appearance, section_header};
 
 use crate::bw::{Client, Item, Kind, NewLogin, Part, Proof, Stop};
 use crate::conf::{self, Conf, LOCK_AFTER, Server};
@@ -434,7 +434,7 @@ impl Vault {
             .full_width()
             .shrink(0.0)
             .gap(14.0)
-            .child(card_header(
+            .child(section_header(
                 "Two-step login",
                 "Your account asks for a code as well.",
             ))
@@ -479,7 +479,7 @@ impl Vault {
             .full_width()
             .shrink(0.0)
             .gap(14.0)
-            .child(card_header("Unlock your passwords", &about))
+            .child(section_header("Unlock your passwords", &about))
             .child(password)
             .child(row().child(change).child(spacer()).child(next))
     }
@@ -494,7 +494,7 @@ impl Vault {
         })
         .id("next")
         .disabled(!self.idle());
-        let mut form = card().full_width().shrink(0.0).gap(14.0).child(card_header(
+        let mut form = card().full_width().shrink(0.0).gap(14.0).child(section_header(
             "Where are your passwords?",
             "TessOS works with Bitwarden and with Vaultwarden, the server you can run yourself.",
         ));
@@ -583,7 +583,7 @@ impl Vault {
             .full_width()
             .shrink(0.0)
             .gap(14.0)
-            .child(card_header(
+            .child(section_header(
                 "Make your account",
                 "The server runs. Your browser opens its page, where you choose a master password.",
             ))
@@ -823,7 +823,7 @@ impl Vault {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(card_header("New login", ""))
+            .child(section_header("New login", ""))
             .child(field("Name", "", text_field(name)))
             .child(field("User name", "", text_field(user)))
             .child(field("Website", "", text_field(website)))

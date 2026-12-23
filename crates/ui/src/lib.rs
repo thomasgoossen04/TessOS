@@ -3,6 +3,7 @@
 mod buttons;
 mod desktop;
 mod gpu;
+mod header;
 pub mod keyboard;
 pub mod oled;
 mod packages;
@@ -12,6 +13,7 @@ mod titlebar;
 
 pub use buttons::{TITLEBARS_PLUGIN, follow_titlebars};
 pub use gpu::{avoid_broken_vulkan, has_vulkan};
+pub use header::section_header;
 pub use packages::Packages;
 pub use theme::{
     Appearance, ICON_SETS, OPACITY_RANGE, THEME_FILE, Titlebar, WINDOW_OPACITY, custom_seed,

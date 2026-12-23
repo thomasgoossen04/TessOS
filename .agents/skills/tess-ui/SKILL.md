@@ -31,6 +31,7 @@ What it offers and why: `docs/ui/index.md`.
 - `src/oled.rs`: `Oled` and `Protection`, the [protection of each monitor](../../../docs/oled/index.md).
   A key goes into `set`, `text`, their test, the docs and the Displays page of `tess-settings`.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
+- `src/header.rs`: `section_header`, the header of cards inside a window.
 - `src/gpu.rs`: `avoid_broken_vulkan`.
 - `src/prompt.rs`: the Oh My Bash prompt: the themes of `files/prompts.txt`, their colors, the
   script setup writes, and `refresh`, which the settings app runs after a theme change. It rewrites

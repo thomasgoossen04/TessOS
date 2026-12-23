@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use g1::ui::{Cx, Element, ElementId, TextField, View, column, label, row, scroll_y, spacer};
 use g1::uic::{
-    Tone, UiIcon, badge, btn_outline, btn_primary, callout, card, card_header, empty_state, field,
-    heading, muted, ornate, segmented, text_field, ui_icon,
+    Tone, UiIcon, badge, btn_outline, btn_primary, callout, card, empty_state, field, heading,
+    muted, ornate, segmented, text_field, ui_icon,
 };
-use tess_ui::Appearance;
+use tess_ui::{Appearance, section_header};
 
 use crate::virt::{self, NewVm, System, Vm};
 
@@ -232,7 +232,7 @@ impl Machines {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(card_header(
+            .child(section_header(
                 &format!("Delete {name}?"),
                 "Everything on its disk is lost. The ISO stays.",
             ))
@@ -307,7 +307,7 @@ impl Machines {
                 .full_width()
                 .shrink(0.0)
                 .gap(12.0)
-                .child(card_header(
+                .child(section_header(
                     "New machine",
                     "It starts from the ISO, and its window opens for the installer.",
                 ))

@@ -13,11 +13,11 @@ use g1::ui::{
 };
 use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
-    btn_primary, callout, card, card_header, current_theme, empty_state, field, heading, muted,
-    number_stepper, ornate, overline, segmented, select_scrolling, settings_row, settings_section,
+    btn_primary, callout, card, current_theme, empty_state, field, heading, muted, number_stepper,
+    ornate, overline, segmented, select_scrolling, settings_row, settings_section,
     sidebar_item_ui_icon, sidebar_toggle, text_field, ui_icon, ui_icon_button,
 };
-use tess_ui::Appearance;
+use tess_ui::{Appearance, section_header};
 
 use crate::files;
 use crate::git;
@@ -952,7 +952,7 @@ impl Code {
                 card()
                     .full_width()
                     .gap(12.0)
-                    .child(card_header(
+                    .child(section_header(
                         "Start with a folder",
                         "Usually a git repository. More can be added afterwards.",
                     ))
@@ -1006,7 +1006,7 @@ impl Code {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(card_header(&folder.name, &place))
+            .child(section_header(&folder.name, &place))
             .child(settings_row(
                 "Files for agents",
                 &format!("Kept by the app and linked into the folder: {stored}"),
@@ -1124,7 +1124,7 @@ impl Code {
                 .full_width()
                 .shrink(0.0)
                 .gap(12.0)
-                .child(card_header(
+                .child(section_header(
                     "Another folder",
                     "Agents see it when they start. The folders can change while there is at most \
                      one agent.",
@@ -1137,7 +1137,7 @@ impl Code {
                 .full_width()
                 .shrink(0.0)
                 .gap(12.0)
-                .child(card_header(
+                .child(section_header(
                     "Remove the project",
                     "Its folders stay, and get their files for agents back. Close its agents first.",
                 ))
@@ -1363,6 +1363,7 @@ impl View for Code {
         let before = self.shape();
         self.poll(cx);
         tess_ui::use_theme(cx, self.look.theme());
+        cx.set_blur_behind(self.look.see_through());
         let root = ornate(|| self.draw(cx));
         if before != self.shape() {
             cx.request_redraw();

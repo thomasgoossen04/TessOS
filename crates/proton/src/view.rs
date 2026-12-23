@@ -11,12 +11,11 @@ use g1::ui::{
     Cx, Element, ElementId, Image, TextField, View, column, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    Tone, UiIcon, badge, btn_ghost, btn_outline, btn_primary, callout, card, card_header,
-    empty_state, heading, muted, ornate, select, settings_row, settings_section, switch_toggle,
-    text_field, ui_icon,
+    Tone, UiIcon, badge, btn_ghost, btn_outline, btn_primary, callout, card, empty_state, heading,
+    muted, ornate, select, settings_row, settings_section, switch_toggle, text_field, ui_icon,
 };
 use tess_files::picker::{Filter, Pick, Request, pick_file};
-use tess_ui::Appearance;
+use tess_ui::{Appearance, section_header};
 
 use crate::apps::{App, Library};
 use crate::find::{self, Found};
@@ -657,7 +656,7 @@ impl Windows {
                     .full_width()
                     .shrink(0.0)
                     .gap(12.0)
-                    .child(card_header(&name, hint))
+                    .child(section_header(&name, hint))
                     .child(callout(
                         "Only open what you trust",
                         "A Windows program can read and change your files, like any other program.",
@@ -725,10 +724,14 @@ impl Windows {
 
     /// The programs an app could start.
     fn chooser(&mut self, app: &App) -> Element {
-        let mut list = card().full_width().shrink(0.0).gap(8.0).child(card_header(
-            "Which one is the program?",
-            "The icon and Play start the one you choose.",
-        ));
+        let mut list = card()
+            .full_width()
+            .shrink(0.0)
+            .gap(8.0)
+            .child(section_header(
+                "Which one is the program?",
+                "The icon and Play start the one you choose.",
+            ));
         for found in self.found.clone() {
             let shown = found.exe.file_name().unwrap_or_default().to_string_lossy();
             let use_it = btn_outline("Use this").id(button_id("Use", &found.exe.to_string_lossy()));
@@ -920,7 +923,7 @@ impl Windows {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(card_header(&format!("Remove {}?", app.name), text))
+            .child(section_header(&format!("Remove {}?", app.name), text))
             .child(row().gap(8.0).child(keep).child(delete))
     }
 

@@ -14,6 +14,8 @@ each app, so it has no package.
   shows through on its own. KWin does it only for windows that ask, so these apps also pass
   `Appearance::see_through` to `Cx::set_blur_behind` each frame.
   `Appearance::theme` gives the g1-uic theme, icon set included.
+- **Cards inside a window.** `section_header` is a card's header without the window buttons of Glass
+  and the title bar of Classic, which belong only to a panel that stands for a window.
 - **Floating windows.** `Appearance::titlebar_preview` draws a sample [title bar](../titlebars/index.md)
   in setup. `Appearance::write_titlebar` uses one `ImageRenderer` for the background,
   minimize, maximize and close buttons and the ornaments it writes for Hyprland.
