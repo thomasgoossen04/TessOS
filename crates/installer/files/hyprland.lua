@@ -48,6 +48,7 @@ hl.bind("SUPER + M", function()
 end)
 hl.bind("SUPER + SHIFT + F", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + F", hl.dsp.exec_cmd("tess-files"))
+hl.bind("SUPER + S", hl.dsp.exec_cmd("tess-snip"))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.

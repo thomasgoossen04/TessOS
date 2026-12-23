@@ -6,12 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Snipping tool
-Super+S freezes the screen to capture an area, a window or a monitor, copy or save it, and draw on it
-first (`tess-snip`).
-- **Done when:** in the VM, Super+S freezes every monitor, a dragged area pastes into another program,
-  and a marked picture is saved in Pictures.
-
 ### Clipboard history
 A searchable history of what was copied, text and pictures, without what is marked as a password.
 - **Done when:** it works from its keybind in the VM.

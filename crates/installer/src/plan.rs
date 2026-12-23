@@ -624,6 +624,10 @@ mod tests {
         ));
         assert!(wrote(
             "hyprland.lua",
+            r#""SUPER + S", hl.dsp.exec_cmd("tess-snip")"#
+        ));
+        assert!(wrote(
+            "hyprland.lua",
             r#""CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks")"#
         ));
         for key in [

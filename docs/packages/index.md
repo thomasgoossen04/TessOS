@@ -30,6 +30,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-store` | [The app store and package manager](../store/index.md) |
 | `tess-tasks` | [The task manager and system monitor](../tasks/index.md) |
 | `tess-files` | [The file browser and file picker](../files/index.md) |
+| `tess-snip` | [The snipping tool (`Super+S`)](../snip/index.md) |
 | `tess-setup` | [Desktop setup](../setup/index.md), wallpapers, `tess-boot-theme`, [`tess-boot`](../setup/boot.md) and the `tess-unlock` initramfs hooks and binary |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-plugins` | [Installs plugins](../plugins/index.md) and turns them on and off |

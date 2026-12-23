@@ -365,6 +365,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-snip"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-store"
 version = "0.1.5"
 dependencies = [

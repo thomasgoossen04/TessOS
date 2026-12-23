@@ -25,7 +25,7 @@ struct Action {
 }
 
 /// The shortcuts of `crates/installer/files/hyprland.lua` that can change, with its dispatchers.
-const ACTIONS: [Action; 12] = [
+const ACTIONS: [Action; 13] = [
     Action {
         id: "terminal",
         title: "Open a terminal",
@@ -49,6 +49,12 @@ const ACTIONS: [Action; 12] = [
         title: "Files",
         keys: "SUPER + F",
         lua: r#"hl.dsp.exec_cmd("tess-files")"#,
+    },
+    Action {
+        id: "snip",
+        title: "Snipping tool",
+        keys: "SUPER + S",
+        lua: r#"hl.dsp.exec_cmd("tess-snip")"#,
     },
     Action {
         id: "close",

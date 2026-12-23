@@ -1,0 +1,15 @@
+[package]
+name = "tess-snip"
+description = "The snipping tool: freezes the screen to capture an area, a window or a monitor and draw on it."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["fs", "gpu", "llm", "ui", "uic"] }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

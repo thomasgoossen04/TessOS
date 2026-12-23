@@ -77,6 +77,16 @@ The clipboard of `g1-ui` is text. `tess-files` runs `wl-copy` and `wl-paste` for
 `text/uri-list`, `x-special/gnome-copied-files` and pictures. Offering and reading bytes under
 several MIME types at once would replace them.
 
+### Pictures of the screen
+
+`tess-snip` runs `grim` for a picture of each monitor. A capture of a monitor or a window into a
+`g1::ui::Image` through `ext-image-copy-capture-v1` would replace it.
+
+### Writing PNG
+
+`g1::doc` reads PNG and nothing writes it, so `tess-snip` pipes its pixels through ImageMagick,
+which takes most of the time of a copy. An encoder for an `Image` would do.
+
 ## System calls
 
 ### Local time and free space
