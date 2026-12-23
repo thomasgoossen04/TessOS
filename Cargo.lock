@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "tess-files"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "g1",
  "tess-shell",
