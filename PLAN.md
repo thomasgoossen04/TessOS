@@ -33,9 +33,9 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 ## Blocked
 
 ### Publish the first release
-Installed systems get no updates until the release `repo` exists on GitHub. Only the human can make
-the release key and publish.
-- Run `cargo xtask key`, commit `pkg/tessos-keyring/`, then run `cargo xtask release`.
+Installed systems get no updates until the release `repo` exists on GitHub. Only the human can
+publish.
+- Run `cargo xtask release`.
 - **Done when:** a system installed from a new ISO updates from GitHub with `sudo pacman -Syu`.
 
 ## Later
