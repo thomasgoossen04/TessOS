@@ -14,9 +14,17 @@ default and opened with `Ctrl+Shift+Esc` (or from the application launcher). It 
 - **Performance** (`--page performance`): split resource view with live mini-graphs for CPU,
   Memory, physical disks, network interfaces and GPUs, paired with a g1 area chart of the last 60
   samples that slides steadily between them, a CPU *Overall* / *Logical processors* per-core
-  toggle, and hardware/utilization counters. Pointing at a chart, or moving through it with the
-  arrow keys, shows the values of a sample; the legend of the disk and network charts hides and
-  shows a series.
+  toggle, and hardware/utilization counters including CPU, drive and GPU temperatures. Pointing at
+  a chart, or moving through it with the arrow keys, shows the values of a sample; the legend of
+  the disk and network charts hides and shows a series.
+- **Sensors** (`--page sensors`): hardware monitor showing live temperatures, fan speeds, power
+  draw, clocks and voltages from `/sys/class/hwmon`, `/sys/class/powercap` (RAPL),
+  `/sys/class/power_supply`, `/sys/class/thermal` and `nvidia-smi`. The most important readings
+  (CPU, GPU, hottest drive and primary fan or battery) appear in summary cards at the top, followed
+  by hardware groups ordered by priority (*CPU*, *GPU*, *Storage*, *Cooling & Fans*, *Memory*,
+  *Power & Battery*, *Motherboard & Other*). Each row shows current, session min and session max
+  with thermal color indicators, a °C / °F toggle, a *Reset min/max* button, search and category
+  filters.
 - **Services** (`--page services`): systemd user and system service units with search, scope and
   state filters, status badges, and *Start*, *Stop* and *Restart* controls.
 - **Details** (`--page details`): full low-level process table including kernel threads, PID, user,

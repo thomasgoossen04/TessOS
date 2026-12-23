@@ -78,6 +78,72 @@ pub(crate) fn percent(p: f32) -> String {
     }
 }
 
+/// Temperature display unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TempUnit {
+    Celsius,
+    Fahrenheit,
+}
+
+impl TempUnit {
+    pub(crate) fn convert(self, temp_c: f32) -> f32 {
+        match self {
+            TempUnit::Celsius => temp_c,
+            TempUnit::Fahrenheit => temp_c * 9.0 / 5.0 + 32.0,
+        }
+    }
+
+    pub(crate) fn suffix(self) -> &'static str {
+        match self {
+            TempUnit::Celsius => "°C",
+            TempUnit::Fahrenheit => "°F",
+        }
+    }
+}
+
+/// Formats a temperature in °C or °F with one decimal place (`54.2°C`, `129.6°F`).
+pub(crate) fn temp(temp_c: f32, unit: TempUnit) -> String {
+    format!("{:.1}{}", unit.convert(temp_c), unit.suffix())
+}
+
+/// Formats a compact whole-degree temperature (`54°C`, `130°F`).
+pub(crate) fn temp_short(temp_c: f32, unit: TempUnit) -> String {
+    format!("{:.0}{}", unit.convert(temp_c), unit.suffix())
+}
+
+/// Formats power in watts (`18.4 W`, `142 W`).
+pub(crate) fn power_w(w: f32) -> String {
+    if w >= 100.0 {
+        format!("{w:.0} W")
+    } else {
+        format!("{w:.1} W")
+    }
+}
+
+/// Formats a fan speed in RPM (`1,240 RPM` or `0 RPM`).
+pub(crate) fn fan_rpm(rpm: f32) -> String {
+    let n = rpm.round().max(0.0) as u32;
+    if n >= 1000 {
+        format!("{},{:03} RPM", n / 1000, n % 1000)
+    } else {
+        format!("{n} RPM")
+    }
+}
+
+/// Formats a voltage in volts (`1.245 V`, `12.02 V`).
+pub(crate) fn voltage(v: f32) -> String {
+    if v >= 10.0 {
+        format!("{v:.2} V")
+    } else {
+        format!("{v:.3} V")
+    }
+}
+
+/// Formats a current in amperes (`12.4 A`).
+pub(crate) fn current_a(a: f32) -> String {
+    format!("{a:.1} A")
+}
+
 /// Formats a clock frequency in MHz as `GHz` or `MHz`.
 pub(crate) fn freq_mhz(mhz: f32) -> String {
     if mhz >= 1000.0 {
@@ -130,5 +196,19 @@ mod tests {
         assert_eq!(percent(42.7), "43%");
         assert_eq!(freq_mhz(3850.0), "3.85 GHz");
         assert_eq!(freq_mhz(0.0), "—");
+    }
+
+    #[test]
+    fn formats_hardware_sensor_values() {
+        assert_eq!(temp(54.2, TempUnit::Celsius), "54.2°C");
+        assert_eq!(temp(0.0, TempUnit::Fahrenheit), "32.0°F");
+        assert_eq!(temp_short(100.0, TempUnit::Fahrenheit), "212°F");
+        assert_eq!(power_w(18.4), "18.4 W");
+        assert_eq!(power_w(145.2), "145 W");
+        assert_eq!(fan_rpm(0.0), "0 RPM");
+        assert_eq!(fan_rpm(1240.0), "1,240 RPM");
+        assert_eq!(voltage(1.245), "1.245 V");
+        assert_eq!(voltage(12.08), "12.08 V");
+        assert_eq!(current_a(14.3), "14.3 A");
     }
 }

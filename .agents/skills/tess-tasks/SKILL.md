@@ -1,6 +1,6 @@
 ---
 name: tess-tasks
-description: The TessOS task manager and system monitor - processes, live performance graphs, systemd services and process details. Use when using or changing anything in crates/tasks.
+description: The TessOS task manager and system monitor - processes, live performance graphs, hardware sensors, systemd services and process details. Use when using or changing anything in crates/tasks.
 ---
 
 # tess-tasks
@@ -11,13 +11,11 @@ What it offers and why: `docs/tasks/index.md`.
 
 - `src/main.rs`: CLI (`--simulate`, `--page`, `--theme`, `--light`, `--dark`), theme loading and window startup.
 - `src/sys.rs`: pure Linux `/proc`, `/sys`, `nvidia-smi`, `systemctl` and `kill` readers/parsers.
-- `src/sample.rs`: telemetry snapshots, delta rate calculations, `HISTORY_LEN` ring buffers and
-  simulated sample generator.
+- `src/sensors.rs`: hardware sensor discovery, classification and priority ordering from `/sys/class/hwmon`, `/sys/class/powercap` (RAPL), `/sys/class/power_supply`, `/sys/class/thermal` and `nvidia-smi`.
+- `src/sample.rs`: telemetry snapshots, delta rate calculations, session sensor min/max tracking, `HISTORY_LEN` ring buffers and simulated sample generator.
 - `src/work.rs`: background sampling and action thread driven by `mpsc` channels and `g1::ui::Waker`.
-- `src/format.rs`: human-readable byte, throughput, frequency, percent and uptime formatters.
-- `src/view.rs`: `TaskManager` `g1::ui::View` (sidebar, Processes, Performance, Services, Details,
-  status bar, confirmation dialog and toasts). `history_chart`, `percent_chart` and `thumb_chart` set
-  up the `g1::uic::chart`s of the Performance page.
+- `src/format.rs`: human-readable byte, throughput, frequency, percent, temperature (°C/°F), power, fan, voltage, current and uptime formatters.
+- `src/view.rs`: `TaskManager` `g1::ui::View` (sidebar, Processes, Performance, Sensors, Services, Details, status bar, confirmation dialog and toasts). `history_chart`, `percent_chart` and `thumb_chart` set up the `g1::uic::chart`s of the Performance page.
 
 ## How it's built
 

@@ -20,8 +20,9 @@ use g1::uic::{
 };
 use tess_ui::Appearance;
 
-use crate::format;
-use crate::sample::{HISTORY_LEN, ProcessRow, Snapshot};
+use crate::format::{self, TempUnit};
+use crate::sample::{HISTORY_LEN, ProcessRow, SensorReading, Snapshot};
+use crate::sensors::{SensorGroup, SensorKind};
 use crate::sys::{RawService, ServiceAction, ServiceScope, Signal};
 use crate::work::{Event, ResourceKind, Speed, Worker};
 
@@ -52,14 +53,16 @@ const SIDEBAR_COLLAPSED: f32 = 58.0;
 pub(crate) enum Page {
     Processes,
     Performance,
+    Sensors,
     Services,
     Details,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 4] = [
+    pub(crate) const ALL: [Page; 5] = [
         Page::Processes,
         Page::Performance,
+        Page::Sensors,
         Page::Services,
         Page::Details,
     ];
@@ -68,6 +71,7 @@ impl Page {
         match self {
             Page::Processes => "Processes",
             Page::Performance => "Performance",
+            Page::Sensors => "Sensors",
             Page::Services => "Services",
             Page::Details => "Details",
         }
@@ -77,6 +81,7 @@ impl Page {
         match self {
             Page::Processes => "processes",
             Page::Performance => "performance",
+            Page::Sensors => "sensors",
             Page::Services => "services",
             Page::Details => "details",
         }
@@ -86,6 +91,7 @@ impl Page {
         match self {
             Page::Processes => UiIcon::Layers,
             Page::Performance => UiIcon::Activity,
+            Page::Sensors => UiIcon::Thermometer,
             Page::Services => UiIcon::Server,
             Page::Details => UiIcon::ListOrdered,
         }
@@ -179,6 +185,11 @@ pub(crate) struct TaskManager {
     selected_resource: ResourceKind,
     cpu_per_core: bool,
 
+    // Sensors state
+    temp_unit: TempUnit,
+    sensor_search: TextField,
+    sensor_filter: usize, // 0 = All, 1 = Temps, 2 = Fans, 3 = Power, 4 = Voltages
+
     // Services state + cached filtered indices
     svc_search: TextField,
     svc_scope_filter: usize, // 0 = All, 1 = User, 2 = System
@@ -229,6 +240,10 @@ impl TaskManager {
             proc_indices: Vec::new(),
             selected_resource: ResourceKind::Cpu,
             cpu_per_core: false,
+            temp_unit: TempUnit::Celsius,
+            sensor_search: TextField::default()
+                .with_placeholder("Filter sensors by name, device or category"),
+            sensor_filter: 0,
             svc_search: TextField::default()
                 .with_placeholder("Filter services by unit or description"),
             svc_scope_filter: 0,
@@ -436,6 +451,11 @@ impl TaskManager {
                         let n = s.processes.iter().filter(|pr| !pr.is_kernel).count();
                         n.to_string()
                     }
+                    (Page::Sensors, Some(s)) => s
+                        .cpu
+                        .temp_c
+                        .map(|c| format::temp_short(c, self.temp_unit))
+                        .unwrap_or_default(),
                     (Page::Services, _) if !self.services.is_empty() => {
                         self.services.len().to_string()
                     }
@@ -538,6 +558,7 @@ impl TaskManager {
         match self.page {
             Page::Processes => self.render_processes(cx, &snap, false),
             Page::Performance => self.render_performance(&snap),
+            Page::Sensors => self.render_sensors(cx, &snap),
             Page::Services => self.render_services(cx),
             Page::Details => self.render_processes(cx, &snap, true),
         }
@@ -1069,14 +1090,24 @@ impl TaskManager {
         let mut res_list = column().gap(6.0).width(224.0).shrink(0.0);
 
         let cpu_thumb = self.thumb_chart("thumb-cpu", 100.0, &[(&snap.cpu.history, pal.cpu)]);
-        res_list = res_list.child(self.resource_tile(
-            "res-cpu",
-            "CPU",
-            &format!(
+        let cpu_sub = if let Some(temp) = snap.cpu.temp_c {
+            format!(
+                "{}  {} · {}",
+                format::percent(snap.cpu.total_pct),
+                format::freq_mhz(snap.cpu.freq_mhz),
+                format::temp_short(temp, self.temp_unit)
+            )
+        } else {
+            format!(
                 "{}  {}",
                 format::percent(snap.cpu.total_pct),
                 format::freq_mhz(snap.cpu.freq_mhz)
-            ),
+            )
+        };
+        res_list = res_list.child(self.resource_tile(
+            "res-cpu",
+            "CPU",
+            &cpu_sub,
             pal.cpu,
             cpu_thumb,
             ResourceKind::Cpu,
@@ -1103,10 +1134,19 @@ impl TaskManager {
                 100.0,
                 &[(&d.active_history, pal.disk)],
             );
+            let sub = if let Some(temp) = d.temp_c {
+                format!(
+                    "{} active · {}",
+                    format::percent(d.active_pct),
+                    format::temp_short(temp, self.temp_unit)
+                )
+            } else {
+                format!("{} active", format::percent(d.active_pct))
+            };
             res_list = res_list.child(self.resource_tile(
                 &format!("res-disk-{}", d.name),
                 &format!("Disk ({})", d.name),
-                &format!("{} active", format::percent(d.active_pct)),
+                &sub,
                 pal.disk,
                 thumb,
                 ResourceKind::Disk(d.name.clone()),
@@ -1147,7 +1187,11 @@ impl TaskManager {
                 &[(&g.history, pal.gpu)],
             );
             let sub = if let Some(temp) = g.temp_c {
-                format!("{}  {temp:.0}°C", format::percent(g.util_pct))
+                format!(
+                    "{}  {}",
+                    format::percent(g.util_pct),
+                    format::temp_short(temp, self.temp_unit)
+                )
             } else {
                 format::percent(g.util_pct)
             };
@@ -1395,13 +1439,23 @@ impl TaskManager {
                 .child(chart.build())
         };
 
-        let big_stats = row()
+        let mut big_stats = row()
             .gap(20.0)
             .child(metric_big(
                 "Utilization",
                 &format::percent(snap.cpu.total_pct),
             ))
-            .child(metric_big("Speed", &format::freq_mhz(snap.cpu.freq_mhz)))
+            .child(metric_big("Speed", &format::freq_mhz(snap.cpu.freq_mhz)));
+        if let Some(temp) = snap.cpu.temp_c {
+            big_stats = big_stats.child(metric_big(
+                "Temperature",
+                &format::temp(temp, self.temp_unit),
+            ));
+        }
+        if let Some(power) = snap.cpu.power_w {
+            big_stats = big_stats.child(metric_big("Power", &format::power_w(power)));
+        }
+        big_stats = big_stats
             .child(metric_big("Processes", &snap.total_processes.to_string()))
             .child(metric_big("Threads", &snap.total_threads.to_string()))
             .child(metric_big("Up time", &format::uptime(snap.cpu.uptime_secs)));
@@ -1530,6 +1584,21 @@ impl TaskManager {
             format!("{}  •  {}", d.model, format::bytes(d.capacity_bytes))
         };
 
+        let mut disk_stats = row()
+            .gap(20.0)
+            .child(metric_big("Active time", &format::percent(d.active_pct)))
+            .child(metric_big("Read speed", &format::bytes_per_sec(d.read_bps)))
+            .child(metric_big(
+                "Write speed",
+                &format::bytes_per_sec(d.write_bps),
+            ));
+        if let Some(temp) = d.temp_c {
+            disk_stats = disk_stats.child(metric_big(
+                "Temperature",
+                &format::temp(temp, self.temp_unit),
+            ));
+        }
+
         column()
             .gap(14.0)
             .child(
@@ -1540,16 +1609,7 @@ impl TaskManager {
                     .child(muted(&subtitle)),
             )
             .child(chart.build())
-            .child(
-                row()
-                    .gap(20.0)
-                    .child(metric_big("Active time", &format::percent(d.active_pct)))
-                    .child(metric_big("Read speed", &format::bytes_per_sec(d.read_bps)))
-                    .child(metric_big(
-                        "Write speed",
-                        &format::bytes_per_sec(d.write_bps),
-                    )),
-            )
+            .child(disk_stats)
             .child(
                 column()
                     .gap(6.0)
@@ -1633,12 +1693,9 @@ impl TaskManager {
         };
         let temp_str = g
             .temp_c
-            .map(|c| format!("{c:.0}°C"))
+            .map(|c| format::temp(c, self.temp_unit))
             .unwrap_or_else(|| "—".into());
-        let power_str = g
-            .power_w
-            .map(|w| format!("{w:.1} W"))
-            .unwrap_or_else(|| "—".into());
+        let power_str = g.power_w.map(format::power_w).unwrap_or_else(|| "—".into());
 
         column()
             .gap(14.0)
@@ -1668,6 +1725,415 @@ impl TaskManager {
                     .child(metric_big("Temperature", &temp_str))
                     .child(metric_big("Power draw", &power_str)),
             )
+    }
+
+    fn render_sensors(&mut self, cx: &Cx, snap: &Snapshot) -> Element {
+        let unit_seg = segmented(
+            "sensors-unit",
+            &["°C", "°F"],
+            usize::from(self.temp_unit == TempUnit::Fahrenheit),
+        );
+        if let Some(idx) = unit_seg.selected() {
+            self.temp_unit = if idx == 1 {
+                TempUnit::Fahrenheit
+            } else {
+                TempUnit::Celsius
+            };
+        }
+
+        let reset_btn = btn("Reset min/max", Variant::Outline, Size::Sm);
+        if reset_btn.clicked() {
+            self.worker.reset_sensor_bounds();
+        }
+
+        let search = search_input("tasks-sensors-search", &mut self.sensor_search, "");
+        let filter_seg = segmented(
+            "sensors-filter",
+            &["All", "Temps", "Fans", "Power", "Voltages"],
+            self.sensor_filter,
+        );
+        if let Some(idx) = filter_seg.selected() {
+            self.sensor_filter = idx;
+        }
+
+        let highlights = self.render_sensor_highlights(snap);
+
+        let query = self.sensor_search.text.trim().to_lowercase();
+        let matching: Vec<&SensorReading> = snap
+            .sensors
+            .iter()
+            .filter(|s| sensor_matches_filter(s, self.sensor_filter))
+            .filter(|s| query.is_empty() || s.search_blob.contains(query.as_str()))
+            .collect();
+
+        let list_h = (cx.viewport().height - 320.0).max(240.0);
+        let body = if matching.is_empty() {
+            column().padding(24.0).child(empty_state(
+                if snap.sensors.is_empty() {
+                    "No hardware sensors detected"
+                } else {
+                    "No matching sensors"
+                },
+                if snap.sensors.is_empty() {
+                    "This system does not expose hwmon, thermal or GPU sensors."
+                } else {
+                    "Try clearing the search query or switching the sensor filter."
+                },
+                None,
+            ))
+        } else {
+            let mut groups = column().gap(14.0).padding_xy(0.0, 2.0);
+            for group in SensorGroup::ALL {
+                let items: Vec<&SensorReading> = matching
+                    .iter()
+                    .copied()
+                    .filter(|s| s.group == group)
+                    .collect();
+                if items.is_empty() {
+                    continue;
+                }
+                groups = groups.child(self.render_sensor_group_card(group, &items));
+            }
+            scroll_y("tasks-sensors-scroll")
+                .height(list_h)
+                .child(groups)
+        };
+
+        let mut page = column()
+            .padding(20.0)
+            .gap(12.0)
+            .min_width(CONTENT_MIN)
+            .child(
+                row()
+                    .gap(10.0)
+                    .align_center()
+                    .child(ui_icon(UiIcon::Thermometer, 22.0))
+                    .child(heading("Sensors", 1))
+                    .child(spacer())
+                    .child(badge(
+                        &format!("{} sensors", snap.sensors.len()),
+                        Tone::Neutral,
+                    ))
+                    .child(unit_seg.shrink(0.0))
+                    .child(reset_btn),
+            )
+            .child(muted(
+                "Live hardware temperatures, fan speeds, power draw and voltages ordered by priority.",
+            ));
+        if let Some(strip) = highlights {
+            page = page.child(strip);
+        }
+        page.child(
+            row()
+                .gap(10.0)
+                .align_center()
+                .child(search.grow(1.0))
+                .child(filter_seg.shrink(0.0)),
+        )
+        .child(body)
+    }
+
+    fn render_sensor_highlights(&self, snap: &Snapshot) -> Option<Element> {
+        let mut cards = Vec::new();
+
+        if let Some(cpu_temp) = snap
+            .sensors
+            .iter()
+            .find(|s| s.group == SensorGroup::Cpu && s.kind == SensorKind::TempC)
+        {
+            let sub = if let Some(w) = snap.cpu.power_w {
+                format!("{} · {}", cpu_temp.label, format::power_w(w))
+            } else {
+                cpu_temp.label.clone()
+            };
+            cards.push(self.highlight_card("CPU", UiIcon::Cpu, cpu_temp, &sub));
+        }
+
+        if let Some(gpu_temp) = snap
+            .sensors
+            .iter()
+            .find(|s| s.group == SensorGroup::Gpu && s.kind == SensorKind::TempC)
+        {
+            let gpu_power = snap
+                .sensors
+                .iter()
+                .find(|s| s.group == SensorGroup::Gpu && s.kind == SensorKind::PowerW)
+                .map(|s| s.value);
+            let sub = if let Some(w) = gpu_power {
+                format!("{} · {}", gpu_temp.label, format::power_w(w))
+            } else {
+                gpu_temp.source.clone()
+            };
+            cards.push(self.highlight_card("GPU", UiIcon::Monitor, gpu_temp, &sub));
+        }
+
+        if let Some(drive_temp) = snap
+            .sensors
+            .iter()
+            .filter(|s| s.group == SensorGroup::Storage && s.kind == SensorKind::TempC)
+            .max_by(|a, b| a.value.total_cmp(&b.value))
+        {
+            cards.push(self.highlight_card(
+                "STORAGE",
+                UiIcon::HardDrive,
+                drive_temp,
+                &drive_temp.label,
+            ));
+        }
+
+        if let Some(fan) = snap
+            .sensors
+            .iter()
+            .find(|s| s.group == SensorGroup::Fans && s.value > 0.0)
+            .or_else(|| snap.sensors.iter().find(|s| s.group == SensorGroup::Fans))
+        {
+            cards.push(self.highlight_card("COOLING", UiIcon::Wind, fan, &fan.label));
+        } else if let Some(bat) = snap
+            .sensors
+            .iter()
+            .find(|s| s.group == SensorGroup::Power && s.kind == SensorKind::BatteryPct)
+        {
+            cards.push(self.highlight_card("BATTERY", UiIcon::Battery, bat, &bat.source));
+        }
+
+        if cards.is_empty() {
+            return None;
+        }
+        Some(row().gap(10.0).full_width().children(cards))
+    }
+
+    fn highlight_card(
+        &self,
+        title: &str,
+        icon: UiIcon,
+        sensor: &SensorReading,
+        subtitle: &str,
+    ) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+        let value_str = format_sensor_value(sensor.kind, sensor.value, self.temp_unit);
+        let bounds_str = format!(
+            "Min {}  ·  Max {}",
+            format_sensor_value(sensor.kind, sensor.min, self.temp_unit),
+            format_sensor_value(sensor.kind, sensor.max, self.temp_unit),
+        );
+
+        let (val_color, status_badge) = if sensor.kind == SensorKind::TempC {
+            let (tone, tag) = temp_status(sensor.value, sensor.high, sensor.crit, sensor.group);
+            (tone_text(&t, tone), Some(badge(tag, tone)))
+        } else {
+            (p.text, None)
+        };
+
+        let mut header = row()
+            .gap(6.0)
+            .align_center()
+            .child(ui_icon_muted(icon, 15.0))
+            .child(overline(title))
+            .child(spacer());
+        if let Some(b) = status_badge {
+            header = header.child(b);
+        }
+
+        panel_frame(
+            column()
+                .grow(1.0)
+                .padding_xy(14.0, 12.0)
+                .gap(4.0)
+                .background(t.surface_fill())
+                .backdrop_blur(t.surface_blur())
+                .border(bw, t.panel_border())
+                .rounded(t.style.panel_radius)
+                .child(header)
+                .child(
+                    label(&value_str)
+                        .text_size(22.0)
+                        .text_color(val_color)
+                        .medium()
+                        .nowrap(),
+                )
+                .child(
+                    label(subtitle)
+                        .text_size(12.0)
+                        .text_color(p.text)
+                        .truncate(),
+                )
+                .child(
+                    label(&bounds_str)
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .truncate(),
+                ),
+        )
+        .grow(1.0)
+    }
+
+    fn render_sensor_group_card(&self, group: SensorGroup, items: &[&SensorReading]) -> Element {
+        let t = current_theme();
+        let p = &t.palette;
+        let bw = t.style.border_width.max(1.0);
+
+        let header = row()
+            .height(t.dense(36.0))
+            .padding_xy(14.0, 0.0)
+            .gap(8.0)
+            .align_center()
+            .background(p.field.with_alpha(0.65))
+            .child(ui_icon(sensor_group_icon(group), 16.0))
+            .child(
+                label(group.title())
+                    .text_size(13.0)
+                    .text_color(p.text)
+                    .medium(),
+            )
+            .child(badge(&items.len().to_string(), Tone::Neutral))
+            .child(spacer())
+            .child(
+                label("Current")
+                    .width(104.0)
+                    .shrink(0.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            )
+            .child(
+                label("Min")
+                    .width(92.0)
+                    .shrink(0.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            )
+            .child(
+                label("Max")
+                    .width(92.0)
+                    .shrink(0.0)
+                    .text_size(11.5)
+                    .text_color(p.muted)
+                    .medium(),
+            );
+
+        let mut rows = column();
+        for (idx, s) in items.iter().enumerate() {
+            let striped = idx % 2 == 1;
+            let row_bg = if striped {
+                p.field.with_alpha(0.32)
+            } else {
+                Color::TRANSPARENT
+            };
+            let cur_str = format_sensor_value(s.kind, s.value, self.temp_unit);
+            let min_str = format_sensor_value(s.kind, s.min, self.temp_unit);
+            let max_str = format_sensor_value(s.kind, s.max, self.temp_unit);
+
+            let (cur_color, cur_bg) = if s.kind == SensorKind::TempC {
+                let (tone, _) = temp_status(s.value, s.high, s.crit, s.group);
+                let bg = match tone {
+                    Tone::Danger | Tone::Warning => tone_surface(&t, tone),
+                    _ => Color::TRANSPARENT,
+                };
+                (tone_text(&t, tone), bg)
+            } else if matches!(s.kind, SensorKind::FanRpm | SensorKind::FanPct) && s.value <= 0.0 {
+                (p.muted, Color::TRANSPARENT)
+            } else {
+                (p.text, Color::TRANSPARENT)
+            };
+
+            let max_color = if s.kind == SensorKind::TempC {
+                let (tone, _) = temp_status(s.max, s.high, s.crit, s.group);
+                if matches!(tone, Tone::Warning | Tone::Danger) {
+                    tone_text(&t, tone)
+                } else {
+                    p.muted
+                }
+            } else {
+                p.muted
+            };
+
+            let r = row()
+                .height(t.dense(32.0))
+                .padding_xy(14.0, 0.0)
+                .gap(8.0)
+                .align_center()
+                .shrink(0.0)
+                .background(row_bg)
+                .child(
+                    row()
+                        .grow(1.0)
+                        .gap(8.0)
+                        .align_center()
+                        .child(
+                            label(&s.label)
+                                .text_size(12.5)
+                                .text_color(p.text)
+                                .medium()
+                                .truncate(),
+                        )
+                        .child(
+                            label(&s.source)
+                                .text_size(11.5)
+                                .text_color(p.muted)
+                                .truncate(),
+                        ),
+                )
+                .child(
+                    row()
+                        .width(104.0)
+                        .full_height()
+                        .shrink(0.0)
+                        .padding_xy(6.0, 0.0)
+                        .align_center()
+                        .background(cur_bg)
+                        .child(
+                            label(&cur_str)
+                                .text_size(12.5)
+                                .text_color(cur_color)
+                                .medium()
+                                .nowrap(),
+                        ),
+                )
+                .child(
+                    label(&min_str)
+                        .width(92.0)
+                        .shrink(0.0)
+                        .text_size(12.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
+                .child(
+                    label(&max_str)
+                        .width(92.0)
+                        .shrink(0.0)
+                        .text_size(12.0)
+                        .text_color(max_color)
+                        .nowrap(),
+                );
+
+            rows = rows.child(
+                column()
+                    .shrink(0.0)
+                    .child(
+                        div()
+                            .full_width()
+                            .height(bw)
+                            .background(p.line.with_alpha(0.5)),
+                    )
+                    .child(r),
+            );
+        }
+
+        panel_frame(
+            column()
+                .full_width()
+                .background(t.surface_fill())
+                .backdrop_blur(t.surface_blur())
+                .border(bw, t.panel_border())
+                .rounded(t.style.panel_radius)
+                .clip()
+                .child(header)
+                .child(div().full_width().height(bw).background(p.line))
+                .child(rows),
+        )
     }
 
     fn render_services(&mut self, cx: &Cx) -> Element {
@@ -1923,8 +2389,17 @@ impl TaskManager {
         if self.speed == Speed::Paused {
             left.push(badge("Paused", Tone::Neutral));
         }
+        let cpu_status = if let Some(temp) = snap.cpu.temp_c {
+            format!(
+                "CPU {} · {}",
+                format::percent(snap.cpu.total_pct),
+                format::temp_short(temp, self.temp_unit)
+            )
+        } else {
+            format!("CPU {}", format::percent(snap.cpu.total_pct))
+        };
         let right = vec![
-            label(format!("CPU {}", format::percent(snap.cpu.total_pct)))
+            label(cpu_status)
                 .text_size(11.5)
                 .text_color(p.text)
                 .medium(),
@@ -2018,6 +2493,8 @@ impl View for TaskManager {
         let sort_before = (self.sort_col, self.sort_desc);
         let filters_before = (
             self.proc_filter,
+            self.sensor_filter,
+            self.temp_unit,
             self.svc_scope_filter,
             self.svc_state_filter,
         );
@@ -2040,6 +2517,8 @@ impl View for TaskManager {
             || (self.sort_col, self.sort_desc) != sort_before
             || (
                 self.proc_filter,
+                self.sensor_filter,
+                self.temp_unit,
                 self.svc_scope_filter,
                 self.svc_state_filter,
             ) != filters_before
@@ -2121,6 +2600,70 @@ fn heat_color(t: &UicTheme, value: f32, warn: f32, high: f32) -> Color {
         t.palette.accent.with_alpha(0.08)
     } else {
         Color::TRANSPARENT
+    }
+}
+
+fn sensor_group_icon(group: SensorGroup) -> UiIcon {
+    match group {
+        SensorGroup::Cpu => UiIcon::Cpu,
+        SensorGroup::Gpu => UiIcon::Monitor,
+        SensorGroup::Storage => UiIcon::HardDrive,
+        SensorGroup::Fans => UiIcon::Wind,
+        SensorGroup::Memory => UiIcon::Layers,
+        SensorGroup::Power => UiIcon::Zap,
+        SensorGroup::Motherboard => UiIcon::Server,
+    }
+}
+
+fn sensor_matches_filter(s: &SensorReading, filter: usize) -> bool {
+    match filter {
+        1 => s.kind == SensorKind::TempC,
+        2 => matches!(s.kind, SensorKind::FanRpm | SensorKind::FanPct),
+        3 => matches!(s.kind, SensorKind::PowerW | SensorKind::BatteryPct),
+        4 => matches!(s.kind, SensorKind::VoltageV | SensorKind::CurrentA),
+        _ => true,
+    }
+}
+
+fn format_sensor_value(kind: SensorKind, value: f32, unit: TempUnit) -> String {
+    match kind {
+        SensorKind::TempC => format::temp(value, unit),
+        SensorKind::PowerW => format::power_w(value),
+        SensorKind::FanRpm => format::fan_rpm(value),
+        SensorKind::FanPct | SensorKind::BatteryPct => format::percent(value),
+        SensorKind::ClockMhz => format::freq_mhz(value),
+        SensorKind::VoltageV => format::voltage(value),
+        SensorKind::CurrentA => format::current_a(value),
+    }
+}
+
+fn temp_status(
+    temp_c: f32,
+    high: Option<f32>,
+    crit: Option<f32>,
+    group: SensorGroup,
+) -> (Tone, &'static str) {
+    let (default_warn, default_hot) = match group {
+        SensorGroup::Storage => (55.0, 70.0),
+        SensorGroup::Memory => (50.0, 65.0),
+        SensorGroup::Power => (45.0, 60.0),
+        _ => (70.0, 85.0),
+    };
+    let hot = crit
+        .map(|c| (c - 10.0).max(default_warn + 5.0))
+        .or(high)
+        .unwrap_or(default_hot)
+        .min(default_hot + 10.0);
+    let warn = high
+        .map(|h| (h - 10.0).min(default_warn))
+        .unwrap_or(default_warn)
+        .min(hot - 5.0);
+    if temp_c >= hot {
+        (Tone::Danger, "Hot")
+    } else if temp_c >= warn {
+        (Tone::Warning, "Warm")
+    } else {
+        (Tone::Success, "Normal")
     }
 }
 
@@ -2278,8 +2821,50 @@ mod tests {
     fn parses_page_cli_names() {
         assert_eq!("processes".parse::<Page>(), Ok(Page::Processes));
         assert_eq!("performance".parse::<Page>(), Ok(Page::Performance));
+        assert_eq!("sensors".parse::<Page>(), Ok(Page::Sensors));
         assert_eq!("services".parse::<Page>(), Ok(Page::Services));
         assert_eq!("details".parse::<Page>(), Ok(Page::Details));
         assert!("unknown".parse::<Page>().is_err());
+    }
+
+    #[test]
+    fn thermal_status_thresholds_adapt_by_group() {
+        assert_eq!(
+            temp_status(48.0, None, None, SensorGroup::Cpu).0,
+            Tone::Success
+        );
+        assert_eq!(
+            temp_status(74.0, None, None, SensorGroup::Cpu).0,
+            Tone::Warning
+        );
+        assert_eq!(
+            temp_status(90.0, None, None, SensorGroup::Cpu).0,
+            Tone::Danger
+        );
+        assert_eq!(
+            temp_status(58.0, None, None, SensorGroup::Storage).0,
+            Tone::Warning
+        );
+        assert_eq!(
+            temp_status(72.0, None, None, SensorGroup::Storage).0,
+            Tone::Danger
+        );
+    }
+
+    #[test]
+    fn sensors_page_renders_and_filters() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = TaskManager::new(true, Appearance::default(), false, Page::Sensors);
+        wait_snapshot(&mut ui, &mut app);
+        for filter in 0..=4 {
+            app.sensor_filter = filter;
+            app.temp_unit = if filter % 2 == 1 {
+                TempUnit::Fahrenheit
+            } else {
+                TempUnit::Celsius
+            };
+            ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+        }
+        assert!(ui.rect_of(ElementId::new("tasks-sensors-scroll")).is_some());
     }
 }

@@ -3,6 +3,7 @@
 
 mod format;
 mod sample;
+mod sensors;
 mod sys;
 mod view;
 mod work;
@@ -19,7 +20,7 @@ use view::{CONTENT_MIN, Page, SIDEBAR_WIDTH, TaskManager};
 struct Cli {
     /// Show realistic sample data and change nothing on this computer.
     simulate: bool,
-    /// The page to open: processes, performance, services or details.
+    /// The page to open: processes, performance, sensors, services or details.
     page: Option<Page>,
     /// The theme to show instead of the owner's, such as glass.
     theme: Option<String>,

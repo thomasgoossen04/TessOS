@@ -58,6 +58,7 @@ pub(crate) enum Command {
     SetWaker(Waker),
     SetSpeed(Speed),
     RefreshNow,
+    ResetSensorBounds,
     RefreshServices,
     SendSignal {
         pid: u32,
@@ -117,6 +118,10 @@ impl Worker {
 
     pub(crate) fn refresh_now(&self) {
         let _ = self.tx.send(Command::RefreshNow);
+    }
+
+    pub(crate) fn reset_sensor_bounds(&self) {
+        let _ = self.tx.send(Command::ResetSensorBounds);
     }
 
     pub(crate) fn refresh_services(&self) {
@@ -206,6 +211,14 @@ fn run_worker(
                 speed = s;
             }
             Some(Command::RefreshNow) => {
+                latest = Arc::new(sampler.sample());
+                if tx.send(Event::Snapshot(Arc::clone(&latest))).is_err() {
+                    return;
+                }
+                waker.wake();
+            }
+            Some(Command::ResetSensorBounds) => {
+                sampler.reset_sensor_bounds();
                 latest = Arc::new(sampler.sample());
                 if tx.send(Event::Snapshot(Arc::clone(&latest))).is_err() {
                     return;

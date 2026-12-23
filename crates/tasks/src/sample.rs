@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 use crate::format;
+use crate::sensors::{self, RawRapl, RawSensor, SensorGroup, SensorKind};
 use crate::sys::{
     self, CpuMeta, RawCpu, RawDisk, RawGpu, RawNet, RawProcess, RawService, ServiceScope,
 };
@@ -82,12 +83,30 @@ impl ProcessRow {
     }
 }
 
+/// One hardware sensor reading with session min/max bounds.
+#[derive(Clone, Debug)]
+pub(crate) struct SensorReading {
+    pub group: SensorGroup,
+    pub kind: SensorKind,
+    pub label: String,
+    pub source: String,
+    pub device: Option<String>,
+    pub value: f32,
+    pub min: f32,
+    pub max: f32,
+    pub high: Option<f32>,
+    pub crit: Option<f32>,
+    pub search_blob: String,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct CpuStats {
     pub model: String,
     pub physical_cores: usize,
     pub logical_cores: usize,
     pub freq_mhz: f32,
+    pub temp_c: Option<f32>,
+    pub power_w: Option<f32>,
     pub total_pct: f32,
     pub per_core_pct: Vec<f32>,
     pub history: Vec<f32>,
@@ -116,6 +135,7 @@ pub(crate) struct DiskStats {
     pub name: String,
     pub model: String,
     pub capacity_bytes: u64,
+    pub temp_c: Option<f32>,
     pub read_bps: f64,
     pub write_bps: f64,
     pub active_pct: f32,
@@ -160,6 +180,7 @@ pub(crate) struct Snapshot {
     pub disks: Vec<DiskStats>,
     pub nets: Vec<NetStats>,
     pub gpus: Vec<GpuStats>,
+    pub sensors: Vec<SensorReading>,
     pub processes: Vec<ProcessRow>,
 }
 
@@ -175,6 +196,8 @@ pub(crate) struct Sampler {
     prev_disks: HashMap<String, RawDisk>,
     prev_nets: HashMap<String, RawNet>,
     prev_procs: HashMap<u32, (u64, u64)>,
+    prev_rapl: HashMap<String, RawRapl>,
+    sensor_bounds: HashMap<String, (f32, f32)>,
     cpu_ring: Ring,
     core_rings: Vec<Ring>,
     mem_ring: Ring,
@@ -217,6 +240,8 @@ impl Sampler {
             prev_disks: HashMap::new(),
             prev_nets: HashMap::new(),
             prev_procs: HashMap::new(),
+            prev_rapl: HashMap::new(),
+            sensor_bounds: HashMap::new(),
             cpu_ring: Ring::new(),
             core_rings,
             mem_ring: Ring::new(),
@@ -231,6 +256,10 @@ impl Sampler {
             }
         }
         sampler
+    }
+
+    pub(crate) fn reset_sensor_bounds(&mut self) {
+        self.sensor_bounds.clear();
     }
 
     pub(crate) fn sample(&mut self) -> Snapshot {
@@ -255,6 +284,11 @@ impl Sampler {
         let raw_disks = sys::read_disks();
         let raw_nets = sys::read_networks();
         let raw_gpus = sys::read_gpus();
+        let raw_rapl = sensors::read_rapl();
+        let rapl_watts = sensors::rapl_power_watts(&self.prev_rapl, &raw_rapl, dt);
+        self.prev_rapl = raw_rapl.into_iter().map(|r| (r.id.clone(), r)).collect();
+        let raw_sensors = sensors::read_sensors(&raw_gpus, &rapl_watts);
+        let sensors = update_sensor_bounds(&mut self.sensor_bounds, raw_sensors);
         let raw_procs = sys::read_processes(&self.uid_map);
 
         // Refresh CPU frequency occasionally without reparsing cpuinfo every tick.
@@ -303,7 +337,16 @@ impl Sampler {
         };
         self.mem_ring.push(mem_pct);
 
-        let disks = self.update_disks(raw_disks, dt);
+        let cpu_temp_c = sensors
+            .iter()
+            .find(|s| s.group == SensorGroup::Cpu && s.kind == SensorKind::TempC)
+            .map(|s| s.value);
+        let cpu_power_w = sensors
+            .iter()
+            .find(|s| s.group == SensorGroup::Cpu && s.kind == SensorKind::PowerW)
+            .map(|s| s.value);
+
+        let disks = self.update_disks(raw_disks, &sensors, dt);
         let nets = self.update_nets(raw_nets, dt);
         let gpus = self.update_gpus(raw_gpus);
 
@@ -321,6 +364,8 @@ impl Sampler {
                 physical_cores: self.cpu_meta.physical_cores,
                 logical_cores: self.cpu_meta.logical_cores.max(per_core_pct.len()),
                 freq_mhz: self.cpu_meta.freq_mhz,
+                temp_c: cpu_temp_c,
+                power_w: cpu_power_w,
                 total_pct,
                 per_core_pct,
                 history: self.cpu_ring.as_vec(),
@@ -344,11 +389,17 @@ impl Sampler {
             disks,
             nets,
             gpus,
+            sensors,
             processes,
         }
     }
 
-    fn update_disks(&mut self, raw_disks: Vec<RawDisk>, dt: f64) -> Vec<DiskStats> {
+    fn update_disks(
+        &mut self,
+        raw_disks: Vec<RawDisk>,
+        sensors: &[SensorReading],
+        dt: f64,
+    ) -> Vec<DiskStats> {
         let mut out = Vec::with_capacity(raw_disks.len());
         for d in raw_disks {
             let (read_bps, write_bps, active_pct) = if let Some(prev) = self.prev_disks.get(&d.name)
@@ -368,10 +419,20 @@ impl Sampler {
             entry.0.push((read_bps / (1024.0 * 1024.0)) as f32);
             entry.1.push((write_bps / (1024.0 * 1024.0)) as f32);
             entry.2.push(active_pct);
+            let temp_c = sensors
+                .iter()
+                .find(|s| {
+                    s.group == SensorGroup::Storage
+                        && s.kind == SensorKind::TempC
+                        && (s.device.as_deref() == Some(d.name.as_str())
+                            || (!d.model.is_empty() && s.label == d.model))
+                })
+                .map(|s| s.value);
             out.push(DiskStats {
                 name: d.name.clone(),
                 model: d.model.clone(),
                 capacity_bytes: d.capacity_bytes,
+                temp_c,
                 read_bps,
                 write_bps,
                 active_pct,
@@ -716,6 +777,195 @@ impl Sampler {
         ];
         let total_threads: u64 = processes.iter().map(|p| p.threads as u64).sum();
 
+        let cpu_temp = 58.4 + wobble * 5.2;
+        let cpu_power = 28.5 + wobble * 6.4;
+        let gpu_temp = 52.0 + wobble * 3.0;
+        let gpu_power = 18.4 + wobble * 4.2;
+        let nvme_temp = 41.2 + wobble * 1.4;
+        let sim_raw_sensors = vec![
+            RawSensor {
+                id: "sim:cpu:tctl".into(),
+                group: SensorGroup::Cpu,
+                kind: SensorKind::TempC,
+                priority: 0,
+                label: "Package (Tctl)".into(),
+                source: "k10temp".into(),
+                device: None,
+                value: cpu_temp,
+                high: Some(80.0),
+                crit: Some(95.0),
+            },
+            RawSensor {
+                id: "sim:cpu:tccd1".into(),
+                group: SensorGroup::Cpu,
+                kind: SensorKind::TempC,
+                priority: 10,
+                label: "CCD 1 (Tccd1)".into(),
+                source: "k10temp".into(),
+                device: None,
+                value: cpu_temp - 3.8,
+                high: Some(80.0),
+                crit: Some(95.0),
+            },
+            RawSensor {
+                id: "sim:cpu:power".into(),
+                group: SensorGroup::Cpu,
+                kind: SensorKind::PowerW,
+                priority: 25,
+                label: "Package Power".into(),
+                source: "RAPL".into(),
+                device: None,
+                value: cpu_power,
+                high: None,
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:cpu:vcore".into(),
+                group: SensorGroup::Cpu,
+                kind: SensorKind::VoltageV,
+                priority: 40,
+                label: "Core Voltage".into(),
+                source: "k10temp".into(),
+                device: None,
+                value: 1.185 + wobble * 0.045,
+                high: None,
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:gpu:edge".into(),
+                group: SensorGroup::Gpu,
+                kind: SensorKind::TempC,
+                priority: 0,
+                label: "GPU Core (Edge)".into(),
+                source: "AMD Radeon 780M".into(),
+                device: None,
+                value: gpu_temp,
+                high: Some(85.0),
+                crit: Some(100.0),
+            },
+            RawSensor {
+                id: "sim:gpu:hotspot".into(),
+                group: SensorGroup::Gpu,
+                kind: SensorKind::TempC,
+                priority: 5,
+                label: "GPU Hotspot".into(),
+                source: "AMD Radeon 780M".into(),
+                device: None,
+                value: gpu_temp + 7.4,
+                high: Some(95.0),
+                crit: Some(110.0),
+            },
+            RawSensor {
+                id: "sim:gpu:power".into(),
+                group: SensorGroup::Gpu,
+                kind: SensorKind::PowerW,
+                priority: 20,
+                label: "GPU Power (PPT)".into(),
+                source: "AMD Radeon 780M".into(),
+                device: None,
+                value: gpu_power,
+                high: None,
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:nvme0:comp".into(),
+                group: SensorGroup::Storage,
+                kind: SensorKind::TempC,
+                priority: 0,
+                label: "Samsung 990 PRO 1TB".into(),
+                source: "nvme0n1".into(),
+                device: Some("nvme0n1".into()),
+                value: nvme_temp,
+                high: Some(70.0),
+                crit: Some(80.0),
+            },
+            RawSensor {
+                id: "sim:fan:cpu".into(),
+                group: SensorGroup::Fans,
+                kind: SensorKind::FanRpm,
+                priority: 0,
+                label: "CPU Fan".into(),
+                source: "nct6775".into(),
+                device: None,
+                value: 1280.0 + wobble * 160.0,
+                high: None,
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:fan:chassis".into(),
+                group: SensorGroup::Fans,
+                kind: SensorKind::FanRpm,
+                priority: 20,
+                label: "Chassis Fan 1".into(),
+                source: "nct6775".into(),
+                device: None,
+                value: 840.0 + wobble * 45.0,
+                high: None,
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:ram:dimm1".into(),
+                group: SensorGroup::Memory,
+                kind: SensorKind::TempC,
+                priority: 1,
+                label: "DIMM 1".into(),
+                source: "spd5118".into(),
+                device: None,
+                value: 37.5 + wobble * 0.8,
+                high: Some(55.0),
+                crit: Some(85.0),
+            },
+            RawSensor {
+                id: "sim:ram:dimm2".into(),
+                group: SensorGroup::Memory,
+                kind: SensorKind::TempC,
+                priority: 2,
+                label: "DIMM 2".into(),
+                source: "spd5118".into(),
+                device: None,
+                value: 38.2 + wobble * 0.9,
+                high: Some(55.0),
+                crit: Some(85.0),
+            },
+            RawSensor {
+                id: "sim:board:chipset".into(),
+                group: SensorGroup::Motherboard,
+                kind: SensorKind::TempC,
+                priority: 5,
+                label: "Chipset".into(),
+                source: "nct6775".into(),
+                device: None,
+                value: 44.0 + wobble * 1.1,
+                high: Some(75.0),
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:board:vrm".into(),
+                group: SensorGroup::Motherboard,
+                kind: SensorKind::TempC,
+                priority: 10,
+                label: "VRM MOS".into(),
+                source: "nct6775".into(),
+                device: None,
+                value: 47.5 + wobble * 2.0,
+                high: Some(85.0),
+                crit: None,
+            },
+            RawSensor {
+                id: "sim:board:wifi".into(),
+                group: SensorGroup::Motherboard,
+                kind: SensorKind::TempC,
+                priority: 25,
+                label: "Network Adapter".into(),
+                source: "iwlwifi".into(),
+                device: None,
+                value: 39.0 + wobble * 0.7,
+                high: None,
+                crit: None,
+            },
+        ];
+        let sensors = update_sensor_bounds(&mut self.sensor_bounds, sim_raw_sensors);
+
         Snapshot {
             generation: self.generation,
             current_user: self.current_user.clone(),
@@ -726,6 +976,8 @@ impl Sampler {
                 physical_cores: 8,
                 logical_cores: 16,
                 freq_mhz: 3450.0 + wobble * 420.0,
+                temp_c: Some(cpu_temp),
+                power_w: Some(cpu_power),
                 total_pct: cpu_pct,
                 per_core_pct: per_core,
                 history: self.cpu_ring.as_vec(),
@@ -750,6 +1002,7 @@ impl Sampler {
                 name: "nvme0n1".into(),
                 model: "Samsung 990 PRO 1TB".into(),
                 capacity_bytes: 1000 * gib,
+                temp_c: Some(nvme_temp),
                 read_bps: d_read,
                 write_bps: d_write,
                 active_pct: d_act,
@@ -773,13 +1026,50 @@ impl Sampler {
                 util_pct: gpu_pct,
                 vram_used: 2680 * mib,
                 vram_total: 8192 * mib,
-                temp_c: Some(52.0 + wobble * 3.0),
-                power_w: Some(18.4 + wobble * 4.2),
+                temp_c: Some(gpu_temp),
+                power_w: Some(gpu_power),
                 history: gpu_r.as_vec(),
             }],
+            sensors,
             processes,
         }
     }
+}
+
+fn update_sensor_bounds(
+    bounds_map: &mut HashMap<String, (f32, f32)>,
+    raw: Vec<RawSensor>,
+) -> Vec<SensorReading> {
+    let mut out = Vec::with_capacity(raw.len());
+    for s in raw {
+        let bounds = bounds_map.entry(s.id.clone()).or_insert((s.value, s.value));
+        if s.value < bounds.0 {
+            bounds.0 = s.value;
+        }
+        if s.value > bounds.1 {
+            bounds.1 = s.value;
+        }
+        let search_blob = format!(
+            "{} {} {}",
+            s.label.to_lowercase(),
+            s.source.to_lowercase(),
+            s.group.title().to_lowercase()
+        );
+        out.push(SensorReading {
+            group: s.group,
+            kind: s.kind,
+            label: s.label,
+            source: s.source,
+            device: s.device,
+            value: s.value,
+            min: bounds.0,
+            max: bounds.1,
+            high: s.high,
+            crit: s.crit,
+            search_blob,
+        });
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -910,6 +1200,16 @@ mod tests {
         assert!(!a.disks.is_empty());
         assert!(!a.nets.is_empty());
         assert!(!a.gpus.is_empty());
+        assert!(!a.sensors.is_empty());
+        assert!(a.cpu.temp_c.is_some());
+        assert!(a.disks[0].temp_c.is_some());
+
+        sampler.reset_sensor_bounds();
+        let c = sampler.sample();
+        for s in &c.sensors {
+            assert_eq!(s.min, s.value);
+            assert_eq!(s.max, s.value);
+        }
     }
 
     #[test]

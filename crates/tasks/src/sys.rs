@@ -98,6 +98,8 @@ pub(crate) struct RawGpu {
     pub vram_total: u64,
     pub temp_c: Option<f32>,
     pub power_w: Option<f32>,
+    pub fan_pct: Option<f32>,
+    pub clock_mhz: Option<f32>,
 }
 
 /// Raw per-process snapshot read from `/proc/<pid>/*`.
@@ -523,6 +525,8 @@ pub(crate) fn read_gpus() -> Vec<RawGpu> {
                 vram_total,
                 temp_c,
                 power_w,
+                fan_pct: None,
+                clock_mhz: None,
             });
         }
     }
@@ -557,7 +561,7 @@ fn read_hwmon_temp_power(hwmon_dir: &Path) -> (Option<f32>, Option<f32>) {
 fn read_nvidia_smi() -> Vec<RawGpu> {
     let Ok(out) = Command::new("nvidia-smi")
         .args([
-            "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+            "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,clocks.current.graphics",
             "--format=csv,noheader,nounits",
         ])
         .output()
@@ -582,6 +586,11 @@ pub(crate) fn parse_nvidia_smi(text: &str) -> Vec<RawGpu> {
         let vram_total_mib = cols[4].parse::<u64>().unwrap_or(0);
         let temp = cols[5].parse::<f32>().ok();
         let power = cols[6].parse::<f32>().ok();
+        let fan_pct = cols
+            .get(7)
+            .and_then(|s| s.parse::<f32>().ok())
+            .map(|v| v.clamp(0.0, 100.0));
+        let clock_mhz = cols.get(8).and_then(|s| s.parse::<f32>().ok());
         out.push(RawGpu {
             id: format!("nvidia{}", cols[0]),
             name: cols[1].to_string(),
@@ -590,6 +599,8 @@ pub(crate) fn parse_nvidia_smi(text: &str) -> Vec<RawGpu> {
             vram_total: vram_total_mib * 1024 * 1024,
             temp_c: temp,
             power_w: power,
+            fan_pct,
+            clock_mhz,
         });
     }
     out
