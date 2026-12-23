@@ -94,6 +94,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("tess-switch serve")
     -- Asks for the password when a program needs an administrator.
     hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
+    -- Shows what earlyoom says when it closes a program.
+    hl.exec_cmd("systembus-notify")
 end)
 -- What the owner's plugins add. One that fails or was removed doesn't stop the others.
 local plugins = io.open(os.getenv("HOME") .. "/.config/tessos/plugins.conf", "r")

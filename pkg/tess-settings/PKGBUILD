@@ -6,8 +6,8 @@ pkgrel=1
 pkgdesc="The TessOS system settings app"
 arch=('x86_64')
 license=('MIT')
-depends=('adw-gtk-theme' 'adwaita-fonts' 'breeze-icons' 'dconf' 'fakeroot' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hwdata' 'hyprland'
-    'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'qt5ct' 'qt6ct' 'imagemagick' 'libwebp' 'sudo' 'tess-files' 'tess-shell' 'tess-titlebars' 'tess-wallpaper' 'util-linux'
+depends=('adw-gtk-theme' 'adwaita-fonts' 'breeze-icons' 'btrfs-progs' 'dconf' 'earlyoom' 'fakeroot' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hwdata' 'hyprland'
+    'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'qt5ct' 'qt6ct' 'imagemagick' 'libwebp' 'sudo' 'systembus-notify' 'systemd' 'tess-files' 'tess-shell' 'tess-titlebars' 'tess-wallpaper' 'util-linux'
     'vulkan-icd-loader' 'wayland' 'wireplumber' 'xdg-utils')
 options=('!debug' '!lto')
 
@@ -17,7 +17,9 @@ build() {
 }
 
 package() {
-    install -Dm755 "$_root/target/release/tess-settings" -t "$pkgdir/usr/bin"
+    install -Dm755 "$_root/target/release/"{tess-settings,tess-memory} -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/settings/files/tess-settings.desktop" \
         -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/crates/settings/files/earlyoom.conf" \
+        "$pkgdir/usr/lib/systemd/system/earlyoom.service.d/tessos.conf"
 }

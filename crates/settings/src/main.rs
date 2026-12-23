@@ -14,6 +14,7 @@ mod hardware;
 mod hypr;
 mod input;
 mod keybinds;
+mod memory;
 mod network;
 mod oled;
 mod people;
