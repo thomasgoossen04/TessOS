@@ -1265,6 +1265,7 @@ impl View for AppStore {
         self.poll_worker(cx);
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
+        cx.set_blur_behind(self.look.see_through());
 
         let page_before = self.page;
         let cat_before = self.category;

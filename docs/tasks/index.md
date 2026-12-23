@@ -12,8 +12,11 @@ default and opened with `Ctrl+Shift+Esc` (or from the application launcher). It 
   resource cells, a selected-process inspector bar, and *End task* (`SIGTERM`), *Force kill*
   (`SIGKILL` with confirmation) and *Suspend* / *Resume* (`SIGSTOP` / `SIGCONT`) controls.
 - **Performance** (`--page performance`): split resource view with live mini-graphs for CPU,
-  Memory, physical disks, network interfaces and GPUs, paired with a 60-second antialiased area
-  chart, a CPU *Overall* / *Logical processors* per-core toggle, and hardware/utilization counters.
+  Memory, physical disks, network interfaces and GPUs, paired with a g1 area chart of the last 60
+  samples that slides steadily between them, a CPU *Overall* / *Logical processors* per-core
+  toggle, and hardware/utilization counters. Pointing at a chart, or moving through it with the
+  arrow keys, shows the values of a sample; the legend of the disk and network charts hides and
+  shows a series.
 - **Services** (`--page services`): systemd user and system service units with search, scope and
   state filters, status badges, and *Start*, *Stop* and *Restart* controls.
 - **Details** (`--page details`): full low-level process table including kernel threads, PID, user,
@@ -25,7 +28,19 @@ All `/proc`, `/sys`, `nvidia-smi` and `systemctl` reads run on a background work
 rendering never blocks on I/O. The sidebar lets the owner switch between *Fast (0.5s)*,
 *Normal (1s)*, *Slow (2s)* and *Paused*, or trigger an immediate refresh.
 
+It starts at *Fast*, where the charts span 30 seconds; they span a minute at *Normal* and two at
+*Slow*. A new value slides in over the time until the next one. For that the charts redraw about 60
+times a second while the Performance page is open (the per-core graphs 30 times), and only once per
+sample in a theme without motion.
+
 ## Running outside TessOS
 
 `tess-tasks` works on any Linux host; pass `--simulate` to preview realistic sample telemetry and
 graphs without touching real processes or services.
+
+`--theme <name>` (any of the 18 themes, in any case) and `--light` / `--dark` show another look than
+the owner's, which then stays while the window is open:
+
+```sh
+cargo run -p tess-tasks -- --simulate --page performance --theme glass --light
+```

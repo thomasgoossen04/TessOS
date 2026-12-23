@@ -8,8 +8,9 @@ use crate::sys::{
     self, CpuMeta, RawCpu, RawDisk, RawGpu, RawNet, RawProcess, RawService, ServiceScope,
 };
 
-/// Number of samples kept in each rolling performance history.
-pub(crate) const HISTORY_LEN: usize = 60;
+/// Number of samples kept in each rolling performance history: the 60 a chart spans, its left end
+/// and the one sliding in.
+pub(crate) const HISTORY_LEN: usize = 62;
 
 /// Fixed-length rolling ring buffer of float samples.
 #[derive(Clone, Debug)]

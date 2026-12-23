@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "g1"
-version = "0.1.29"
+version = "0.1.33"
 dependencies = [
  "g1-app",
  "g1-boot",
@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "g1-gpu"
-version = "0.1.13"
+version = "0.1.16"
 dependencies = [
  "g1-core",
  "g1-gpu-macros",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "g1-gpu-macros"
-version = "0.1.4"
+version = "0.1.5"
 
 [[package]]
 name = "g1-http"
@@ -157,7 +157,7 @@ version = "0.1.0"
 
 [[package]]
 name = "g1-ui"
-version = "0.1.13"
+version = "0.1.16"
 dependencies = [
  "g1-core",
  "g1-gpu",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "g1-uic"
-version = "0.1.8"
+version = "0.1.10"
 dependencies = [
  "g1-core",
  "g1-gpu",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "tess-tasks"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "g1",
  "tess-ui",

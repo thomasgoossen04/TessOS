@@ -1530,6 +1530,7 @@ impl View for Files {
         }
         self.thumbs.poll();
         tess_ui::use_theme(cx, self.look.theme());
+        cx.set_blur_behind(self.look.see_through());
         self.keys(cx);
         self.drop = None;
 
