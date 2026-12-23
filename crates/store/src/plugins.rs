@@ -3,49 +3,73 @@
 use std::path::Path;
 
 use tess_plugins::{Owner, Plugin};
-use tess_store::pacman;
+
+/// Runs a program with its arguments as root.
+pub type Root<'a> = &'a dyn Fn(&str, &[&str]) -> Result<(), String>;
 
 /// The plugin that `package` installs, if it is one.
-pub(crate) fn of_package(package: &str) -> Option<Plugin> {
+pub fn of_package(package: &str) -> Option<Plugin> {
     tess_plugins::all()
         .into_iter()
         .find(|plugin| plugin.package == package)
 }
 
-pub(crate) fn owner() -> Result<Owner, String> {
+fn owner() -> Result<Owner, String> {
     let home = std::env::var_os("HOME").ok_or("HOME is unset")?;
     Ok(Owner::new(Path::new(&home)))
 }
 
-fn root(password: &str, commands: Vec<Vec<String>>) -> Result<(), String> {
+/// The ids of the plugins the owner has on.
+pub fn enabled() -> Vec<String> {
+    owner().map(|owner| owner.enabled()).unwrap_or_default()
+}
+
+fn run(root: Root, commands: Vec<Vec<String>>) -> Result<(), String> {
     for command in commands {
         let words: Vec<&str> = command.iter().map(String::as_str).collect();
         if let [program, arguments @ ..] = words.as_slice() {
-            pacman::run_sudo(password, program, arguments)?;
+            root(program, arguments)?;
         }
     }
     Ok(())
 }
 
-pub(crate) fn install(password: &str, plugin: &Plugin) -> Result<String, String> {
+/// Installs the plugin and turns it on. Returns what the owner does next.
+pub fn install(plugin: &Plugin, root: Root) -> Result<String, String> {
     let packages = plugin.packages();
     let mut arguments = vec!["-S", "--needed", "--noconfirm", "--"];
     arguments.extend(packages.iter().map(String::as_str));
-    pacman::run_sudo(password, "/usr/bin/pacman", &arguments)?;
+    root("/usr/bin/pacman", &arguments)?;
     let user = std::env::var("USER").unwrap_or_default();
-    root(password, plugin.after_install(&user)?)?;
+    run(root, plugin.after_install(&user)?)?;
     owner()?.enable(&plugin.id)?;
     Ok(next(plugin))
 }
 
-pub(crate) fn remove(password: &str, plugin: &Plugin) -> Result<String, String> {
+/// Turns the plugin off and removes its package.
+pub fn remove(plugin: &Plugin, root: Root) -> Result<String, String> {
     owner()?.disable(&plugin.id)?;
-    root(password, plugin.before_remove())?;
-    pacman::remove_with_sudo(password, &plugin.package)
+    run(root, plugin.before_remove())?;
+    root(
+        "/usr/bin/pacman",
+        &["-Rs", "--noconfirm", "--", &plugin.package],
+    )?;
+    Ok(format!("Removed {}.", plugin.name))
+}
+
+/// Turns an installed plugin on or off for the owner. Returns what to tell them.
+pub fn switch(plugin: &Plugin, on: bool) -> Result<String, String> {
+    if on {
+        owner()?.enable(&plugin.id)?;
+        Ok(next(plugin))
+    } else {
+        owner()?.disable(&plugin.id)?;
+        Ok("It stays installed.".into())
+    }
 }
 
 /// What to tell the owner after turning the plugin on.
-pub(crate) fn next(plugin: &Plugin) -> String {
+pub fn next(plugin: &Plugin) -> String {
     if plugin.groups.is_empty() {
         plugin.next.clone()
     } else {

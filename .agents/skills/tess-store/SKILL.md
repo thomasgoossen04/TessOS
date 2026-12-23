@@ -23,8 +23,10 @@ What it offers and why: `docs/store/index.md`.
   loader starts.
 - `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
   and `tess-settings`'s Updates page.
-- `src/plugins.rs`: installs, removes and switches [plugins](../tess-plugins/SKILL.md). The worker sends
+- `src/plugins.rs`: installs, removes and switches [plugins](../tess-plugins/SKILL.md), as root through
+  what the caller passes; shared with `tess-settings`. The worker sends
   every package that is a plugin's through it, whatever page it came from.
+- `src/plugins_ui.rs`: the list of plugins of both apps, which returns the `Action` that was asked for.
 - `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
   updates and live theme reloads (`Appearance::load()`).
 - `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Plugins, Search, virtualized

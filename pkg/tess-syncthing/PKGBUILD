@@ -1,0 +1,16 @@
+# The Syncthing plugin: Syncthing itself and the hooks that run it for the owner. Its page is part
+# of tess-settings.
+pkgname=tess-syncthing
+_root=$(realpath "${BASH_SOURCE[0]%/*}")
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="TessOS plugin: Syncthing, with a page in Settings"
+arch=('any')
+license=('MIT')
+depends=('curl' 'syncthing' 'systemd' 'tess-plugins' 'tess-settings>=0.1.16')
+
+package() {
+    local dir="$pkgdir/usr/share/tessos/plugins/syncthing"
+    install -Dm644 "$_root/plugin.conf" -t "$dir"
+    install -Dm755 "$_root/enable" "$_root/disable" -t "$dir"
+}
