@@ -33,7 +33,7 @@ The config format, built-in modules, custom script widgets and presets:
   `keyword` forms, which that Hyprland rejects. `.socket2.sock` streams the events. Switching the
   layout runs Lua for the live session, (un)loads the title bar plugin, calls `tess_ui::follow_titlebars` and rewrites
   `desktop.lua`.
-- `src/icons.rs`: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories),
+- `src/icons.rs`, in the library as `tess-switch` uses it too: `IconCache`, which reads `.desktop` entries (name, icon, `Exec`, categories),
   rasterizes icons with ImageMagick on a worker thread (caching raw RGBA in
   `$XDG_CACHE_HOME/tessos/icons/` and batching wakes); `UiIcon` fallbacks, which Ghostty always has; pinned-name resolution
   (`resolve_pin`, where `settings` prefers `tess-settings`); tray pixmap conversion.

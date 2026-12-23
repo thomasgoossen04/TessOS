@@ -241,6 +241,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-clipboard"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-clock"
 version = "0.1.3"
 dependencies = [
@@ -386,6 +394,16 @@ name = "tess-strata"
 version = "0.1.4"
 dependencies = [
  "g1",
+]
+
+[[package]]
+name = "tess-switch"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-bar",
+ "tess-shell",
+ "tess-ui",
 ]
 
 [[package]]

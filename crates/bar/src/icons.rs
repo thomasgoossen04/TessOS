@@ -14,20 +14,20 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 const ICON_PX: u32 = 64;
 
 #[derive(Clone)]
-pub(crate) enum AppIcon {
+pub enum AppIcon {
     Image(Image),
     Glyph(UiIcon),
 }
 
 /// What a `.desktop` entry says about an app.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct DesktopApp {
-    pub(crate) name: String,
-    pub(crate) icon: String,
+pub struct DesktopApp {
+    pub name: String,
+    pub icon: String,
     /// `Exec=` without its field codes (`%u`, `%F`, ...).
-    pub(crate) exec: String,
-    pub(crate) wm_class: Option<String>,
-    pub(crate) categories: Vec<String>,
+    pub exec: String,
+    pub wm_class: Option<String>,
+    pub categories: Vec<String>,
 }
 
 enum Loaded {
@@ -38,7 +38,7 @@ enum Loaded {
 /// Icons and `.desktop` entries, loaded by a worker thread that wakes the view when one is ready.
 /// Until then `get` answers with a fitting Lucide glyph.
 #[derive(Default)]
-pub(crate) struct IconCache {
+pub struct IconCache {
     /// Lowercase desktop file stem, `StartupWMClass` and name -> entry.
     apps: HashMap<String, DesktopApp>,
     /// Every app once, by name.
@@ -51,7 +51,7 @@ pub(crate) struct IconCache {
 }
 
 impl IconCache {
-    pub(crate) fn start(&mut self, waker: Waker) {
+    pub fn start(&mut self, waker: Waker) {
         if self.tx.is_some() {
             return;
         }
@@ -107,7 +107,7 @@ impl IconCache {
     }
 
     /// Takes in what the worker has loaded since the last frame.
-    pub(crate) fn poll(&mut self) {
+    pub fn poll(&mut self) {
         let Some(rx) = &self.rx else {
             return;
         };
@@ -127,13 +127,13 @@ impl IconCache {
     }
 
     /// Increments whenever the scanned `.desktop` app list updates.
-    pub(crate) fn apps_version(&self) -> u64 {
+    pub fn apps_version(&self) -> u64 {
         self.apps_version
     }
 
     /// The icon of an app class, desktop id or icon name. Ghostty, the system's terminal, has the
     /// terminal glyph of the owner's icon set instead of its own icon.
-    pub(crate) fn get(&mut self, app: &str) -> AppIcon {
+    pub fn get(&mut self, app: &str) -> AppIcon {
         let key = app.trim().to_ascii_lowercase();
         if key.contains("ghostty") {
             return AppIcon::Glyph(UiIcon::Terminal);
@@ -152,12 +152,12 @@ impl IconCache {
     }
 
     /// The `.desktop` entry of an app class or desktop id.
-    pub(crate) fn app(&self, app: &str) -> Option<&DesktopApp> {
+    pub fn app(&self, app: &str) -> Option<&DesktopApp> {
         find_app(&self.apps, &app.trim().to_ascii_lowercase())
     }
 
     /// The command that starts a pinned app: its `.desktop` entry's `Exec`, or the name itself.
-    pub(crate) fn launch_command(&self, app: &str) -> String {
+    pub fn launch_command(&self, app: &str) -> String {
         self.app(app)
             .map(|entry| entry.exec.clone())
             .filter(|exec| !exec.is_empty())
@@ -165,14 +165,14 @@ impl IconCache {
     }
 
     /// Every app with a `.desktop` entry once, by name.
-    pub(crate) fn all_apps(&self) -> &[DesktopApp] {
+    pub fn all_apps(&self) -> &[DesktopApp] {
         &self.sorted
     }
 
     /// The app a pinned name stands for: a desktop id, a class, or one of the kinds `terminal`,
     /// `browser`, `files`, `code`, `music`, `video`, `mail`, `settings`, which pick the first
     /// installed app of that kind.
-    pub(crate) fn resolve_pin(&self, pin: &str) -> Option<DesktopApp> {
+    pub fn resolve_pin(&self, pin: &str) -> Option<DesktopApp> {
         if let Some(app) = self.app(pin) {
             return Some(app.clone());
         }
@@ -204,7 +204,7 @@ impl IconCache {
     }
 
     /// A readable name for an app class or desktop id.
-    pub(crate) fn display_name(&self, app: &str) -> String {
+    pub fn display_name(&self, app: &str) -> String {
         self.app(app)
             .map(|entry| entry.name.clone())
             .filter(|name| !name.is_empty())
@@ -407,7 +407,7 @@ fn find_icon_file_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 
 /// Finds an icon by name or path in the user's and the system's icon themes.
 #[allow(dead_code)]
-pub(crate) fn find_icon_file(name: &str) -> Option<PathBuf> {
+pub fn find_icon_file(name: &str) -> Option<PathBuf> {
     find_icon_file_in(name, &icon_search_dirs())
 }
 
@@ -463,7 +463,7 @@ fn rasterize_icon_cached(path: &Path, px: u32, cache_dir: Option<&Path>) -> Opti
     Some(image)
 }
 
-pub(crate) fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
+pub fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
     let expected = (px as usize) * (px as usize) * 4;
     let size = format!("{px}x{px}");
     for tool in ["magick", "convert"] {
@@ -484,7 +484,7 @@ pub(crate) fn rasterize_icon(path: &Path, px: u32) -> Option<Image> {
 }
 
 /// The largest of a StatusNotifierItem's `IconPixmap`s, from ARGB32 in network byte order.
-pub(crate) fn pixmap_image(width: u32, height: u32, argb: &[u8]) -> Option<Image> {
+pub fn pixmap_image(width: u32, height: u32, argb: &[u8]) -> Option<Image> {
     let len = width as usize * height as usize * 4;
     if width == 0 || height == 0 || argb.len() < len {
         return None;
@@ -497,7 +497,7 @@ pub(crate) fn pixmap_image(width: u32, height: u32, argb: &[u8]) -> Option<Image
 }
 
 /// Maps an app's class or name to a fitting Lucide icon when no `.desktop` image is available.
-pub(crate) fn fallback_app_glyph(class: &str) -> UiIcon {
+pub fn fallback_app_glyph(class: &str) -> UiIcon {
     let c = class.to_ascii_lowercase();
     if c.contains("ghostty")
         || c.contains("kitty")
@@ -560,7 +560,7 @@ pub(crate) fn fallback_app_glyph(class: &str) -> UiIcon {
 }
 
 /// Parses a Lucide icon name from `bar.conf` or custom module JSON.
-pub(crate) fn parse_icon(name: &str) -> Option<UiIcon> {
+pub fn parse_icon(name: &str) -> Option<UiIcon> {
     match name.trim().to_ascii_lowercase().as_str() {
         "layout-grid" | "grid" => Some(UiIcon::Grid),
         "menu" => Some(UiIcon::Menu),

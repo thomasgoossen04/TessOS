@@ -1,0 +1,20 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-clipboard
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/clipboard/Cargo.toml")
+pkgrel=1
+pkgdesc="The clipboard history (Super+V)"
+arch=('x86_64')
+license=('MIT')
+depends=('coreutils' 'gcc-libs' 'glibc' 'hyprland' 'imagemagick' 'libglvnd' 'libxkbcommon' 'util-linux'
+    'vulkan-icd-loader' 'wayland' 'wl-clipboard')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-clipboard \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-clipboard" -t "$pkgdir/usr/bin"
+}

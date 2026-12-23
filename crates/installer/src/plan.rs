@@ -626,6 +626,9 @@ mod tests {
             "hyprland.lua",
             r#""SUPER + S", hl.dsp.exec_cmd("tess-snip")"#
         ));
+        assert!(wrote("hyprland.lua", r#""tess-clipboard serve""#));
+        assert!(wrote("hyprland.lua", r#""tess-switch serve""#));
+        assert!(wrote("hyprland.lua", r#""tess-switch done""#));
         assert!(wrote(
             "hyprland.lua",
             r#""CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks")"#

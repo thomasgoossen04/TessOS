@@ -2,7 +2,6 @@
 //! and custom script widgets, updated by background worker threads.
 
 use crate::hypr::{self, HyprState, WindowItem};
-use crate::icons::{self, AppIcon, IconCache};
 use crate::ipc;
 use crate::popup::{self, Popup};
 use crate::presence::{Answer, Held, Place, Presence, Question, Shift, Show, Watch};
@@ -22,6 +21,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tess_bar::icons::{self, AppIcon, IconCache};
 use tess_bar::{
     BarConfig, BarMode, Config, DisplayMode, Layout, ModuleConfig, ModuleStyle, Radius,
 };

@@ -274,7 +274,7 @@ hl.animation({{ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "s
 hl.animation({{ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" }})
 hl.animation({{ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" }})
 hl.layer_rule({{
-    match = {{ namespace = "^tess-(search|chat|bar|taskbar|power|popup|clock)$" }},
+    match = {{ namespace = "^tess-(search|chat|bar|taskbar|power|popup|clock|switch|clipboard)$" }},
     blur = true,
     ignore_alpha = 0.2,
 }})

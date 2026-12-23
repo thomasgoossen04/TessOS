@@ -120,7 +120,7 @@ fn describe_item(bus: &mut Connection, raw: &str, sender: &str) -> TrayItem {
         .or_else(|| read_string_prop(bus, &service, &path, "Id"))
         .unwrap_or_else(|| service.rsplit('.').next().unwrap_or(&service).to_owned());
     let icon_name = read_string_prop(bus, &service, &path, "IconName").unwrap_or_default();
-    let pixmap = if icon_name.is_empty() || crate::icons::find_icon_file(&icon_name).is_none() {
+    let pixmap = if icon_name.is_empty() || tess_bar::icons::find_icon_file(&icon_name).is_none() {
         read_prop(bus, &service, &path, "IconPixmap").and_then(largest_pixmap)
     } else {
         None

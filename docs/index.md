@@ -23,6 +23,8 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [bar/](bar/index.md): `tess-bar`, the modular bar and taskbar widget.
 - [oled/](oled/index.md): what protects OLED monitors against burn-in.
 - [search/](search/index.md): `tess-search`, the Spotlight search widget (`Alt+Space`).
+- [clipboard/](clipboard/index.md): `tess-clipboard`, the clipboard history (`Super+V`).
+- [switch/](switch/index.md): `tess-switch`, the window switcher (`Alt+Tab`).
 - [clock/](clock/index.md): `tess-clock`, the clock widget.
 - [notifications/](notifications/index.md) covers notification history, Do not disturb and media keys.
 - [plugins/](plugins/index.md): plugins, the optional parts of TessOS, and how to make one.

@@ -25,7 +25,7 @@ struct Action {
 }
 
 /// The shortcuts of `crates/installer/files/hyprland.lua` that can change, with its dispatchers.
-const ACTIONS: [Action; 13] = [
+const ACTIONS: [Action; 16] = [
     Action {
         id: "terminal",
         title: "Open a terminal",
@@ -75,10 +75,28 @@ const ACTIONS: [Action; 13] = [
         lua: r#"hl.dsp.window.float({ action = "toggle" })"#,
     },
     Action {
+        id: "switch",
+        title: "Switch windows",
+        keys: "ALT + Tab",
+        lua: r#"function() tess_switching = true hl.exec_cmd("tess-switch next") end"#,
+    },
+    Action {
+        id: "switch-back",
+        title: "Switch windows backwards",
+        keys: "ALT + SHIFT + Tab",
+        lua: r#"function() tess_switching = true hl.exec_cmd("tess-switch back") end"#,
+    },
+    Action {
         id: "notifications",
         title: "Past notifications",
         keys: "SUPER + N",
         lua: r#"hl.dsp.exec_cmd("tess-notifications history")"#,
+    },
+    Action {
+        id: "clipboard",
+        title: "Clipboard history",
+        keys: "SUPER + V",
+        lua: r#"hl.dsp.exec_cmd("tess-clipboard")"#,
     },
     Action {
         id: "tasks",

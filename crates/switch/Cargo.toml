@@ -1,0 +1,17 @@
+[package]
+name = "tess-switch"
+description = "The window switcher (Alt+Tab)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["gpu", "ipc", "llm", "ui", "uic"] }
+tess-bar = { workspace = true }
+tess-shell = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

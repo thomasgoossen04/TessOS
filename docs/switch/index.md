@@ -1,0 +1,34 @@
+# Window switcher (`tess-switch`)
+
+Hold **Alt** and press **Tab** to go through the open windows, the one you used last first. Let go of
+Alt to go to the marked one. A quick tap goes back to the previous window without showing anything.
+
+| Keys, with Alt held | Effect |
+|---------------------|--------|
+| `Tab`, `→` | The next window |
+| `Shift+Tab`, `←` | The one before |
+| `↑`, `↓` | A row up or down |
+| `Enter`, or a click on a window | Goes there |
+| `Esc` | Stays where you are |
+
+It shows the windows of every workspace and monitor with their icon, title and workspace, 18 at a
+time. [Minimized windows](../titlebars/index.md#minimizing-a-window) come last, and going to one
+restores it.
+
+[Settings → Keybinds](../settings/index.md) gives it other keys, also with Super or Ctrl held in place
+of Alt.
+
+## How it works
+
+The session starts `tess-switch serve`, which waits without a window. The shortcuts run
+`tess-switch next` and `tess-switch back`, and letting go of the held key runs `tess-switch done`.
+Hyprland has to say so, since a window that opens while a key is held can't tell when that key was let
+go before it opened. The windows are shown by a process of their own that ends with each use, and with
+it the memory that the graphics driver takes, so waiting costs about 2 MB.
+
+`tess-switch --simulate` shows sample windows in an ordinary window.
+
+## In the VM
+
+Open three windows on two workspaces. Tap **Alt+Tab** a few times: it goes between the last two. Hold
+Alt, press Tab twice and let go: it goes to the third. Minimize one and go back to it.

@@ -5,7 +5,6 @@
 #![allow(clippy::print_stderr)]
 
 mod hypr;
-mod icons;
 mod ipc;
 mod popup;
 mod power;

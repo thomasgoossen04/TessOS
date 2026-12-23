@@ -71,11 +71,18 @@ time. Changing them on the open surface would let it slide out and in.
 needs to offer and take `text/uri-list` as a Wayland drag source and target, with the action
 (copy or move) and an image under the pointer.
 
+### Keys held when a window opens
+
+A window that gets the keyboard while Alt is held isn't told: `Cx::modifiers` is empty until the next
+press, and `Focused` says nothing of it. `tess-switch` can't know whether Alt was let go before it
+opened, so Hyprland has a shortcut that tells it. The modifiers of `wl_keyboard.enter` would do.
+
 ### Clipboard types
 
 The clipboard of `g1-ui` is text. `tess-files` runs `wl-copy` and `wl-paste` for
 `text/uri-list`, `x-special/gnome-copied-files` and pictures. Offering and reading bytes under
-several MIME types at once would replace them.
+several MIME types at once would replace them. `tess-clipboard` also needs to be told of changes
+without having the keyboard (`ext-data-control-v1`), for which it runs `wl-paste --watch`.
 
 ### Pictures of the screen
 

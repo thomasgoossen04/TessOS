@@ -49,6 +49,18 @@ end)
 hl.bind("SUPER + SHIFT + F", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + F", hl.dsp.exec_cmd("tess-files"))
 hl.bind("SUPER + S", hl.dsp.exec_cmd("tess-snip"))
+hl.bind("SUPER + V", hl.dsp.exec_cmd("tess-clipboard"))
+hl.bind("ALT + Tab", function() tess_switching = true hl.exec_cmd("tess-switch next") end)
+hl.bind("ALT + SHIFT + Tab", function() tess_switching = true hl.exec_cmd("tess-switch back") end)
+-- Letting go of the key that was held goes to the window, whichever key the owner gave it.
+for _, key in ipairs({ "Alt_L", "Alt_R", "Super_L", "Super_R", "Control_L", "Control_R" }) do
+    hl.bind(key, function()
+        if tess_switching then
+            tess_switching = false
+            hl.exec_cmd("tess-switch done")
+        end
+    end, { release = true, transparent = true, non_consuming = true, ignore_mods = true })
+end
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
@@ -69,7 +81,7 @@ hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.0, bezier = "sn
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "snappy" })
 hl.animation({ leaf = "workspaces",    enabled = true, speed = 1.6, bezier = "snappy", style = "slide" })
 hl.layer_rule({
-    match = { namespace = "^tess-(search|chat|bar|taskbar|power|popup|clock|notifications)$" },
+    match = { namespace = "^tess-(search|chat|bar|taskbar|power|popup|clock|notifications|switch|clipboard)$" },
     blur = true,
     ignore_alpha = 0.2,
 })
@@ -78,6 +90,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("tess-setup --startup")
     hl.exec_cmd("tess-shell")
     hl.exec_cmd("tess-notifications")
+    hl.exec_cmd("tess-clipboard serve")
+    hl.exec_cmd("tess-switch serve")
     -- Asks for the password when a program needs an administrator.
     hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
 end)

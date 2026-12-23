@@ -3,7 +3,6 @@
 //! overlay over the whole monitor, so a click outside the panel closes it. Opening the popup that
 //! is already open closes it, and opening another replaces it.
 
-use crate::icons::{AppIcon, DesktopApp, IconCache};
 use crate::power;
 use crate::system;
 use crate::tray::TrayItem;
@@ -21,6 +20,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use tess_bar::icons::{AppIcon, DesktopApp, IconCache};
 use tess_bar::{BarConfig, BarMode, Edge, StartMenuConfig, StartMenuStyle, wifi};
 use tess_ui::Appearance;
 

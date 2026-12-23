@@ -6,14 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Clipboard history
-A searchable history of what was copied, text and pictures, without what is marked as a password.
-- **Done when:** it works from its keybind in the VM.
-
-### Window switcher
-Alt+Tab through the open windows.
-- **Done when:** it works from its keybind in the VM.
-
 ### Signed packages and the first release
 Updates of TessOS's own packages reach no installed system: there is no release, and pacman takes
 the packages unsigned.

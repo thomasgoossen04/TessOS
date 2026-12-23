@@ -3,6 +3,7 @@
 //! controls the bar's popups share with the settings app.
 
 pub mod bluetooth;
+pub mod icons;
 pub mod oled;
 pub mod preview;
 pub mod profiles;
