@@ -1,7 +1,7 @@
 [package]
 name = "tess-plugins"
 description = "Plugins: optional parts of TessOS that are packages with a manifest."
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
