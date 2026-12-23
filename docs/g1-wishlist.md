@@ -83,3 +83,12 @@ several MIME types at once would replace them.
 
 `tess-files` declares `localtime_r` and `statvfs` itself to show local dates and the space left
 on a drive. `g1::fs` and a small time function could hold both.
+
+## Input
+
+### Keys of virtual keyboards
+
+The Wayland driver takes `Key` from the evdev code of a key. A virtual keyboard such as `wtype` sends
+codes of its own with a keymap that gives them meaning, so typed text arrives as Escape and other
+wrong keys. Taking `Key` from the keymap's symbol where the code and the symbol disagree would let
+`tess-vault` type logins into TessOS's apps.

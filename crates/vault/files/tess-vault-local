@@ -1,0 +1,38 @@
+#!/bin/sh
+# Installs Vaultwarden and prints a certificate for https://localhost with its key. Passwords runs
+# it as root through pkexec, and it takes no arguments.
+#
+# Browsers accept the certificate because the computer trusts the authority that signs it here. The
+# authority is good for the name localhost only, and its key is deleted before this ends, so nothing
+# else can ever be signed with it.
+set -eu
+umask 077
+uid=$(id -u "${PKEXEC_UID:?run this through pkexec}")
+pacman -S --needed --noconfirm vaultwarden vaultwarden-web openssl >&2
+
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+cat >openssl.cnf <<'CONF'
+[req]
+distinguished_name = name
+[name]
+[authority]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign
+subjectKeyIdentifier = hash
+nameConstraints = critical, permitted;DNS:localhost, excluded;IP:0.0.0.0/0.0.0.0, excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0
+[server]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost
+CONF
+new="openssl req -x509 -config openssl.cnf -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650"
+$new -extensions authority -subj "/CN=Passwords on this computer ($uid)" -keyout ca.key -out ca.crt 2>/dev/null
+$new -extensions server -subj "/CN=localhost" -CA ca.crt -CAkey ca.key -keyout key.pem -out cert.pem 2>/dev/null
+rm ca.key
+
+install -Dm644 ca.crt "/etc/ca-certificates/trust-source/anchors/tess-vault-$uid.crt"
+update-ca-trust
+cat cert.pem key.pem

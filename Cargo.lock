@@ -377,6 +377,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-vault"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-vm"
 version = "0.1.0"
 dependencies = [

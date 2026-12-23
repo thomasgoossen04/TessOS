@@ -1,0 +1,33 @@
+# The passwords plugin. Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-vault
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/vault/Cargo.toml")
+pkgrel=1
+pkgdesc="TessOS plugin: Bitwarden and Vaultwarden passwords in every program"
+arch=('x86_64')
+license=('MIT')
+depends=('ca-certificates-utils' 'coreutils' 'curl' 'gcc-libs' 'glibc' 'hyprland' 'libglvnd' 'libnotify'
+    'libxkbcommon' 'openssh' 'polkit' 'tess-plugins' 'tessos-bw' 'vulkan-icd-loader' 'wayland'
+    'wl-clipboard' 'wtype' 'xdg-utils')
+optdepends=('vaultwarden: keep the vault on this computer, which the setup installs'
+    'vaultwarden-web: its web page')
+options=('!debug' '!lto')
+install=tess-vault.install
+
+build() {
+    cargo build --release --locked --package tess-vault \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    local files="$_root/crates/vault/files" plugin="$_root/pkg/tess-vault"
+    install -Dm755 "$_root/target/release/tess-vault" -t "$pkgdir/usr/bin"
+    install -Dm755 "$files/tess-vault-local" -t "$pkgdir/usr/lib/tessos"
+    install -Dm644 "$files/org.tessos.vault.policy" -t "$pkgdir/usr/share/polkit-1/actions"
+    install -Dm644 "$files/tess-vault-server.service" -t "$pkgdir/usr/lib/systemd/user"
+    install -Dm644 "$files/tess-vault.desktop" -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$plugin/plugin.conf" "$plugin/hyprland.lua" \
+        -t "$pkgdir/usr/share/tessos/plugins/vault"
+    install -Dm755 "$plugin/enable" "$plugin/disable" "$plugin/lock" \
+        -t "$pkgdir/usr/share/tessos/plugins/vault"
+}

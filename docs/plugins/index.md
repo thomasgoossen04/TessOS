@@ -6,6 +6,7 @@ are, how they are used and how one is made.
 
 - [nvim.md](nvim.md): the Neovim plugin.
 - [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
+- [Passwords](../vault/index.md), the plugin of `tess-vault`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.
 
 ## Using them

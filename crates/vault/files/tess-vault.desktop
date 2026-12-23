@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Passwords
+Comment=Find, type and copy what is in your Bitwarden or Vaultwarden vault
+Exec=tess-vault
+Icon=dialog-password
+Categories=Utility;Security;
+Keywords=password;login;bitwarden;vaultwarden;vault;2fa;code;secret;ssh;

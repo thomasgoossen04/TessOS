@@ -35,6 +35,8 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-plugins` | [Installs plugins](../plugins/index.md) and turns them on and off |
 | `tess-nvim` | [The Neovim plugin](../plugins/nvim.md) |
 | `tess-proton` | [The plugin for Windows apps and games](../proton/index.md) |
+| `tess-vault` | [The passwords plugin](../vault/index.md) |
+| `tessos-bw` | Bitwarden's client for `tess-vault`, from a pinned release |
 | `tess-vm` | [The virtual machine plugin](../vm/index.md) |
 | `tess-dev` | Development tools meta-package (`nodejs`, `npm`, `neovim`, `ripgrep`, `fd`, `github-cli`, `wl-clipboard`, `tmux`, `jq`, `rust`, `git`, `openssh`, `base-devel`) |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
