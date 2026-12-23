@@ -428,6 +428,7 @@ impl View for Settings {
         self.work.waker = cx.waker();
         let theme = self.appearance.look.theme();
         tess_ui::use_theme(cx, theme);
+        cx.set_blur_behind(self.appearance.look.see_through());
         self.appearance.poll(&self.work);
         self.bar.poll(&self.work);
         self.displays.poll(cx, &self.work);

@@ -2008,6 +2008,7 @@ impl View for TaskManager {
             });
         }
         tess_ui::use_theme(cx, theme);
+        cx.set_blur_behind(self.look.see_through());
 
         let page_before = self.page;
         let resource_before = self.selected_resource.clone();
@@ -2191,6 +2192,7 @@ mod tests {
                 ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
                 ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
             }
+            assert_eq!(ui.blur_behind(), Some(preset == ThemePreset::Glass));
         }
     }
 
