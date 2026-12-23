@@ -425,6 +425,11 @@ mod tests {
             .expect("sleep");
         // Collects the child, which stays in /proc until then.
         let wait = std::thread::spawn(move || child.wait());
+        // Its environment reads as empty for a moment after `spawn` returns.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !is_running(&scratch.0) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(is_running(&scratch.0));
         stop(&scratch.0).expect("stopped");
         assert!(!wait.join().expect("thread").expect("status").success());
