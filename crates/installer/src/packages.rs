@@ -52,6 +52,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "sudo",
     "systembus-notify",
     "tess-agent",
+    "tess-appimage",
     "tess-aur",
     "tess-bar",
     "tess-chat",

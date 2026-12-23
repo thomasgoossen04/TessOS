@@ -847,8 +847,6 @@ impl Files {
             return self.accept(cx);
         }
         let paths: Vec<PathBuf> = files.iter().map(|e| e.path.clone()).collect();
-        let program =
-            files.len() == 1 && files[0].lower.ends_with(".appimage") && files[0].mode & 0o100 != 0;
         self.work.run(move |reply| {
             let mut paths = paths;
             paths.retain(|path| {
@@ -863,11 +861,7 @@ impl Files {
                 }
                 false
             });
-            let result = if program {
-                apps::run(&paths[0]).map_err(apps::Unopened::Failed)
-            } else {
-                apps::open(&paths)
-            };
+            let result = apps::open(&paths);
             match result {
                 Ok(()) => {}
                 Err(apps::Unopened::Failed(why)) => {

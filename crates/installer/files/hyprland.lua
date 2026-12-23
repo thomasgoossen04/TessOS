@@ -66,6 +66,7 @@ hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- Setup takes the whole screen. All g1 apps share one class, so the rule goes by title.
 hl.window_rule({ match = { title = "^Make TessOS yours$" }, fullscreen = true })
 hl.window_rule({ match = { title = "^Choose files · Files$" }, float = true, center = true })
+hl.window_rule({ match = { title = "^Open AppImage$" }, float = true, center = true })
 -- What to share of the screen, which a browser asks for.
 hl.window_rule({ match = { class = "^hyprland-share-picker$" }, float = true, center = true })
 hl.curve("snappy", { type = "bezier", points = { {0.2, 0.9}, {0.2, 1.0} } })

@@ -94,3 +94,5 @@ application/x-xz=org.gnome.FileRoller.desktop
 application/zstd=org.gnome.FileRoller.desktop
 application/x-bzip2=org.gnome.FileRoller.desktop
 application/x-cpio=org.gnome.FileRoller.desktop
+application/vnd.appimage=tess-appimage.desktop
+application/x-iso9660-appimage=tess-appimage.desktop

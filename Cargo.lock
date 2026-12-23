@@ -217,6 +217,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-appimage"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-aur"
 version = "0.1.0"
 dependencies = [

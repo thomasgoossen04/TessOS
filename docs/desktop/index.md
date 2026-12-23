@@ -55,6 +55,7 @@ choose something else in [Settings → Default apps](../settings/index.md):
 | PDF, comics and DjVu | Papers |
 | Text, code and settings files | Text Editor |
 | Archives | File Roller |
+| AppImages | [AppImages](../appimage/index.md) |
 
 Web pages open in the browser chosen in [setup](../setup/index.md). Office documents have no app until
 you install one.
