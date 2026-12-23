@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use g1::terminal::Terminal;
 use g1::ui::{
-    Action, Cursor, Cx, Element, ElementId, TextField, View, column, div, label, row, scroll_y,
-    spacer,
+    Action, Cursor, Cx, DialogError, Element, ElementId, FileDialog, FileDialogHandle,
+    FileDialogKind, TextField, View, column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
@@ -106,33 +106,11 @@ pub(crate) struct Code {
     details: Vec<Details>,
     folder: TextField,
     name: TextField,
-    suggested: (String, Vec<PathBuf>),
+    /// The dialog that is open for a folder, and the page and project it was opened from.
+    picking: Option<(Page, usize, FileDialogHandle)>,
     closing: Option<String>,
     removing: bool,
     checked: Instant,
-}
-
-/// The folders that `typed` can be completed to.
-fn suggest(typed: &str) -> Vec<PathBuf> {
-    let path = expand(typed);
-    let (dir, start) = if typed.ends_with('/') || typed.is_empty() {
-        (path.as_path(), String::new())
-    } else {
-        let start = path.file_name().unwrap_or_default().to_string_lossy();
-        (path.parent().unwrap_or(&path), start.to_lowercase())
-    };
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            path.is_dir() && !name.starts_with('.') && name.to_lowercase().starts_with(&start)
-        })
-        .collect();
-    found.sort();
-    found.truncate(8);
-    found
 }
 
 /// `typed` with `~` as the owner's home.
@@ -214,7 +192,7 @@ impl Code {
             details: Vec::new(),
             folder: TextField::default().with_placeholder("~/Dev/website"),
             name: TextField::default().with_placeholder("The name of the folder"),
-            suggested: (String::from("\n"), Vec::new()),
+            picking: None,
             closing: None,
             removing: false,
             checked: Instant::now(),
@@ -480,6 +458,7 @@ impl Code {
 
     fn poll(&mut self, cx: &mut Cx) {
         self.office.set_waker(cx.waker());
+        self.poll_dialog();
         if let Some(job) = &self.job {
             match job.try_recv() {
                 Err(TryRecvError::Empty) => cx.request_redraw_after(Duration::from_millis(80)),
@@ -895,29 +874,69 @@ impl Code {
         messages
     }
 
-    /// A field for a folder, with buttons for the ones it can be completed to.
-    fn folder_field(&mut self) -> Element {
-        if self.system.is_some() && self.suggested.0 != self.folder.text {
-            self.suggested = (self.folder.text.clone(), suggest(&self.folder.text));
-        }
-        let mut choices = row().gap(6.0);
-        for path in self.suggested.1.clone().iter().take(4) {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let choice = btn(&name, Variant::Ghost, Size::Sm)
-                .id(ElementId::new(&format!("suggest {}", path.display())));
-            if choice.clicked() {
-                self.folder.set_text(format!("{}/", short(path)));
+    /// A field for a folder, with a button that opens the desktop's dialog to choose it.
+    fn folder_field(&mut self, cx: &mut Cx) -> Element {
+        let choose = btn_outline("Choose…")
+            .id("choose folder")
+            .disabled(self.picking.is_some());
+        if choose.clicked() {
+            self.clear();
+            if self.system.is_none() {
+                self.picked(Ok(Some(vec!["/home/alex/sample".into()])));
+            } else {
+                // Projects are usually beside each other.
+                let beside = self
+                    .projects
+                    .get(self.chosen)
+                    .and_then(|p| p.folders.first());
+                let dialog = cx.open_dialog(FileDialog {
+                    kind: FileDialogKind::OpenFolder,
+                    title: "Choose a folder".into(),
+                    accept_label: "Choose".into(),
+                    start_folder: beside.and_then(|f| f.path.parent()).map(Path::to_owned),
+                    ..Default::default()
+                });
+                self.picking = Some((self.page, self.chosen, dialog));
             }
-            choices = choices.child(choice);
         }
-        column()
-            .gap(6.0)
-            .child(text_field(&mut self.folder))
-            .child(choices)
+        row()
+            .gap(8.0)
+            .align_center()
+            .child(text_field(&mut self.folder).grow(1.0))
+            .child(choose.shrink(0.0))
     }
 
-    fn new_project(&mut self) -> Element {
-        let path = self.folder_field();
+    /// Takes the answer of the folder dialog.
+    fn picked(&mut self, answer: Result<Option<Vec<PathBuf>>, DialogError>) {
+        match answer {
+            Ok(paths) => {
+                if let Some(path) = paths.and_then(|paths| paths.into_iter().next()) {
+                    self.folder.set_text(short(&path));
+                }
+            }
+            Err(DialogError::Unsupported | DialogError::Unavailable { .. }) => {
+                self.error =
+                    "This desktop has no dialog for folders. Type the path instead.".into();
+            }
+            Err(error) => self.error = error.to_string(),
+        }
+    }
+
+    /// Looks whether the folder dialog was answered. It closes when its page is left.
+    fn poll_dialog(&mut self) {
+        let Some((page, chosen, dialog)) = &mut self.picking else {
+            return;
+        };
+        if (*page, *chosen) != (self.page, self.chosen) {
+            self.picking = None;
+        } else if let Some(answer) = dialog.poll() {
+            self.picking = None;
+            self.picked(answer);
+        }
+    }
+
+    fn new_project(&mut self, cx: &mut Cx) -> Element {
+        let path = self.folder_field(cx);
         let name = text_field(&mut self.name);
         let create = btn_primary("Create project").disabled(self.folder.text.trim().is_empty());
         if create.clicked() {
@@ -1078,7 +1097,7 @@ impl Code {
         self.read_details();
     }
 
-    fn folders(&mut self) -> Element {
+    fn folders(&mut self, cx: &mut Cx) -> Element {
         let back = btn_outline("Back to the agents");
         if back.clicked() {
             self.clear();
@@ -1105,7 +1124,7 @@ impl Code {
             }
         }
         let agents = self.projects[self.chosen].agents.len();
-        let path = self.folder_field();
+        let path = self.folder_field(cx);
         let add = btn_primary("Add folder")
             .disabled(agents > 1 || self.job.is_some() || self.folder.text.trim().is_empty());
         if add.clicked() {
@@ -1337,10 +1356,10 @@ impl Code {
     fn draw(&mut self, cx: &mut Cx) -> Element {
         let sidebar = self.sidebar();
         let page = match self.page {
-            Page::Agents if self.projects.is_empty() => self.new_project(),
+            Page::Agents if self.projects.is_empty() => self.new_project(cx),
             Page::Agents => self.agents(cx),
-            Page::Folders => self.folders(),
-            Page::NewProject => self.new_project(),
+            Page::Folders => self.folders(cx),
+            Page::NewProject => self.new_project(cx),
             Page::Settings => self.settings(),
         };
         let page = if self.page == Page::Agents {
@@ -1520,6 +1539,21 @@ mod tests {
             click(&mut ui, &mut app, "start claude");
             assert_eq!(app.projects[1].agents.len(), 1, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn a_chosen_folder_is_filled_in_and_cancelling_keeps_the_old() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "New project");
+        click(&mut ui, &mut app, "choose folder");
+        assert_eq!(app.folder.text, "/home/alex/sample");
+        app.picked(Ok(None));
+        assert!(app.error.is_empty());
+        app.picked(Err(DialogError::Unsupported));
+        assert_eq!(app.folder.text, "/home/alex/sample");
+        assert!(!app.error.is_empty());
+        click(&mut ui, &mut app, "Create project");
+        assert_eq!(app.projects.len(), 3);
     }
 
     #[test]

@@ -8,7 +8,9 @@ a place to work and a way to reach each other. It offers the programs that are i
 ## Projects
 
 A project is one or more folders, such as an app and the library it is developed with. The first
-folder is where agents start; they also get the others. Folders can be added and removed under
+folder is where agents start; they also get the others. **Choose** opens the desktop's own
+dialog for a folder, which is [Files](../files/index.md) on TessOS; without a desktop portal the path is
+typed. Folders can be added and removed under
 **Folders and files** while the project has at most one agent.
 
 A project's agents are columns in a strip that scrolls sideways when they don't all fit:

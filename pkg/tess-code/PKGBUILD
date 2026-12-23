@@ -8,7 +8,8 @@ arch=('x86_64')
 license=('MIT')
 depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'vulkan-icd-loader'
     'wayland' 'xdg-utils')
-optdepends=('openai-codex: Codex' 'opencode: OpenCode' 'gemini-cli: Gemini CLI')
+optdepends=('openai-codex: Codex' 'opencode: OpenCode' 'gemini-cli: Gemini CLI'
+    'xdg-desktop-portal: choosing folders in a dialog')
 options=('!debug' '!lto')
 
 build() {
