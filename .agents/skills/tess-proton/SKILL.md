@@ -31,6 +31,7 @@ What it offers, its files and why it works this way: `docs/proton/index.md`. It 
 - `GAMEID` is `umu-ID`: the windows are then of class `steam_app_ID`, by which the dock finds the
   icon. umu also makes a `SteamGameId` of it, which `tess-strata` takes for a game, so everything
   but games gets `TESSOS_NO_GAME`.
+- A game loses the variables with which [`tess-vm`](../tess-vm/SKILL.md) hides a card from the session.
 - Whether an app runs is read from `WINEPREFIX` in `/proc`, so it also counts what was started
   elsewhere. Proton waits for the other programs of a prefix to end, unless `PROTON_VERB` is `run`.
 - umu puts downloaded Protons in `~/.local/share/Steam/compatibilitytools.d` or

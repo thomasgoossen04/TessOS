@@ -1,10 +1,21 @@
-//! The machines, as commands of libvirt's own tools. They run in the owner's session, so nothing
-//! here needs root.
+//! The machines, as commands of libvirt's own tools. They run in the owner's session, except the
+//! ones with a graphics card, which only the system's libvirt can hand over.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const CONNECT: &str = "qemu:///session";
+const SESSION: &str = "qemu:///session";
+const SYSTEM: &str = "qemu:///system";
+/// The user the system's machines run as.
+const QEMU_USER: &str = "libvirt-qemu";
+/// Two frames of 4K fit in it.
+const SHARED_MB: u32 = 128;
+
+/// The memory through which Looking Glass gets a machine's screen. The hook knows it by its start.
+fn shared_memory(name: &str) -> String {
+    format!("tess-vm-{name}")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum System {
@@ -49,6 +60,22 @@ pub(crate) struct NewVm {
     pub memory_gb: u32,
     pub cpus: u32,
     pub disk_gb: u32,
+    /// The PCI functions of the graphics card it gets, if any.
+    pub card: Vec<String>,
+}
+
+/// Where the disks of the owner's machines are.
+fn images(home: &Path) -> PathBuf {
+    home.join(".local/share/libvirt/images")
+}
+
+fn disk(home: &Path, name: &str) -> PathBuf {
+    images(home).join(format!("{name}.qcow2"))
+}
+
+/// A comma ends an option of virt-install unless it is doubled.
+fn escaped(path: &str) -> String {
+    path.replace(',', ",,")
 }
 
 fn valid_name(name: &str) -> bool {
@@ -61,7 +88,7 @@ fn valid_name(name: &str) -> bool {
 
 impl NewVm {
     /// The arguments of virt-install.
-    pub(crate) fn arguments(&self) -> Result<Vec<String>, String> {
+    pub(crate) fn arguments(&self, home: &Path) -> Result<Vec<String>, String> {
         if !valid_name(&self.name) {
             return Err("Name it with letters, numbers, - and _.".into());
         }
@@ -70,9 +97,18 @@ impl NewVm {
             .to_str()
             .filter(|_| self.iso.is_absolute())
             .ok_or("Enter the whole path of the ISO, from /.")?;
+        let (connect, disk, graphics) = if self.card.is_empty() {
+            (SESSION, format!("size={}", self.disk_gb), "spice")
+        } else {
+            let path = disk(home, &self.name);
+            let path = path.to_str().ok_or("The home folder has an odd name.")?;
+            // Looking Glass can't connect to a machine that listens nowhere.
+            let graphics = "spice,listen=127.0.0.1";
+            (SYSTEM, format!("path={}", escaped(path)), graphics)
+        };
         let mut arguments: Vec<String> = [
             "--connect",
-            CONNECT,
+            connect,
             "--noautoconsole",
             "--name",
             &self.name,
@@ -90,28 +126,86 @@ impl NewVm {
             // restart of the installer finds the disk.
             "--import",
             "--disk",
-            &format!("size={},format=qcow2,boot.order=1", self.disk_gb),
+            &format!("{disk},format=qcow2,boot.order=1"),
             "--disk",
-            // A comma ends an option of virt-install unless it is doubled.
-            &format!("path={},device=cdrom,boot.order=2", iso.replace(',', ",,")),
+            &format!("path={},device=cdrom,boot.order=2", escaped(iso)),
             "--network",
             "user",
             "--graphics",
-            "spice",
+            graphics,
         ]
         .map(str::to_owned)
         .to_vec();
         if self.system == System::Windows11 {
             arguments.extend(["--tpm".into(), "emulator,model=tpm-crb,version=2.0".into()]);
         }
+        if !self.card.is_empty() {
+            for function in &self.card {
+                arguments.extend(["--hostdev".into(), function.clone()]);
+            }
+            let memory = shared_memory(&self.name);
+            arguments.extend([
+                "--shmem".into(),
+                format!("name={memory},model.type=ivshmem-plain,size={SHARED_MB},size.unit=M"),
+                // The card reaches all of the machine's memory, so none can be taken back.
+                "--memballoon".into(),
+                "none".into(),
+            ]);
+        }
         Ok(arguments)
     }
+}
+
+/// How a machine is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Screen {
+    /// The window of a machine without a card.
+    Window,
+    /// The same for a machine with a card, beside the screen of the card.
+    Setup,
+    /// The screen of the card, through Looking Glass.
+    LookingGlass,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Vm {
     pub name: String,
     pub running: bool,
+    pub screen: Screen,
+}
+
+impl Vm {
+    pub(crate) fn has_card(&self) -> bool {
+        self.screen != Screen::Window
+    }
+
+    fn connect(&self) -> &'static str {
+        if self.has_card() { SYSTEM } else { SESSION }
+    }
+
+    fn virsh(&self, arguments: &[&str]) -> Result<String, String> {
+        virsh(self.connect(), arguments)
+    }
+}
+
+/// What went wrong, from everything a command said.
+fn explain(said: &str) -> String {
+    // The hook's own words, which libvirt passes on behind a long command line.
+    if let Some((_, reason)) = said.rsplit_once("tess-vm: ") {
+        return reason.lines().next().unwrap_or_default().trim().to_owned();
+    }
+    if said.contains("failed to setup container") {
+        return "The firmware keeps the graphics card for itself. Turn off \"Kernel DMA Protection\" in the firmware settings and try again.".into();
+    }
+    let mut lines = said.lines().map(str::trim).filter(|line| !line.is_empty());
+    let error = lines
+        .clone()
+        .find_map(|l| l.strip_prefix("ERROR").or_else(|| l.strip_prefix("error:")));
+    error
+        .or_else(|| lines.next_back())
+        .unwrap_or("The command failed.")
+        .trim()
+        .to_owned()
 }
 
 fn output(program: &str, arguments: &[String]) -> Result<String, String> {
@@ -124,74 +218,201 @@ fn output(program: &str, arguments: &[String]) -> Result<String, String> {
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
-    let said = String::from_utf8_lossy(&out.stderr);
-    let last = said.lines().rev().find(|line| !line.trim().is_empty());
-    Err(last.unwrap_or("The command failed.").trim().to_owned())
+    Err(explain(&String::from_utf8_lossy(&out.stderr)))
 }
 
-fn virsh(arguments: &[&str]) -> Result<String, String> {
-    let mut all = vec!["--connect".to_owned(), CONNECT.to_owned()];
+fn virsh(connect: &str, arguments: &[&str]) -> Result<String, String> {
+    let mut all = vec!["--connect".to_owned(), connect.to_owned()];
     all.extend(arguments.iter().map(|a| (*a).to_owned()));
     output("/usr/bin/virsh", &all)
 }
 
-/// The machines in the output of `virsh list --name`, for all of them and for the running ones.
-fn parse_list(all: &str, running: &str) -> Vec<Vm> {
-    let names = |text: &str| -> Vec<String> {
-        text.lines()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    let running = names(running);
-    let mut vms: Vec<Vm> = names(all)
-        .into_iter()
-        .map(|name| Vm {
-            running: running.contains(&name),
-            name,
-        })
-        .collect();
-    vms.sort_by(|a, b| a.name.cmp(&b.name));
-    vms
+/// The names in the output of `virsh list --name`.
+fn names(list: &str) -> Vec<String> {
+    list.lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
-pub(crate) fn list() -> Result<Vec<Vm>, String> {
-    let running = virsh(&["list", "--name"])?;
-    Ok(parse_list(&virsh(&["list", "--all", "--name"])?, &running))
+/// How the machine `name` of the system is shown, by its XML. `None` for one that this app didn't
+/// make, which is left to whatever did.
+fn screen(name: &str, xml: &str) -> Option<Screen> {
+    let quoted = |text: &str| xml.contains(&format!("'{text}'"));
+    if !quoted(&shared_memory(name)) {
+        return None;
+    }
+    let video = xml.split_once("<video>")?.1.split_once("</video>")?.0;
+    Some(if video.contains("type='none'") {
+        Screen::LookingGlass
+    } else {
+        Screen::Setup
+    })
+}
+
+/// The machines of the session, and the ones with a card if this program may see them.
+pub(crate) fn list(system: bool) -> Result<Vec<Vm>, String> {
+    let both = |connect| -> Result<(Vec<String>, Vec<String>), String> {
+        let running = names(&virsh(connect, &["list", "--name"])?);
+        Ok((
+            names(&virsh(connect, &["list", "--all", "--name"])?),
+            running,
+        ))
+    };
+    let (all, running) = both(SESSION)?;
+    let vm = |name: String, running: &[String], screen| Vm {
+        running: running.contains(&name),
+        name,
+        screen,
+    };
+    let mut vms: Vec<Vm> = all
+        .into_iter()
+        .map(|name| vm(name, &running, Screen::Window))
+        .collect();
+    if system {
+        let (all, running) = both(SYSTEM)?;
+        for name in all {
+            let xml = virsh(SYSTEM, &["dumpxml", "--domain", &name])?;
+            if let Some(screen) = screen(&name, &xml) {
+                vms.push(vm(name, &running, screen));
+            }
+        }
+    }
+    vms.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(vms)
+}
+
+/// The folders on the way to `path` that belong to `owner` and that others can't pass through.
+fn closed_folders(path: &Path, owner: u32) -> Vec<PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .filter(|dir| {
+            std::fs::metadata(dir).is_ok_and(|m| m.uid() == owner && m.mode() & 0o001 == 0)
+        })
+        .map(Path::to_owned)
+        .collect()
+}
+
+/// Lets the system's machines pass through the folders to `path`, without seeing what is in them.
+fn let_through(path: &Path) -> Result<(), String> {
+    let me = std::fs::metadata("/proc/self").map_err(|e| e.to_string())?;
+    let entry = format!("u:{QEMU_USER}:x");
+    for dir in closed_folders(path, me.uid()) {
+        let dir = dir.to_string_lossy().into_owned();
+        let arguments = ["-m".into(), entry.clone(), "--".into(), dir];
+        output("/usr/bin/setfacl", &arguments)?;
+    }
+    Ok(())
 }
 
 /// Creates the machine and starts it from its ISO.
-pub(crate) fn create(new: &NewVm) -> Result<(), String> {
-    let arguments = new.arguments()?;
+pub(crate) fn create(new: &NewVm, home: &Path) -> Result<Vm, String> {
+    let arguments = new.arguments(home)?;
     if !new.iso.is_file() {
         return Err(format!("There is no file {}.", new.iso.display()));
     }
-    output("/usr/bin/virt-install", &arguments).map(drop)
+    let vm = Vm {
+        name: new.name.clone(),
+        running: true,
+        screen: if new.card.is_empty() {
+            Screen::Window
+        } else {
+            Screen::Setup
+        },
+    };
+    if !vm.has_card() {
+        output("/usr/bin/virt-install", &arguments)?;
+        return Ok(vm);
+    }
+    if vm.virsh(&["dominfo", "--domain", &vm.name]).is_ok() {
+        return Err(format!("There is a machine called {} already.", vm.name));
+    }
+    let disk = disk(home, &vm.name);
+    if disk.exists() {
+        return Err(format!("There is a disk {} already.", disk.display()));
+    }
+    std::fs::create_dir_all(images(home)).map_err(|e| format!("can't make a folder: {e}"))?;
+    let_through(&disk)?;
+    let_through(&new.iso)?;
+    let size = format!("{}G", new.disk_gb);
+    let file = disk.to_string_lossy().into_owned();
+    let made = ["create", "-q", "-f", "qcow2", &file, &size].map(str::to_owned);
+    output("/usr/bin/qemu-img", &made)?;
+    if let Err(error) = output("/usr/bin/virt-install", &arguments) {
+        // A start that failed may leave the machine behind. Its disk is empty.
+        drop(vm.virsh(&["undefine", "--nvram", "--tpm", "--domain", &vm.name]));
+        drop(std::fs::remove_file(&disk));
+        return Err(error);
+    }
+    Ok(vm)
 }
 
-pub(crate) fn start(name: &str) -> Result<(), String> {
-    virsh(&["start", "--domain", name]).map(drop)
+pub(crate) fn start(vm: &Vm) -> Result<(), String> {
+    vm.virsh(&["start", "--domain", &vm.name]).map(drop)
 }
 
 /// Asks the system in the machine to shut down.
-pub(crate) fn shut_down(name: &str) -> Result<(), String> {
-    virsh(&["shutdown", "--domain", name]).map(drop)
+pub(crate) fn shut_down(vm: &Vm) -> Result<(), String> {
+    vm.virsh(&["shutdown", "--domain", &vm.name]).map(drop)
 }
 
-pub(crate) fn force_off(name: &str) -> Result<(), String> {
-    virsh(&["destroy", "--domain", name]).map(drop)
+pub(crate) fn force_off(vm: &Vm) -> Result<(), String> {
+    vm.virsh(&["destroy", "--domain", &vm.name]).map(drop)
+}
+
+/// Changes how a machine with a card is shown from its next start. Windows draws on the screen of
+/// the card alone once the other one is gone.
+pub(crate) fn set_screen(vm: &Vm, screen: Screen) -> Result<(), String> {
+    let video = match screen {
+        Screen::LookingGlass => "none",
+        _ => "qxl",
+    };
+    let video = format!("clearxml=yes,model.type={video}");
+    let arguments = ["--connect", SYSTEM, &vm.name, "--edit", "--video", &video];
+    output("/usr/bin/virt-xml", &arguments.map(str::to_owned)).map(drop)
+}
+
+/// The program that shows the machine. `address` is what `virsh domdisplay` says.
+fn viewer(vm: &Vm, address: &str) -> Result<Vec<String>, String> {
+    if vm.screen != Screen::LookingGlass {
+        let connect = vm.connect();
+        let words = ["/usr/bin/virt-viewer", "--connect", connect, "--wait", "--"];
+        let mut command = words.map(str::to_owned).to_vec();
+        command.push(vm.name.clone());
+        return Ok(command);
+    }
+    let (host, port) = address
+        .trim()
+        .strip_prefix("spice://")
+        .and_then(|rest| rest.split_once(':'))
+        .ok_or("The machine has no keyboard and mouse to connect to.")?;
+    Ok(vec![
+        "/usr/bin/looking-glass-client".into(),
+        format!("app:shmFile=/dev/shm/{}", shared_memory(&vm.name)),
+        format!("win:title={}", vm.name),
+        format!("spice:host={host}"),
+        format!("spice:port={port}"),
+        // Keys such as Super go to the machine while its window has the keyboard.
+        "input:grabKeyboardOnFocus=yes".into(),
+    ])
 }
 
 /// Shows the machine in a window of its own.
-pub(crate) fn open(name: &str) -> Result<(), String> {
-    let mut viewer = Command::new("/usr/bin/virt-viewer")
-        .args(["--connect", CONNECT, "--wait", "--", name])
+pub(crate) fn open(vm: &Vm) -> Result<(), String> {
+    let address = if vm.screen == Screen::LookingGlass {
+        vm.virsh(&["domdisplay", "--type", "spice", "--domain", &vm.name])?
+    } else {
+        String::new()
+    };
+    let command = viewer(vm, &address)?;
+    let mut viewer = Command::new(&command[0])
+        .args(&command[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("can't run virt-viewer: {e}"))?;
+        .map_err(|e| format!("can't run {}: {e}", command[0]))?;
     std::thread::spawn(move || drop(viewer.wait()));
     Ok(())
 }
@@ -210,13 +431,20 @@ fn parse_disks(details: &str) -> Vec<String> {
 }
 
 /// Deletes the machine and its own disks, and leaves the ISO.
-pub(crate) fn delete(name: &str) -> Result<(), String> {
-    let disks = parse_disks(&virsh(&["domblklist", "--details", "--domain", name])?).join(",");
-    let mut arguments = vec!["undefine", "--nvram", "--tpm", "--domain", name];
+pub(crate) fn delete(vm: &Vm, home: &Path) -> Result<(), String> {
+    let mut arguments = vec!["undefine", "--nvram", "--tpm", "--domain", &vm.name];
+    if vm.has_card() {
+        vm.virsh(&arguments)?;
+        let disk = disk(home, &vm.name);
+        return std::fs::remove_file(&disk)
+            .map_err(|e| format!("can't delete {}: {e}", disk.display()));
+    }
+    let details = vm.virsh(&["domblklist", "--details", "--domain", &vm.name])?;
+    let disks = parse_disks(&details).join(",");
     if !disks.is_empty() {
         arguments.extend(["--storage", &disks]);
     }
-    virsh(&arguments).map(drop)
+    vm.virsh(&arguments).map(drop)
 }
 
 /// The ISO files in the owner's downloads.
@@ -246,12 +474,17 @@ mod tests {
             memory_gb: 8,
             cpus: 4,
             disk_gb: 128,
+            card: Vec::new(),
         }
+    }
+
+    fn home() -> &'static Path {
+        Path::new("/home/alex")
     }
 
     #[test]
     fn a_new_machine_boots_its_disk_before_the_iso() {
-        let arguments = windows().arguments().expect("arguments");
+        let arguments = windows().arguments(home()).expect("arguments");
         let has = |text: &str| arguments.iter().any(|a| a == text);
         assert!(has("size=128,format=qcow2,boot.order=1"));
         assert!(has(
@@ -262,40 +495,116 @@ mod tests {
             system: System::Linux,
             ..windows()
         };
-        assert!(!linux.arguments().expect("linux").contains(&"--tpm".into()));
+        assert!(
+            !linux
+                .arguments(home())
+                .expect("linux")
+                .contains(&"--tpm".into())
+        );
         for name in ["", "--help", "a b", "a,b"] {
             let bad = NewVm {
                 name: name.into(),
                 ..windows()
             };
-            assert!(bad.arguments().is_err(), "{name}");
+            assert!(bad.arguments(home()).is_err(), "{name}");
         }
         let relative = NewVm {
             iso: "win.iso".into(),
             ..windows()
         };
-        assert!(relative.arguments().is_err());
+        assert!(relative.arguments(home()).is_err());
     }
 
     #[test]
     fn virsh_output_is_read() {
-        assert_eq!(
-            parse_list("work\narch\n\n", "work\n\n"),
-            [
-                Vm {
-                    name: "arch".into(),
-                    running: false
-                },
-                Vm {
-                    name: "work".into(),
-                    running: true
-                },
-            ]
-        );
+        assert_eq!(names("work\narch linux\n\n"), ["work", "arch linux"]);
         let details = " Type   Device   Target   Source\n------------------------------\n \
                        file   disk     sda      /home/alex/.local/share/libvirt/images/work.qcow2\n \
                        file   cdrom    sdb      /home/alex/Downloads/Win11.iso\n";
         assert_eq!(parse_disks(details), ["sda"]);
+    }
+
+    #[test]
+    fn a_machine_with_a_card_is_the_systems() {
+        let new = NewVm {
+            card: vec!["0000:01:00.0".into(), "0000:01:00.1".into()],
+            ..windows()
+        };
+        let arguments = new.arguments(home()).expect("arguments");
+        let text = arguments.join(" ");
+        assert!(text.starts_with("--connect qemu:///system "));
+        assert!(text.contains("--hostdev 0000:01:00.0 --hostdev 0000:01:00.1"));
+        assert!(text.contains("path=/home/alex/.local/share/libvirt/images/work.qcow2,format"));
+        assert!(text.contains("--shmem name=tess-vm-work,"));
+        let plain = windows().arguments(home()).expect("arguments").join(" ");
+        assert!(plain.starts_with("--connect qemu:///session "));
+        assert!(!plain.contains("--hostdev") && !plain.contains("--shmem"));
+    }
+
+    #[test]
+    fn a_machine_of_the_system_is_known_by_its_memory() {
+        let xml = |video: &str| {
+            format!(
+                "<video>\n<model type='{video}'/></video><shmem name='tess-vm-work'>\
+                 <model type='ivshmem-plain'/></shmem>"
+            )
+        };
+        assert_eq!(screen("work", &xml("qxl")), Some(Screen::Setup));
+        assert_eq!(screen("work", &xml("none")), Some(Screen::LookingGlass));
+        assert_eq!(screen("win11", &xml("none")), None);
+    }
+
+    #[test]
+    fn looking_glass_connects_to_the_machine() {
+        let vm = Vm {
+            name: "work".into(),
+            running: true,
+            screen: Screen::LookingGlass,
+        };
+        let command = viewer(&vm, "spice://127.0.0.1:5901\n").expect("viewer");
+        assert!(command.contains(&"app:shmFile=/dev/shm/tess-vm-work".into()));
+        assert!(command.contains(&"spice:port=5901".into()));
+        assert!(viewer(&vm, "").is_err());
+        let vm = Vm {
+            screen: Screen::Setup,
+            ..vm
+        };
+        let command = viewer(&vm, "").expect("viewer").join(" ");
+        assert_eq!(
+            command,
+            "/usr/bin/virt-viewer --connect qemu:///system --wait -- work"
+        );
+    }
+
+    #[test]
+    fn the_hook_explains_a_failed_start() {
+        let said = "ERROR    Hook script execution failed: internal error: Child process \
+                    (LC_ALL=C /etc/libvirt/hooks/qemu.d/tess-vm work prepare begin -) unexpected \
+                    exit status 1: tess-vm: The card is in use by firefox.\n\n\
+                    Domain installation does not appear to have been successful.\n";
+        assert_eq!(explain(said), "The card is in use by firefox.");
+        assert_eq!(explain("ERROR    No space\nTry again\n"), "No space");
+        assert_eq!(explain("error: a\nerror: \n"), "a");
+        assert_eq!(explain("one\ntwo\n\n"), "two");
+        assert!(explain("vfio 1: failed to setup container for group 12").contains("firmware"));
+    }
+
+    #[test]
+    fn only_closed_folders_are_opened() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("tess-vm-acl-{}", std::process::id()));
+        let inner = root.join("closed/open");
+        std::fs::create_dir_all(&inner).expect("scratch");
+        let mode = |dir: &Path, mode| {
+            std::fs::set_permissions(dir, PermissionsExt::from_mode(mode)).expect("mode");
+        };
+        mode(&root, 0o755);
+        mode(&root.join("closed"), 0o700);
+        mode(&inner, 0o755);
+        let me = std::fs::metadata(&root).expect("root").uid();
+        let found = closed_folders(&inner.join("disk"), me);
+        assert_eq!(found, [root.join("closed")]);
+        std::fs::remove_dir_all(root).expect("remove scratch");
     }
 
     #[test]

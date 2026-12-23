@@ -1,0 +1,38 @@
+# Looking Glass's client from a pinned release, which shows the screen of a tess-vm machine that has
+# a graphics card. Taken from the AUR's PKGBUILD by Omar Pakker; to update, set pkgver and
+# sha256sums, and drop the patches that the release has.
+pkgname=looking-glass
+pkgver=B7
+pkgrel=1
+pkgdesc="Shows the screen of a virtual machine that has a graphics card of its own"
+arch=('x86_64')
+url="https://looking-glass.io"
+license=('GPL-2.0-or-later')
+depends=('binutils' 'fontconfig' 'gcc-libs' 'glibc' 'gmp' 'hicolor-icon-theme' 'libegl' 'libgl' 'libpipewire'
+    'libpulse' 'libsamplerate' 'libx11' 'libxcursor' 'libxfixes' 'libxi' 'libxinerama' 'libxkbcommon'
+    'libxpresent' 'libxss' 'nettle' 'wayland' 'zlib' 'zstd')
+makedepends=('cmake' 'simde' 'spice-protocol' 'wayland-protocols')
+options=('!debug' '!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/artifact/$pkgver/source"
+    'shader-precision.patch'
+    'nettle-4.patch')
+sha256sums=('09e506660ccc1b9691d06caa70179b52ffb4393299895cff3c2f0e74fcd69985'
+    '1caacd0984277fa5bcfc7a727ae9ece62ca06b9c16d1d8d9917f9cc80181049d'
+    'e7aedcd68532a5c4fddaf5e6c5386f6f37858e1ab81a83d906a93abd1839077e')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    patch -Np1 -i "$srcdir/shader-precision.patch"
+    patch -Np1 -i "$srcdir/nettle-4.patch"
+    # A compiler newer than the release finds more to warn about.
+    sed -i '/"-Werror"/d' client/CMakeLists.txt repos/PureSpice/CMakeLists.txt
+}
+
+build() {
+    cmake -S "$pkgname-$pkgver/client" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build --parallel
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

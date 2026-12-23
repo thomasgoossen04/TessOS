@@ -7,8 +7,8 @@ pkgrel=1
 pkgdesc="TessOS plugin: virtual machines in a few clicks"
 arch=('x86_64')
 license=('MIT')
-depends=('edk2-ovmf' 'gcc-libs' 'glibc' 'libglvnd' 'libvirt' 'libxkbcommon' 'osinfo-db' 'qemu-desktop'
-    'swtpm' 'tess-plugins' 'virt-install' 'virt-viewer' 'vulkan-icd-loader' 'wayland')
+depends=('acl' 'edk2-ovmf' 'gcc-libs' 'glibc' 'hwdata' 'kmod' 'libglvnd' 'libvirt' 'libxkbcommon'
+    'looking-glass' 'osinfo-db' 'qemu-desktop' 'swtpm' 'systemd' 'tess-plugins' 'virt-install' 'virt-viewer' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
 
 build() {
@@ -18,7 +18,9 @@ build() {
 
 package() {
     install -Dm755 "$_root/target/release/tess-vm" -t "$pkgdir/usr/bin"
+    install -Dm755 "$_root/target/release/tess-vm-hook" "$pkgdir/etc/libvirt/hooks/qemu.d/tess-vm"
     install -Dm644 "$_root/crates/vm/files/tess-vm.desktop" -t "$pkgdir/usr/share/applications"
     install -Dm644 "$_root/pkg/tess-vm/plugin.conf" "$_root/pkg/tess-vm/hyprland.lua" \
         -t "$pkgdir/usr/share/tessos/plugins/vm"
+    install -Dm755 "$_root/pkg/tess-vm/disable" -t "$pkgdir/usr/share/tessos/plugins/vm"
 }

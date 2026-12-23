@@ -6,15 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Graphics card passthrough for virtual machines
-Give a machine of `tess-vm` a graphics card of its own for near-native Windows, shown with Looking
-Glass, as in the owner's `win11` VM (`~/Dev/dotfiles/claude/presets/system/software/win11-vm.md`).
-- Offer it only when a second card has its own IOMMU group. Such machines need `qemu:///system`, so
-  the plugin gets the `libvirt` group and socket, and a libvirt hook that frees the card at start,
-  names what still holds it and gives it back at stop.
-- **Done when:** on hardware with two cards, a Windows machine starts with the card, shows through
-  Looking Glass, and the card works on the desktop again after shutdown.
-
 ### Switch between Hyprland and Tess Compositor from Settings
 Build an experimental Rust compositor (`tess-compositor`) on Smithay so owners can try a more
 integrated desktop while keeping Hyprland as the stable default and recovery option.

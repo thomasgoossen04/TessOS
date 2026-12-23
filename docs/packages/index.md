@@ -42,6 +42,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tessos-keyring` | [The key](#signatures) that signs the packages |
 | `tessos-bw` | Bitwarden's client for `tess-vault`, from a pinned release |
 | `tess-vm` | [The virtual machine plugin](../vm/index.md) |
+| `looking-glass` | Shows machines of `tess-vm` that have a graphics card, from a pinned release |
 | `tess-dev` | [The development plugin](../plugins/dev.md): `tess-code`, Neovim and development tools |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 

@@ -12,7 +12,8 @@ use g1::uic::{
 };
 use tess_ui::{Appearance, section_header};
 
-use crate::virt::{self, NewVm, System, Vm};
+use crate::cards::{self, Card, Stage};
+use crate::virt::{self, NewVm, Screen, System, Vm};
 
 const MEMORY_GB: [u32; 4] = [4, 8, 16, 32];
 const CPUS: [u32; 4] = [2, 4, 8, 12];
@@ -29,6 +30,8 @@ struct Form {
     memory: usize,
     cpus: usize,
     disk: usize,
+    /// Whether it gets the graphics card.
+    card: bool,
 }
 
 impl Form {
@@ -41,10 +44,11 @@ impl Form {
             memory: 1,
             cpus: 1,
             disk: 2,
+            card: false,
         }
     }
 
-    fn vm(&self) -> NewVm {
+    fn vm(&self, card: Option<&Card>) -> NewVm {
         NewVm {
             name: self.name.text.trim().into(),
             iso: self.iso.text.trim().into(),
@@ -52,15 +56,39 @@ impl Form {
             memory_gb: MEMORY_GB[self.memory],
             cpus: CPUS[self.cpus],
             disk_gb: DISK_GB[self.disk],
+            card: card
+                .filter(|_| self.card)
+                .map(|card| card.functions.clone())
+                .unwrap_or_default(),
         }
     }
 }
 
 type Listed = Result<Vec<Vm>, String>;
+/// The second graphics card and how far it is, or why no machine can have it.
+type Second = Option<Result<(Card, Stage), String>>;
+
+fn second(home: Option<&PathBuf>) -> Second {
+    let Some(home) = home else {
+        let card = Card {
+            address: "0000:01:00.0".into(),
+            vendor: "0x10de".into(),
+            name: "GeForce RTX 5070 Ti".into(),
+            functions: vec!["0000:01:00.0".into()],
+        };
+        return Some(Ok((card, Stage::Desktop)));
+    };
+    let found = cards::find()?;
+    Some(found.map(|card| {
+        let stage = cards::stage(home, &card);
+        (card, stage)
+    }))
+}
 
 pub(crate) struct Machines {
     home: Option<PathBuf>,
     look: Appearance,
+    second: Second,
     vms: Vec<Vm>,
     form: Option<Form>,
     /// The machine that is asked about before it is deleted.
@@ -78,12 +106,14 @@ impl Machines {
             let vm = |name: &str, running| Vm {
                 name: name.into(),
                 running,
+                screen: Screen::Window,
             };
             vec![vm("arch-test", false), vm("windows", true)]
         } else {
             Vec::new()
         };
         Machines {
+            second: second(home.as_ref()),
             home,
             look,
             vms,
@@ -109,7 +139,7 @@ impl Machines {
         self.job = Some(receive);
         std::thread::spawn(move || {
             let done = task();
-            drop(send.send((done, virt::list())));
+            drop(send.send((done, virt::list(cards::in_group()))));
         });
     }
 
@@ -128,6 +158,9 @@ impl Machines {
                     }
                     if let Err(error) = done {
                         self.error = error;
+                    }
+                    if !self.busy.is_empty() {
+                        self.second = second(self.home.as_ref());
                     }
                 }
             }
@@ -165,26 +198,49 @@ impl Machines {
         let main = btn_primary(first).id(id(first)).disabled(!idle);
         let other = btn_outline(second).id(id(second)).disabled(!idle);
         let force = btn_outline("Force off").id(id("Force off")).disabled(!idle);
+        let looks = match vm.screen {
+            Screen::Window => None,
+            _ if vm.running => None,
+            Screen::Setup => Some(("Use Looking Glass", Screen::LookingGlass)),
+            Screen::LookingGlass => Some(("Use the setup window", Screen::Setup)),
+        };
+        let looks = looks.map(|(text, screen)| {
+            let button = btn_outline(text).id(id(text)).disabled(!idle);
+            (button, screen)
+        });
         let name = vm.name.clone();
-        if main.clicked() {
+        let target = vm.clone();
+        if let Some((button, screen)) = &looks
+            && button.clicked()
+        {
+            let screen = *screen;
+            self.run(format!("Changing {name}…"), move || {
+                virt::set_screen(&target, screen)
+            });
+            if self.home.is_none()
+                && let Some(vm) = self.vms.iter_mut().find(|vm| vm.name == name)
+            {
+                vm.screen = screen;
+            }
+        } else if main.clicked() {
             let running = vm.running;
             self.run(format!("Opening {name}…"), move || {
                 if !running {
-                    virt::start(&name)?;
+                    virt::start(&target)?;
                 }
-                virt::open(&name)
+                virt::open(&target)
             });
             self.simulate(&vm.name, true);
         } else if other.clicked() && vm.running {
             self.run(format!("Shutting down {name}…"), move || {
-                virt::shut_down(&name)
+                virt::shut_down(&target)
             });
             self.simulate(&vm.name, false);
         } else if other.clicked() {
             self.deleting = Some(name);
         } else if vm.running && force.clicked() {
             self.run(format!("Turning off {name}…"), move || {
-                virt::force_off(&name)
+                virt::force_off(&target)
             });
             self.simulate(&vm.name, false);
         }
@@ -198,8 +254,14 @@ impl Machines {
             .align_center()
             .child(ui_icon(UiIcon::Monitor, 20.0))
             .child(heading(&vm.name, 3))
-            .child(state)
-            .child(spacer());
+            .child(state);
+        if vm.has_card() {
+            line = line.child(badge("Graphics card", Tone::Accent));
+        }
+        line = line.child(spacer());
+        if let Some((button, _)) = looks {
+            line = line.child(button);
+        }
         if vm.running {
             line = line.child(force);
         }
@@ -215,18 +277,22 @@ impl Machines {
         }
     }
 
-    fn confirm_delete(&mut self, name: &str) -> Element {
+    fn confirm_delete(&mut self, vm: &Vm) -> Element {
+        let name = vm.name.as_str();
         let cancel = btn_outline("Keep it");
         let delete = btn_primary("Delete the machine and its disk");
         if cancel.clicked() {
             self.deleting = None;
         } else if delete.clicked() {
             self.deleting = None;
-            if self.home.is_none() {
+            let target = vm.clone();
+            if let Some(home) = self.home.clone() {
+                self.run(format!("Deleting {name}…"), move || {
+                    virt::delete(&target, &home)
+                });
+            } else {
                 self.vms.retain(|vm| vm.name != name);
             }
-            let name = name.to_owned();
-            self.run(format!("Deleting {name}…"), move || virt::delete(&name));
         }
         card()
             .full_width()
@@ -239,7 +305,75 @@ impl Machines {
             .child(row().gap(8.0).child(cancel).child(delete))
     }
 
+    /// Sets the card aside for machines, or gives it back to the desktop.
+    fn move_card(&mut self, card: &Card, aside: bool) {
+        let Some(home) = self.home.clone() else {
+            let stage = if aside { Stage::Ready } else { Stage::Desktop };
+            self.second = Some(Ok((card.clone(), stage)));
+            return;
+        };
+        let card = card.clone();
+        self.run("Changing the graphics card…".into(), move || {
+            if aside {
+                cards::set_aside(&home, &card)
+            } else {
+                cards::give_back(&home)
+            }
+        });
+    }
+
+    /// The choice of graphics, on a computer with a second card.
+    fn graphics(&mut self) -> Option<Element> {
+        let idle = self.idle();
+        let (card, stage) = match self.second.clone()? {
+            Ok(found) => found,
+            Err(why) => return Some(field("Graphics card", &why, row())),
+        };
+        let form = self.form.as_mut()?;
+        if stage != Stage::Ready {
+            form.card = false;
+        }
+        let back = btn_outline("Give it back to the desktop").disabled(!idle);
+        let (hint, control) = match stage {
+            Stage::Desktop => {
+                let aside = btn_outline("Set it aside for machines").disabled(!idle);
+                if aside.clicked() {
+                    self.move_card(&card, true);
+                }
+                let hint = format!(
+                    "Windows runs games at nearly full speed with the {} for itself. For that the desktop stops using it from your next login: screens plugged into it stay dark, and programs draw with the other card.",
+                    card.name
+                );
+                (hint, row().child(aside))
+            }
+            Stage::NextLogin => {
+                if back.clicked() {
+                    self.move_card(&card, false);
+                }
+                let hint = format!(
+                    "Log out and in again to choose the {} here. If that doesn't help, run `tess-plugins install vm` in a terminal first.",
+                    card.name
+                );
+                (hint, row().child(back))
+            }
+            Stage::Ready => {
+                let control = segmented("vm-card", &["Shared", &card.name], form.card.into());
+                if let Some(chosen) = control.selected() {
+                    form.card = chosen == 1;
+                }
+                if back.clicked() {
+                    self.move_card(&card, false);
+                }
+                let hint = "With the card it needs a screen or a dummy plug on that card, and its driver and Looking Glass in Windows.";
+                (hint.into(), row().gap(8.0).child(control).child(back))
+            }
+        };
+        Some(field("Graphics card", &hint, control))
+    }
+
     fn new_machine(&mut self) -> Option<Element> {
+        self.form.as_ref()?;
+        let graphics = self.graphics();
         let form = self.form.as_mut()?;
         let mut files = column().gap(6.0).child(text_field(&mut form.iso));
         for path in form.found.clone().iter().take(5) {
@@ -277,14 +411,16 @@ impl Machines {
             &mut form.disk,
         );
         let name = text_field(&mut form.name);
-        let vm = form.vm();
+        let found = self.second.as_ref().and_then(|found| found.as_ref().ok());
+        let vm = form.vm(found.map(|(card, _)| card));
         let cancel = btn_outline("Cancel");
         let create = btn_primary("Create and start").disabled(!self.busy.is_empty());
         if cancel.clicked() {
             self.form = None;
             self.error.clear();
         } else if create.clicked() {
-            if let Err(error) = vm.arguments() {
+            let home = self.home.clone().unwrap_or_default();
+            if let Err(error) = vm.arguments(&home) {
                 self.error = error;
             } else if self.vms.iter().any(|known| known.name == vm.name) {
                 self.error = format!("There is a machine called {} already.", vm.name);
@@ -294,11 +430,16 @@ impl Machines {
                     self.vms.push(Vm {
                         name: vm.name.clone(),
                         running: true,
+                        screen: if vm.card.is_empty() {
+                            Screen::Window
+                        } else {
+                            Screen::Setup
+                        },
                     });
                 }
                 self.run(format!("Creating {}…", vm.name), move || {
-                    virt::create(&vm)?;
-                    virt::open(&vm.name)
+                    let vm = virt::create(&vm, &home)?;
+                    virt::open(&vm)
                 });
             }
         }
@@ -329,6 +470,7 @@ impl Machines {
                     "The most it can grow to. It starts small.",
                     disk,
                 ))
+                .children(graphics)
                 .child(row().gap(8.0).child(cancel).child(create)),
         )
     }
@@ -342,6 +484,9 @@ impl Machines {
                 |dir| virt::isos(&dir),
             );
             self.form = Some(Form::new(found));
+            if self.home.is_some() {
+                self.second = second(self.home.as_ref());
+            }
         }
         let mut body = column().padding(20.0).gap(12.0).child(
             row()
@@ -363,10 +508,13 @@ impl Machines {
             body = body.child(callout("That didn't work", &self.error, Tone::Danger));
         }
         body = body.children(self.new_machine());
-        if let Some(name) = self.deleting.clone() {
-            body = body.child(self.confirm_delete(&name));
-        }
         let vms = self.vms.clone();
+        if let Some(vm) = vms
+            .iter()
+            .find(|vm| Some(&vm.name) == self.deleting.as_ref())
+        {
+            body = body.child(self.confirm_delete(vm));
+        }
         for vm in &vms {
             body = body.child(self.machine(vm));
         }
@@ -472,6 +620,33 @@ mod tests {
         assert_eq!(app.vms.len(), 3, "it asks first");
         click(&mut ui, &mut app, "Delete the machine and its disk");
         assert_eq!(app.vms.len(), 2);
+    }
+
+    #[test]
+    fn a_card_is_set_aside_and_goes_to_a_machine() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = Machines::new(None, Appearance::default());
+        click(&mut ui, &mut app, "New machine");
+        click(&mut ui, &mut app, "Set it aside for machines");
+        let (card, stage) = app.second.clone().expect("a card").expect("fits");
+        assert_eq!(stage, Stage::Ready);
+        let form = app.form.as_mut().expect("form");
+        assert!(form.vm(Some(&card)).card.is_empty(), "it isn't chosen");
+        form.card = true;
+        form.name.set_text("office");
+        form.iso.set_text("/home/alex/win.iso");
+        click(&mut ui, &mut app, "Create and start");
+        click(&mut ui, &mut app, "Shut down office");
+        click(&mut ui, &mut app, "Use Looking Glass office");
+        let screen = |app: &Machines| {
+            let vm = app.vms.iter().find(|vm| vm.name == "office");
+            vm.expect("office").screen
+        };
+        assert_eq!(screen(&app), Screen::LookingGlass);
+        click(&mut ui, &mut app, "New machine");
+        click(&mut ui, &mut app, "Give it back to the desktop");
+        let (_, stage) = app.second.clone().expect("a card").expect("fits");
+        assert_eq!(stage, Stage::Desktop);
     }
 
     #[test]

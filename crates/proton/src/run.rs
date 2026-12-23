@@ -137,6 +137,16 @@ fn command(library: &Library, app: &App, task: &Task, beside: bool) -> Result<Co
     if std::env::var_os("VK_DRIVER_FILES").is_some_and(|files| files == "/dev/null") {
         command.env_remove("VK_DRIVER_FILES");
     }
+    // A graphics card set aside for virtual machines is hidden from the session. A game gets it.
+    if game && std::env::var_os("TESSOS_VM_CARD").is_some() {
+        for hiding in [
+            "TESSOS_VM_CARD",
+            "VK_LOADER_DRIVERS_DISABLE",
+            "__EGL_VENDOR_LIBRARY_FILENAMES",
+        ] {
+            command.env_remove(hiding);
+        }
+    }
     if !game {
         // For `tess-strata`, which gives the graphics card to everything that Steam's names are on.
         command.env("TESSOS_NO_GAME", "1");
