@@ -52,9 +52,10 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   seconds while shown; the passphrase row under the network being joined. Row buttons get ids from
   the network's object (`row_button`) so a list that reorders keeps clicks on the right row.
 - `src/vpn/mod.rs`: the VPN page: `Vpn`s from `/etc/tessos/vpn`, their units' states, and the jobs that
-  add and remove them through `Admin`. `src/vpn/import.rs`: `read` turns a WireGuard or OpenVPN file
-  into one that runs nothing. `UNSAFE` lists OpenVPN's settings that run, load or write something: add
-  new ones of an OpenVPN release. `files/tess-vpn.rules` is the polkit rule.
+  add and remove them through `Admin`. `src/vpn/import.rs`: `read` writes a new
+  configuration from a WireGuard or OpenVPN file, never copying a line of it. `INTERFACE`, `PEER` and
+  `SAFE` are the settings it keeps. Before adding one, check in the program's manual that no form of it
+  runs, loads, reads or writes a file. `files/tess-vpn.rules` is the polkit rule.
 - `src/bluetooth.rs`: the Bluetooth page: `tess_bar::bluetooth`, read every three seconds while
   shown; a search holds its own thread for `SEARCH`, since BlueZ ends it with the connection.
 - `src/input.rs`: the Keyboard & mouse page: `Input`, one line of Lua that `eval` applies and the

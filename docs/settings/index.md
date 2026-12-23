@@ -156,8 +156,11 @@ or an OpenVPN `.ovpn`, as a file or as text. Keys that lie beside an OpenVPN fil
 a user name and password are asked for when the server wants them. Codes that change at each login, and
 other kinds of VPN such as IPsec, are not supported.
 
-A configuration runs as root, and both kinds can name commands to run. Those lines, and ones that
-write files or load code, are left out, and the page shows which.
+A configuration runs as root, and both kinds have settings that run commands, load code or read any
+file. The page therefore writes a new configuration from the settings it knows to be harmless, and shows
+the lines it left out. A file with control characters, or lines longer than OpenVPN reads, is refused,
+because the VPN's program could read it differently than the page does. Keys are only taken from files
+beside the configuration.
 
 | File | What it holds |
 |------|---------------|

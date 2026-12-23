@@ -1,7 +1,8 @@
 //! Turns the file a VPN server or provider gives into one this computer runs. Its programs run as
-//! root, so settings that name a command, or a file to write, are left out.
+//! root, and both kinds have settings that run commands or read files. So the result is written
+//! anew from the settings known to be harmless, and every other line is left out.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -39,54 +40,121 @@ pub(super) struct Import {
     pub(super) dropped: Vec<String>,
 }
 
-/// OpenVPN's settings that run something, load code, read more settings or write files.
-const UNSAFE: [&str; 40] = [
-    "auth-user-pass-verify",
-    "cd",
-    "chroot",
-    "client-connect",
-    "client-crresponse",
-    "client-disconnect",
-    "config",
-    "daemon",
-    "dns-updown",
-    "down",
-    "down-pre",
-    "engine",
-    "ifconfig-pool-persist",
-    "ipchange",
-    "iproute",
-    "learn-address",
-    "log",
-    "log-append",
-    "management",
-    "management-client",
-    "management-external-cert",
-    "management-external-key",
-    "management-hold",
-    "management-query-passwords",
-    "plugin",
-    "providers",
-    "replay-persist",
-    "route-pre-down",
-    "route-up",
-    "script-security",
-    "service",
-    "status",
-    "syslog",
-    "tls-crypt-v2-verify",
-    "tls-export-cert",
-    "tls-verify",
-    "tmp-dir",
-    "up",
-    "up-delay",
-    "writepid",
+/// WireGuard's settings that are kept, by section.
+const INTERFACE: [&str; 7] = [
+    "PrivateKey",
+    "Address",
+    "DNS",
+    "MTU",
+    "ListenPort",
+    "FwMark",
+    "Table",
+];
+const PEER: [&str; 5] = [
+    "PublicKey",
+    "PresharedKey",
+    "AllowedIPs",
+    "Endpoint",
+    "PersistentKeepalive",
 ];
 
-/// OpenVPN's settings whose file can stand in the config itself.
-const FILES: [&str; 7] = [
+/// OpenVPN's settings that are kept. None of them runs or loads something, or takes a file.
+const SAFE: [&str; 88] = [
+    "allow-compression",
+    "allow-pull-fqdn",
+    "auth",
+    "auth-nocache",
+    "block-ipv6",
+    "cipher",
+    "client",
+    "comp-lzo",
+    "comp-noadapt",
+    "compress",
+    "connect-retry",
+    "connect-retry-max",
+    "connect-timeout",
+    "data-ciphers",
+    "data-ciphers-fallback",
+    "dev",
+    "dev-type",
+    "dhcp-option",
+    "disable-dco",
+    "dns",
+    "ecdh-curve",
+    "explicit-exit-notify",
+    "fast-io",
+    "float",
+    "fragment",
+    "hand-window",
+    "http-proxy-option",
+    "ifconfig",
+    "ifconfig-ipv6",
+    "inactive",
+    "keepalive",
+    "key-direction",
+    "link-mtu",
+    "lport",
+    "mssfix",
+    "mtu-disc",
+    "mute",
+    "mute-replay-warnings",
+    "ncp-ciphers",
+    "nobind",
+    "ns-cert-type",
+    "passtos",
+    "peer-fingerprint",
+    "persist-key",
+    "persist-tun",
+    "ping",
+    "ping-exit",
+    "ping-restart",
+    "ping-timer-rem",
+    "port",
+    "proto",
+    "proto-force",
+    "pull",
+    "pull-filter",
+    "push-peer-info",
+    "rcvbuf",
+    "redirect-gateway",
+    "redirect-private",
+    "remote",
+    "remote-cert-eku",
+    "remote-cert-ku",
+    "remote-cert-tls",
+    "remote-random",
+    "remote-random-hostname",
+    "reneg-bytes",
+    "reneg-pkts",
+    "reneg-sec",
+    "replay-window",
+    "resolv-retry",
+    "route",
+    "route-delay",
+    "route-gateway",
+    "route-ipv6",
+    "route-metric",
+    "route-nopull",
+    "rport",
+    "server-poll-timeout",
+    "sndbuf",
+    "tls-cert-profile",
+    "tls-cipher",
+    "tls-ciphersuites",
+    "tls-client",
+    "tls-groups",
+    "tls-timeout",
+    "tls-version-max",
+    "tls-version-min",
+    "tun-mtu",
+    "verify-x509-name",
+];
+
+/// OpenVPN's settings with a key or certificate, which goes into the configuration itself.
+const FILES: [&str; 8] = [
     "ca",
     "cert",
+    "crl-verify",
     "extra-certs",
     "key",
     "tls-auth",
@@ -94,9 +162,12 @@ const FILES: [&str; 7] = [
     "tls-crypt-v2",
 ];
 
+/// OpenVPN reads this many bytes of a line at most, and the rest as a line of its own.
+const LINE: usize = 250;
+
 /// Reads `text`. `folder` is where the file came from, for the keys that lie beside it.
 pub(super) fn read(text: &str, folder: Option<&Path>) -> Result<Import, String> {
-    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let text = plain(text)?;
     let first = text
         .lines()
         .map(str::trim)
@@ -108,34 +179,56 @@ pub(super) fn read(text: &str, folder: Option<&Path>) -> Result<Import, String> 
     }
 }
 
+/// `text` with the line ends of Linux. Other programs may drop control characters or end a line at
+/// them, and then read something else than what is checked here.
+fn plain(text: &str) -> Result<String, String> {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    if text.contains(|c: char| c.is_control() && c != '\n' && c != '\t') {
+        return Err("It has control characters in it, which no VPN configuration needs.".into());
+    }
+    Ok(text)
+}
+
 fn wireguard(text: &str) -> Result<Import, String> {
     let mut config = String::new();
     let mut dropped = Vec::new();
-    let (mut section, mut server, mut networks) = (String::new(), String::new(), Vec::new());
+    let mut known: &[&str] = &[];
+    let (mut server, mut networks) = (String::new(), Vec::new());
     let (mut private, mut public) = (false, false);
     for line in text.lines() {
-        let plain = line.split('#').next().unwrap_or_default().trim();
-        if plain.starts_with('[') {
-            section = plain.to_lowercase();
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.is_empty() {
+            continue;
         }
-        if let Some((key, value)) = plain.split_once('=') {
-            let (key, value) = (key.trim().to_lowercase(), value.trim());
-            match (section.as_str(), key.as_str()) {
-                (_, "preup" | "postup" | "predown" | "postdown" | "saveconfig") => {
-                    dropped.push(plain.to_owned());
-                    continue;
-                }
-                ("[interface]", "privatekey") => private = !value.is_empty(),
-                ("[peer]", "publickey") => public = !value.is_empty(),
-                ("[peer]", "endpoint") if server.is_empty() => server = value.to_owned(),
-                ("[peer]", "allowedips") => {
-                    networks.extend(value.split(',').map(|ip| ip.trim().to_owned()));
-                }
-                _ => {}
-            }
+        if line.starts_with('[') {
+            let (section, keys): (_, &[&str]) = match line.to_ascii_lowercase().as_str() {
+                "[interface]" => ("[Interface]", &INTERFACE),
+                "[peer]" => ("[Peer]", &PEER),
+                _ => return Err(format!("WireGuard has no section {line}.")),
+            };
+            known = keys;
+            config.push_str(section);
+            config.push('\n');
+            continue;
         }
-        config.push_str(line);
-        config.push('\n');
+        let (key, value) = line.split_once('=').unwrap_or((line, ""));
+        let (key, value) = (key.trim(), value.trim());
+        let harmless = value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" \t+/=:.,%[]-_".contains(&b));
+        let name = known.iter().find(|name| name.eq_ignore_ascii_case(key));
+        let Some(name) = name.filter(|_| harmless) else {
+            dropped.push(line.to_owned());
+            continue;
+        };
+        match *name {
+            "PrivateKey" => private = !value.is_empty(),
+            "PublicKey" => public = !value.is_empty(),
+            "Endpoint" if server.is_empty() => server = value.to_owned(),
+            "AllowedIPs" => networks.extend(value.split(',').map(|ip| ip.trim().to_owned())),
+            _ => {}
+        }
+        config.push_str(&format!("{name} = {value}\n"));
     }
     if !private {
         return Err("This WireGuard configuration has no PrivateKey under [Interface].".into());
@@ -160,7 +253,7 @@ fn wireguard(text: &str) -> Result<Import, String> {
     })
 }
 
-/// The words of a line as OpenVPN reads them, so that a quote or backslash hides no setting.
+/// The words of a line as OpenVPN reads them.
 fn words(line: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word: Option<String> = None;
@@ -177,7 +270,7 @@ fn words(line: &str) -> Vec<String> {
                 word.get_or_insert_default();
             }
             (None, '#' | ';') if word.is_none() => break,
-            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) if c.is_ascii_whitespace() => words.extend(word.take()),
             (None, c) => word.get_or_insert_default().push(c),
         }
     }
@@ -190,6 +283,65 @@ fn words(line: &str) -> Vec<String> {
     words
 }
 
+/// A setting as a line that OpenVPN can read in one way only.
+fn line_of(words: &[String]) -> String {
+    let quoted = words.iter().map(|word| {
+        let simple = |b: u8| b.is_ascii_alphanumeric() || b"-_.:/,+=@%".contains(&b);
+        if !word.is_empty() && word.bytes().all(simple) {
+            word.clone()
+        } else {
+            format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
+        }
+    });
+    quoted.collect::<Vec<_>>().join(" ")
+}
+
+/// Whether a setting is kept as it is.
+fn safe(words: &[String]) -> bool {
+    let [name, values @ ..] = words else {
+        return false;
+    };
+    match name.as_str() {
+        // A third word is a file with a password, whose content goes to the proxy.
+        "http-proxy" | "socks-proxy" => values.len() <= 2,
+        // The third choice asks at the terminal.
+        "auth-retry" => values.len() == 1 && ["none", "nointeract"].contains(&values[0].as_str()),
+        // More of it writes what goes through the VPN to the log.
+        "verb" => values.len() == 1 && ["0", "1", "2", "3", "4"].contains(&values[0].as_str()),
+        name => SAFE.contains(&name),
+    }
+}
+
+/// The block of a key or certificate. Its content must not end the block early.
+fn block(name: &str, content: &str) -> Result<String, String> {
+    let content = plain(content)?;
+    let content = content.trim();
+    let odd = |line: &str| line.len() > LINE || line.trim_start().starts_with('<');
+    if content.is_empty() || content.lines().any(odd) {
+        return Err(format!("What it has for {name} is no key or certificate."));
+    }
+    if name == "key" && content.contains("ENCRYPTED") {
+        return Err("Its private key has a password, which would have to be typed at each connection. Save the key without one first.".into());
+    }
+    Ok(format!("<{name}>\n{content}\n</{name}>\n"))
+}
+
+/// The content of `file`, which has to lie in `folder` or below it.
+fn beside(folder: Option<&Path>, file: &str) -> Result<String, String> {
+    let folder = folder.ok_or(format!(
+        "It needs the file {file}. Choose the configuration as a file, with {file} beside it."
+    ))?;
+    let inside = |part| matches!(part, Component::Normal(_) | Component::CurDir);
+    if !Path::new(file).components().all(inside) {
+        return Err(format!(
+            "It needs {file}. Put that beside it, and only its name in it."
+        ));
+    }
+    let path = folder.join(file);
+    std::fs::read_to_string(&path)
+        .map_err(|e| format!("It needs {}, which can't be read: {e}", path.display()))
+}
+
 fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
     let mut import = Import {
         kind: Kind::OpenVpn,
@@ -199,73 +351,94 @@ fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
         login: false,
         dropped: Vec::new(),
     };
-    // The end of the block of a key, which is copied as it is.
-    let mut block: Option<String> = None;
-    for line in text.lines() {
-        if let Some(end) = &block {
-            if line.trim_start().starts_with(end.as_str()) {
-                block = None;
-            }
-            import.config.push_str(line);
-            import.config.push('\n');
-            continue;
+    let mut connection = false;
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.len() > LINE {
+            return Err("It has a line that is too long for OpenVPN.".into());
         }
-        let words = words(line);
-        let Some(name) = words.first().map(String::as_str) else {
+        let mut words = words(line);
+        // `setenv opt` before a setting only allows OpenVPN not to know it.
+        while words.len() > 2 && words[0] == "setenv" && words[1] == "opt" {
+            words.drain(..2);
+            if let Some(name) = words[0].strip_prefix("--") {
+                words[0] = name.to_owned();
+            }
+        }
+        let Some(name) = words.first().cloned() else {
             continue;
         };
-        let value = words.get(1).map(String::as_str);
-        if let Some(tag) = name.strip_prefix('<').and_then(|n| n.strip_suffix('>')) {
-            if UNSAFE.contains(&tag) {
-                return Err(format!(
-                    "The configuration has a block for {tag}, which can't be used."
-                ));
+        if name == "<connection>" || name == "</connection>" {
+            let opens = name == "<connection>";
+            if opens == connection || words.len() > 1 {
+                return Err("Its <connection> blocks don't fit together.".into());
+            }
+            connection = opens;
+            import.config.push_str(&format!("{name}\n"));
+        } else if let Some(tag) = name.strip_prefix('<') {
+            let tag = tag.strip_suffix('>').unwrap_or_default();
+            if tag.is_empty() || tag.starts_with('/') || words.len() > 1 || connection {
+                return Err(format!("It has {name} where OpenVPN doesn't expect it."));
+            }
+            let end = format!("</{tag}>");
+            let mut content = String::new();
+            loop {
+                match lines.next() {
+                    None => return Err(format!("The configuration ends before {end}.")),
+                    Some(line) if line.trim_start().starts_with(&end) => break,
+                    Some(line) => content.push_str(&format!("{line}\n")),
+                }
             }
             if tag == "auth-user-pass" {
                 return Err("The configuration has the password inside. Take out the block <auth-user-pass> and enter it here instead.".into());
+            } else if FILES.contains(&tag) || tag == "peer-fingerprint" {
+                import.config.push_str(&block(tag, &content)?);
+            } else {
+                import.dropped.push(format!("<{tag}>"));
             }
-            // The settings in a <connection> are read like any other.
-            if !tag.starts_with('/') && tag != "connection" {
-                block = Some(format!("</{tag}>"));
-            }
-        } else if UNSAFE.contains(&name) {
-            import.dropped.push(line.trim().to_owned());
-            continue;
         } else if name == "auth-user-pass" {
             import.login = true;
-            continue;
-        } else if name == "askpass" {
-            return Err("Its private key has a password, which would have to be typed at each connection. Save the key without one first.".into());
-        } else if ["pkcs12", "crl-verify", "secret", "http-proxy-user-pass"].contains(&name) {
+        } else if ["askpass", "pkcs12", "secret", "static-challenge"].contains(&name.as_str()) {
             return Err(format!("The setting {name} can't be used here."));
-        } else if let (true, Some(file)) = (FILES.contains(&name), value)
-            && file != "[inline]"
-        {
-            let path = folder.map(|folder| folder.join(file));
-            let path = path.ok_or(format!(
-                "It needs the file {file}. Choose the configuration as a file, with {file} beside it."
-            ))?;
-            let content = std::fs::read_to_string(&path)
-                .map_err(|e| format!("It needs {}, which can't be read: {e}", path.display()))?;
-            import
-                .config
-                .push_str(&format!("<{name}>\n{}\n</{name}>\n", content.trim()));
-            if let ("tls-auth", Some(direction)) = (name, words.get(2)) {
+        } else if FILES.contains(&name.as_str()) {
+            let file = words.get(1).cloned().unwrap_or_default();
+            let direction = words.get(2).filter(|_| name == "tls-auth");
+            if words.len() > if direction.is_some() { 3 } else { 2 }
+                || direction.is_some_and(|d| d != "0" && d != "1")
+            {
+                return Err(format!(
+                    "The setting {name} can't be used as it is written."
+                ));
+            }
+            // OpenVPN itself takes the block that is elsewhere in the file.
+            if file != "[inline]" {
+                let content = beside(folder, &file)?;
+                import.config.push_str(&block(&name, &content)?);
+            }
+            if let Some(direction) = direction {
                 import
                     .config
                     .push_str(&format!("key-direction {direction}\n"));
             }
-            continue;
-        } else if name == "remote" && import.server.is_empty() {
-            import.server = value.unwrap_or_default().to_owned();
-        } else if name == "redirect-gateway" {
-            import.reach = Reach::All;
+        } else if safe(&words) {
+            match name.as_str() {
+                "remote" if import.server.is_empty() => {
+                    import.server = words.get(1).cloned().unwrap_or_default();
+                }
+                "redirect-gateway" => import.reach = Reach::All,
+                _ => {}
+            }
+            let line = line_of(&words);
+            if line.len() > LINE {
+                return Err("It has a line that is too long for OpenVPN.".into());
+            }
+            import.config.push_str(&format!("{line}\n"));
+        } else {
+            import.dropped.push(line.trim().to_owned());
         }
-        import.config.push_str(line);
-        import.config.push('\n');
     }
-    if let Some(end) = block {
-        return Err(format!("The configuration ends before {end}."));
+    if connection {
+        return Err("The configuration ends before </connection>.".into());
     }
     if import.server.is_empty() {
         return Err(
@@ -322,16 +495,110 @@ mod tests {
     }
 
     #[test]
+    fn a_wireguard_file_hides_no_command() {
+        assert!(read(&WG.replace("PostUp", "Post\0Up"), None).is_err());
+        assert!(read(&WG.replace("PostUp", "MTU = 1\rPostUp"), None).is_err());
+        for (from, to) in [
+            ("PostUp", " pOsTuP\t"),
+            ("PostUp", "Post\u{200b}Up"),
+            ("PostUp", "New"),
+        ] {
+            let import = read(&WG.replace(from, to), None).expect("valid");
+            assert!(!import.config.contains("rm"), "{to:?}");
+            assert_eq!(import.dropped.len(), 2);
+        }
+        let odd = read(&WG.replace("10.0.0.1\n", "$(id)\n"), None).expect("valid");
+        assert!(!odd.config.contains("$("));
+        assert!(read(&WG.replace("\r\n", "\n").replace('\n', "\r\n"), None).is_ok());
+    }
+
+    #[test]
     fn an_openvpn_file_runs_nothing_however_it_is_written() {
-        let text = "client\nremote vpn.example.com 1194\nup /tmp/a\n--down /tmp/b\n\"route-up\" x\n\\up y\nscript-security 2\n<connection>\nremote b.example.com\nplugin z.so\n</connection>\nauth-user-pass login.txt\n<ca>\nup is only text here\n</ca>\n";
-        let import = read(text, None).expect("valid");
-        assert_eq!(import.server, "vpn.example.com");
-        assert!(import.login);
-        assert_eq!(import.dropped.len(), 6, "{:?}", import.dropped);
-        assert_eq!(
-            import.config,
-            "client\nremote vpn.example.com 1194\n<connection>\nremote b.example.com\n</connection>\n<ca>\nup is only text here\n</ca>\n"
+        for line in [
+            "up /x",
+            "--up /x",
+            "\"up\" /x",
+            "\\up /x",
+            "script-security 2",
+            "setenv opt up /x",
+            "setenv opt script-security 2",
+            "setenv opt plugin /x.so",
+            "setenv opt setenv opt --up /x",
+            "'setenv' \"opt\" up /x",
+            "setenv LD_PRELOAD /x.so",
+            "setenv PATH /x",
+            "setenv-safe a b",
+            "pkcs11-providers /x.so",
+            "http-proxy host 80 /etc/shadow",
+            "http-proxy host 80 /etc/shadow basic",
+            "setenv opt http-proxy host 80 /etc/shadow",
+            "socks-proxy host 80 /etc/shadow",
+            "config /x",
+            "capath /x",
+            "auth-gen-token-secret /x",
+            "dev-node /x",
+            "management /x unix",
+            "log /x",
+            "verb 11",
+            "auth-retry interact",
+            "some-setting-of-tomorrow /x",
+        ] {
+            for text in [
+                format!("remote a\n{line}\n"),
+                format!("remote a\n<connection>\nremote b\n{line}\n</connection>\n"),
+            ] {
+                let import = read(&text, None).unwrap_or_else(|e| panic!("{line}: {e}"));
+                assert_eq!(import.dropped, [line], "{text}");
+                assert!(!import.config.contains("/x") && !import.config.contains("shadow"));
+            }
+        }
+    }
+
+    #[test]
+    fn openvpn_can_read_the_result_in_one_way_only() {
+        // The end of a line that is too long would be a line of its own.
+        let long = format!("remote a{}up /x\n", " ".repeat(300));
+        assert!(read(&long, None).is_err());
+        let long = format!("remote a\n<ca>\n{}</ca>\nup /x\n</ca>\n", "a".repeat(255));
+        assert!(read(&long, None).is_err());
+        for text in [
+            "remote a\n<ca> x\nup /x\n</ca>\n",
+            "remote a\n<ca>\nkey\n",
+            "remote a\n<ca>\n<connection>\n</ca>\n",
+            "remote a\n<connection>\n<ca>\nx\n</ca>\n</connection>\n",
+            "remote a\n<connection>\nremote b\n",
+            "remote a\0\n",
+        ] {
+            assert!(read(text, None).is_err(), "{text:?}");
+        }
+        let import = read(
+            "remote a\n<up>\n/x\n</up>\n<ca>\nup is text here\n</ca> up\n",
+            None,
         );
+        let import = import.expect("valid");
+        assert_eq!(import.dropped, ["<up>"]);
+        assert_eq!(import.config, "remote a\n<ca>\nup is text here\n</ca>\n");
+        let quoted = read(
+            "remote a\nverify-x509-name \"C=NL, CN=a \\\"b\\\"\" subject\n",
+            None,
+        );
+        assert_eq!(
+            quoted.expect("valid").config,
+            "remote a\nverify-x509-name \"C=NL, CN=a \\\"b\\\"\" subject\n"
+        );
+    }
+
+    #[test]
+    fn a_provider_s_file_keeps_what_it_needs() {
+        let text = "client\ndev tun\nproto udp\nremote nl.example.com 1194\nresolv-retry infinite\nremote-random\nnobind\ntun-mtu 1500\nmssfix 1450\npersist-key\npersist-tun\nping 15\nping-restart 0\nreneg-sec 0\nremote-cert-tls server\nauth-user-pass login.txt\nverb 3\ncipher AES-256-GCM\nauth SHA512\nkey-direction 1\nsetenv opt block-outside-dns\n<ca>\nCERT\n</ca>\n<tls-crypt>\nKEY\n</tls-crypt>\n";
+        let import = read(text, None).expect("valid");
+        assert_eq!(import.server, "nl.example.com");
+        assert!(import.login);
+        assert_eq!(import.dropped, ["setenv opt block-outside-dns"]);
+        let kept = text
+            .replace("auth-user-pass login.txt\n", "")
+            .replace("setenv opt block-outside-dns\n", "");
+        assert_eq!(import.config, kept);
     }
 
     #[test]
@@ -339,14 +606,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tess-settings-vpn-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("scratch");
         std::fs::write(dir.join("ta.key"), "KEY\n").expect("written");
+        std::fs::write(dir.join("evil.key"), "KEY\n</tls-auth>\nup /x\n").expect("written");
         let text = "remote a\ntls-auth ta.key 1\n";
-        let import = read(text, Some(&dir)).expect("valid");
+        let import = read(text, Some(&dir));
+        let evil = read(&text.replace("ta.key", "evil.key"), Some(&dir));
+        let outside = ["/etc/passwd", "../ta.key", "./../ta.key"]
+            .map(|file| read(&text.replace("ta.key", file), Some(&dir)));
         std::fs::remove_dir_all(dir).expect("removed");
         assert_eq!(
-            import.config,
+            import.expect("valid").config,
             "remote a\n<tls-auth>\nKEY\n</tls-auth>\nkey-direction 1\n"
         );
+        assert!(evil.is_err() && outside.iter().all(Result::is_err));
         assert!(read(text, None).expect_err("no folder").contains("ta.key"));
+        assert!(read("remote a\ntls-auth [inline] \"1\\nup\"\n", None).is_err());
     }
 
     #[test]

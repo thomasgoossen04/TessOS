@@ -637,7 +637,7 @@ impl VpnPage {
                 page = page.child(callout("Ready to add", &about, Tone::Success));
                 if !import.dropped.is_empty() {
                     let about = format!(
-                        "They would run commands or write files as the administrator:\n{}",
+                        "Only settings that are known to be safe are kept, as a VPN runs as the administrator:\n{}",
                         import.dropped.join("\n")
                     );
                     page = page.child(callout("Some lines are left out", &about, Tone::Warning));
