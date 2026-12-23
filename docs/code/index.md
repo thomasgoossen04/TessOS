@@ -16,11 +16,15 @@ typed. Folders can be added and removed under
 
 A project's agents are columns in a strip that scrolls sideways when they don't all fit:
 
-| Keys | What they do |
+| First keys | What they do |
 |------|--------------|
 | Ctrl+Right, Ctrl+Left | Go to the next or previous agent, round at the ends |
-| Ctrl+PageDown, Ctrl+PageUp | The same, for desktops that use the arrows themselves |
+| Ctrl+PageDown, Ctrl+PageUp | The same |
 | Alt+Right, Alt+Left | Make the column wider or narrower; its edge can also be dragged |
+
+Many desktops use some of these themselves, and then they never reach the app. Each can be changed
+under **Settings**, **Shortcuts**: press **Change** and then the new keys, with Ctrl, Alt or Super, or a
+function key. When nothing happens, the desktop has those too.
 
 The programs don't get these keys. Closing the window stops the agents. Opening the project again
 brings back the columns and goes on with each conversation, using the program's own way to resume.
@@ -81,7 +85,7 @@ as the owner.
 
 ## Settings
 
-The width of new columns, the text size, and extra arguments for each program, such as `--model`.
+The width of new columns, the text size, the shortcuts, and extra arguments for each program, such as `--model`.
 They are in `~/.config/tessos/code.conf`. Terminals take the colors of the theme when they start.
 
 ### Your own programs
