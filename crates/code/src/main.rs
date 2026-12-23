@@ -94,6 +94,7 @@ fn window(simulate: bool) -> Result<(), String> {
             },
             settings: home.join(".config/tessos/code.conf"),
             socket: runtime.join("tess-code.sock"),
+            own_theme: !tess_ui::has_theme(),
             program: std::env::current_exe().map_err(|e| e.to_string())?,
         };
         view::Code::new(Some(system), Appearance::load())

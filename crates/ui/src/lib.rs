@@ -15,6 +15,6 @@ pub use gpu::{avoid_broken_vulkan, has_vulkan};
 pub use packages::Packages;
 pub use theme::{
     Appearance, ICON_SETS, OPACITY_RANGE, THEME_FILE, Titlebar, WINDOW_OPACITY, custom_seed,
-    use_theme,
+    has_theme, use_theme,
 };
 pub use titlebar::WindowFrame;

@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use tess_ui::Appearance;
+
 use crate::files;
 use crate::git;
 use crate::kind::Kind;
@@ -353,6 +355,8 @@ pub(crate) struct Settings {
     /// The width of a new column, in percent of the strip.
     pub width: i64,
     pub font_size: i64,
+    /// The theme on a system that has none for its desktop.
+    pub look: Appearance,
     /// Arguments for the programs, in the order of [`Kind::ALL`].
     pub arguments: [String; Kind::ALL.len()],
 }
@@ -362,6 +366,7 @@ impl Default for Settings {
         Settings {
             width: 50,
             font_size: 13,
+            look: Appearance::default(),
             arguments: Default::default(),
         }
     }
@@ -369,7 +374,10 @@ impl Default for Settings {
 
 impl Settings {
     pub(crate) fn parse(text: &str) -> Settings {
-        let mut settings = Settings::default();
+        let mut settings = Settings {
+            look: Appearance::parse(text),
+            ..Settings::default()
+        };
         for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
             let (key, value) = (key.trim(), value.trim());
             match key {
@@ -387,7 +395,12 @@ impl Settings {
     }
 
     pub(crate) fn file(&self) -> String {
-        let mut text = format!("width = {}\nfont-size = {}\n", self.width, self.font_size);
+        let mut text = format!(
+            "width = {}\nfont-size = {}\n{}",
+            self.width,
+            self.font_size,
+            self.look.file()
+        );
         for (kind, arguments) in Kind::ALL.iter().zip(&self.arguments) {
             if !arguments.trim().is_empty() {
                 text += &format!("arguments.{} = {}\n", kind.id(), arguments.trim());
@@ -437,9 +450,11 @@ mod tests {
         assert_eq!(Project::parse("p", &project.file()), project);
         let mut settings = Settings {
             width: 70,
+            look: Appearance::parse("theme=Zen\nmode=light\nseed=Teal\n"),
             ..Settings::default()
         };
         settings.arguments[1] = "--model a=b".into();
+        assert_ne!(settings.look, Appearance::default());
         assert_eq!(Settings::parse(&settings.file()), settings);
         assert_eq!(settings.arguments(Kind::Codex), ["--model", "a=b"]);
         assert_eq!(Settings::parse("width = 9000\n").width, 100);

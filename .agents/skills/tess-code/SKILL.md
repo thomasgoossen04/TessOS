@@ -37,7 +37,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
 ## Changing it
 
 `cargo test -p tess-code` and `cargo run -p tess-code -- --simulate`. The tests use repositories in a
-temporary folder. `cargo run -p tess-code` runs it for real, on any machine with one of the programs.
+temporary folder. `cargo run -p tess-code` runs it for real, on any machine with one of the programs, and
+`crates/code/install.sh` installs it there for one user.
 
 The programs change their flags. After changing `kind.rs`, or when one stops working, run this in a
 folder that the installed programs trust. It starts each one for some seconds without asking a model

@@ -82,3 +82,10 @@ The width of new columns, the text size, and extra arguments for each program, s
 They are in `~/.config/tessos/code.conf`. Terminals take the colors of the theme when they start.
 
 `tess-code --simulate` shows sample projects and starts and changes nothing.
+
+## On another system
+
+`crates/code/install.sh` builds the app and installs it for one user in `~/.local`, without root, with
+an entry for the launcher. Running it again updates it, and `--uninstall` removes it and keeps the
+projects. It needs Rust, git and `libghostty-vt`. Where TessOS's `theme.conf` is
+missing, the theme is chosen under **Settings**.

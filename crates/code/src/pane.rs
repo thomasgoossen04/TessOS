@@ -46,6 +46,8 @@ pub(crate) enum Step {
 
 pub(crate) struct Pane {
     pub terminal: Option<Terminal>,
+    /// The background the terminal started with.
+    pub background: Color,
     /// Why there is no program, or how it ended.
     pub ended: Option<String>,
     pub resumed: bool,
@@ -67,6 +69,7 @@ impl Pane {
         };
         Pane {
             terminal,
+            background: Color::TRANSPARENT,
             ended,
             resumed,
             started: Instant::now(),

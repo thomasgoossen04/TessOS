@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 
 use g1::terminal::Terminal;
 use g1::ui::{
-    Action, Color, Cursor, Cx, Element, ElementId, TextField, View, column, div, label, row,
-    scroll_y, spacer,
+    Action, Cursor, Cx, Element, ElementId, TextField, View, column, div, label, row, scroll_y,
+    spacer,
 };
 use g1::uic::{
-    Size, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline, btn_primary, callout, card,
-    card_header, current_theme, empty_state, field, heading, muted, number_stepper, ornate,
-    overline, settings_row, settings_section, sidebar_item_ui_icon, sidebar_toggle, text_field,
-    ui_icon, ui_icon_button,
+    Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
+    btn_primary, callout, card, card_header, current_theme, empty_state, field, heading, muted,
+    number_stepper, ornate, overline, segmented, select_scrolling, settings_row, settings_section,
+    sidebar_item_ui_icon, sidebar_toggle, text_field, ui_icon, ui_icon_button,
 };
 use tess_ui::Appearance;
 
@@ -42,6 +42,8 @@ pub(crate) struct System {
     /// The file of the settings.
     pub settings: PathBuf,
     pub socket: PathBuf,
+    /// Whether the app has a theme setting, because the desktop has no theme of TessOS.
+    pub own_theme: bool,
     /// This program, which agents run for the tools.
     pub program: PathBuf,
 }
@@ -83,6 +85,8 @@ pub(crate) struct Code {
     look: Appearance,
     settings: Settings,
     arguments: Vec<TextField>,
+    /// Which of the lists for the theme is open.
+    list: Option<usize>,
     projects: Vec<Project>,
     /// The chosen project.
     chosen: usize,
@@ -189,8 +193,12 @@ impl Code {
                 Page::Agents
             },
             arguments: settings.arguments.iter().map(TextField::new).collect(),
+            look: match &system {
+                Some(system) if system.own_theme => settings.look,
+                _ => look,
+            },
             system,
-            look,
+            list: None,
             settings,
             projects,
             chosen: 0,
@@ -287,7 +295,8 @@ impl Code {
         let agent = project.agents[index].clone();
         let boss = index == 0;
         let started = self.spawn(project, &agent);
-        let pane = Pane::new(agent.started, started);
+        let mut pane = Pane::new(agent.started, started);
+        pane.background = self.look.theme().colors().canvas.with_alpha(1.0);
         let introduce = |office: &Office, name: &str| {
             let mut team = office.team();
             if let Some(member) = team.member(&project.id, name) {
@@ -513,7 +522,9 @@ impl Code {
         }
         if self.checked.elapsed() >= REFRESH {
             self.checked = Instant::now();
-            self.look = Appearance::load();
+            if self.system.as_ref().is_some_and(|system| !system.own_theme) {
+                self.look = Appearance::load();
+            }
         }
         cx.request_redraw_after(REFRESH);
     }
@@ -843,14 +854,10 @@ impl Code {
             if has_keyboard {
                 pane.follow(&cx.events(), &cx.key_presses());
             }
-            let back = pane::options(self.look, self.settings.font_size)
-                .colors
-                .background;
-            let part = |value: u8| f32::from(value) / 255.0;
             column()
                 .grow(1.0)
                 .padding(6.0)
-                .background(Color::rgb(part(back.r), part(back.g), part(back.b)))
+                .background(pane.background)
                 .child(view)
         } else {
             column()
@@ -1138,8 +1145,58 @@ impl Code {
         )
     }
 
+    /// The rows for the theme, where the desktop doesn't give one.
+    fn theme_rows(&mut self) -> Vec<Element> {
+        let mut look = self.settings.look;
+        let mut choose = |id: &str, at: usize, names: &[&str], chosen: usize| {
+            let mut index = chosen;
+            let mut open = self.list == Some(at);
+            let control = select_scrolling(id, names, &mut index, &mut open, 8);
+            if open {
+                self.list = Some(at);
+            } else if self.list == Some(at) {
+                self.list = None;
+            }
+            (row().width(200.0).child(control.grow(1.0)), index)
+        };
+        let themes = ThemePreset::ALL.map(ThemePreset::name);
+        let theme = ThemePreset::ALL.iter().position(|t| *t == look.preset);
+        let (theme, preset) = choose("theme", 0, &themes, theme.unwrap_or_default());
+        let seeds = Seed::ALL.map(Seed::name);
+        let seed = Seed::ALL.iter().position(|s| *s == look.seed);
+        let (accent, seed) = choose("accent", 1, &seeds, seed.unwrap_or_default());
+        let modes = [Mode::Dark, Mode::Light];
+        let mode = segmented(
+            "mode",
+            &["Dark", "Light"],
+            usize::from(look.mode == Mode::Light),
+        );
+        if let Some(chosen) = mode.selected() {
+            look.mode = modes[chosen];
+        }
+        look.preset = ThemePreset::ALL[preset];
+        look.seed = Seed::ALL[seed];
+        if look != self.settings.look {
+            self.settings.look = look;
+            self.look = look;
+        }
+        vec![
+            settings_row("Theme", "", theme),
+            settings_row("Mode", "", row().child(mode)),
+            settings_row("Color", "", accent),
+        ]
+    }
+
     fn settings(&mut self) -> Element {
         let before = self.settings.clone();
+        let own_theme = self.system.as_ref().is_none_or(|system| system.own_theme);
+        let theme = own_theme.then(|| {
+            settings_section(
+                "Appearance",
+                "Terminals take the colors when their agent starts.",
+                self.theme_rows(),
+            )
+        });
         let width = number_stepper("column-width", &mut self.settings.width, 20, 100, 5);
         let size = number_stepper("font-size", &mut self.settings.font_size, 8, 32, 1);
         let mut programs = Vec::new();
@@ -1177,6 +1234,7 @@ impl Code {
             .gap(12.0)
             .child(heading("Settings", 1))
             .children(self.messages())
+            .children(theme)
             .child(settings_section(
                 "Columns",
                 "They apply to agents that start after the change.",
@@ -1272,7 +1330,7 @@ impl Code {
             self.projects.clone(),
             (self.error.clone(), self.note.clone(), self.busy.clone()),
             (self.removing, self.refocus, self.details.len()),
-            self.folder.text.clone(),
+            (self.folder.text.clone(), self.look, self.list),
         )
     }
 
@@ -1343,7 +1401,6 @@ mod tests {
     use super::*;
     use crate::git::tests::{Scratch, commit};
     use g1::ui::{InputEvent, Key, MouseButton, Point, Size as Area, Theme, Ui};
-    use g1::uic::ThemePreset;
 
     const WINDOW: Area = Area::new(1200.0, 1600.0);
 
@@ -1377,8 +1434,13 @@ mod tests {
     }
 
     fn click(ui: &mut Ui, app: &mut Code, id: &str) {
-        let zoom = frames(ui, app, 3);
+        frames(ui, app, 3);
         let r = place(ui, id).unwrap_or_else(|| panic!("missing {id}"));
+        click_at(ui, app, r);
+    }
+
+    fn click_at(ui: &mut Ui, app: &mut Code, r: g1::ui::Rect) {
+        let zoom = frames(ui, app, 1);
         ui.push_event(InputEvent::MouseMoved(Point::new(
             (r.x + r.width / 2.0) * zoom,
             (r.y + r.height / 2.0) * zoom,
@@ -1460,6 +1522,43 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_is_chosen_only_without_one_of_the_desktop() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "Settings");
+        let before = app.look;
+        let list = ElementId::new("theme");
+        let button = ui.rect_of(list.child(0)).expect("list");
+        click_at(&mut ui, &mut app, button);
+        assert_eq!(app.list, Some(0));
+        frames(&mut ui, &mut app, 60);
+        let option = ui.rect_of(list.child(3)).expect("option");
+        click_at(&mut ui, &mut app, option);
+        let chosen = ThemePreset::ALL[2];
+        assert_ne!(chosen, before.preset);
+        assert_eq!((app.look.preset, app.list), (chosen, None));
+
+        let scratch = Scratch::new("theme");
+        let mut open = |own_theme| {
+            std::fs::write(scratch.0.join("code.conf"), app.settings.file()).expect("settings");
+            let system = System {
+                store: Store {
+                    root: scratch.0.join("data"),
+                },
+                settings: scratch.0.join("code.conf"),
+                socket: scratch.0.join("socket"),
+                own_theme,
+                program: "/nonexistent/tess-code".into(),
+            };
+            let mut app = Code::new(Some(system), before);
+            let look = app.look;
+            click(&mut ui, &mut app, "Settings");
+            (look.preset, place(&ui, "theme").is_some())
+        };
+        assert_eq!(open(true), (chosen, true));
+        assert_eq!(open(false), (before.preset, false));
+    }
+
+    #[test]
     fn a_second_agent_gets_worktrees_and_leaves_none() {
         let scratch = Scratch::new("view");
         let repository = scratch.repository("app");
@@ -1472,6 +1571,7 @@ mod tests {
             store,
             settings: scratch.0.join("code.conf"),
             socket: scratch.0.join("socket"),
+            own_theme: true,
             program: "/nonexistent/tess-code".into(),
         };
         let mut app = Code::new(Some(system), Appearance::default());

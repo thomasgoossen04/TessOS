@@ -164,6 +164,13 @@ impl Appearance {
     }
 }
 
+/// Whether the desktop has a theme of TessOS to follow. Apps can run on other systems too.
+pub fn has_theme() -> bool {
+    let personal = std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join(".config/tessos/theme.conf"));
+    personal.is_some_and(|path| path.is_file()) || std::path::Path::new(THEME_FILE).is_file()
+}
+
 /// Makes `theme` the one the frame draws with. Setting a theme asks for another frame, so it is set
 /// only when it differs, and the icon set counts, which g1-ui's own theme leaves out.
 pub fn use_theme(cx: &mut Cx, theme: UicTheme) {
