@@ -2,7 +2,8 @@
 
 `tess-store` is TessOS's built-in app store and package manager, installed by default on every
 system. Its library (`tess_store`) holds the shared package query, update check and update UI logic
-used by both `tess-store` and `tess-settings` (*System → Updates*).
+used by both `tess-store` and `tess-settings` (*System → Updates*), and the page of the
+[plugins](../plugins/index.md).
 
 ## Views
 
@@ -11,6 +12,7 @@ used by both `tess-store` and `tess-settings` (*System → Updates*).
   *Install* and *Remove* actions.
 - **Plugins** (`--page plugins`): the [plugins](../plugins/index.md), with *Install*, *Remove* and a switch for
   installed ones. A plugin's package that is installed or removed on another page is set up or cleaned up the same way.
+  Settings has the same page.
 - **Search** (`--page search`): live package search across official Arch repositories (`pacman -Ss`)
   and the AUR (`yay -Ss --aur`), with a source toggle (*Official + AUR* / *Official only*).
 - **Installed** (`--page installed`): virtualized list of installed packages filtered by *Explicit*,

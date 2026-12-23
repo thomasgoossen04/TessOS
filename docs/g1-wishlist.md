@@ -33,6 +33,14 @@ network calls iwd, which calls back into the agent that holds the passphrase bef
 program that registered one, not necessarily ours. A call that runs a handler for incoming calls
 while it waits would let one connection do both.
 
+## HTTP
+
+### TLS in the client of `g1-http`
+
+`Client` speaks plain HTTP over TCP only. The [Syncthing page](plugins/syncthing.md) runs `curl` when
+the owner has Syncthing use HTTPS, or listen on a Unix socket. TLS would need a way to accept a
+certificate a local service made for itself.
+
 ## Theme data
 
 ### A card's frame in g1-uic

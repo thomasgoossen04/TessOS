@@ -40,6 +40,8 @@ computer. On an installed system, run `tess-settings`.
 | Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
 | Default apps | The app that opens links, folders and [each kind of file](#default-apps) |
 | Widgets | The clock, Spotlight, Tess and the owner's own [widgets](#widgets) on or off, and their settings |
+| Plugins | Installing, removing and switching [plugins](#plugins) (shared with `tess-store`) |
+| Syncthing | The [folders that sync with other devices](../plugins/syncthing.md). There while the plugin `syncthing` is installed |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | Snapshots | Earlier states of the system and [rolling back](../store/snapshots.md) to one (shared with `tess-store`) |
 | Startup | [Secure Boot](../setup/boot.md) and whether the passphrase, the TPM or the TPM with a PIN unlocks the disk |
@@ -209,6 +211,13 @@ The [clock](../clock/index.md) has its monitor, position, time and date format, 
 Spotlight and Tess have their monitor and position. A value the owner wrote in the file shows as it
 is until another is chosen. Other sections are listed with a switch only. The bar and dock and the
 icons on the desktop have their switches on their own pages.
+
+### Plugins
+
+The [plugins](../plugins/index.md) with **Install**, **Remove** and a switch for the installed ones, as
+in the App Store. Installing and removing ask for the password; switching is the owner's own and
+doesn't. **Set up** opens the page of a plugin that has one in Settings, which is in the sidebar while
+the plugin is installed.
 
 ### AI
 

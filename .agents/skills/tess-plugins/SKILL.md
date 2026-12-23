@@ -6,6 +6,7 @@ description: Plugins, the optional parts of TessOS that are packages with a mani
 # tess-plugins
 
 What a plugin is, its files, the manifest's keys and the palette: `docs/plugins/index.md`. The
+Syncthing plugin: `docs/plugins/syncthing.md`. The
 development plugin: `docs/plugins/dev.md`, and its editor: `docs/plugins/nvim.md`.
 
 ## Modules
@@ -18,7 +19,9 @@ development plugin: `docs/plugins/dev.md`, and its editor: `docs/plugins/nvim.md
 - `src/main.rs`: the `tess-plugins` command.
 
 The library is used by `tess-setup` (its Plugins page and `apply`) and `tess-store` (its Plugins
-page; `src/plugins.rs` there also catches a plugin's package removed from another page). `tess-ui`
+page; `src/plugins.rs` there also catches a plugin's package removed from another page).
+`tess-settings` shares that page, and shows the page a manifest names in `settings` while the plugin
+is installed. `tess-ui`
 writes `palette.conf` and runs `tess-plugins theme`, and the lock screen of `tess-shell` runs
 `tess-plugins lock`. The installer's `files/hyprland.lua` loads each
 plugin's `hyprland.lua`.

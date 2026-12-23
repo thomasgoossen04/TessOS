@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts Syncthing now and at each login, unless it runs as a service of the system.
+set -eu
+if systemctl --quiet is-active "syncthing@$(id -un).service"; then
+    exit 0
+fi
+systemctl --user daemon-reload
+exec systemctl --user enable --now syncthing.service

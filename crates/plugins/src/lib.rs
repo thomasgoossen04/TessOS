@@ -13,11 +13,15 @@ use std::path::Path;
 pub const DIR: &str = "/usr/share/tessos/plugins";
 
 /// The manifests of TessOS's own plugins, so that they can be offered before they are installed.
-const OFFICIAL: [(&str, &str); 4] = [
+const OFFICIAL: [(&str, &str); 5] = [
     ("dev", include_str!("../../../pkg/tess-dev/plugin.conf")),
     (
         "proton",
         include_str!("../../../pkg/tess-proton/plugin.conf"),
+    ),
+    (
+        "syncthing",
+        include_str!("../../../pkg/tess-syncthing/plugin.conf"),
     ),
     ("vault", include_str!("../../../pkg/tess-vault/plugin.conf")),
     ("vm", include_str!("../../../pkg/tess-vm/plugin.conf")),
@@ -36,6 +40,8 @@ pub struct Plugin {
     pub next: String,
     /// The name of a [`UiIcon`].
     pub icon: String,
+    /// The page of Settings that is there while it is installed, as `--page` takes it.
+    pub settings: String,
     /// The systemd units that run while it is installed.
     pub services: Vec<String>,
     /// The groups that its owner has to be in, which takes effect at the next login.
@@ -78,6 +84,7 @@ impl Plugin {
                 "summary" => plugin.summary = value.into(),
                 "next" => plugin.next = value.into(),
                 "icon" => plugin.icon = value.into(),
+                "settings" => plugin.settings = value.into(),
                 "services" => plugin.services = list(),
                 "groups" => plugin.groups = list(),
                 "graphics32" => plugin.graphics32 = value == "yes",
@@ -86,6 +93,7 @@ impl Plugin {
         }
         let valid = word(&plugin.id)
             && word(&plugin.package)
+            && (plugin.settings.is_empty() || word(&plugin.settings))
             && plugin.services.iter().all(|unit| word(unit))
             && plugin.groups.iter().all(|group| word(group));
         if plugin.name.is_empty() || !valid {
@@ -223,6 +231,7 @@ mod tests {
         assert!(Plugin::parse("../p", text).is_err());
         assert!(Plugin::parse("p", "package = --config\nname = P\n").is_err());
         assert!(Plugin::parse("p", "package = p\nname = P\ngroups = a,b\n").is_err());
+        assert!(Plugin::parse("p", "package = p\nname = P\nsettings = --page\n").is_err());
     }
 
     #[test]

@@ -21,10 +21,12 @@ use crate::displays::DisplaysPage;
 use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
 use crate::network::NetworkPage;
+use crate::plugins::PluginsPage;
 use crate::power::PowerPage;
 use crate::snapshots::SnapshotsPage;
 use crate::sound::SoundPage;
 use crate::startup::StartupPage;
+use crate::syncthing::SyncthingPage;
 use crate::updates::UpdatesPage;
 use crate::wallpaper::WallpaperPage;
 use crate::widgets::WidgetsPage;
@@ -46,6 +48,9 @@ pub(crate) enum Page {
     Keybinds,
     DefaultApps,
     Widgets,
+    Plugins,
+    /// There while the plugin is installed; see [`Page::of_plugin`].
+    Syncthing,
     Updates,
     Snapshots,
     Startup,
@@ -88,6 +93,8 @@ const GROUPS: [(&str, &[Page]); 3] = [
         "System",
         &[
             Page::DefaultApps,
+            Page::Plugins,
+            Page::Syncthing,
             Page::Updates,
             Page::Snapshots,
             Page::Startup,
@@ -98,7 +105,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 18] = [
+    pub(crate) const ALL: [Page; 20] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -112,6 +119,8 @@ impl Page {
         Page::Keybinds,
         Page::DefaultApps,
         Page::Widgets,
+        Page::Plugins,
+        Page::Syncthing,
         Page::Updates,
         Page::Snapshots,
         Page::Startup,
@@ -134,6 +143,8 @@ impl Page {
             Page::Keybinds => "Keybinds",
             Page::DefaultApps => "Default apps",
             Page::Widgets => "Widgets",
+            Page::Plugins => "Plugins",
+            Page::Syncthing => "Syncthing",
             Page::Updates => "Updates",
             Page::Snapshots => "Snapshots",
             Page::Startup => "Startup",
@@ -158,6 +169,8 @@ impl Page {
             Page::Keybinds => "keybinds",
             Page::DefaultApps => "default-apps",
             Page::Widgets => "widgets",
+            Page::Plugins => "plugins",
+            Page::Syncthing => "syncthing",
             Page::Updates => "updates",
             Page::Snapshots => "snapshots",
             Page::Startup => "startup",
@@ -181,6 +194,8 @@ impl Page {
             Page::Keybinds => UiIcon::Command,
             Page::DefaultApps => UiIcon::AppWindow,
             Page::Widgets => UiIcon::LayoutDashboard,
+            Page::Plugins => UiIcon::Puzzle,
+            Page::Syncthing => UiIcon::Refresh,
             Page::Updates => UiIcon::Download,
             Page::Snapshots => UiIcon::History,
             Page::Startup => UiIcon::Shield,
@@ -204,6 +219,8 @@ impl Page {
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
             Page::DefaultApps => "Which app opens links and each kind of file.",
             Page::Widgets => "The clock, Spotlight and Tess.",
+            Page::Plugins => "Bigger extras that TessOS sets up for you.",
+            Page::Syncthing => "Folders that stay the same on your devices.",
             Page::Updates => "System, TessOS and AUR package updates.",
             Page::Snapshots => "Earlier states of the system, and going back to one.",
             Page::Startup => "Secure Boot, and what unlocks the disk.",
@@ -240,6 +257,10 @@ impl Page {
                 "browser email open with file types mime extension pictures videos music pdf"
             }
             Page::Widgets => "clock time date format 12-hour 24-hour spotlight search tess desktop",
+            Page::Plugins => {
+                "add-ons extensions extras install remove development passwords windows games virtual machines syncthing"
+            }
+            Page::Syncthing => "sync folders files devices share phone backup versions cloud",
             Page::Updates => "update upgrade packages pacman aur software store",
             Page::Snapshots => {
                 "rollback roll back restore undo update backup snapper btrfs recovery"
@@ -252,6 +273,11 @@ impl Page {
                 "system version computer hardware cpu processor gpu graphics card motherboard mainboard bios memory ram disk ssd drive monitor battery kernel"
             }
         }
+    }
+
+    /// Whether the page belongs to a plugin, and is there only while that is installed.
+    fn of_plugin(self) -> bool {
+        self == Page::Syncthing
     }
 
     /// Whether every word of `query` is in the page's title, summary or keywords.
@@ -302,6 +328,8 @@ pub(crate) struct Settings {
     keybinds: KeybindsPage,
     default_apps: DefaultAppsPage,
     widgets: WidgetsPage,
+    plugins: PluginsPage,
+    syncthing: SyncthingPage,
     updates: UpdatesPage,
     snapshots: SnapshotsPage,
     startup: StartupPage,
@@ -333,6 +361,8 @@ impl Settings {
             keybinds: KeybindsPage::new(),
             default_apps: DefaultAppsPage::new(),
             widgets: WidgetsPage::new(),
+            plugins: PluginsPage::new(),
+            syncthing: SyncthingPage::new(),
             updates: UpdatesPage::new(),
             snapshots: SnapshotsPage::default(),
             startup: StartupPage::new(),
@@ -342,6 +372,11 @@ impl Settings {
             search: TextField::default().with_placeholder("Search settings"),
             folded: [false; GROUPS.len()],
         }
+    }
+
+    /// Whether the page is there: one of a plugin needs the plugin.
+    fn offers(&self, page: Page) -> bool {
+        !page.of_plugin() || self.plugins.has_page(page.slug()) == Some(true)
     }
 
     fn sidebar(&mut self) -> Element {
@@ -362,7 +397,7 @@ impl Settings {
             let shown: Vec<Page> = pages
                 .iter()
                 .copied()
-                .filter(|page| page.matches(&query))
+                .filter(|page| page.matches(&query) && self.offers(*page))
                 .collect();
             if shown.is_empty() {
                 continue;
@@ -456,6 +491,14 @@ impl Settings {
             Page::About => self.about.render(),
             Page::DefaultApps => self.default_apps.render(),
             Page::Widgets => self.widgets.render(),
+            Page::Plugins => {
+                let (body, open) = self.plugins.render(&self.work, &mut self.admin);
+                if let Some(page) = open.and_then(|name| name.parse().ok()) {
+                    self.page = page;
+                }
+                body
+            }
+            Page::Syncthing => self.syncthing.render(cx, &self.work),
         };
         let content = column()
             .padding(28.0)
@@ -498,6 +541,8 @@ impl Settings {
             Page::About => self.about.refresh(&self.work),
             Page::DefaultApps => self.default_apps.refresh(&self.work),
             Page::Widgets => self.widgets.refresh(&self.work),
+            Page::Plugins => self.plugins.refresh(&self.work),
+            Page::Syncthing => self.syncthing.refresh(&self.work),
         }
     }
 }
@@ -522,13 +567,19 @@ impl View for Settings {
         self.keybinds.poll();
         self.default_apps.poll(&self.work);
         self.widgets.poll(cx, &self.work);
+        self.plugins.poll(&self.work);
+        self.syncthing.poll(&self.work);
         self.updates.poll(&self.work);
         self.snapshots.poll(&self.work);
         self.startup.poll(&self.work);
         self.about.poll();
         if self.shown.is_none() {
-            // The sidebar shows the owner on every page.
+            // The sidebar shows the owner and the pages of plugins on every page.
             self.accounts.refresh(&self.work);
+            self.plugins.refresh(&self.work);
+        }
+        if self.page.of_plugin() && self.plugins.has_page(self.page.slug()) == Some(false) {
+            self.page = Page::Plugins;
         }
         if self.shown != Some(self.page) {
             self.shown = Some(self.page);
@@ -955,5 +1006,151 @@ mod tests {
         frames(&mut ui, &mut settings, 3);
         assert!(ui.rect_of(ElementId::new("power-profile")).is_some());
         assert!(ui.rect_of(ElementId::new("idle-lock").child(0)).is_some());
+    }
+
+    /// Frames until `done`.
+    fn until(ui: &mut Ui, settings: &mut Settings, done: impl Fn(&Ui, &Settings) -> bool) {
+        let start = std::time::Instant::now();
+        while !done(ui, settings) {
+            assert!(start.elapsed().as_secs() < 5, "it never happened");
+            frames(ui, settings, 1);
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn removing_a_plugin_takes_its_page_along_and_installing_brings_it_back() {
+        let mut settings = simulated(Page::Plugins);
+        let mut ui = Ui::new(Theme::dark());
+        settings.search.set_text("syncthing");
+        for (button, there) in [("remove", false), ("install", true)] {
+            click(
+                &mut ui,
+                &mut settings,
+                &format!("plugin-{button}-syncthing"),
+            );
+            assert!(settings.admin.asking(), "{button} needs the password");
+            ui.push_event(InputEvent::Text("secret".into()));
+            ui.push_event(InputEvent::KeyDown {
+                key: Key::Enter,
+                repeat: false,
+            });
+            until(&mut ui, &mut settings, |_, settings| {
+                settings.offers(Page::Syncthing) == there
+            });
+            frames(&mut ui, &mut settings, 3);
+            let entry = ui.rect_of(ElementId::new("syncthing"));
+            assert_eq!(entry.is_some(), there);
+        }
+        click(&mut ui, &mut settings, "plugin-open-syncthing");
+        assert_eq!(settings.page, Page::Syncthing);
+    }
+
+    #[test]
+    fn the_page_of_a_plugin_that_is_missing_leads_to_the_plugins() {
+        let mut settings = simulated(Page::Plugins);
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut settings, "plugin-switch-syncthing");
+        frames(&mut ui, &mut settings, 3);
+        assert!(settings.offers(Page::Syncthing), "off is still installed");
+        click(&mut ui, &mut settings, "plugin-remove-syncthing");
+        ui.push_event(InputEvent::Text("secret".into()));
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        until(&mut ui, &mut settings, |_, s| !s.offers(Page::Syncthing));
+        settings.page = Page::Syncthing;
+        frames(&mut ui, &mut settings, 1);
+        assert_eq!(settings.page, Page::Plugins);
+    }
+
+    #[test]
+    fn every_syncthing_screen_draws_and_fits_the_narrowest_page() {
+        let narrow = Size::new(SIDEBAR + CONTENT_MIN, 700.0);
+        for preset in ThemePreset::ALL {
+            let mut settings = simulated(Page::Syncthing);
+            settings.appearance.look.preset = preset;
+            let mut ui = Ui::new(Theme::dark());
+            let mut number = 0;
+            loop {
+                let more = {
+                    let Settings {
+                        syncthing, work, ..
+                    } = &mut settings;
+                    syncthing.open_screen(work, number)
+                };
+                for _ in 0..3 {
+                    ui.frame(&mut settings, narrow, 1.0, 1.0 / 60.0);
+                }
+                for id in [
+                    "st-save",
+                    "st-cancel",
+                    "st-remove",
+                    "st-folder-choose",
+                    "st-report",
+                    "st-api-key",
+                    "st-restore",
+                    "st-add-device",
+                    "st-resume-folders",
+                    "st-pause-folders",
+                    "st-details folder photo-album",
+                    "st-versions photo-album",
+                    "st-listeners",
+                    "st-options",
+                ] {
+                    if let Some(at) = ui.rect_of(ElementId::new(id)) {
+                        assert!(
+                            at.x + at.width <= narrow.width - 20.0,
+                            "{preset:?}, screen {number}: {id} at {at:?}"
+                        );
+                    }
+                }
+                if !more {
+                    break;
+                }
+                number += 1;
+            }
+            assert_eq!(number, 40);
+        }
+    }
+
+    #[test]
+    fn a_syncthing_folder_is_added_and_an_offer_is_ignored() {
+        use g1::llm::JsonValue;
+
+        let mut settings = simulated(Page::Syncthing);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        let folders = |settings: &Settings| {
+            let folders = settings.syncthing.config().get("folders");
+            folders.map_or(0, |folders| folders.items().len())
+        };
+        let before = folders(&settings);
+        let offer = settings.syncthing.offer();
+        let (accept, ignore) = (format!("st-accept {offer}"), format!("st-ignore {offer}"));
+        click(&mut ui, &mut settings, &accept);
+        assert!(!settings.syncthing.at_home());
+        click(&mut ui, &mut settings, "st-cancel");
+        assert!(settings.syncthing.at_home());
+        click(&mut ui, &mut settings, &accept);
+        settings.syncthing.fill("path", "~/Music");
+        click(&mut ui, &mut settings, "st-save");
+        assert!(settings.syncthing.at_home());
+        assert_eq!(folders(&settings), before + 1);
+        frames(&mut ui, &mut settings, 2);
+        assert!(ui.rect_of(ElementId::new(&ignore)).is_none());
+
+        let mut settings = simulated(Page::Syncthing);
+        click(&mut ui, &mut settings, &ignore);
+        frames(&mut ui, &mut settings, 2);
+        assert!(ui.rect_of(ElementId::new(&ignore)).is_none());
+        let devices = settings.syncthing.config().get("devices").cloned();
+        let ignored = devices.unwrap_or_default().items().iter().any(|device| {
+            let folders = device.get("ignoredFolders").map(JsonValue::items);
+            folders.is_some_and(|folders| !folders.is_empty())
+        });
+        assert!(ignored);
+        assert_eq!(folders(&settings), before);
     }
 }

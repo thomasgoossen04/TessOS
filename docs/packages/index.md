@@ -39,6 +39,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-code` | [Coding agents side by side](../code/index.md) |
 | `tess-proton` | [The plugin for Windows apps and games](../proton/index.md) |
 | `tess-vault` | [The passwords plugin](../vault/index.md) |
+| `tess-syncthing` | [The Syncthing plugin](../plugins/syncthing.md) |
 | `tessos-keyring` | [The key](#signatures) that signs the packages |
 | `tessos-bw` | Bitwarden's client for `tess-vault`, from a pinned release |
 | `tess-vm` | [The virtual machine plugin](../vm/index.md) |

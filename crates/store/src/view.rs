@@ -18,6 +18,7 @@ use g1::uic::{
 use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
 use tess_store::pacman::{InstalledPkg, PkgSource, SearchResult, UpdateReport};
+use tess_store::plugins_ui;
 use tess_store::snapshots::{Action, Listing};
 use tess_store::snapshots_ui::SnapshotsView;
 use tess_store::updates_ui::{render_update_report, source_tone};
@@ -658,9 +659,36 @@ impl AppStore {
     }
 
     fn render_plugins(&mut self) -> Element {
-        let mut list = column().gap(12.0);
-        for plugin in self.plugins.clone() {
-            list = list.child(self.plugin_card(&plugin));
+        let (list, asked) = plugins_ui::render(
+            &self.plugins,
+            |plugin| self.installed_map.contains_key(&plugin.package),
+            |plugin| self.plugins_on.contains(&plugin.id),
+            self.busy.is_some(),
+        );
+        match asked {
+            Some(plugins_ui::Action::Install(plugin)) => {
+                self.trigger_action(PendingAction::Install {
+                    pkg: plugin.package,
+                    source: PkgSource::TessOs,
+                });
+            }
+            Some(plugins_ui::Action::Remove(plugin)) => {
+                self.trigger_action(PendingAction::Remove {
+                    pkg: plugin.package,
+                });
+            }
+            Some(plugins_ui::Action::Switch(plugin, on)) => {
+                self.busy = Some(format!("Switching {}...", plugin.name));
+                self.worker.switch_plugin(plugin, on);
+            }
+            Some(plugins_ui::Action::Open(plugin)) if !self.simulate => {
+                drop(
+                    std::process::Command::new("tess-settings")
+                        .args(["--page", &plugin.settings])
+                        .spawn(),
+                );
+            }
+            Some(plugins_ui::Action::Open(_)) | None => {}
         }
         column()
             .padding(20.0)
@@ -673,79 +701,8 @@ impl AppStore {
                     .child(ui_icon(UiIcon::Puzzle, 22.0))
                     .child(heading("Plugins", 1)),
             )
-            .child(muted(
-                "Bigger extras that TessOS sets up for you, in your theme and updated with the system.",
-            ))
+            .child(muted(plugins_ui::ABOUT))
             .child(list)
-    }
-
-    fn plugin_card(&mut self, plugin: &Plugin) -> Element {
-        let t = current_theme();
-        let p = &t.palette;
-        let installed = self.installed_map.contains_key(&plugin.package);
-        let on = self.plugins_on.contains(&plugin.id);
-        let busy = self.busy.is_some();
-        let id = |action: &str| ElementId::new(&format!("plugin-{action}-{}", plugin.id));
-
-        let mut actions = row().gap(6.0).align_center();
-        if installed {
-            let (text, tone) = if on {
-                ("On", Tone::Success)
-            } else {
-                ("Off", Tone::Neutral)
-            };
-            let switch = btn(
-                if on { "Turn off" } else { "Turn on" },
-                Variant::Outline,
-                Size::Sm,
-            )
-            .id(id("switch"));
-            if switch.clicked() && !busy {
-                self.busy = Some(format!("Switching {}...", plugin.name));
-                self.worker.switch_plugin(plugin.clone(), !on);
-            }
-            let remove = btn("Remove", Variant::Outline, Size::Sm).id(id("remove"));
-            if remove.clicked() && !busy {
-                self.trigger_action(PendingAction::Remove {
-                    pkg: plugin.package.clone(),
-                });
-            }
-            actions = actions.child(badge(text, tone)).child(switch).child(remove);
-        } else {
-            let install = btn("Install", Variant::Primary, Size::Sm).id(id("install"));
-            if install.clicked() && !busy {
-                self.trigger_action(PendingAction::Install {
-                    pkg: plugin.package.clone(),
-                    source: PkgSource::TessOs,
-                });
-            }
-            actions = actions.child(install);
-        }
-
-        panel_frame(
-            column()
-                .full_width()
-                .padding(16.0)
-                .gap(10.0)
-                .background(t.surface_fill())
-                .backdrop_blur(t.surface_blur())
-                .border(t.style.border_width.max(1.0), t.panel_border())
-                .rounded(t.style.panel_radius)
-                .child(
-                    row()
-                        .gap(12.0)
-                        .align_center()
-                        .child(ui_icon(plugin.icon(), 24.0))
-                        .child(heading(&plugin.name, 3).grow(1.0))
-                        .child(actions.shrink(0.0)),
-                )
-                .child(
-                    label(&plugin.summary)
-                        .text_size(12.5)
-                        .text_color(p.muted)
-                        .line_height(1.4),
-                ),
-        )
     }
 
     fn render_search(&mut self, cx: &Cx) -> Element {
