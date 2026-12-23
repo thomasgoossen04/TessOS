@@ -93,13 +93,22 @@ impl Owner {
         self.save(&ids)
     }
 
-    /// Runs the `theme` hook of every plugin that is on. One that fails doesn't keep the others
-    /// from changing.
+    /// Has every plugin that is on follow the theme.
     pub fn theme(&self) -> Result<(), String> {
+        self.each("theme")
+    }
+
+    /// Tells every plugin that is on that the screen locks.
+    pub fn lock(&self) -> Result<(), String> {
+        self.each("lock")
+    }
+
+    /// Runs the hook `name` of every plugin that is on. One that fails doesn't hold up the others.
+    fn each(&self, name: &str) -> Result<(), String> {
         let ids = self.enabled();
         let failed: Vec<String> = ids
             .iter()
-            .filter_map(|id| self.hook(id, "theme").err())
+            .filter_map(|id| self.hook(id, name).err())
             .collect();
         if failed.is_empty() {
             Ok(())
@@ -139,6 +148,7 @@ mod tests {
                 ("enable", &log("on")),
                 ("disable", &log("off")),
                 ("theme", &log("theme")),
+                ("lock", &log("lock")),
             ],
         );
         plugin("quiet", &[]);
@@ -150,11 +160,15 @@ mod tests {
         assert!(owner.enable("missing").is_err() && owner.enable("../loud").is_err());
         assert_eq!(owner.enabled(), ["quiet", "loud"]);
         owner.theme().expect("theme");
+        owner.lock().expect("lock");
         owner.disable("loud").expect("off");
         owner.disable("loud").expect("off already");
         assert_eq!(owner.enabled(), ["quiet"]);
         let said = std::fs::read_to_string(owner.home.join("log")).expect("log");
-        assert_eq!(said, "on loud\ntheme loud\ntheme loud\noff loud\n");
+        assert_eq!(
+            said,
+            "on loud\ntheme loud\ntheme loud\nlock loud\noff loud\n"
+        );
         std::fs::remove_dir_all(root).expect("remove scratch");
     }
 }

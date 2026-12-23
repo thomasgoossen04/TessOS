@@ -1,0 +1,14 @@
+[Unit]
+Description=Passwords of this owner (Vaultwarden)
+
+[Service]
+ExecStart=/usr/bin/vaultwarden
+WorkingDirectory=%h/.local/share/tessos/vault
+EnvironmentFile=%h/.local/share/tessos/vault/server.env
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

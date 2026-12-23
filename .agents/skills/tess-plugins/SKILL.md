@@ -19,7 +19,8 @@ development plugin: `docs/plugins/dev.md`, and its editor: `docs/plugins/nvim.md
 
 The library is used by `tess-setup` (its Plugins page and `apply`) and `tess-store` (its Plugins
 page; `src/plugins.rs` there also catches a plugin's package removed from another page). `tess-ui`
-writes `palette.conf` and runs `tess-plugins theme`. The installer's `files/hyprland.lua` loads each
+writes `palette.conf` and runs `tess-plugins theme`, and the lock screen of `tess-shell` runs
+`tess-plugins lock`. The installer's `files/hyprland.lua` loads each
 plugin's `hyprland.lua`.
 
 ## Invariants

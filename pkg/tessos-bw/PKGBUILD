@@ -1,0 +1,22 @@
+# Bitwarden's official command line client from a pinned release, for tess-vault. Servers refuse
+# clients that are too old for an account, and Arch's bitwarden-cli can be months behind. It stays
+# out of the PATH, so it can be installed next to that one. To update, set pkgver and sha256sums.
+pkgname=tessos-bw
+pkgver=2026.11.2
+pkgrel=1
+pkgdesc="Bitwarden's official client for the passwords plugin of TessOS"
+arch=('x86_64')
+url="https://github.com/bitwarden/clients"
+license=('GPL-3.0-only')
+depends=('gcc-libs' 'glibc')
+# The program carries its own data at its end, which stripping would remove.
+options=('!strip' '!debug')
+source=("$url/releases/download/cli-v$pkgver/bw-oss-linux-$pkgver.zip"
+    "LICENSE-$pkgver::https://raw.githubusercontent.com/bitwarden/clients/cli-v$pkgver/LICENSE_GPL.txt")
+sha256sums=('c03ed7f6612a39e9850b53db9154358e301679a162b06f31acd428be3fa6bd88'
+    'b98fbb37db5b23bc5cfdcd16793206a5a7120a7b01f75374e5e0888376e4691c')
+
+package() {
+    install -Dm755 bw -t "$pkgdir/usr/lib/tessos"
+    install -Dm644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

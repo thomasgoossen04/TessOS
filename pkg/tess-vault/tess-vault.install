@@ -1,0 +1,5 @@
+# Takes back the trust in the certificates of vaults that were on this computer.
+post_remove() {
+    rm -f /etc/ca-certificates/trust-source/anchors/tess-vault-*.crt
+    update-ca-trust
+}
