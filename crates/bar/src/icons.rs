@@ -343,11 +343,20 @@ fn icon_search_dirs() -> Vec<PathBuf> {
         bases.push(PathBuf::from(&home).join(".local/share/icons"));
         bases.push(PathBuf::from(home).join(".icons"));
     }
-    bases.push(PathBuf::from("/usr/share/icons"));
+    let data = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    bases.extend(
+        data.split(':')
+            .filter(|dir| dir.starts_with('/'))
+            .map(|dir| Path::new(dir).join("icons")),
+    );
+    let system = PathBuf::from("/usr/share/icons");
+    if !bases.contains(&system) {
+        bases.push(system);
+    }
     let themes = ["hicolor", "Adwaita", "breeze", "Papirus"];
     let sizes = [
-        "scalable", "256x256", "128x128", "96x96", "64x64", "48x48", "32x32", "24x24", "22x22",
-        "16x16",
+        "scalable", "256x256", "512x512", "128x128", "96x96", "64x64", "48x48", "32x32", "24x24",
+        "22x22", "16x16",
     ];
     let kinds = ["apps", "status", "devices", "places", "categories", "panel"];
     let mut dirs = Vec::new();

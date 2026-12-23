@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use g1::uic::UiIcon;
 
-use crate::sys;
+use crate::{apps, paths, places, sys};
 
 /// What a file is, by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -141,6 +141,8 @@ pub(crate) struct Entry {
     pub(crate) mode: u32,
     /// Shown under the name in search results and the trash: where it is, or was.
     pub(crate) note: String,
+    /// On the desktop, the name of the installed program a shortcut stands for.
+    pub(crate) title: String,
 }
 
 impl Entry {
@@ -172,6 +174,7 @@ impl Entry {
             modified: data.mtime(),
             mode: data.mode(),
             note: String::new(),
+            title: String::new(),
         })
     }
 
@@ -179,21 +182,63 @@ impl Entry {
         self.name.starts_with('.')
     }
 
+    /// A `.desktop` file, which stands for a program.
+    pub(crate) fn shortcut(&self) -> bool {
+        !self.dir && apps::is_shortcut(&self.name)
+    }
+
+    pub(crate) fn icon(&self) -> UiIcon {
+        if self.shortcut() {
+            UiIcon::AppWindow
+        } else {
+            self.kind.icon()
+        }
+    }
+
+    /// The name under an icon on the desktop: a program's own, or the file's without its
+    /// extension. A name such as `photo.jpg.exe` stays whole, as it would pass for a picture.
+    pub(crate) fn desk_name(&self, extensions: bool) -> &str {
+        if extensions || self.dir {
+            return &self.name;
+        }
+        if !self.title.is_empty() {
+            return &self.title;
+        }
+        let (stem, ext) = paths::split_name(&self.name);
+        let known = Kind::of(&self.name) != Kind::Other;
+        // The end of `Notes 1.5` or `Dr. Who` is no extension.
+        let looks = ext[ext.len().min(1)..].starts_with(|c: char| c.is_ascii_alphabetic())
+            && ext.len() <= 12
+            && !ext.contains(' ');
+        if (known || looks) && Kind::of(stem) == Kind::Other {
+            stem
+        } else {
+            &self.name
+        }
+    }
+
     /// The name up to its extension, which renaming selects.
     pub(crate) fn stem_len(&self) -> usize {
         if self.dir {
             return self.name.len();
         }
-        crate::paths::split_name(&self.name).0.len()
+        paths::split_name(&self.name).0.len()
     }
 }
 
 /// Everything in `dir`. An entry that goes away meanwhile is left out.
 pub(crate) fn list(dir: &Path) -> io::Result<Vec<Entry>> {
-    Ok(fs::read_dir(dir)?
+    let mut list: Vec<Entry> = fs::read_dir(dir)?
         .flatten()
         .filter_map(|e| Entry::read(&e.path()).ok())
-        .collect())
+        .collect();
+    if dir == places::desktop() {
+        let dirs = paths::data_dirs();
+        for entry in list.iter_mut().filter(|e| e.shortcut()) {
+            entry.title = apps::installed_name(&entry.name, &dirs).unwrap_or_default();
+        }
+    }
+    Ok(list)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,6 +385,39 @@ mod tests {
     }
 
     #[test]
+    fn the_desktop_leaves_extensions_out() {
+        let shown = |name: &str| {
+            let entry = Entry {
+                path: name.into(),
+                name: name.into(),
+                lower: name.to_lowercase(),
+                kind: Kind::of(name),
+                dir: false,
+                link: false,
+                size: 1,
+                modified: 0,
+                mode: 0,
+                note: String::new(),
+                title: String::new(),
+            };
+            assert_eq!(entry.desk_name(true), name);
+            entry.desk_name(false).to_owned()
+        };
+        assert_eq!(shown("Half-Life 2.desktop"), "Half-Life 2");
+        assert_eq!(shown("backup.tar.gz"), "backup");
+        assert_eq!(shown("old.7z"), "old");
+        for whole in [
+            "photo.jpg.exe",
+            "Notes 1.5",
+            "Dr. Who",
+            "Makefile",
+            ".secret",
+        ] {
+            assert_eq!(shown(whole), whole);
+        }
+    }
+
+    #[test]
     fn folders_come_first_either_way() {
         let entry = |name: &str, dir: bool, size: u64| Entry {
             path: name.into(),
@@ -352,6 +430,7 @@ mod tests {
             modified: 0,
             mode: 0,
             note: String::new(),
+            title: String::new(),
         };
         let mut all = [
             entry("a", false, 1),

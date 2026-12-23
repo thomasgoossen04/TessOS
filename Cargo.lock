@@ -272,6 +272,7 @@ name = "tess-files"
 version = "0.1.4"
 dependencies = [
  "g1",
+ "tess-bar",
  "tess-shell",
  "tess-store",
  "tess-ui",

@@ -481,12 +481,12 @@ impl Files {
         let p = &t.palette;
         let (fill, border, opacity) = self.look_of(entry, at, dropping);
         let small = |text: String| label(text).text_size(12.5).text_color(p.muted).truncate();
-        let preview = matches!(entry.kind, Kind::Image)
+        let preview = (entry.kind == Kind::Image || entry.shortcut())
             .then(|| self.thumbs.get(entry))
             .flatten();
         let icon = match preview {
             Some(picture) => image(&picture).size(22.0, 22.0).rounded(3.0),
-            None => ui_icon_styled(entry.kind.icon(), 18.0, tint(&t, entry.kind)),
+            None => ui_icon_styled(entry.icon(), 18.0, tint(&t, entry.kind)),
         };
         let mut name = column().grow(1.0).min_width(0.0).child(
             label(&entry.name)
@@ -540,21 +540,30 @@ impl Files {
         let t = current_theme();
         let p = &t.palette;
         let (fill, border, opacity) = self.look_of(entry, at, dropping);
-        let picture = match self.thumbs.get(entry) {
+        let preview = self.thumbs.get(entry);
+        // A program's icon has a shape and colors of its own.
+        let own = preview.is_some() && entry.shortcut();
+        let picture = match preview {
+            Some(picture) if own => image(&picture).size(68.0, 68.0),
             Some(picture) => image(&picture).size(80.0, 80.0).rounded(4.0),
-            None => ui_icon_styled(entry.kind.icon(), 52.0, tint(&t, entry.kind)),
+            None => ui_icon_styled(entry.icon(), 52.0, tint(&t, entry.kind)),
         };
-        // On a wallpaper of any color, only a ground of their own keeps icons and names readable.
+        // On a wallpaper of any color, only a ground of their own keeps the others and all names
+        // readable.
         let ground = self.desk.is_some().then(|| p.surface.with_alpha(0.72));
         let picture = match ground {
-            Some(color) => row()
+            Some(color) if !own => row()
                 .size(76.0, 76.0)
                 .align_center()
                 .justify_center()
                 .rounded(t.style.radius.min(12.0))
                 .background(color)
                 .child(picture.max_width(76.0)),
-            None => picture,
+            _ => picture,
+        };
+        let shown = match &self.desk {
+            Some(desk) => entry.desk_name(desk.extensions),
+            None => &entry.name,
         };
         let mut tile = column()
             .padding(6.0)
@@ -578,7 +587,7 @@ impl Files {
                     .child(picture),
             );
         let mut name = column().align_center();
-        for part in name_lines(&entry.name) {
+        for part in name_lines(shown) {
             name = name.child(
                 label(part)
                     .text_size(12.5)

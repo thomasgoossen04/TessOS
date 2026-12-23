@@ -134,6 +134,8 @@ pub struct App {
     pub id: String,
     pub name: String,
     exec: String,
+    /// The folder it wants to start in.
+    dir: Option<PathBuf>,
     terminal: bool,
     shown: bool,
     mimes: Vec<String>,
@@ -146,22 +148,18 @@ impl App {
             id: id.into(),
             name: String::new(),
             exec: String::new(),
+            dir: None,
             terminal: false,
             shown: true,
             mimes: Vec::new(),
         };
         let mut kind = "";
-        let entry = text
-            .lines()
-            .skip_while(|l| l.trim() != "[Desktop Entry]")
-            .skip(1)
-            .take_while(|l| !l.starts_with('['));
-        for (key, value) in entry.filter_map(|l| l.split_once('=')) {
-            let value = value.trim();
-            match key.trim() {
+        for (key, value) in settings(text) {
+            match key {
                 "Type" => kind = value,
                 "Name" => app.name = value.into(),
-                "Exec" => app.exec = value.into(),
+                "Exec" => app.exec = unescape(value),
+                "Path" if !value.is_empty() => app.dir = Some(value.into()),
                 "Terminal" => app.terminal = value == "true",
                 "NoDisplay" => app.shown &= value != "true",
                 "Hidden" if value == "true" => return None,
@@ -182,7 +180,7 @@ impl App {
     fn commands(&self, files: &[PathBuf]) -> Vec<Vec<String>> {
         let words = words(&self.exec);
         let many = words.iter().any(|w| w == "%F" || w == "%U");
-        let groups: Vec<&[PathBuf]> = if many {
+        let groups: Vec<&[PathBuf]> = if many || files.is_empty() {
             vec![files]
         } else {
             files.chunks(1).collect()
@@ -217,7 +215,22 @@ impl App {
     }
 
     pub fn open(&self, files: &[PathBuf]) -> Result<(), String> {
-        let dir = files.first().and_then(|f| f.parent());
+        self.start_in(files, files.first().and_then(|f| f.parent()))
+    }
+
+    /// Starts the program by itself.
+    pub fn launch(&self) -> Result<(), String> {
+        let home = paths::home();
+        self.start_in(&[], Some(self.dir.as_deref().unwrap_or(&home)))
+    }
+
+    /// The command line it starts, to show to the owner.
+    pub fn command(&self) -> String {
+        let commands = self.commands(&[]);
+        commands.first().map(|c| c.join(" ")).unwrap_or_default()
+    }
+
+    fn start_in(&self, files: &[PathBuf], dir: Option<&Path>) -> Result<(), String> {
         for command in self.commands(files) {
             if self.terminal {
                 terminal(dir, &command)?;
@@ -228,6 +241,90 @@ impl App {
         }
         Ok(())
     }
+}
+
+/// The settings in the `[Desktop Entry]` part of a `.desktop` file.
+fn settings(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines()
+        .skip_while(|l| l.trim() != "[Desktop Entry]")
+        .skip(1)
+        .take_while(|l| !l.starts_with('['))
+        .filter_map(|l| l.split_once('='))
+        .map(|(key, value)| (key.trim(), value.trim()))
+}
+
+/// A value of a `.desktop` file without its escapes. An `Exec` line has its own below them, which
+/// [`words`] reads.
+fn unescape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') | None => out.push('\\'),
+            Some(other) => out.extend(['\\', other]),
+        }
+    }
+    out
+}
+
+/// Whether a file is a shortcut to a program by its name.
+pub fn is_shortcut(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".desktop")
+}
+
+/// The program that a shortcut starts.
+pub fn shortcut(path: &Path) -> Option<App> {
+    let name = path.file_name()?.to_string_lossy();
+    if !is_shortcut(&name) {
+        return None;
+    }
+    App::parse(&name, &fs::read_to_string(path).ok()?)
+}
+
+/// Whether a shortcut starts without a question: the owner made it executable, as programs do that
+/// put one on the desktop, or it is the system's. A download is neither.
+pub fn trusted(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).is_ok_and(|m| m.mode() & 0o100 != 0 || m.uid() == 0)
+}
+
+/// Lets a shortcut start without a question from now on.
+pub fn trust(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(path).map_err(|e| e.to_string())?.permissions();
+    let mode = fs::Permissions::from_mode(mode.mode() | 0o100);
+    fs::set_permissions(path, mode).map_err(|e| e.to_string())
+}
+
+/// The name of the program a shortcut stands for when it is a copy of an installed one in `dirs`,
+/// whose file is named by its id, such as `org.kde.kate.desktop`. Others are named by their file.
+pub fn installed_name(file: &str, dirs: &[PathBuf]) -> Option<String> {
+    is_shortcut(file).then_some(())?;
+    dirs.iter()
+        .find_map(|dir| fs::read_to_string(dir.join("applications").join(file)).ok())
+        .and_then(|text| App::parse(file, &text))
+        .map(|app| app.name)
+}
+
+/// The picture of the icon a shortcut names.
+pub fn shortcut_icon(path: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(path).ok()?;
+    let (_, icon) = settings(&text).find(|(key, _)| *key == "Icon")?;
+    tess_bar::icons::find_icon_file(icon).or_else(|| {
+        // Some name the picture's file instead of the icon.
+        let (name, ext) = icon.rsplit_once('.')?;
+        ["png", "svg", "xpm"]
+            .contains(&ext)
+            .then(|| tess_bar::icons::find_icon_file(name))?
+    })
 }
 
 /// Splits an `Exec` line, where quotes keep spaces together and a backslash keeps a sign.
@@ -559,6 +656,43 @@ mod tests {
              [Desktop Action new]\nName=No\nExec=no\n"
         );
         App::parse(id, &text).expect("app")
+    }
+
+    #[test]
+    fn a_shortcut_starts_its_program_without_files() {
+        let text = "[Desktop Entry]\nType=Application\nName=Zelda\nPath=/games\n\
+                    Exec=env WINEPREFIX=\"/home/a b\" wine C:\\\\\\\\Start\\\\ Menu\\\\\\\\Zelda.lnk %u\n";
+        let app = App::parse("zelda.desktop", text).expect("app");
+        assert_eq!(app.dir.as_deref(), Some(Path::new("/games")));
+        let want = [
+            "env",
+            "WINEPREFIX=/home/a b",
+            "wine",
+            "C:\\Start Menu\\Zelda.lnk",
+        ];
+        assert_eq!(app.commands(&[]), [want]);
+    }
+
+    #[test]
+    fn only_executable_shortcuts_are_trusted_and_ids_get_names() {
+        let dir = std::env::temp_dir().join(format!("tess-shortcut-{}", std::process::id()));
+        let apps = dir.join("applications");
+        fs::create_dir_all(&apps).expect("folder");
+        let file = apps.join("steam.desktop");
+        fs::write(
+            &file,
+            "[Desktop Entry]\nType=Application\nName=Steam\nExec=steam\n",
+        )
+        .expect("file");
+        let dirs = [dir.clone()];
+        assert_eq!(installed_name("steam.desktop", &dirs), Some("Steam".into()));
+        assert_eq!(installed_name("Half-Life 2.desktop", &dirs), None);
+        // The tests may run as root, whose files are the system's.
+        if !trusted(&file) {
+            trust(&file).expect("trust");
+        }
+        assert!(trusted(&file));
+        fs::remove_dir_all(dir).expect("clean up");
     }
 
     #[test]

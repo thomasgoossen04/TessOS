@@ -324,7 +324,7 @@ impl Files {
         self.read_peek(entry);
         let picture = match self.thumbs.get(entry) {
             Some(picture) => image(&picture).size(224.0, 224.0).rounded(6.0),
-            None => ui_icon_styled(entry.kind.icon(), 72.0, t.palette.muted),
+            None => ui_icon_styled(entry.icon(), 72.0, t.palette.muted),
         };
         let text = self
             .peek

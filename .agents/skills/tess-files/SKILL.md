@@ -25,10 +25,12 @@ What it offers and why: `docs/files/index.md`.
 - `src/lib.rs`: the library `apps`, `paths` and `picker` are in, which `tess-settings` uses too.
 - `src/picker.rs`: what goes between the picker's window and who opens it, and `pick_file` for other
   TessOS apps.
-- `src/apps.rs`: file types, `.desktop` files, default programs, the terminal. `Programs` answers
+- `src/apps.rs`: file types, `.desktop` files, default programs, the terminal, and shortcuts
+  (`shortcut`, `trusted`, `installed_name`, `shortcut_icon`). `Programs` answers
   many lookups from one reading.
 - `src/drives.rs` (udisks over D-Bus), `src/shares.rs` (gvfs through `gio`).
-- `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`.
+- `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`,
+  and the icons of shortcuts, found by `tess_bar::icons`. A missing icon is looked for again.
 - `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.
   `src/index.rs`: the background program that reads files and answers searches by meaning.
 - `files/hyprland-mimeapps.list`: [what opens files](../../../docs/desktop/index.md#opening-files)
@@ -62,6 +64,8 @@ What it offers and why: `docs/files/index.md`.
 - Nothing is replaced or deleted without the owner choosing it. Copies are written to a `.part` file
   and renamed, and a move across drives deletes the original only after the copy is complete.
 - `ops.rs` refuses to delete, move or trash the root, the home folder and the system's folders.
+- A shortcut that isn't `trusted` never starts without the owner seeing its command.
+- `Entry::name` is the file's name everywhere; only `tile` on the desktop shows `Entry::desk_name`.
 - Files that look like they hold secrets are never read by the index (`index.rs`).
 - The model is pinned by commit, size and SHA-256 in `engine.rs`. Another model gives other numbers,
   so changing it also needs a new index file.
