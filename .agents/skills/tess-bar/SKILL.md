@@ -18,7 +18,8 @@ The config format, built-in modules, custom script widgets and presets:
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a
   passphrase agent on a second connection while the join waits), `bluetooth` (BlueZ over D-Bus, no
   pairing agent), `wired` (`/sys/class/net` and `ip`), `profiles`
-  (power-profiles-daemon) and `props` (reading `GetManagedObjects` and
+  (power-profiles-daemon), `audio` (`wpctl`), `backlight` (`brightnessctl`), `quiet` (do not
+  disturb, held by `tess-notifications`), `theme` (gives the desktop a look) and `props` (reading `GetManagedObjects` and
   properties). Their calls block; callers run them off the UI thread. Each has a `sample` for
   simulation
   (`float_rule_lua`, `titlebars_lua`, `desktop_layout`, `set_desktop_layout`, `set_window_frame`,
@@ -40,14 +41,17 @@ The config format, built-in modules, custom script widgets and presets:
 - `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` over `g1::dbus`: items'
   icons, status and `dbusmenu` path, kept current from `New*` signals; activation.
 - `src/system.rs`: readers and actions for clock, audio (`wpctl` / `pactl`), network
-  (`/sys/class/net` + `iwctl`), battery (`/sys/class/power_supply`), local AI model
-  (`tess-strata@<user>.service`) and custom `exec` script modules (plain text or JSON).
+  (`/sys/class/net` + `iwctl`), battery (`/sys/class/power_supply`), the AI
+  (`tess_strata::status`, or the server in `ai.conf` when it is another one) and custom `exec` script modules (plain text or JSON).
 - `src/ipc.rs`: local IPC listener and `tess-bar refresh [module]` broadcaster on
   `$XDG_RUNTIME_DIR/tess-bar-*.sock`.
 - `src/popup.rs`: the popups (`tess-bar popup <kind>`): start menu, calendar, sound, network
-  (`tess_bar::wifi`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `open` toggles and
+  (`tess_bar::wifi`), quick settings (`src/popup/quick.rs`, which embeds the sound and network
+  panels), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `open` toggles and
   replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and passes the bar's
   geometry in `TESS_POPUP_AT`.
+- `src/desktop.rs`: `tess-bar apply-look` and `start-ai`, processes of their own for what has to
+  outlive the popup that asked for it. They report failures with `notify-send`.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
   with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down; its
   `ACTIONS` are shared with the start menu. Actions run on a thread; the menu closes on success
@@ -81,6 +85,9 @@ The config format, built-in modules, custom script widgets and presets:
   sets, never through a `Waker` kept from one surface. A close without `reopen` ends the bar.
 - The popup's state file names the panel it belongs to on its second line, which keeps that panel on
   the screen.
+- A popup may be killed at any moment, when another one opens. Give work that must not stop halfway
+  to a process in `src/desktop.rs`. Close the popup before something asks for a password, since its
+  overlay lies above the dialog and holds the keyboard.
 - Multiple instances (`[bar]`, `[taskbar]`, multi-monitor) share `org.kde.StatusNotifierWatcher`
   gracefully: the first owns the bus name and others follow its signals.
 - The float rule in `desktop.lua` is named `tess-float` so the layout button can turn it on and
@@ -90,5 +97,5 @@ The config format, built-in modules, custom script widgets and presets:
 
 `cargo test -p tess-bar` runs the parsers, layout helpers and headless renders of the bar, dock
 and every popup. Preview with `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`,
-`--simulate popup start|calendar|audio|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
+`--simulate popup start|quick|ai|calendar|audio|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
 and layout switching inside the VM. On an installed system, `tess fork bar` builds a changed one.

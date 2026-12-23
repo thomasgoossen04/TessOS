@@ -3,8 +3,8 @@
 `tess-bar` is a modular bar and taskbar widget supervised by [`tess-shell`](../shell/index.md).
 One binary serves any number of panels: a top menu bar (`[bar]`) and a bottom dock
 (`[taskbar]`), a single Windows-style bottom taskbar, an edge-to-edge top bar, or vertical
-sidebars. Its buttons open popups next to the bar: a start menu, a calendar, sound and network
-settings, tray menus and the dock's app menus.
+sidebars. Its buttons open popups next to the bar: a start menu, quick
+settings, a calendar, sound and network settings, tray menus and the dock's app menus.
 
 ## Choosing a mode
 
@@ -101,8 +101,9 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   every window through the `tess-float` window rule, loads the
   [title bar plugin](../titlebars/index.md) when the theme has title bars, and hides the window
   buttons of programs with their own header bar while it is loaded.
-- `strata`: the AI button. Shows the status of `tess-strata@<user>.service` (or of a custom `exec`);
-  click to open or hide [Tess](../chat/index.md), as `Super+T` does (`on_click` replaces it).
+- `strata`: the AI button. Shows what [the model](../strata/index.md) is doing, or the status of a
+  custom `exec`. While the AI runs, a click opens or hides [Tess](../chat/index.md), as `Super+T`
+  does; otherwise it opens [a popup that starts it](#starting-the-ai) (`on_click` replaces both).
 - `clock`: formatted time and date (`format`, a `date(1)` format, default `%a %-d %b  %H:%M`);
   click for the calendar (`on_click` replaces it).
 - `tray`: system tray items over `org.kde.StatusNotifierWatcher`, with their own icons. Click
@@ -114,8 +115,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   is new. It uses the library's `wifi` module, as Settings → Network does.
 - `battery`: battery level and charging status from `/sys/class/power_supply` (`always_show`);
   shows its percentage unless `display = icon`.
-- `settings`: a cog that opens the [settings app](../settings/index.md) (`tess-settings`, or a
-  custom `on_click`).
+- `settings`: a cog that opens [quick settings](#quick-settings); right-click opens the
+  [settings app](../settings/index.md) (`on_click` and `on_right_click` replace these).
 - `power`: power button that opens the centered, themed power menu popup (`tess-bar power-menu`)
   with `1`–`5` shortcuts for Lock, Log out, Suspend, Restart and Shut down (or runs a custom
   `on_click` command). **Super+P** opens the same menu. Lock and Suspend use
@@ -145,6 +146,35 @@ A pinned entry is a `.desktop` id (`firefox`, `org.gnome.Nautilus`) or one of th
 `terminal`, `browser`, `files`, `code`, `music`, `video`, `mail` and `settings`, which stand for
 the first installed app of that kind; `settings` is `tess-settings` when it is installed. Typing
 filters the apps, arrows choose one and Enter starts it; Enter with no match opens Spotlight.
+
+## Quick settings
+
+The cog's popup holds the settings that change often. It reads and changes them through the same
+library code as the settings app.
+
+| Control | What it does |
+|---------|--------------|
+| Wi-Fi | Turns it on or off; the arrow lists the networks to join. On a computer without Wi-Fi the tile shows the wired connection |
+| Bluetooth | Turns it on or off; the arrow lists the paired devices to connect or disconnect. Pairing is in the settings app |
+| Do not disturb | Sends [notifications](../notifications/index.md) straight to history |
+| Dark mode | Switches the theme between light and dark |
+| Volume | Mute and volume; the arrow chooses the output |
+| Brightness | The built-in screen's backlight, through `brightnessctl`. Shown only where there is one, so not for monitors on a cable |
+| Power profile | The profiles of power-profiles-daemon |
+| Theme | Any of the 18 themes, applied [as Settings does](../settings/index.md#appearance) |
+
+A theme takes a moment to reach the whole desktop, so `tess-bar apply-look` applies it apart from
+the popup, which may close meanwhile.
+
+## Starting the AI
+
+While the AI isn't running, its button opens a popup that says what the model is doing: stopped,
+downloading with its progress, loading, paused for a game, or why it failed. **Start now** starts the
+service until the computer turns off; **Start with the computer** starts it and enables it for each
+start. Both ask for an administrator's password through polkit, and a notification says why when
+the service can't be started. Without a model on this computer the popup leads to Settings → AI.
+
+The button counts the AI as running when Tess uses a server elsewhere.
 
 ## Popups
 
@@ -183,5 +213,5 @@ stream on `.socket2.sock` keeps the workspaces and windows current.
 ## Previewing
 
 On a development machine, `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`)
-previews a simulated bar without Hyprland, and `--simulate popup start` (or `calendar`, `audio`,
-`network`) previews a popup.
+previews a simulated bar without Hyprland, and `--simulate popup start` (or `quick`, `ai`,
+`calendar`, `audio`, `network`) previews a popup.

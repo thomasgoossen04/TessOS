@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Quick settings panel
-Network, Bluetooth, audio output, brightness, power profile, do-not-disturb and theme, opened from
-the bar. It shares its controls with the settings app.
-- **Done when:** each control works from the panel in the VM.
-
 ### Graphics card passthrough for virtual machines
 Give a machine of `tess-vm` a graphics card of its own for near-native Windows, shown with Looking
 Glass, as in the owner's `win11` VM (`~/Dev/dotfiles/claude/presets/system/software/win11-vm.md`).

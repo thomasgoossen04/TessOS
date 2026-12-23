@@ -4,7 +4,7 @@
 //! Bash prompt when it uses the theme's colors. The disk unlock screen is the whole computer's and
 //! takes the theme only when asked, with the password.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::Receiver;
 
 use g1::ui::{Element, ElementId, TextField, Visual, column, div, label, row};
@@ -12,6 +12,7 @@ use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, btn, callout, current_theme, segmented,
     select_scrolling, settings_row, settings_section, slider, text_field, ui_icon,
 };
+use tess_bar::theme;
 use tess_ui::{Appearance, ICON_SETS, OPACITY_RANGE, Titlebar, custom_seed};
 
 use crate::admin::{Admin, Outcome};
@@ -102,9 +103,11 @@ impl AppearancePage {
             if let Some(home) = work.home.clone() {
                 let look = self.look;
                 self.job = Some(if only_opacity {
-                    work.spawn(move || save(&home, look))
+                    work.spawn(move || theme::save(&home, look))
                 } else {
-                    work.spawn(move || apply(&home, look))
+                    work.spawn(move || {
+                        theme::apply(&home, look, || crate::hypr::request("reload").map(drop))
+                    })
                 });
             }
         }
@@ -451,40 +454,6 @@ pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
         .map_err(|e| format!("can't write {}: {e}", path.display()))
 }
 
-/// `desktop.lua` for `look`: the window frame of its theme and the title bar plugin, the layout
-/// as it was.
-pub(crate) fn desktop_lua(text: &str, look: Appearance) -> String {
-    let framed = tess_bar::set_window_frame(text, &look.window_frame().lua());
-    match tess_bar::desktop_layout(text) {
-        Some(layout) => {
-            tess_bar::set_desktop_layout(&framed, layout, look.titlebar != Titlebar::Off)
-        }
-        None => framed,
-    }
-}
-
-/// Writes `look` into the owner's theme file only.
-fn save(home: &Path, look: Appearance) -> Result<(), String> {
-    write(&home.join(".config/tessos/theme.conf"), &look.file())
-}
-
-/// Gives the desktop `look`: the owner's theme file, Hyprland's window frame, GTK, Qt, the
-/// terminal and the title bars, then reloads Hyprland so the frame and title bars change too.
-fn apply(home: &Path, look: Appearance) -> Result<(), String> {
-    let config: PathBuf = home.join(".config/tessos");
-    save(home, look)?;
-    let lua = config.join("desktop.lua");
-    if let Ok(text) = std::fs::read_to_string(&lua) {
-        write(&lua, &desktop_lua(&text, look))?;
-    }
-    let desktop = look
-        .apply_desktop(home)
-        .map_err(|e| format!("GTK, Qt, the terminal or the title bars: {e}"));
-    let prompt = tess_ui::prompt::refresh(home, look);
-    crate::hypr::request("reload")?;
-    desktop.and(prompt.map(drop))
-}
-
 pub(crate) fn json_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
@@ -556,35 +525,4 @@ pub(crate) fn save_setup_state(home: &Path, fields: &[(&str, String)]) -> Result
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tess_bar::Layout;
-
-    #[test]
-    fn the_frame_follows_the_theme_and_the_layout_stays() {
-        let look = Appearance::default();
-        let text = tess_bar::set_desktop_layout(
-            "hl.config({ general = { layout = \"dwindle\" } })\n",
-            Layout::Floating,
-            true,
-        );
-        let themed = desktop_lua(&text, look);
-        assert!(themed.contains(&look.window_frame().lua()));
-        assert_eq!(tess_bar::desktop_layout(&themed), Some(Layout::Floating));
-        assert!(themed.contains(tess_bar::TITLEBARS_PLUGIN));
-
-        let other = Appearance {
-            preset: ThemePreset::Pixel,
-            titlebar: Titlebar::Off,
-            ..look
-        };
-        let again = desktop_lua(&themed, other);
-        assert!(again.contains(&other.window_frame().lua()));
-        assert_eq!(again.matches("border_size").count(), 1);
-        assert!(!again.contains(tess_bar::TITLEBARS_PLUGIN));
-        assert_eq!(tess_bar::desktop_layout(&again), Some(Layout::Floating));
-    }
 }

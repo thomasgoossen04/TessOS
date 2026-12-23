@@ -68,11 +68,11 @@ fn dispatch(
             state.dismiss_all();
         }
         (CONTROL, "Quiet", []) => {
-            state.quiet = !state.quiet;
-            if state.quiet {
-                state.dismiss_all();
-            }
+            let on = !state.quiet;
+            state.set_quiet(on);
         }
+        (CONTROL, "SetQuiet", [Value::Bool(on)]) => state.set_quiet(*on),
+        (CONTROL, "IsQuiet", []) => return Ok(vec![Value::Bool(state.quiet)]),
         (CONTROL, "Clear", []) => state.clear(),
         (CONTROL, "Dismiss", [U32(id)]) => {
             state.close(*id, 2);
@@ -155,6 +155,19 @@ mod tests {
             Err("UnknownMethod")
         );
         assert!(!state.quiet);
+    }
+
+    #[test]
+    fn do_not_disturb_is_set_and_read() {
+        let mut state = State::default();
+        let quiet = |state: &mut State| dispatch(state, CONTROL, "IsQuiet", &[]);
+        assert_eq!(quiet(&mut state), Ok(vec![Value::Bool(false)]));
+        for _ in 0..2 {
+            dispatch(&mut state, CONTROL, "SetQuiet", &[Value::Bool(true)]).expect("set");
+            assert_eq!(quiet(&mut state), Ok(vec![Value::Bool(true)]));
+        }
+        dispatch(&mut state, CONTROL, "Quiet", &[]).expect("toggle");
+        assert_eq!(quiet(&mut state), Ok(vec![Value::Bool(false)]));
     }
 
     #[test]

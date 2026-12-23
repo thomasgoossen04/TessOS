@@ -4,6 +4,7 @@
 
 #![allow(clippy::print_stderr)]
 
+mod desktop;
 mod hypr;
 mod ipc;
 mod popup;
@@ -328,6 +329,8 @@ fn main() -> ExitCode {
         ["power-menu"] => power::run(false),
         ["popup", kind @ ..] => popup::run(kind, false),
         ["--simulate", "popup", kind @ ..] => popup::run(kind, true),
+        ["apply-look"] => desktop::apply_look(),
+        ["start-ai", how] => desktop::start_ai(how),
         ["refresh"] => ipc::broadcast_refresh("").map(|_| ()),
         ["refresh", module] => ipc::broadcast_refresh(module).map(|_| ()),
         ["--simulate"] => run_simulate("bar"),

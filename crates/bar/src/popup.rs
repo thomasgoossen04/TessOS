@@ -1,7 +1,10 @@
-//! Popups that open from the bar: the start menu, calendar, sound, network, tray menus and the
-//! dock's app menu. Each runs as its own process (`tess-bar popup <kind>`) on a transparent
+//! Popups that open from the bar: the start menu, quick settings, AI, calendar, sound, network, tray
+//! menus and the dock's app menu. Each runs as its own process (`tess-bar popup <kind>`) on a transparent
 //! overlay over the whole monitor, so a click outside the panel closes it. Opening the popup that
 //! is already open closes it, and opening another replaces it.
+
+mod ai;
+mod quick;
 
 use crate::power;
 use crate::system;
@@ -17,9 +20,8 @@ use g1::uic::{
 };
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use tess_bar::audio::{self, Audio, Change, Side};
 use tess_bar::icons::{AppIcon, DesktopApp, IconCache};
 use tess_bar::{BarConfig, BarMode, Edge, StartMenuConfig, StartMenuStyle, wifi};
 use tess_ui::Appearance;
@@ -37,6 +39,8 @@ pub(crate) enum Popup {
     Calendar,
     Audio,
     Network,
+    Quick,
+    Ai,
     Tray(TrayItem),
     /// The dock's menu for an app: its windows' addresses, and whether it is pinned.
     App {
@@ -56,6 +60,8 @@ impl Popup {
             Popup::Calendar => "calendar".into(),
             Popup::Audio => "audio".into(),
             Popup::Network => "network".into(),
+            Popup::Quick => "quick".into(),
+            Popup::Ai => "ai".into(),
             Popup::Tray(item) => format!("tray:{}", item.id),
             Popup::App { key, .. } => format!("app:{key}"),
         }
@@ -68,6 +74,8 @@ impl Popup {
             Popup::Calendar => args.push("calendar".into()),
             Popup::Audio => args.push("audio".into()),
             Popup::Network => args.push("network".into()),
+            Popup::Quick => args.push("quick".into()),
+            Popup::Ai => args.push("ai".into()),
             Popup::Tray(item) => {
                 args.extend(["tray".into(), item.service.clone(), item.path.clone()]);
                 args.push(item.menu.clone().unwrap_or_default());
@@ -94,6 +102,8 @@ impl Popup {
             ["calendar"] => Popup::Calendar,
             ["audio"] => Popup::Audio,
             ["network"] => Popup::Network,
+            ["quick"] => Popup::Quick,
+            ["ai"] => Popup::Ai,
             ["tray", service, path, menu, title] => Popup::Tray(TrayItem {
                 id: format!("{service}{path}"),
                 service: (*service).into(),
@@ -127,6 +137,8 @@ impl Popup {
             Popup::Calendar => 300.0,
             Popup::Audio => 330.0,
             Popup::Network => 340.0,
+            Popup::Quick => 380.0,
+            Popup::Ai => 320.0,
             Popup::Tray(_) => 270.0,
             Popup::App { .. } => 250.0,
         }
@@ -310,6 +322,8 @@ enum Content {
     Calendar(Calendar),
     Audio(AudioPanel),
     Network(NetworkPanel),
+    Quick(Box<quick::QuickPanel>),
+    Ai(ai::AiPanel),
     Tray(TrayMenu),
     App(AppMenu),
 }
@@ -328,11 +342,14 @@ struct PopupView {
 #[derive(Default)]
 struct Outcome {
     close: bool,
+    /// The look the owner chose for the desktop.
+    look: Option<Appearance>,
 }
 
 impl View for PopupView {
     fn render(&mut self, cx: &mut Cx) -> Element {
-        let theme = self.look.theme();
+        let look = self.look;
+        let theme = look.theme();
         tess_ui::use_theme(cx, theme);
         if !self.started {
             self.started = true;
@@ -340,6 +357,8 @@ impl View for PopupView {
                 Content::Start(_) => self.icons.start(cx.waker()),
                 Content::Audio(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Network(panel) => panel.start(cx.waker(), self.simulate),
+                Content::Quick(panel) => panel.start(cx.waker(), self.simulate),
+                Content::Ai(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Tray(menu) => menu.start(cx.waker()),
                 _ => {}
             }
@@ -369,8 +388,13 @@ impl View for PopupView {
             let body = match content {
                 Content::Start(menu) => menu.render(cx, icons, &colors, &mut outcome, simulate),
                 Content::Calendar(cal) => cal.render(&colors),
-                Content::Audio(panel) => panel.render(&colors, &mut outcome),
-                Content::Network(panel) => panel.render(cx, &colors, &mut outcome),
+                Content::Audio(panel) => column()
+                    .gap(10.0)
+                    .child(title("Sound", &colors))
+                    .child(panel.render(&colors)),
+                Content::Network(panel) => panel.render(cx, &colors),
+                Content::Quick(panel) => panel.render(cx, &colors, look, &mut outcome),
+                Content::Ai(panel) => panel.render(&colors, &mut outcome),
                 Content::Tray(menu) => menu.render(&colors, &mut outcome),
                 Content::App(menu) => menu.render(&colors, &mut outcome, simulate),
             };
@@ -398,6 +422,13 @@ impl View for PopupView {
         if measured.is_none() {
             cx.request_redraw();
         }
+        if let Some(look) = outcome.look {
+            self.look = look;
+            if !simulate {
+                crate::desktop::choose_look(look);
+            }
+            cx.request_redraw();
+        }
         if outcome.close {
             cx.close();
         }
@@ -405,7 +436,8 @@ impl View for PopupView {
     }
 }
 
-/// Runs the popup `args` names (`start`, `calendar`, `audio`, `network`, `tray ...`, `app ...`).
+/// Runs the popup `args` names (`start`, `quick`, `ai`, `calendar`, `audio`, `network`, `tray ...`,
+/// `app ...`).
 pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     let popup = Popup::parse(args).ok_or("unknown popup")?;
     tess_ui::avoid_broken_vulkan()?;
@@ -437,6 +469,8 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
         Popup::Calendar => Content::Calendar(Calendar::today()),
         Popup::Audio => Content::Audio(AudioPanel::default()),
         Popup::Network => Content::Network(NetworkPanel::default()),
+        Popup::Quick => Content::Quick(Box::default()),
+        Popup::Ai => Content::Ai(ai::AiPanel::default()),
         Popup::Tray(item) => Content::Tray(TrayMenu::new(item)),
         Popup::App {
             key,
@@ -554,6 +588,20 @@ fn menu_row(
         .rounded(radius)
         .hover_background(colors.text.with_alpha(0.08))
         .child(inner)
+}
+
+/// Text that wraps over several lines.
+fn note(text: &str, colors: &ThemeColors) -> Element {
+    label(text.to_owned())
+        .text_size(12.5)
+        .text_color(colors.muted)
+}
+
+fn percent(value: f32, colors: &ThemeColors) -> Element {
+    row()
+        .width(36.0)
+        .justify(Justify::End)
+        .child(caption(&format!("{value:.0}%"), colors))
 }
 
 fn glyph(icon: UiIcon, size: f32, color: Color) -> Element {
@@ -1163,175 +1211,46 @@ impl Calendar {
 
 // Sound.
 
-/// An output from `wpctl status`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Sink {
-    id: u32,
-    name: String,
-    default: bool,
-}
-
-/// The `Sinks:` of the `Audio` part of `wpctl status`, and the default sink's volume when shown.
-fn parse_sinks_and_default(status: &str) -> (Vec<Sink>, Option<system::AudioState>) {
-    let mut sinks = Vec::new();
-    let mut default_audio = None;
-    let mut in_audio = false;
-    let mut in_sinks = false;
-    for line in status.lines() {
-        let clean: String = line
-            .chars()
-            .map(|c| if "│├└─".contains(c) { ' ' } else { c })
-            .collect();
-        let text = clean.trim();
-        if !line.starts_with(' ') && !line.starts_with('│') && !text.is_empty() {
-            in_audio = text == "Audio";
-            in_sinks = false;
-            continue;
-        }
-        if !in_audio {
-            continue;
-        }
-        if text.ends_with(':') {
-            in_sinks = text == "Sinks:";
-            continue;
-        }
-        if !in_sinks || text.is_empty() {
-            continue;
-        }
-        let default = text.starts_with('*');
-        let text = text.trim_start_matches('*').trim();
-        let Some((id, rest)) = text.split_once('.') else {
-            continue;
-        };
-        let Ok(id) = id.trim().parse() else {
-            continue;
-        };
-        if default
-            && let Some((_, vol_part)) = rest.split_once("[vol:")
-            && let Some(inner) = vol_part.split(']').next()
-            && let Some(level) = inner
-                .split_whitespace()
-                .next()
-                .and_then(|v| v.parse::<f32>().ok())
-        {
-            default_audio = Some(system::AudioState {
-                available: true,
-                percent: (level * 100.0).round().clamp(0.0, 200.0) as u32,
-                muted: inner.contains("MUTED"),
-            });
-        }
-        let name = rest
-            .split(" [vol:")
-            .next()
-            .unwrap_or(rest)
-            .trim()
-            .to_owned();
-        sinks.push(Sink { id, name, default });
-    }
-    (sinks, default_audio)
-}
-
-#[cfg(test)]
-fn parse_sinks(status: &str) -> Vec<Sink> {
-    parse_sinks_and_default(status).0
-}
-
 #[derive(Default)]
 struct AudioPanel {
-    state: Option<system::AudioState>,
-    sinks: Vec<Sink>,
-    volume: f32,
-    sent: f32,
-    pending_volume: Arc<AtomicI32>,
-    volume_tx: Option<Sender<()>>,
-    rx: Option<Receiver<(system::AudioState, Vec<Sink>)>>,
-    waker: Option<Waker>,
-    simulate: bool,
+    audio: Option<Result<Audio, String>>,
+    changes: Option<Sender<Change>>,
+    results: Option<Receiver<Result<Audio, String>>>,
 }
 
 impl AudioPanel {
     fn start(&mut self, waker: Waker, simulate: bool) {
-        self.simulate = simulate;
-        self.waker = Some(waker.clone());
-        self.pending_volume.store(-1, Ordering::Relaxed);
-        self.load(waker);
-    }
-
-    fn load(&mut self, waker: Waker) {
-        let simulate = self.simulate;
-        self.rx = Some(background(waker, move || {
-            if simulate {
-                let state = system::AudioState {
-                    available: true,
-                    percent: 68,
-                    muted: false,
-                };
-                let sinks = vec![
-                    Sink {
-                        id: 48,
-                        name: "Built-in Audio Analog Stereo".into(),
-                        default: true,
-                    },
-                    Sink {
-                        id: 51,
-                        name: "USB Headset".into(),
-                        default: false,
-                    },
-                ];
-                return (state, sinks);
-            }
-            let status = Command::new("wpctl")
-                .arg("status")
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-                .unwrap_or_default();
-            let (sinks, parsed) = parse_sinks_and_default(&status);
-            let state = parsed.unwrap_or_else(system::read_audio);
-            (state, sinks)
-        }));
-    }
-
-    fn set_volume_async(&mut self, percent: f32) {
-        self.pending_volume
-            .store(percent.round().clamp(0.0, 150.0) as i32, Ordering::SeqCst);
-        let tx = self.volume_tx.get_or_insert_with(|| {
-            let (tx, rx) = mpsc::channel::<()>();
-            let pending = Arc::clone(&self.pending_volume);
-            std::thread::spawn(move || {
-                while rx.recv().is_ok() {
-                    while rx.try_recv().is_ok() {}
-                    let target = pending.swap(-1, Ordering::SeqCst);
-                    if target >= 0 {
-                        let value = format!("{:.2}", target as f32 / 100.0);
-                        let _ = Command::new("wpctl")
-                            .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &value])
-                            .status();
-                    }
-                }
-            });
-            tx
+        if simulate {
+            self.audio = Some(Ok(Audio::sample()));
+            return;
+        }
+        let (send, changes) = mpsc::channel();
+        let (results, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = results.send(audio::read());
+            waker.wake();
+            audio::worker(changes, results, waker);
         });
-        let _ = tx.send(());
+        self.changes = Some(send);
+        self.results = Some(receive);
     }
 
-    fn render(&mut self, colors: &ThemeColors, outcome: &mut Outcome) -> Element {
-        if let Some((state, sinks)) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.volume = state.percent.min(150) as f32;
-            self.sent = self.volume;
-            self.state = Some(state);
-            self.sinks = sinks;
+    fn poll(&mut self) {
+        while let Some(audio) = self.results.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.audio = Some(audio);
         }
-        let _ = outcome;
-        let Some(state) = self.state.clone() else {
-            return caption("Reading the sound settings…", colors);
+    }
+
+    /// Mute, volume and its percentage; `None` without an output.
+    fn volume_row(&mut self, colors: &ThemeColors) -> Option<Element> {
+        let Some(Ok(audio)) = &mut self.audio else {
+            return None;
         };
-        if !state.available {
-            return column()
-                .gap(8.0)
-                .child(title("Sound", colors))
-                .child(caption("No sound output was found.", colors));
+        let output = &mut audio.output;
+        if output.devices.is_empty() {
+            return None;
         }
-        let muted = state.muted;
+        let muted = output.muted;
         let mute = div()
             .id("audio-mute")
             .interactive()
@@ -1342,91 +1261,95 @@ impl AudioPanel {
             } else {
                 colors.text.with_alpha(0.06)
             })
-            .hover_background(colors.text.with_alpha(0.12))
+            .hover_background(if muted {
+                colors.accent.lerp(colors.on_accent, 0.14)
+            } else {
+                colors.text.with_alpha(0.12)
+            })
             .child(glyph(
                 if muted { UiIcon::Mute } else { UiIcon::Volume },
                 18.0,
                 if muted { colors.on_accent } else { colors.text },
             ));
+        let mut change = None;
         if mute.clicked() {
-            if let Some(s) = &mut self.state {
-                s.muted = !s.muted;
-            }
-            if !self.simulate {
-                std::thread::spawn(system::toggle_audio_mute);
-            }
+            output.muted = !muted;
+            change = Some(Change::Mute(Side::Output, output.muted));
         }
-        let mut level = self.volume;
-        let control = slider("audio-volume", &mut level, 0.0, 100.0).grow(1.0);
-        if (level - self.volume).abs() > f32::EPSILON {
-            self.volume = level.round();
+        let mut volume = output.volume.min(1.0);
+        let control = slider("audio-volume", &mut volume, 0.0, 1.0).grow(1.0);
+        if control.changed() {
+            output.volume = volume;
+            change = Some(Change::Volume(Side::Output, volume));
         }
-        if (self.volume - self.sent).abs() >= 1.0 {
-            self.sent = self.volume;
-            if !self.simulate {
-                self.set_volume_async(self.volume);
-            }
+        let level = percent(output.volume * 100.0, colors);
+        if let (Some(changes), Some(change)) = (&self.changes, change) {
+            let _ = changes.send(change);
         }
-        let mut body = column()
-            .gap(10.0)
-            .child(
-                row()
-                    .align(Align::Center)
-                    .child(title("Sound", colors).grow(1.0))
-                    .child(caption(&format!("{}%", self.volume as u32), colors)),
-            )
-            .child(
-                row()
-                    .align(Align::Center)
-                    .gap(10.0)
-                    .child(mute)
-                    .child(control),
+        Some(
+            row()
+                .align(Align::Center)
+                .gap(10.0)
+                .child(mute)
+                .child(control)
+                .child(level),
+        )
+    }
+
+    /// The outputs to choose from.
+    fn outputs(&mut self, colors: &ThemeColors) -> Element {
+        let mut list = column().gap(1.0);
+        let Some(Ok(audio)) = &mut self.audio else {
+            return list;
+        };
+        let mut chosen = None;
+        for device in &audio.output.devices {
+            let (icon, color) = if device.default {
+                (UiIcon::CheckCircle, colors.accent)
+            } else {
+                (UiIcon::Speaker, colors.muted)
+            };
+            let item = menu_row(
+                &format!("sink-{}", device.id),
+                Some(glyph(icon, 16.0, color)),
+                &device.name,
+                colors.text,
+                colors,
             );
-        if self.sinks.len() > 1 {
-            body = body
-                .child(div().height(1.0).background(colors.line))
-                .child(caption("Output", colors));
-            let mut chosen = None;
-            for sink in &self.sinks {
-                let icon = glyph(
-                    if sink.default {
-                        UiIcon::CheckCircle
-                    } else {
-                        UiIcon::Speaker
-                    },
-                    16.0,
-                    if sink.default {
-                        colors.accent
-                    } else {
-                        colors.muted
-                    },
-                );
-                let item = menu_row(
-                    &format!("sink-{}", sink.id),
-                    Some(icon),
-                    &sink.name,
-                    colors.text,
-                    colors,
-                );
-                if item.clicked() && !sink.default {
-                    chosen = Some(sink.id);
-                }
-                body = body.child(item);
+            if item.clicked() && !device.default {
+                chosen = Some(device.id);
             }
-            if let Some(id) = chosen {
-                for sink in &mut self.sinks {
-                    sink.default = sink.id == id;
-                }
-                if !self.simulate {
-                    std::thread::spawn(move || {
-                        let _ = Command::new("wpctl")
-                            .args(["set-default", &id.to_string()])
-                            .status();
-                    });
-                }
+            list = list.child(item);
+        }
+        if let Some(id) = chosen {
+            for device in &mut audio.output.devices {
+                device.default = device.id == id;
+            }
+            if let Some(changes) = &self.changes {
+                let _ = changes.send(Change::Default(id));
             }
         }
-        body
+        list
+    }
+
+    fn render(&mut self, colors: &ThemeColors) -> Element {
+        self.poll();
+        let body = column().gap(10.0);
+        let several = match &self.audio {
+            None => return body.child(caption("Reading the sound settings…", colors)),
+            Some(Err(e)) => return body.child(note(e, colors)),
+            Some(Ok(audio)) => audio.output.devices.len() > 1,
+        };
+        let Some(volume) = self.volume_row(colors) else {
+            return body.child(caption("No sound output was found.", colors));
+        };
+        let body = body.child(volume);
+        if !several {
+            return body;
+        }
+        body.child(div().height(1.0).background(colors.line))
+            .child(caption("Output", colors))
+            .child(self.outputs(colors))
     }
 }
 
@@ -1503,6 +1426,33 @@ impl NetworkPanel {
         });
     }
 
+    /// Turns Wi-Fi on or off, and shows it so at once.
+    fn set_wifi(&mut self, on: bool) {
+        let Some(NetworkScan {
+            wifi: Ok(Some(wifi)),
+            ..
+        }) = &mut self.scan
+        else {
+            return;
+        };
+        wifi.powered = on;
+        let device = wifi.path.clone();
+        let status = if on {
+            "Turning Wi-Fi on…"
+        } else {
+            "Turning Wi-Fi off…"
+        };
+        self.run(
+            move || {
+                wifi::set_powered(&device, on)?;
+                // iwd joins a known network, or leaves the one it has, a moment later.
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                Ok(())
+            },
+            status,
+        );
+    }
+
     fn run(&mut self, job: impl FnOnce() -> Result<(), String> + Send + 'static, done: &str) {
         let Some(waker) = self.waker.clone() else {
             return;
@@ -1514,8 +1464,12 @@ impl NetworkPanel {
         self.action = Some(background(waker, job));
     }
 
-    fn render(&mut self, cx: &mut Cx, colors: &ThemeColors, outcome: &mut Outcome) -> Element {
-        let _ = outcome;
+    fn render(&mut self, cx: &mut Cx, colors: &ThemeColors) -> Element {
+        self.poll();
+        self.view(cx, colors)
+    }
+
+    fn poll(&mut self) {
         if let Some(rx) = &self.rx {
             while let Ok(scan) = rx.try_recv() {
                 self.scan = Some(scan);
@@ -1542,6 +1496,9 @@ impl NetworkPanel {
             }
             self.refresh(false);
         }
+    }
+
+    fn view(&mut self, cx: &mut Cx, colors: &ThemeColors) -> Element {
         let Some(scan) = &self.scan else {
             return column()
                 .gap(8.0)
@@ -1587,10 +1544,17 @@ impl NetworkPanel {
             Err(e) => return body.child(caption(e, colors)),
         };
         if !wifi.powered {
-            return body.child(caption(
-                "Wi-Fi is off. Settings → Network turns it on.",
+            let on = menu_row(
+                "wifi-on",
+                Some(glyph(UiIcon::Wifi, 16.0, colors.text)),
+                "Turn Wi-Fi on",
+                colors.text,
                 colors,
-            ));
+            );
+            if on.clicked() {
+                self.set_wifi(true);
+            }
+            return body.child(on);
         }
         let networks = wifi.networks.clone();
         body = body.child(div().height(1.0).background(colors.line));
@@ -2098,6 +2062,8 @@ mod tests {
             Content::Calendar(Calendar::today()),
             Content::Audio(AudioPanel::default()),
             Content::Network(NetworkPanel::default()),
+            Content::Quick(Box::default()),
+            Content::Ai(ai::AiPanel::default()),
             Content::Tray(TrayMenu::new(crate::tray::simulated_items().remove(0))),
             Content::App(AppMenu {
                 key: "firefox".into(),
@@ -2150,45 +2116,6 @@ mod tests {
         cal.step(false);
         cal.step(false);
         assert_eq!((cal.year, cal.month), (2026, 11));
-    }
-
-    #[test]
-    fn reads_sinks_from_wpctl_status() {
-        let status = "PipeWire 'pipewire-0' [1.2.7]\n └─ Clients:\n        33. WirePlumber\n\nAudio\n ├─ Devices:\n │      42. Built-in Audio                      [alsa]\n │  \n ├─ Sinks:\n │  *   48. Built-in Audio Analog Stereo        [vol: 0.40]\n │      51. USB Headset                         [vol: 1.00 MUTED]\n │  \n ├─ Sources:\n │  *   49. Built-in Audio Analog Stereo        [vol: 1.00]\n\nVideo\n ├─ Sinks:\n │      70. Fake                                [vol: 1.00]\n";
-        let (sinks, audio) = parse_sinks_and_default(status);
-        assert_eq!(
-            sinks,
-            vec![
-                Sink {
-                    id: 48,
-                    name: "Built-in Audio Analog Stereo".into(),
-                    default: true
-                },
-                Sink {
-                    id: 51,
-                    name: "USB Headset".into(),
-                    default: false
-                },
-            ]
-        );
-        assert_eq!(
-            audio,
-            Some(system::AudioState {
-                available: true,
-                percent: 40,
-                muted: false,
-            })
-        );
-        assert_eq!(parse_sinks(status), sinks);
-        let muted = "Audio\n ├─ Sinks:\n │  *   51. USB Headset [vol: 0.75 MUTED]\n";
-        assert_eq!(
-            parse_sinks_and_default(muted).1,
-            Some(system::AudioState {
-                available: true,
-                percent: 75,
-                muted: true,
-            })
-        );
     }
 
     #[test]

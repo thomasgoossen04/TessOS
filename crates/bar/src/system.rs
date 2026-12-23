@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use tess_bar::ModuleConfig;
+use tess_strata::status::{self, Phase};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum ModuleTone {
@@ -319,12 +320,39 @@ pub(crate) fn read_battery() -> BatteryState {
     BatteryState::default()
 }
 
-fn strata_unit() -> Option<String> {
-    let user = std::env::var("USER").ok()?;
-    if user.is_empty() {
-        return None;
+/// The service that runs the model on this computer.
+pub(crate) fn strata_unit() -> Option<String> {
+    let user = std::env::var("USER").ok().filter(|user| !user.is_empty())?;
+    Some(status::unit(&user))
+}
+
+/// What the model on this computer is doing.
+pub(crate) fn local_model() -> Option<status::Status> {
+    let home = std::env::var_os("HOME")?;
+    let uid = std::os::unix::fs::MetadataExt::uid(&fs::metadata("/proc/self").ok()?);
+    Some(status::read(&strata_unit()?, Path::new(&home), uid))
+}
+
+/// The server Tess asks, when it is one that `tess-strata` doesn't run here.
+pub(crate) fn other_server(phase: &Phase) -> Option<tess_agent::Strata> {
+    let server = tess_agent::Strata::load_saved().ok().flatten()?;
+    (*phase == Phase::Unset || !server.server.ip().is_loopback()).then_some(server)
+}
+
+fn strata_state(phase: &Phase, elsewhere: bool) -> StrataState {
+    let (status, detail) = match phase {
+        _ if elsewhere => (StrataStatus::Running, "On"),
+        Phase::Ready => (StrataStatus::Running, "On"),
+        Phase::Unset | Phase::Stopped => (StrataStatus::Off, "Off"),
+        Phase::Failed(_) => (StrataStatus::Error, "Error"),
+        Phase::Installing | Phase::Downloading { .. } => (StrataStatus::Starting, "Downloading"),
+        Phase::Loading => (StrataStatus::Starting, "Starting"),
+        Phase::Paused => (StrataStatus::Starting, "Paused"),
+    };
+    StrataState {
+        status,
+        detail: detail.into(),
     }
-    Some(format!("tess-strata@{user}.service"))
 }
 
 pub(crate) fn read_strata(module: Option<&ModuleConfig>) -> StrataState {
@@ -342,44 +370,10 @@ pub(crate) fn read_strata(module: Option<&ModuleConfig>) -> StrataState {
         };
     }
 
-    let Some(unit) = strata_unit() else {
+    let Some(model) = local_model() else {
         return StrataState::default();
     };
-    let active = Command::new("systemctl")
-        .args(["is-active", &unit])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .unwrap_or_default();
-    match active.as_str() {
-        "active" => {
-            let ready = Path::new("/run/tessos/strata-ready").exists();
-            StrataState {
-                status: if ready {
-                    StrataStatus::Running
-                } else {
-                    StrataStatus::Starting
-                },
-                detail: if ready {
-                    "On".into()
-                } else {
-                    "Starting".into()
-                },
-            }
-        }
-        "activating" => StrataState {
-            status: StrataStatus::Starting,
-            detail: "Starting".into(),
-        },
-        "failed" => StrataState {
-            status: StrataStatus::Error,
-            detail: "Error".into(),
-        },
-        _ => StrataState {
-            status: StrataStatus::Off,
-            detail: "Off".into(),
-        },
-    }
+    strata_state(&model.phase, other_server(&model.phase).is_some())
 }
 
 /// Parses either JSON (`{"text": "...", "icon": "...", "tone": "...", "hidden": false}`) or
@@ -468,6 +462,19 @@ mod tests {
         assert_eq!(text, "Mon 21 Dec  09:05");
         assert_eq!(wait.as_secs(), 53);
         assert_eq!(parse_clock("09:05:07\n07\n", "%T").1.as_secs(), 1);
+    }
+
+    #[test]
+    fn the_ai_button_is_on_only_when_something_answers() {
+        let status = |phase, elsewhere| strata_state(&phase, elsewhere).status;
+        assert_eq!(status(Phase::Ready, false), StrataStatus::Running);
+        assert_eq!(status(Phase::Stopped, false), StrataStatus::Off);
+        assert_eq!(status(Phase::Loading, false), StrataStatus::Starting);
+        assert_eq!(
+            status(Phase::Failed("x".into()), false),
+            StrataStatus::Error
+        );
+        assert_eq!(status(Phase::Unset, true), StrataStatus::Running);
     }
 
     #[test]

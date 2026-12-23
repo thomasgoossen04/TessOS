@@ -1,5 +1,5 @@
 //! `tess-settings`, the system settings app: a window with a page for each part of the system.
-//! The bar's cog and the start menu open it. See `docs/settings/index.md`.
+//! The bar's quick settings and the start menu open it. See `docs/settings/index.md`.
 
 mod about;
 mod accounts;

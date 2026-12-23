@@ -219,7 +219,9 @@ name = "tess-bar"
 version = "0.1.17"
 dependencies = [
  "g1",
+ "tess-agent",
  "tess-shell",
+ "tess-strata",
  "tess-ui",
 ]
 
