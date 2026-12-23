@@ -20,6 +20,7 @@ where they are also turned off and removed. In a terminal:
 | `tess-plugins remove ID` | Turns the plugin off and removes the package |
 | `tess-plugins enable ID`, `disable ID` | Turns an installed plugin on or off for you |
 | `tess-plugins theme` | Has your plugins follow the theme; TessOS runs it at each change |
+| `tess-plugins lock` | Tells your plugins that the screen locks; the lock screen runs it |
 
 A plugin is installed for the computer and turned on for each owner. The ids of the ones that are on
 are the lines of `~/.config/tessos/plugins.conf`.
@@ -36,6 +37,7 @@ A plugin is a normal Arch package, so its dependencies, updates, snapshots and
 | `enable` | Run as the owner when they turn the plugin on. Running it again changes nothing |
 | `disable` | Run as the owner when they turn it off. It keeps what the owner made |
 | `theme` | Run as the owner after `enable` and at each change of theme |
+| `lock` | Run as the owner when the screen locks |
 | `hyprland.lua` | Loaded into the Hyprland config of owners who have it on, before their own `desktop.lua`: shortcuts and window rules |
 
 The hooks are programs in any language. They get the plugin's folder in `PLUGIN`, no terminal and

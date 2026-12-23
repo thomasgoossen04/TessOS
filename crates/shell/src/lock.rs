@@ -44,6 +44,8 @@ pub(crate) fn lock() -> Result<(), String> {
     let Some(_guard) = FileLock::try_exclusive(runtime("lock")?).map_err(|e| e.to_string())? else {
         return Ok(());
     };
+    // Plugins such as the one for passwords lock along. They don't hold up the lock screen.
+    drop(Command::new("/usr/bin/tess-plugins").arg("lock").spawn());
     let path = runtime("hyprlock")?;
     let file = if write_atomic(&path, config(Appearance::load()).as_bytes()).is_ok() {
         path

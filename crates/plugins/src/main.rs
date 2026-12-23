@@ -41,6 +41,8 @@ enum Action {
     },
     /// Give your plugins the desktop theme. TessOS runs this when the theme changes.
     Theme,
+    /// Tell your plugins that the screen locks. The lock screen runs this.
+    Lock,
 }
 
 fn sudo(command: &[String]) -> Result<(), String> {
@@ -114,6 +116,7 @@ fn run(action: Action) -> Result<(), String> {
         }
         Action::Disable { plugin } => owner.disable(&plugin),
         Action::Theme => owner.theme(),
+        Action::Lock => owner.lock(),
     }
 }
 
