@@ -29,6 +29,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-settings` | [The system settings app](../settings/index.md) |
 | `tess-store` | [The app store and package manager](../store/index.md) |
 | `tess-tasks` | [The task manager and system monitor](../tasks/index.md) |
+| `tess-disks` | [The disk manager](../disks/index.md) |
 | `tess-files` | [The file browser and file picker](../files/index.md) |
 | `tess-snip` | [The snipping tool (`Super+S`)](../snip/index.md) |
 | `tess-clipboard` | [The clipboard history (`Super+V`)](../clipboard/index.md) |

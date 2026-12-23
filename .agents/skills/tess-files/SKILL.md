@@ -28,7 +28,7 @@ What it offers and why: `docs/files/index.md`.
 - `src/apps.rs`: file types, `.desktop` files, default programs, the terminal, and shortcuts
   (`shortcut`, `trusted`, `installed_name`, `shortcut_icon`). `Programs` answers
   many lookups from one reading.
-- `src/drives.rs` (udisks over D-Bus), `src/shares.rs` (gvfs through `gio`).
+- `src/drives.rs` (udisks through `tess_disks::udisks`), `src/shares.rs` (gvfs through `gio`).
 - `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`,
   and the icons of shortcuts, found by `tess_bar::icons`. A missing icon is looked for again.
 - `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.
@@ -37,7 +37,7 @@ What it offers and why: `docs/files/index.md`.
   until the owner chooses; its apps are in the installer's `PACKAGES`.
 - `src/portal.rs`: `org.freedesktop.impl.portal.FileChooser` and `org.freedesktop.FileManager1`.
   `src/pick.rs`: which files a picker's filters let through.
-- `src/settings.rs`, `src/paths.rs`, `src/sys.rs`: `files.conf`, paths and their names, libc calls.
+- `src/settings.rs`, `src/paths.rs`, `src/sys.rs`: `files.conf`, paths and their names, local time from libc.
 - `files/`: what the package installs beside the binary.
 
 ## How it's built

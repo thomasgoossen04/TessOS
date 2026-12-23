@@ -10,6 +10,8 @@ use g1::uic::UiIcon;
 
 use crate::{apps, paths, places, sys};
 
+pub(crate) use tess_disks::size_text;
+
 /// What a file is, by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
@@ -307,21 +309,6 @@ fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-pub(crate) fn size_text(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 999.5 && unit + 1 < UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if unit == 0 || value >= 99.5 {
-        format!("{value:.0} {}", UNITS[unit])
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -375,10 +362,6 @@ mod tests {
 
     #[test]
     fn sizes_and_permissions_read_well() {
-        assert_eq!(size_text(0), "0 B");
-        assert_eq!(size_text(1500), "1.5 KB");
-        assert_eq!(size_text(999_999), "1.0 MB");
-        assert_eq!(size_text(132_000_000), "132 MB");
         assert_eq!(mode_text(0o100754), "rwxr-xr--");
         assert_eq!(Kind::of("Photo.JPG"), Kind::Image);
         assert_eq!(Kind::of(".zip"), Kind::Other);
