@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AppImages
+Comment=Run AppImage files and add them to your apps
+Exec=tess-appimage %f
+Icon=application-x-executable
+Categories=System;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+Keywords=appimage;install;app;
