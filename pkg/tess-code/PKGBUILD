@@ -1,0 +1,23 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-code
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/code/Cargo.toml")
+pkgrel=1
+pkgdesc="Coding agents side by side, with their files kept out of the repositories"
+arch=('x86_64')
+license=('MIT')
+depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'vulkan-icd-loader'
+    'wayland' 'xdg-utils')
+optdepends=('openai-codex: Codex' 'opencode: OpenCode' 'gemini-cli: Gemini CLI')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-code \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-code" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/code/files/tess-code.desktop" \
+        -t "$pkgdir/usr/share/applications"
+}

@@ -843,10 +843,10 @@ Version         : 1.99.0-1
         choices.apps.push("--help".into());
         assert!(choices.check().is_err());
         choices.apps.clear();
-        choices.plugins = vec!["nvim".into()];
+        choices.plugins = vec!["dev".into()];
         assert!(choices.check().is_ok());
-        assert_eq!(choices.packages(), ["firefox", "tess-nvim"]);
-        assert!(choices.summary().contains("Plugins: Neovim\n"));
+        assert_eq!(choices.packages(), ["firefox", "tess-dev"]);
+        assert!(choices.summary().contains("Plugins: Development\n"));
         choices.plugins.push("no-such-plugin".into());
         assert!(choices.check().is_err());
         choices.plugins.clear();

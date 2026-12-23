@@ -33,10 +33,10 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-setup` | [Desktop setup](../setup/index.md), wallpapers, `tess-boot-theme`, [`tess-boot`](../setup/boot.md) and the `tess-unlock` initramfs hooks and binary |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-plugins` | [Installs plugins](../plugins/index.md) and turns them on and off |
-| `tess-nvim` | [The Neovim plugin](../plugins/nvim.md) |
+| `tess-code` | [Coding agents side by side](../code/index.md) |
 | `tess-proton` | [The plugin for Windows apps and games](../proton/index.md) |
 | `tess-vm` | [The virtual machine plugin](../vm/index.md) |
-| `tess-dev` | Development tools meta-package (`nodejs`, `npm`, `neovim`, `ripgrep`, `fd`, `github-cli`, `wl-clipboard`, `tmux`, `jq`, `rust`, `git`, `openssh`, `base-devel`) |
+| `tess-dev` | [The development plugin](../plugins/dev.md): `tess-code`, Neovim and development tools |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 
 TessOS apps build from the local checkout. The third-party packages use pinned downloads. An app's `pkgver` is

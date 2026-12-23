@@ -1,26 +1,22 @@
-# Meta-package for developing TessOS and running AI coding CLIs on an installed system.
+# The development plugin: the Code app, Neovim's configuration, which each owner's ~/.config/nvim
+# builds on, and the tools to develop TessOS on an installed system.
 pkgname=tess-dev
-pkgver=0.1.0
+_root=$(realpath "${BASH_SOURCE[0]%/*}")
+pkgver=0.2.0
 pkgrel=1
-pkgdesc="Development tools meta-package for TessOS"
+pkgdesc="TessOS plugin: coding agents, Neovim as a complete editor and development tools"
 arch=('any')
 license=('MIT')
-depends=(
-    'base-devel'
-    'fd'
-    'git'
-    'github-cli'
-    'jq'
-    'neovim'
-    'nodejs'
-    'npm'
-    'openssh'
-    'ripgrep'
-    'rust'
-    'tmux'
-    'wl-clipboard'
-)
+depends=('base-devel' 'curl' 'fd' 'git' 'github-cli' 'jq' 'neovim' 'nodejs' 'npm' 'openssh' 'ripgrep'
+    'rust' 'rust-analyzer' 'tess-code' 'tess-plugins' 'tmux' 'tree-sitter-cli' 'unzip' 'wl-clipboard')
+optdepends=('go: Go in Neovim' 'okular: viewing LaTeX documents' 'texlive-binextra: LaTeX in Neovim')
+provides=('tess-nvim')
+conflicts=('tess-nvim')
+replaces=('tess-nvim')
 
 package() {
-    :
+    local dir="$pkgdir/usr/share/tessos/plugins/dev"
+    install -Dm644 "$_root/plugin.conf" "$_root/init.lua" "$_root/hyprland.lua" -t "$dir"
+    install -Dm755 "$_root/enable" "$_root/disable" -t "$dir"
+    cp -r --no-preserve=ownership "$_root/config" "$dir/"
 }

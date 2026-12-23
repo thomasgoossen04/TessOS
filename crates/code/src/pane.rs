@@ -1,0 +1,435 @@
+//! An agent that is open: its terminal, and announcing messages from others in its prompt.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use g1::terminal::{Colors, Rgb, Terminal, TerminalOptions};
+use g1::ui::{Color, InputEvent, Key, KeyPress};
+use g1::uic::Mode;
+use tess_ui::Appearance;
+
+use crate::kind::{Kind, token};
+
+/// How long a program gets to draw its prompt before anything is typed into it.
+const SETTLE: Duration = Duration::from_secs(4);
+/// How long after a paste Enter follows. Programs take a quick Enter as part of the paste.
+const PAUSE: Duration = Duration::from_millis(400);
+/// How long a paste may take to show up, and the time to the next try.
+const PATIENCE: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_secs(8);
+/// A conversation that can't be resumed ends the program within this time.
+const QUICK: Duration = Duration::from_secs(10);
+
+/// A message on its way into the prompt.
+#[derive(Debug, Clone, PartialEq)]
+enum Notice {
+    Idle,
+    /// Pasted, with the mark to look for on the screen.
+    Pasted {
+        mark: String,
+        at: Instant,
+    },
+    /// It didn't show up: a dialog has the keyboard.
+    Refused {
+        at: Instant,
+    },
+}
+
+/// What announcing a message needs next.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Step {
+    Nothing,
+    Wait(Duration),
+    Paste(String),
+    Enter,
+}
+
+pub(crate) struct Pane {
+    pub terminal: Option<Terminal>,
+    /// Why there is no program, or how it ended.
+    pub ended: Option<String>,
+    pub resumed: bool,
+    pub started: Instant,
+    /// It rang the bell while the owner was elsewhere.
+    pub attention: bool,
+    /// Characters the owner typed since the last Enter.
+    typed: usize,
+    notice: Notice,
+    /// The number of the last message that was announced.
+    announced: u64,
+}
+
+impl Pane {
+    pub(crate) fn new(resumed: bool, terminal: Result<Option<Terminal>, String>) -> Pane {
+        let (terminal, ended) = match terminal {
+            Ok(terminal) => (terminal, None),
+            Err(error) => (None, Some(error)),
+        };
+        Pane {
+            terminal,
+            ended,
+            resumed,
+            started: Instant::now(),
+            attention: false,
+            typed: 0,
+            notice: Notice::Idle,
+            announced: 0,
+        }
+    }
+
+    /// Notices that the program ended. True when that was right after trying to resume.
+    pub(crate) fn check(&mut self) -> bool {
+        let Some(terminal) = &mut self.terminal else {
+            return false;
+        };
+        self.attention |= terminal.take_bell();
+        let Some(status) = terminal.exit_status().filter(|_| self.ended.is_none()) else {
+            return false;
+        };
+        self.ended = Some(if status.success() {
+            "It ended.".into()
+        } else {
+            format!("It ended with an error ({status}).")
+        });
+        self.resumed && !status.success() && self.started.elapsed() < QUICK
+    }
+
+    /// Follows what the owner types, so that a message doesn't end up in the middle of it. One
+    /// character is an answer to a dialog and not a draft.
+    pub(crate) fn follow(&mut self, events: &[InputEvent], keys: &[KeyPress]) {
+        for event in events {
+            if let InputEvent::Text(text) | InputEvent::Paste(text) = event {
+                self.typed += text.chars().count();
+            }
+        }
+        for press in keys {
+            let held = press.modifiers;
+            let sent = press.key == Key::Enter && !held.shift && !held.alt;
+            if sent || held.ctrl && matches!(press.key, Key::C | Key::U) {
+                self.typed = 0;
+            }
+        }
+    }
+
+    pub(crate) fn has_draft(&self) -> bool {
+        self.typed > 1
+    }
+
+    /// Lets messages through although something was typed.
+    pub(crate) fn forget_draft(&mut self) {
+        self.typed = 0;
+        self.notice = Notice::Idle;
+    }
+
+    /// What to do about the `waiting` messages, each with its number and sender, given what the screen
+    /// shows. Enter is only pressed once the announcement is on the screen: in a dialog it would
+    /// choose an answer the owner never gave.
+    pub(crate) fn announce(
+        &mut self,
+        waiting: &[(u64, String)],
+        kind: Kind,
+        now: Instant,
+        shows: impl FnOnce(&str) -> bool,
+    ) -> Step {
+        let last = waiting.last().map_or(0, |(number, _)| *number);
+        if last <= self.announced && !matches!(self.notice, Notice::Pasted { .. }) {
+            self.notice = Notice::Idle;
+            return Step::Nothing;
+        }
+        let wait = |from: Instant, time: Duration| time.saturating_sub(now.duration_since(from));
+        match &self.notice {
+            Notice::Pasted { mark, at } => {
+                if !wait(*at, PAUSE).is_zero() {
+                    return Step::Wait(wait(*at, PAUSE));
+                }
+                if shows(mark) {
+                    self.notice = Notice::Idle;
+                    self.announced = self.announced.max(last);
+                    return Step::Enter;
+                }
+                if !wait(*at, PATIENCE).is_zero() {
+                    return Step::Wait(PAUSE);
+                }
+                self.notice = Notice::Refused { at: now };
+                Step::Wait(RETRY)
+            }
+            Notice::Refused { at } if !wait(*at, RETRY).is_zero() => Step::Wait(wait(*at, RETRY)),
+            _ if self.has_draft() => Step::Nothing,
+            _ if !wait(self.started, SETTLE).is_zero() => Step::Wait(wait(self.started, SETTLE)),
+            _ => {
+                let mark = format!("[msg-{}]", token().chars().take(6).collect::<String>());
+                let mut from: Vec<&str> = waiting
+                    .iter()
+                    .filter(|(number, _)| *number > self.announced)
+                    .map(|(_, sender)| sender.as_str())
+                    .collect();
+                from.dedup();
+                let how = if kind.has_tools() {
+                    "read it with read_messages"
+                } else {
+                    "read it by running `tess-code inbox`"
+                };
+                let text = format!("{mark} Message from {}: {how}.", from.join(", "));
+                self.notice = Notice::Pasted { mark, at: now };
+                Step::Paste(text)
+            }
+        }
+    }
+
+    /// Announces waiting messages in the terminal. Returns when to look again.
+    pub(crate) fn deliver(&mut self, waiting: &[(u64, String)], kind: Kind) -> Option<Duration> {
+        if self.ended.is_some() {
+            return None;
+        }
+        let terminal = self.terminal.take()?;
+        let shows = |mark: &str| {
+            terminal
+                .screen()
+                .is_ok_and(|screen| (0..screen.rows).any(|row| screen.line(row).contains(mark)))
+        };
+        let step = self.announce(waiting, kind, Instant::now(), shows);
+        let again = match step {
+            Step::Nothing => None,
+            Step::Wait(time) => Some(time),
+            Step::Paste(text) => {
+                terminal.paste(&text);
+                Some(PAUSE)
+            }
+            Step::Enter => {
+                terminal.send("\r");
+                None
+            }
+        };
+        self.terminal = Some(terminal);
+        again
+    }
+}
+
+/// `color` as it looks on `canvas`.
+fn rgb(canvas: Color, color: Color) -> Rgb {
+    let color = canvas.lerp(color, color.a);
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Rgb {
+        r: byte(color.r),
+        g: byte(color.g),
+        b: byte(color.b),
+    }
+}
+
+/// The terminal in the colors of the theme, as `tess-ui` gives them to Ghostty.
+pub(crate) fn options(look: Appearance, font_size: i64) -> TerminalOptions {
+    let c = look.theme().colors();
+    let (black, white, bright) = match look.mode {
+        Mode::Dark => (c.field, c.text, c.text),
+        Mode::Light => (c.text, c.muted, c.muted),
+    };
+    let rgb = |color| rgb(c.canvas.with_alpha(1.0), color);
+    let ansi = [
+        black, c.danger, c.success, c.warning, c.emphasis, c.syntax, c.literal, white, c.muted,
+        c.danger, c.success, c.warning, c.emphasis, c.syntax, c.literal, bright,
+    ];
+    TerminalOptions {
+        font_size: font_size as f32,
+        colors: Colors {
+            foreground: rgb(c.text),
+            background: rgb(c.canvas.with_alpha(1.0)),
+            cursor: rgb(c.accent.with_alpha(1.0)),
+            selection: rgb(c.selection),
+            ansi: ansi.map(rgb),
+        },
+        ..TerminalOptions::default()
+    }
+}
+
+/// `path` with the owner's home as `~`.
+pub(crate) fn short(path: &Path) -> String {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Ok(rest) if !home.is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use g1::ui::Modifiers;
+
+    fn pane() -> Pane {
+        Pane::new(false, Ok(None))
+    }
+
+    fn typed(text: &str) -> [InputEvent; 1] {
+        [InputEvent::Text(text.into())]
+    }
+
+    const ENTER: KeyPress = KeyPress {
+        key: Key::Enter,
+        modifiers: Modifiers {
+            ctrl: false,
+            shift: false,
+            alt: false,
+            meta: false,
+        },
+        repeat: false,
+    };
+
+    #[test]
+    fn enter_follows_only_a_message_that_shows() {
+        let mut pane = pane();
+        let from = [(7, "two".to_owned())];
+        let start = pane.started;
+        let time = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut go = |seconds, shows| pane.announce(&from, Kind::Claude, time(seconds), |_| shows);
+        assert!(matches!(go(1, true), Step::Wait(_)), "it is still starting");
+        let Step::Paste(text) = go(5, false) else {
+            panic!("no paste");
+        };
+        assert!(text.contains("two") && text.contains("read_messages"));
+        assert!(matches!(go(5, true), Step::Wait(_)), "not right away");
+        assert!(matches!(go(6, false), Step::Wait(_)));
+        assert!(matches!(go(8, false), Step::Wait(_)), "a dialog is open");
+        assert!(
+            matches!(go(10, true), Step::Wait(_)),
+            "it waits before the next try"
+        );
+        assert!(matches!(go(17, false), Step::Paste(_)));
+        assert_eq!(go(18, true), Step::Enter);
+        assert_eq!(go(19, true), Step::Nothing, "it is announced once");
+    }
+
+    #[test]
+    fn a_draft_holds_messages_back() {
+        let mut pane = pane();
+        let later = pane.started + Duration::from_secs(60);
+        let from = [(7, "two".to_owned())];
+        pane.follow(&typed("y"), &[]);
+        assert!(!pane.has_draft(), "an answer to a dialog");
+        pane.follow(&typed("es"), &[]);
+        assert_eq!(
+            pane.announce(&from, Kind::Codex, later, |_| false),
+            Step::Nothing
+        );
+        pane.follow(&[], &[ENTER]);
+        assert!(matches!(
+            pane.announce(&from, Kind::Gemini, later, |_| false),
+            Step::Paste(text) if text.contains("tess-code inbox")
+        ));
+    }
+
+    #[test]
+    fn a_read_message_makes_room_for_the_next() {
+        let mut pane = pane();
+        let later = pane.started + Duration::from_secs(60);
+        pane.announced = 7;
+        assert_eq!(
+            pane.announce(&[], Kind::Claude, later, |_| false),
+            Step::Nothing
+        );
+        let step = pane.announce(&[(8, "two".into())], Kind::Claude, later, |_| false);
+        assert!(matches!(step, Step::Paste(_)));
+    }
+
+    /// Runs `command`; `None` where libghostty-vt isn't installed.
+    fn terminal(command: std::process::Command) -> Option<Terminal> {
+        match Terminal::spawn(command, options(Appearance::default(), 13)) {
+            Ok(terminal) => Some(terminal),
+            Err(g1::terminal::Error::Library { .. }) => None,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    fn deliver_for(pane: &mut Pane, kind: Kind, time: Duration) {
+        let end = Instant::now() + time;
+        while Instant::now() < end && pane.announced == 0 {
+            pane.deliver(&[(1, "two".into())], kind);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn a_program_gets_the_announcement_and_enter() {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "read -r line; echo \"got ${#line}\"; read -r line"]);
+        let Some(terminal) = terminal(command) else {
+            return;
+        };
+        let mut pane = Pane::new(false, Ok(Some(terminal)));
+        pane.started = Instant::now().checked_sub(SETTLE).expect("uptime");
+        deliver_for(&mut pane, Kind::Claude, Duration::from_secs(5));
+        assert_eq!(pane.announced, 1);
+        let end = Instant::now() + Duration::from_secs(5);
+        let shows = |pane: &Pane| {
+            let screen = pane.terminal.as_ref().expect("terminal").screen();
+            let screen = screen.expect("screen");
+            (0..screen.rows).any(|row| screen.line(row).starts_with("got "))
+        };
+        while !shows(&pane) {
+            assert!(Instant::now() < end, "Enter didn't arrive");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_program_that_shows_nothing_gets_no_enter() {
+        let mut command = std::process::Command::new("sh");
+        command.args([
+            "-c",
+            "stty -echo; echo ready; read -r line; echo chosen; read -r line",
+        ]);
+        let Some(terminal) = terminal(command) else {
+            return;
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        let mut pane = Pane::new(false, Ok(Some(terminal)));
+        pane.started = Instant::now().checked_sub(SETTLE).expect("uptime");
+        deliver_for(&mut pane, Kind::Claude, Duration::from_secs(3));
+        assert!(matches!(pane.notice, Notice::Refused { .. }));
+        let screen = pane.terminal.as_ref().expect("terminal").screen();
+        let screen = screen.expect("screen");
+        assert!((0..screen.rows).all(|row| !screen.line(row).contains("chosen")));
+    }
+
+    /// Starts each installed program in the folder `TESS_CODE_TRY`, which they have to trust, and
+    /// says whether it starts the tools and shows a pasted announcement. Nothing is sent to a model.
+    #[test]
+    #[ignore = "starts the installed agents"]
+    fn installed_programs_take_the_tools_and_show_a_paste() {
+        let folder = std::path::PathBuf::from(std::env::var("TESS_CODE_TRY").expect("a folder"));
+        let folder = &folder;
+        let try_one = move |kind: Kind| {
+            let program = kind.find()?;
+            let name = format!("tess-code-try-{}-{}", kind.id(), std::process::id());
+            let log = std::env::temp_dir().join(name);
+            let script = format!("cat > '{}'", log.display());
+            let command = kind.command(&crate::kind::Launch {
+                program: &program,
+                extra: &[],
+                folders: std::slice::from_ref(folder),
+                session: &kind.new_session(),
+                resume: false,
+                tools: &["sh".into(), "-c".into(), script],
+            });
+            let terminal = terminal(command).expect("libghostty-vt");
+            std::thread::sleep(Duration::from_secs(12));
+            terminal.paste("[msg-abc123] Message from two: hello.");
+            std::thread::sleep(Duration::from_secs(1));
+            let screen = terminal.screen().expect("screen");
+            let lines: Vec<String> = (0..screen.rows).map(|row| screen.line(row)).collect();
+            let asked = std::fs::read_to_string(&log).unwrap_or_default();
+            drop(std::fs::remove_file(&log));
+            let tools = !kind.has_tools() || asked.contains("initialize");
+            let shown = lines.iter().any(|line| line.contains("[msg-abc123]"));
+            let screen = lines.join("\n");
+            (!tools || !shown).then(|| format!("{kind:?}: tools {tools}, shown {shown}\n{screen}"))
+        };
+        let failed: Vec<String> = std::thread::scope(|scope| {
+            let tries = Kind::ALL.map(|kind| scope.spawn(move || try_one(kind)));
+            tries
+                .into_iter()
+                .filter_map(|one| one.join().expect("a try"))
+                .collect()
+        });
+        assert!(failed.is_empty(), "{}", failed.join("\n\n"));
+    }
+}

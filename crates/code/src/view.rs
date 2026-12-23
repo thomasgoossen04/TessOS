@@ -1,0 +1,1509 @@
+//! The window: the projects in a sidebar, and a project's agents side by side in a strip that scrolls.
+//! Without a system the projects are samples and the agents have no programs.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+use g1::terminal::Terminal;
+use g1::ui::{
+    Action, Color, Cursor, Cx, Element, ElementId, TextField, View, column, div, label, row,
+    scroll_y, spacer,
+};
+use g1::uic::{
+    Size, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline, btn_primary, callout, card,
+    card_header, current_theme, empty_state, field, heading, muted, number_stepper, ornate,
+    overline, settings_row, settings_section, sidebar_item_ui_icon, sidebar_toggle, text_field,
+    ui_icon, ui_icon_button,
+};
+use tess_ui::Appearance;
+
+use crate::files;
+use crate::git;
+use crate::kind::{Kind, Launch, token};
+use crate::pane::{self, Pane, short};
+use crate::project::{self, Agent, Folder, Project, Settings, Store, WIDTHS};
+use crate::strip;
+use crate::team::{self, Member, Office, Place};
+
+const NEXT: Action = Action::new(1);
+const PREVIOUS: Action = Action::new(2);
+const WIDER: Action = Action::new(3);
+const NARROWER: Action = Action::new(4);
+
+const SIDEBAR: f32 = 220.0;
+/// How often the theme is read again.
+const REFRESH: Duration = Duration::from_secs(3);
+
+/// What the app uses of the computer.
+pub(crate) struct System {
+    pub store: Store,
+    /// The file of the settings.
+    pub settings: PathBuf,
+    pub socket: PathBuf,
+    /// This program, which agents run for the tools.
+    pub program: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    /// The agents of the chosen project.
+    Agents,
+    /// Its folders and files for agents.
+    Folders,
+    NewProject,
+    Settings,
+}
+
+/// What a folder of the chosen project has, read when the page opens and after each change.
+struct Details {
+    folder: Folder,
+    branch: String,
+    /// The files for agents the app keeps for it.
+    stored: Vec<String>,
+    /// The ones that are in the folder itself.
+    found: Vec<String>,
+}
+
+/// What a finished job brings back.
+enum Done {
+    /// The worktrees of a new agent are there.
+    Made {
+        project: String,
+        name: String,
+        kind: Kind,
+    },
+    /// A closed agent's worktrees are gone, except these.
+    Removed { kept: Vec<String> },
+}
+
+pub(crate) struct Code {
+    system: Option<System>,
+    look: Appearance,
+    settings: Settings,
+    arguments: Vec<TextField>,
+    projects: Vec<Project>,
+    /// The chosen project.
+    chosen: usize,
+    page: Page,
+    /// The open agents of each project that was opened, in the order of its agents.
+    panes: HashMap<String, Vec<Pane>>,
+    /// The focused column of each project.
+    focus: HashMap<String, usize>,
+    /// The focused column gets the keyboard in the next frame.
+    refocus: bool,
+    collapsed: bool,
+    office: Office,
+    job: Option<Receiver<Result<Done, String>>>,
+    busy: String,
+    error: String,
+    note: String,
+    details: Vec<Details>,
+    folder: TextField,
+    name: TextField,
+    suggested: (String, Vec<PathBuf>),
+    closing: Option<String>,
+    removing: bool,
+    checked: Instant,
+}
+
+/// The folders that `typed` can be completed to.
+fn suggest(typed: &str) -> Vec<PathBuf> {
+    let path = expand(typed);
+    let (dir, start) = if typed.ends_with('/') || typed.is_empty() {
+        (path.as_path(), String::new())
+    } else {
+        let start = path.file_name().unwrap_or_default().to_string_lossy();
+        (path.parent().unwrap_or(&path), start.to_lowercase())
+    };
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            path.is_dir() && !name.starts_with('.') && name.to_lowercase().starts_with(&start)
+        })
+        .collect();
+    found.sort();
+    found.truncate(8);
+    found
+}
+
+/// `typed` with `~` as the owner's home.
+fn expand(typed: &str) -> PathBuf {
+    let typed = typed.trim();
+    let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    match typed.strip_prefix('~') {
+        Some(rest) => home().join(rest.trim_start_matches('/')),
+        None if typed.is_empty() => home(),
+        None => typed.into(),
+    }
+}
+
+fn samples() -> Vec<Project> {
+    let folder = |name: &str| Folder {
+        name: name.into(),
+        path: format!("/home/alex/{name}").into(),
+    };
+    let agent = |name: &str, kind| Agent {
+        name: name.into(),
+        kind,
+        session: "sample".into(),
+        started: false,
+        width: 0.5,
+    };
+    vec![
+        Project {
+            id: "garden".into(),
+            name: "garden".into(),
+            folders: vec![folder("garden"), folder("seeds")],
+            agents: vec![
+                agent("claude", Kind::Claude),
+                agent("codex", Kind::Codex),
+                agent("claude-2", Kind::Claude),
+            ],
+        },
+        Project {
+            id: "website".into(),
+            name: "website".into(),
+            folders: vec![folder("website")],
+            agents: Vec::new(),
+        },
+    ]
+}
+
+impl Code {
+    pub(crate) fn new(system: Option<System>, look: Appearance) -> Code {
+        let settings = system.as_ref().map_or_else(Settings::default, |system| {
+            Settings::parse(&std::fs::read_to_string(&system.settings).unwrap_or_default())
+        });
+        let projects = system
+            .as_ref()
+            .map_or_else(samples, |system| system.store.load());
+        Code {
+            page: if projects.is_empty() {
+                Page::NewProject
+            } else {
+                Page::Agents
+            },
+            arguments: settings.arguments.iter().map(TextField::new).collect(),
+            system,
+            look,
+            settings,
+            projects,
+            chosen: 0,
+            panes: HashMap::new(),
+            focus: HashMap::new(),
+            refocus: true,
+            collapsed: false,
+            office: Office::default(),
+            job: None,
+            busy: String::new(),
+            error: String::new(),
+            note: String::new(),
+            details: Vec::new(),
+            folder: TextField::default().with_placeholder("~/Dev/website"),
+            name: TextField::default().with_placeholder("The name of the folder"),
+            suggested: (String::from("\n"), Vec::new()),
+            closing: None,
+            removing: false,
+            checked: Instant::now(),
+        }
+    }
+
+    /// Starts answering agents and opens the first project.
+    pub(crate) fn open(&mut self) -> Result<(), String> {
+        if let Some(system) = &self.system {
+            self.office.open(&system.socket)?;
+        }
+        if !self.projects.is_empty() {
+            self.choose(0);
+        }
+        Ok(())
+    }
+
+    fn clear(&mut self) {
+        self.error.clear();
+        self.note.clear();
+    }
+
+    fn fail(&mut self, result: Result<(), String>) {
+        if let Err(error) = result {
+            self.error = error;
+        }
+    }
+
+    fn id(&self) -> String {
+        self.projects
+            .get(self.chosen)
+            .map_or_else(String::new, |project| project.id.clone())
+    }
+
+    fn save(&mut self, at: usize) {
+        if let Some(system) = &self.system {
+            let saved = system.store.save(&self.projects[at]);
+            self.fail(saved);
+        }
+    }
+
+    /// Shows a project. The first time, its files are linked and its agents go on.
+    fn choose(&mut self, at: usize) {
+        self.clear();
+        self.chosen = at;
+        self.page = Page::Agents;
+        self.refocus = true;
+        let project = self.projects[at].clone();
+        if self.panes.contains_key(&project.id) {
+            return;
+        }
+        self.panes.insert(project.id.clone(), Vec::new());
+        self.link(at);
+        for index in 0..project.agents.len() {
+            self.start(at, index);
+        }
+    }
+
+    fn link(&mut self, at: usize) {
+        let Some(system) = &self.system else {
+            return;
+        };
+        match system.store.link(&self.projects[at]) {
+            Ok(blocked) if blocked.is_empty() => {}
+            Ok(blocked) => {
+                self.note = format!(
+                    "These are in the folder itself, so the app's own are not used there: {}.",
+                    blocked.join(", ")
+                );
+            }
+            Err(error) => self.error = error,
+        }
+    }
+
+    /// Starts the program of an agent, or starts it again.
+    fn start(&mut self, at: usize, index: usize) {
+        let project = &self.projects[at];
+        let agent = project.agents[index].clone();
+        let boss = index == 0;
+        let started = self.spawn(project, &agent);
+        let pane = Pane::new(agent.started, started);
+        let introduce = |office: &Office, name: &str| {
+            let mut team = office.team();
+            if let Some(member) = team.member(&project.id, name) {
+                let text = team.introduction(&member);
+                drop(team.post(&project.id, name, "the Code app", &text));
+            }
+        };
+        if self.system.is_some() && !agent.started {
+            // Programs that take the tools get this from them.
+            if !boss && !agent.kind.has_tools() {
+                introduce(&self.office, &agent.name);
+            }
+            let first = &project.agents[0];
+            if index == 1 && !first.kind.has_tools() {
+                introduce(&self.office, &first.name);
+            }
+        }
+        let ran = pane.terminal.is_some();
+        let panes = self.panes.entry(project.id.clone()).or_default();
+        if index < panes.len() {
+            panes[index] = pane;
+        } else {
+            panes.push(pane);
+        }
+        if ran && !agent.started {
+            self.projects[at].agents[index].started = true;
+            self.save(at);
+        }
+        self.refocus = true;
+    }
+
+    fn spawn(&self, project: &Project, agent: &Agent) -> Result<Option<Terminal>, String> {
+        let Some(system) = &self.system else {
+            return Ok(None);
+        };
+        let places = system.store.places(project, &agent.name);
+        let token = token();
+        self.office.team().join(Member {
+            token: token.clone(),
+            project: project.id.clone(),
+            name: agent.name.clone(),
+            program: agent.kind.name().into(),
+            branch: project::branch(&agent.name),
+            places: project
+                .folders
+                .iter()
+                .zip(&places)
+                .map(|(folder, path)| Place {
+                    name: folder.name.clone(),
+                    path: path.clone(),
+                    origin: (*path != folder.path).then(|| folder.path.clone()),
+                })
+                .collect(),
+            inbox: Vec::new(),
+        });
+        let program = agent
+            .kind
+            .find()
+            .ok_or_else(|| format!("{} isn't installed.", agent.kind.name()))?;
+        let tools = [
+            system.program.to_string_lossy().into_owned(),
+            "mcp".into(),
+            "--socket".into(),
+            system.socket.to_string_lossy().into_owned(),
+            "--agent".into(),
+            token.clone(),
+        ];
+        let mut command = agent.kind.command(&Launch {
+            program: &program,
+            extra: &self.settings.arguments(agent.kind),
+            folders: &places,
+            session: &agent.session,
+            resume: agent.started,
+            tools: &tools,
+        });
+        command
+            .env(team::SOCKET, &system.socket)
+            .env(team::AGENT, &token)
+            .env_remove("CLAUDECODE");
+        // The commands are in the agent's PATH also when the app isn't installed.
+        let own = system.program.parent().map(Path::to_owned);
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).chain(own)) {
+            command.env("PATH", path);
+        }
+        Terminal::spawn(command, pane::options(self.look, self.settings.font_size))
+            .map(Some)
+            .map_err(|e| format!("{} doesn't start: {e}", agent.kind.name()))
+    }
+
+    /// Runs `task` on a thread; git takes a while in a large repository.
+    fn run(&mut self, busy: String, task: impl FnOnce() -> Result<Done, String> + Send + 'static) {
+        let (send, receive) = mpsc::channel();
+        self.busy = busy;
+        self.job = Some(receive);
+        std::thread::spawn(move || drop(send.send(task())));
+    }
+
+    fn new_agent(&mut self, kind: Kind) {
+        self.clear();
+        let project = self.projects[self.chosen].clone();
+        let id = project.id.clone();
+        let store = self.system.as_ref().map(|system| system.store.clone());
+        let Some(store) = store else {
+            let name = format!("{}-{}", kind.id(), project.agents.len() + 1);
+            self.add(&id, name, kind);
+            return;
+        };
+        if project.agents.is_empty() {
+            let name = store.agent_name(&project, kind);
+            self.add(&id, name, kind);
+            return;
+        }
+        self.run("Making worktrees…".into(), move || {
+            let name = store.agent_name(&project, kind);
+            store.make_worktrees(&project, &name)?;
+            Ok(Done::Made {
+                project: id,
+                name,
+                kind,
+            })
+        });
+    }
+
+    fn add(&mut self, project: &str, name: String, kind: Kind) {
+        let Some(at) = self.projects.iter().position(|p| p.id == project) else {
+            return;
+        };
+        let agents = &mut self.projects[at].agents;
+        agents.push(Agent {
+            name,
+            kind,
+            session: kind.new_session(),
+            started: false,
+            width: self.settings.width as f32 / 100.0,
+        });
+        let index = agents.len() - 1;
+        self.focus.insert(project.into(), index);
+        self.save(at);
+        self.start(at, index);
+    }
+
+    /// Closes an agent for good. Its work stays unless it is merged.
+    fn close(&mut self, name: &str) {
+        self.clear();
+        let at = self.chosen;
+        let id = self.id();
+        let Some(index) = self.projects[at].agents.iter().position(|a| a.name == name) else {
+            return;
+        };
+        let project = self.projects[at].clone();
+        self.projects[at].agents.remove(index);
+        if let Some(panes) = self.panes.get_mut(&id).filter(|panes| index < panes.len()) {
+            panes.remove(index);
+        }
+        self.office.team().leave(&id, name);
+        self.save(at);
+        let focus = self.focus.entry(id).or_default();
+        *focus = focus.saturating_sub(usize::from(*focus >= index && *focus > 0));
+        self.refocus = true;
+        let store = self.system.as_ref().map(|system| system.store.clone());
+        if let Some(store) = store.filter(|_| index > 0) {
+            let name = name.to_owned();
+            self.run("Removing worktrees…".into(), move || {
+                Ok(Done::Removed {
+                    kept: store.remove_worktrees(&project, &name),
+                })
+            });
+        }
+    }
+
+    /// Starts an agent whose program ended.
+    fn restart(&mut self, at: usize, index: usize, fresh: bool) {
+        if fresh {
+            let agent = &mut self.projects[at].agents[index];
+            agent.session = agent.kind.new_session();
+            agent.started = false;
+        }
+        self.start(at, index);
+    }
+
+    fn poll(&mut self, cx: &mut Cx) {
+        self.office.set_waker(cx.waker());
+        if let Some(job) = &self.job {
+            match job.try_recv() {
+                Err(TryRecvError::Empty) => cx.request_redraw_after(Duration::from_millis(80)),
+                other => {
+                    self.job = None;
+                    self.busy.clear();
+                    match other {
+                        Ok(Ok(Done::Made {
+                            project,
+                            name,
+                            kind,
+                        })) => self.add(&project, name, kind),
+                        Ok(Ok(Done::Removed { kept })) => self.note = kept.join("\n"),
+                        Ok(Err(error)) => self.error = error,
+                        Err(_) => self.error = "The command stopped.".into(),
+                    }
+                }
+            }
+        }
+        if self.system.is_none() {
+            return;
+        }
+        let mut unresumed = Vec::new();
+        for (at, project) in self.projects.iter().enumerate() {
+            let Some(panes) = self.panes.get_mut(&project.id) else {
+                continue;
+            };
+            for (index, (agent, pane)) in project.agents.iter().zip(panes).enumerate() {
+                if pane.check() {
+                    unresumed.push((at, index));
+                }
+                let waiting = self.office.team().waiting(&project.id, &agent.name);
+                if let Some(time) = pane.deliver(&waiting, agent.kind) {
+                    cx.request_redraw_after(time);
+                }
+            }
+        }
+        for (at, index) in unresumed {
+            self.restart(at, index, true);
+        }
+        if self.checked.elapsed() >= REFRESH {
+            self.checked = Instant::now();
+            self.look = Appearance::load();
+        }
+        cx.request_redraw_after(REFRESH);
+    }
+
+    fn read_details(&mut self) {
+        let project = &self.projects[self.chosen];
+        self.details = project
+            .folders
+            .iter()
+            .map(|folder| {
+                let Some(system) = &self.system else {
+                    return Details {
+                        folder: folder.clone(),
+                        branch: "main".into(),
+                        stored: vec!["AGENTS.md".into()],
+                        found: vec![".claude".into()],
+                    };
+                };
+                let store = system.store.files(&project.id, folder);
+                let mut stored: Vec<String> = std::fs::read_dir(&store)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                    .collect();
+                stored.sort();
+                Details {
+                    folder: folder.clone(),
+                    branch: git::branch(&folder.path),
+                    stored,
+                    found: files::found(&folder.path, &store),
+                }
+            })
+            .collect();
+    }
+
+    fn sidebar(&mut self) -> Element {
+        let toggle = sidebar_toggle("code-sidebar", &mut self.collapsed);
+        if self.collapsed {
+            return column().width(48.0).padding(10.0).child(toggle);
+        }
+        let mut list = column().gap(4.0);
+        for at in 0..self.projects.len() {
+            let project = &self.projects[at];
+            let panes = self.panes.get(&project.id);
+            let running = panes.map_or(0, |panes| {
+                panes.iter().filter(|pane| pane.ended.is_none()).count()
+            });
+            let calls = panes.is_some_and(|panes| panes.iter().any(|pane| pane.attention));
+            let count = match (running, calls) {
+                (0, _) => String::new(),
+                (n, true) => format!("{n} !"),
+                (n, false) => n.to_string(),
+            };
+            let active = self.chosen == at && matches!(self.page, Page::Agents | Page::Folders);
+            let item = sidebar_item_ui_icon(
+                &format!("project {}", project.id),
+                UiIcon::Folder,
+                &project.name,
+                active,
+                &count,
+            );
+            if item.clicked() {
+                self.choose(at);
+            }
+            list = list.child(item);
+        }
+        let new = sidebar_item_ui_icon(
+            "New project",
+            UiIcon::Plus,
+            "New project",
+            self.page == Page::NewProject,
+            "",
+        );
+        if new.clicked() {
+            self.clear();
+            self.page = Page::NewProject;
+            self.folder.set_text("");
+            self.name.set_text("");
+        }
+        let settings = sidebar_item_ui_icon(
+            "Settings",
+            UiIcon::Settings,
+            "Settings",
+            self.page == Page::Settings,
+            "",
+        );
+        if settings.clicked() {
+            self.clear();
+            self.page = Page::Settings;
+        }
+        column()
+            .width(SIDEBAR)
+            .full_height()
+            .padding(10.0)
+            .gap(8.0)
+            .child(
+                row()
+                    .gap(8.0)
+                    .align_center()
+                    .padding_xy(6.0, 4.0)
+                    .child(ui_icon(UiIcon::Code, 20.0))
+                    .child(heading("Code", 3).grow(1.0))
+                    .child(toggle),
+            )
+            .child(overline("PROJECTS"))
+            .child(scroll_y("projects").grow(1.0).child(list.child(new)))
+            .child(settings)
+    }
+
+    /// The buttons that start an agent, one for each program that is installed.
+    fn starters(&mut self) -> Element {
+        let idle = self.job.is_none();
+        let mut buttons = row().gap(6.0).align_center();
+        let mut any = false;
+        for kind in Kind::ALL {
+            if self.system.is_some() && kind.find().is_none() {
+                continue;
+            }
+            any = true;
+            let start = btn(kind.name(), Variant::Outline, Size::Sm)
+                .id(ElementId::new(&format!("start {}", kind.id())))
+                .disabled(!idle);
+            if start.clicked() {
+                self.new_agent(kind);
+            }
+            buttons = buttons.child(start);
+        }
+        if !any {
+            buttons = buttons.child(muted(
+                "Install Claude Code, Codex, Antigravity, OpenCode or Gemini CLI first.",
+            ));
+        }
+        buttons
+    }
+
+    fn agents(&mut self, cx: &mut Cx) -> Element {
+        let id = self.id();
+        let folders = btn("Folders and files", Variant::Ghost, Size::Sm).id("Folders and files");
+        if folders.clicked() {
+            self.clear();
+            self.page = Page::Folders;
+            self.folder.set_text("");
+            self.read_details();
+        }
+        let name = self.projects[self.chosen].name.clone();
+        let empty = self.projects[self.chosen].agents.is_empty();
+        let mut top = row()
+            .gap(10.0)
+            .align_center()
+            .shrink(0.0)
+            .child(heading(&name, 3).truncate())
+            .child(folders)
+            .child(spacer())
+            .child(muted(&self.busy));
+        if !empty {
+            top = top.child(muted("Add")).child(self.starters());
+        }
+        let page = column()
+            .full_size()
+            .padding(10.0)
+            .gap(10.0)
+            .child(top)
+            .children(self.messages());
+        if empty {
+            let start = self.starters();
+            return page.child(column().grow(1.0).justify_center().child(empty_state(
+                "No agents",
+                "The first one works in the project's own folders. Each one after it gets \
+                 worktrees of its own, and the first merges their work.",
+                Some(start),
+            )));
+        }
+        page.child(self.strip(cx, &id))
+    }
+
+    fn strip(&mut self, cx: &mut Cx, id: &str) -> Element {
+        let at = self.chosen;
+        let root = || div().id("strip").grow(1.0).full_width().clip();
+        let Some(area) = cx.rect_of("strip").filter(|area| area.width > 0.0) else {
+            cx.request_redraw();
+            return root();
+        };
+        let count = self.projects[at].agents.len();
+        let terminal_id = |agent: &str| format!("terminal {id} {agent}");
+        let mut focus = self.focus.get(id).copied().unwrap_or(0).min(count - 1);
+        let focused = cx.focused();
+        let clicked = self.projects[at]
+            .agents
+            .iter()
+            .position(|agent| ElementId::new(&terminal_id(&agent.name)) == focused);
+        if let Some(clicked) = clicked.filter(|_| !self.refocus) {
+            focus = clicked;
+        }
+        if self.closing.is_none() && (self.refocus || focused.is_none()) {
+            let agent = &self.projects[at].agents[focus];
+            cx.focus(ElementId::new(&terminal_id(&agent.name)));
+            self.refocus = false;
+        }
+        self.focus.insert(id.into(), focus);
+
+        let shares: Vec<f32> = self.projects[at].agents.iter().map(|a| a.width).collect();
+        let columns = strip::columns(&shares, area.width);
+        let key = format!("offset {id}");
+        let now = cx.get_state(key.as_str(), 0.0);
+        let target = strip::scroll(&columns, focus, area.width, now);
+        cx.set_state(key.as_str(), target);
+        let offset = cx.animate(format!("scroll {id}").as_str(), target);
+
+        let mut strip = root();
+        for (index, &(x, width)) in columns.iter().enumerate() {
+            let edge = format!("edge {index}");
+            if let Some(drag) = cx.drag(edge.as_str()) {
+                let right = drag.from.x + drag.moved().x - area.x + offset;
+                let share = (right - x + strip::GAP) / (area.width + strip::GAP);
+                self.projects[at].agents[index].width = share.clamp(*WIDTHS.start(), *WIDTHS.end());
+                if drag.released {
+                    self.save(at);
+                }
+                cx.request_redraw();
+            }
+            let left = x - offset;
+            if left + width < 0.0 || left > area.width {
+                continue;
+            }
+            let Some(column) = self.column(cx, id, index, index == focus) else {
+                continue;
+            };
+            strip = strip
+                .child(column.absolute(left, 0.0).width(width).height(area.height))
+                .child(
+                    div()
+                        .id(edge.as_str())
+                        .absolute(left + width, 0.0)
+                        .width(strip::GAP)
+                        .height(area.height)
+                        .cursor(Cursor::ResizeColumn)
+                        .interactive(),
+                );
+        }
+        strip
+            .shortcut("Ctrl+Right", NEXT)
+            .shortcut("Ctrl+Left", PREVIOUS)
+            .shortcut("Ctrl+PageDown", NEXT)
+            .shortcut("Ctrl+PageUp", PREVIOUS)
+            .shortcut("Alt+Right", WIDER)
+            .shortcut("Alt+Left", NARROWER)
+    }
+
+    fn column(&mut self, cx: &mut Cx, id: &str, index: usize, focused: bool) -> Option<Element> {
+        let at = self.chosen;
+        let agent = self.projects[at].agents[index].clone();
+        let several = self.projects[at].agents.len() > 1;
+        let waiting = self.office.team().waiting(id, &agent.name).len();
+        let theme = current_theme();
+        let palette = &theme.palette;
+        let pane = self.panes.get_mut(id)?.get_mut(index)?;
+
+        let shut = ui_icon_button(
+            &format!("close {}", agent.name),
+            UiIcon::Close,
+            Variant::Ghost,
+            Size::Sm,
+        )
+        .disabled(self.job.is_some());
+        if shut.clicked() {
+            if index == 0 && several {
+                self.error = "Close the other agents first: this one merges their work.".into();
+            } else {
+                self.closing = Some(agent.name.clone());
+            }
+        }
+        let title = pane
+            .terminal
+            .as_ref()
+            .map_or_else(String::new, Terminal::title);
+        let mut head = row()
+            .gap(8.0)
+            .padding_xy(10.0, 4.0)
+            .align_center()
+            .shrink(0.0)
+            .child(label(&agent.name).medium().nowrap());
+        if index == 0 && several {
+            head = head.child(badge("Boss", Tone::Accent));
+        }
+        head = head.child(muted(&title).truncate().grow(1.0));
+        if waiting > 0 && pane.has_draft() {
+            let held = btn("Show message", Variant::Outline, Size::Sm)
+                .id(ElementId::new(&format!("deliver {}", agent.name)));
+            if held.clicked() {
+                pane.forget_draft();
+                self.refocus = true;
+            }
+            head = head.child(held);
+        }
+        if pane.attention && !focused {
+            head = head.child(badge("Waiting", Tone::Warning));
+        }
+        head = head.child(shut);
+
+        let mut again = None;
+        let body = if let Some(why) = pane.ended.clone() {
+            let resume =
+                btn_primary("Start again").id(ElementId::new(&format!("again {}", agent.name)));
+            let fresh = btn_outline("New conversation")
+                .id(ElementId::new(&format!("fresh {}", agent.name)));
+            if resume.clicked() {
+                again = Some(false);
+            } else if fresh.clicked() {
+                again = Some(true);
+            }
+            column()
+                .grow(1.0)
+                .padding(20.0)
+                .justify_center()
+                .child(empty_state(
+                    &agent.name,
+                    &why,
+                    Some(row().gap(8.0).child(resume).child(fresh)),
+                ))
+        } else if let Some(terminal) = &mut pane.terminal {
+            if focused {
+                pane.attention = false;
+            }
+            let name = format!("terminal {id} {}", agent.name);
+            let has_keyboard = cx.focused() == ElementId::new(&name);
+            let view = terminal.view(cx, &name);
+            if has_keyboard {
+                pane.follow(&cx.events(), &cx.key_presses());
+            }
+            let back = pane::options(self.look, self.settings.font_size)
+                .colors
+                .background;
+            let part = |value: u8| f32::from(value) / 255.0;
+            column()
+                .grow(1.0)
+                .padding(6.0)
+                .background(Color::rgb(part(back.r), part(back.g), part(back.b)))
+                .child(view)
+        } else {
+            column()
+                .grow(1.0)
+                .padding(20.0)
+                .child(muted(&format!("{} runs here.", agent.kind.name())))
+        };
+        if let Some(fresh) = again {
+            self.restart(at, index, fresh);
+        }
+        let line = if focused {
+            palette.accent
+        } else {
+            palette.line
+        };
+        Some(
+            column()
+                .clip()
+                .rounded(theme.style.radius)
+                .background(palette.surface)
+                .border(theme.style.border_width.max(1.0), line)
+                .child(head)
+                .child(body),
+        )
+    }
+
+    fn messages(&self) -> Vec<Element> {
+        let mut messages = Vec::new();
+        if !self.error.is_empty() {
+            messages.push(callout("That didn't work", &self.error, Tone::Danger).shrink(0.0));
+        }
+        if !self.note.is_empty() {
+            messages.push(callout("Good to know", &self.note, Tone::Accent).shrink(0.0));
+        }
+        messages
+    }
+
+    /// A field for a folder, with buttons for the ones it can be completed to.
+    fn folder_field(&mut self) -> Element {
+        if self.system.is_some() && self.suggested.0 != self.folder.text {
+            self.suggested = (self.folder.text.clone(), suggest(&self.folder.text));
+        }
+        let mut choices = row().gap(6.0);
+        for path in self.suggested.1.clone().iter().take(4) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let choice = btn(&name, Variant::Ghost, Size::Sm)
+                .id(ElementId::new(&format!("suggest {}", path.display())));
+            if choice.clicked() {
+                self.folder.set_text(format!("{}/", short(path)));
+            }
+            choices = choices.child(choice);
+        }
+        column()
+            .gap(6.0)
+            .child(text_field(&mut self.folder))
+            .child(choices)
+    }
+
+    fn new_project(&mut self) -> Element {
+        let path = self.folder_field();
+        let name = text_field(&mut self.name);
+        let create = btn_primary("Create project").disabled(self.folder.text.trim().is_empty());
+        if create.clicked() {
+            self.clear();
+            let folder = expand(&self.folder.text);
+            let made = match &self.system {
+                Some(system) => system.store.create(&self.name.text, &folder),
+                None => Ok(Project {
+                    id: format!("sample-{}", self.projects.len()),
+                    name: self.name.text.clone(),
+                    folders: vec![Folder {
+                        name: "sample".into(),
+                        path: folder,
+                    }],
+                    agents: Vec::new(),
+                }),
+            };
+            match made {
+                Ok(project) => {
+                    self.projects.push(project);
+                    self.choose(self.projects.len() - 1);
+                }
+                Err(error) => self.error = error,
+            }
+        }
+        column()
+            .padding(20.0)
+            .gap(12.0)
+            .child(heading("New project", 1))
+            .children(self.messages())
+            .child(
+                card()
+                    .full_width()
+                    .gap(12.0)
+                    .child(card_header(
+                        "Start with a folder",
+                        "Usually a git repository. More can be added afterwards.",
+                    ))
+                    .child(field("Folder", "", path))
+                    .child(field("Name", "", name))
+                    .child(row().child(create)),
+            )
+    }
+
+    /// Changes the folders of the project, which only happens while the boss is alone: worktrees are
+    /// made for the folders an agent starts with.
+    fn change_folders(&mut self, change: impl FnOnce(&Store, &mut Project) -> Result<(), String>) {
+        self.clear();
+        let at = self.chosen;
+        if let Some(system) = &self.system {
+            let changed = change(&system.store, &mut self.projects[at]);
+            self.fail(changed);
+            self.save(at);
+            self.link(at);
+        }
+        self.read_details();
+    }
+
+    fn folder_card(&mut self, index: usize) -> Element {
+        let details = &self.details[index];
+        let folder = details.folder.clone();
+        let id = |action: &str| ElementId::new(&format!("{action} {}", folder.name));
+        let alone = self.projects[self.chosen].agents.len() < 2;
+        let place = if details.branch.is_empty() {
+            format!(
+                "{}, not a git repository: agents share it",
+                short(&folder.path)
+            )
+        } else {
+            format!("{}, on {}", short(&folder.path), details.branch)
+        };
+        let stored = if details.stored.is_empty() {
+            "None yet".to_owned()
+        } else {
+            details.stored.join(", ")
+        };
+        let found = details.found.join(", ");
+
+        let open = btn_outline("Open the files").id(id("open"));
+        let take = btn_primary("Move them out").id(id("take"));
+        let remove = btn_outline("Remove folder")
+            .id(id("remove"))
+            .disabled(!alone || self.details.len() == 1 || self.job.is_some());
+        let (opened, taken, removed) = (open.clicked(), take.clicked(), remove.clicked());
+        let mut content = card()
+            .full_width()
+            .shrink(0.0)
+            .gap(12.0)
+            .child(card_header(&folder.name, &place))
+            .child(settings_row(
+                "Files for agents",
+                &format!("Kept by the app and linked into the folder: {stored}"),
+                row().child(open.disabled(self.system.is_none())),
+            ));
+        if !found.is_empty() {
+            content = content.child(settings_row(
+                "Still in the folder itself",
+                &format!(
+                    "{found}. Moving them out leaves links that git doesn't see. For the ones git \
+                     tracks, their removal is staged for you to commit."
+                ),
+                row().child(take),
+            ));
+        }
+        if opened {
+            self.open_files(&folder);
+        } else if taken {
+            self.take_files(&folder);
+        } else if removed {
+            self.change_folders(|store, project| store.remove_folder(project, &folder.name));
+        }
+        content.child(row().child(remove))
+    }
+
+    /// Shows the kept files of a folder in the file browser, with an AGENTS.md to start from.
+    fn open_files(&mut self, folder: &Folder) {
+        self.clear();
+        let Some(system) = &self.system else {
+            return;
+        };
+        let store = system.store.files(&self.id(), folder);
+        let opened = std::fs::create_dir_all(&store)
+            .and_then(|()| {
+                let empty = std::fs::read_dir(&store)?.next().is_none();
+                if empty && files::found(&folder.path, &store).is_empty() {
+                    std::fs::write(store.join("AGENTS.md"), format!("# {}\n", folder.name))?;
+                }
+                std::process::Command::new("xdg-open").arg(&store).spawn()
+            })
+            .map_err(|e| format!("can't open {}: {e}", store.display()));
+        match opened {
+            // Waiting for it keeps no process behind.
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(error) => self.error = error,
+        }
+        self.link(self.chosen);
+        self.read_details();
+    }
+
+    fn take_files(&mut self, folder: &Folder) {
+        self.clear();
+        if let Some(system) = &self.system {
+            let store = system.store.files(&self.id(), folder);
+            let taken = files::adopt(&folder.path, &store);
+            self.link(self.chosen);
+            match taken {
+                Ok(tracked) if tracked.is_empty() => {}
+                Ok(tracked) => {
+                    self.note = format!(
+                        "Commit the removal of {} in {}. Until then new worktrees still have them.",
+                        tracked.join(", "),
+                        folder.name
+                    );
+                }
+                Err(error) => self.error = error,
+            }
+        }
+        self.read_details();
+    }
+
+    fn folders(&mut self) -> Element {
+        let back = btn_outline("Back to the agents");
+        if back.clicked() {
+            self.clear();
+            self.page = Page::Agents;
+            self.refocus = true;
+            self.link(self.chosen);
+        }
+        let mut page = column()
+            .padding(20.0)
+            .gap(12.0)
+            .child(
+                row()
+                    .align_center()
+                    .child(heading(&self.projects[self.chosen].name, 1))
+                    .child(spacer())
+                    .child(back),
+            )
+            .children(self.messages());
+        for index in 0..self.details.len() {
+            // A change of the folders reads the list again.
+            if index < self.details.len() {
+                let card = self.folder_card(index);
+                page = page.child(card);
+            }
+        }
+        let agents = self.projects[self.chosen].agents.len();
+        let path = self.folder_field();
+        let add = btn_primary("Add folder")
+            .disabled(agents > 1 || self.job.is_some() || self.folder.text.trim().is_empty());
+        if add.clicked() {
+            let folder = expand(&self.folder.text);
+            self.change_folders(|store, project| store.add_folder(project, &folder));
+            if self.error.is_empty() {
+                self.folder.set_text("");
+            }
+        }
+        let remove = btn_outline("Remove project").disabled(agents > 0 || self.job.is_some());
+        if remove.clicked() {
+            self.removing = true;
+        }
+        page.child(
+            card()
+                .full_width()
+                .shrink(0.0)
+                .gap(12.0)
+                .child(card_header(
+                    "Another folder",
+                    "Agents see it when they start. The folders can change while there is at most \
+                     one agent.",
+                ))
+                .child(path)
+                .child(row().child(add)),
+        )
+        .child(
+            card()
+                .full_width()
+                .shrink(0.0)
+                .gap(12.0)
+                .child(card_header(
+                    "Remove the project",
+                    "Its folders stay, and get their files for agents back. Close its agents first.",
+                ))
+                .child(row().child(remove)),
+        )
+    }
+
+    fn settings(&mut self) -> Element {
+        let before = self.settings.clone();
+        let width = number_stepper("column-width", &mut self.settings.width, 20, 100, 5);
+        let size = number_stepper("font-size", &mut self.settings.font_size, 8, 32, 1);
+        let mut programs = Vec::new();
+        for (index, kind) in Kind::ALL.into_iter().enumerate() {
+            let state = if self.system.is_none() {
+                "Installed".to_owned()
+            } else {
+                kind.find()
+                    .map_or_else(|| "Not installed".into(), |path| short(&path))
+            };
+            let input = text_field(&mut self.arguments[index]);
+            programs.push(settings_row(
+                kind.name(),
+                &state,
+                row().width(320.0).child(input.grow(1.0)),
+            ));
+            self.settings.arguments[index].clone_from(&self.arguments[index].text);
+        }
+        if self.settings != before {
+            self.clear();
+            if let Some(system) = &self.system {
+                let dir = system.settings.parent().unwrap_or(Path::new("/"));
+                let saved = std::fs::create_dir_all(dir)
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| {
+                        g1::fs::write_atomic(&system.settings, self.settings.file().as_bytes())
+                            .map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| format!("can't save the settings: {e}"));
+                self.fail(saved);
+            }
+        }
+        column()
+            .padding(20.0)
+            .gap(12.0)
+            .child(heading("Settings", 1))
+            .children(self.messages())
+            .child(settings_section(
+                "Columns",
+                "They apply to agents that start after the change.",
+                vec![
+                    settings_row("Width", "Percent of the window for a new agent", width),
+                    settings_row("Text size", "", size),
+                ],
+            ))
+            .child(settings_section(
+                "Programs",
+                "Extra arguments, such as --model, with a space between them.",
+                programs,
+            ))
+            .child(settings_section(
+                "Shortcuts",
+                "",
+                vec![
+                    settings_row("Next or previous agent", "", muted("Ctrl + Right or Left")),
+                    settings_row("The same", "", muted("Ctrl + PageDown or PageUp")),
+                    settings_row("Wider or narrower", "", muted("Alt + Right or Left")),
+                ],
+            ))
+    }
+
+    fn dialogs(&mut self) -> Option<Element> {
+        if let Some(name) = self.closing.clone() {
+            let mut open = true;
+            let dialog = alert_dialog(
+                "close-agent",
+                &format!("Close {name}?"),
+                "Its conversation ends. Its worktrees are removed if all of its work is merged, and \
+                 stay where they are if not.",
+                "Close",
+                false,
+                &mut open,
+            );
+            if dialog.changed() {
+                self.closing = None;
+                self.close(&name);
+            } else if !open {
+                self.closing = None;
+                self.refocus = true;
+            }
+            return Some(dialog);
+        }
+        if self.removing {
+            let mut open = true;
+            let dialog = alert_dialog(
+                "remove-project",
+                "Remove this project?",
+                "Its folders and your work in them stay.",
+                "Remove",
+                true,
+                &mut open,
+            );
+            if dialog.changed() {
+                self.removing = false;
+                self.remove_project();
+            } else if !open {
+                self.removing = false;
+            }
+            return Some(dialog);
+        }
+        None
+    }
+
+    fn remove_project(&mut self) {
+        self.clear();
+        let at = self.chosen;
+        if let Some(system) = &self.system
+            && let Err(error) = system.store.remove(&mut self.projects[at])
+        {
+            self.error = error;
+            self.read_details();
+            return;
+        }
+        let project = self.projects.remove(at);
+        self.panes.remove(&project.id);
+        self.focus.remove(&project.id);
+        self.details.clear();
+        if self.projects.is_empty() {
+            self.chosen = 0;
+            self.page = Page::NewProject;
+        } else {
+            self.choose(at.min(self.projects.len() - 1));
+        }
+    }
+
+    /// What decides which elements there are: a frame that changed it is followed by another.
+    fn shape(&self) -> impl PartialEq + use<> {
+        (
+            (self.page, self.chosen, self.collapsed, self.closing.clone()),
+            self.projects.clone(),
+            (self.error.clone(), self.note.clone(), self.busy.clone()),
+            (self.removing, self.refocus, self.details.len()),
+            self.folder.text.clone(),
+        )
+    }
+
+    fn draw(&mut self, cx: &mut Cx) -> Element {
+        let sidebar = self.sidebar();
+        let page = match self.page {
+            Page::Agents if self.projects.is_empty() => self.new_project(),
+            Page::Agents => self.agents(cx),
+            Page::Folders => self.folders(),
+            Page::NewProject => self.new_project(),
+            Page::Settings => self.settings(),
+        };
+        let page = if self.page == Page::Agents {
+            page
+        } else {
+            scroll_y("page").full_size().child(page)
+        };
+        let line = current_theme().palette.line;
+        row()
+            .full_size()
+            .child(sidebar.shrink(0.0))
+            .child(div().width(1.0).full_height().shrink(0.0).background(line))
+            .child(column().grow(1.0).full_height().child(page))
+            .children(self.dialogs())
+    }
+}
+
+impl View for Code {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        let before = self.shape();
+        self.poll(cx);
+        tess_ui::use_theme(cx, self.look.theme());
+        let root = ornate(|| self.draw(cx));
+        if before != self.shape() {
+            cx.request_redraw();
+        }
+        column()
+            .full_size()
+            .background(self.look.window_fill())
+            .child(root)
+    }
+
+    fn on_action(&mut self, action: Action, _cx: &mut Cx) {
+        let id = self.id();
+        let Some(project) = self.projects.get_mut(self.chosen) else {
+            return;
+        };
+        let focus = self.focus.entry(id).or_default();
+        match action {
+            NEXT | PREVIOUS => {
+                *focus = strip::step(*focus, project.agents.len(), action == NEXT);
+                self.refocus = true;
+            }
+            WIDER | NARROWER => {
+                if let Some(agent) = project.agents.get_mut(*focus) {
+                    let step = if action == WIDER { 0.05 } else { -0.05 };
+                    agent.width = (agent.width + step).clamp(*WIDTHS.start(), *WIDTHS.end());
+                    self.save(self.chosen);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::tests::{Scratch, commit};
+    use g1::ui::{InputEvent, Key, MouseButton, Point, Size as Area, Theme, Ui};
+    use g1::uic::ThemePreset;
+
+    const WINDOW: Area = Area::new(1200.0, 1600.0);
+
+    struct Zoomed<'a>(&'a mut Code, f32);
+
+    impl View for Zoomed<'_> {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            let root = self.0.render(cx);
+            self.1 = cx.zoom();
+            root
+        }
+
+        fn on_action(&mut self, action: Action, cx: &mut Cx) {
+            self.0.on_action(action, cx);
+        }
+    }
+
+    fn frames(ui: &mut Ui, app: &mut Code, count: usize) -> f32 {
+        let mut zoomed = Zoomed(app, 1.0);
+        for _ in 0..count {
+            ui.frame(&mut zoomed, WINDOW, 1.0, 1.0 / 60.0);
+        }
+        zoomed.1
+    }
+
+    fn place(ui: &Ui, id: &str) -> Option<g1::ui::Rect> {
+        let id = ElementId::new(id);
+        ui.rect_of(id)
+            .or_else(|| ui.rect_of(id.child(1)))
+            .or_else(|| ui.rect_of(id.child(0)))
+    }
+
+    fn click(ui: &mut Ui, app: &mut Code, id: &str) {
+        let zoom = frames(ui, app, 3);
+        let r = place(ui, id).unwrap_or_else(|| panic!("missing {id}"));
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (r.x + r.width / 2.0) * zoom,
+            (r.y + r.height / 2.0) * zoom,
+        )));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        frames(ui, app, 3);
+    }
+
+    fn press(ui: &mut Ui, app: &mut Code, held: Key, key: Key) {
+        for key in [held, key] {
+            ui.push_event(InputEvent::KeyDown { key, repeat: false });
+        }
+        for key in [key, held] {
+            ui.push_event(InputEvent::KeyUp(key));
+        }
+        frames(ui, app, 3);
+    }
+
+    fn sample() -> (Ui, Code) {
+        let mut app = Code::new(None, Appearance::default());
+        app.open().expect("samples open");
+        (Ui::new(Theme::dark()), app)
+    }
+
+    #[test]
+    fn the_strip_follows_the_keyboard_round_the_agents() {
+        let (mut ui, mut app) = sample();
+        frames(&mut ui, &mut app, 3);
+        let focus = |app: &Code| app.focus["garden"];
+        press(&mut ui, &mut app, Key::Ctrl, Key::Right);
+        press(&mut ui, &mut app, Key::Ctrl, Key::Right);
+        assert_eq!(focus(&app), 2);
+        frames(&mut ui, &mut app, 200);
+        assert!(place(&ui, "close claude-2").is_some());
+        assert!(
+            place(&ui, "close claude").is_none(),
+            "the first column scrolled away"
+        );
+        press(&mut ui, &mut app, Key::Ctrl, Key::Right);
+        assert_eq!(focus(&app), 0);
+        press(&mut ui, &mut app, Key::Alt, Key::Right);
+        assert!((app.projects[0].agents[0].width - 0.55).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_boss_closes_last() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "close claude");
+        assert!(app.closing.is_none() && !app.error.is_empty());
+        app.close("codex");
+        app.close("claude-2");
+        assert_eq!(app.projects[0].agents.len(), 1);
+        click(&mut ui, &mut app, "close claude");
+        assert_eq!(app.closing.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn draws_every_page_in_every_theme() {
+        for preset in ThemePreset::ALL {
+            let mut app = Code::new(
+                None,
+                Appearance {
+                    preset,
+                    ..Default::default()
+                },
+            );
+            app.open().expect("samples open");
+            let mut ui = Ui::new(Theme::dark());
+            click(&mut ui, &mut app, "Folders and files");
+            assert!(app.page == Page::Folders && app.details.len() == 2);
+            click(&mut ui, &mut app, "Settings");
+            assert!(app.page == Page::Settings);
+            click(&mut ui, &mut app, "New project");
+            click(&mut ui, &mut app, "project website");
+            click(&mut ui, &mut app, "start claude");
+            assert_eq!(app.projects[1].agents.len(), 1, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn a_second_agent_gets_worktrees_and_leaves_none() {
+        let scratch = Scratch::new("view");
+        let repository = scratch.repository("app");
+        commit(&repository, "AGENTS.md", "rules");
+        let store = Store {
+            root: scratch.0.join("data"),
+        };
+        store.create("", &repository).expect("project");
+        let system = System {
+            store,
+            settings: scratch.0.join("code.conf"),
+            socket: scratch.0.join("socket"),
+            program: "/nonexistent/tess-code".into(),
+        };
+        let mut app = Code::new(Some(system), Appearance::default());
+        let mut ui = Ui::new(Theme::dark());
+        app.open().expect("open");
+        // Not `new_agent`, which would start a program that is installed on this computer.
+        let project = app.projects[0].clone();
+        let system = app.system.as_ref().expect("system");
+        for name in ["one", "two"] {
+            app.projects[0].agents.push(Agent {
+                name: name.into(),
+                kind: Kind::Claude,
+                session: "s".into(),
+                started: true,
+                width: 0.5,
+            });
+        }
+        system
+            .store
+            .make_worktrees(&project, "two")
+            .expect("worktrees");
+        let places = system.store.places(&app.projects[0], "two");
+        assert!(places[0].join("AGENTS.md").exists() && places[0] != repository);
+        app.close("two");
+        for _ in 0..500 {
+            frames(&mut ui, &mut app, 1);
+            if app.job.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.job.is_none() && app.note.is_empty(), "{}", app.note);
+        assert!(!places[0].exists());
+    }
+}

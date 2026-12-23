@@ -1,12 +1,12 @@
 ---
 name: tess-plugins
-description: Plugins, the optional parts of TessOS that are packages with a manifest and hooks, and the Neovim plugin. Use when using or changing anything in crates/plugins or pkg/tess-nvim, or when making a plugin.
+description: Plugins, the optional parts of TessOS that are packages with a manifest and hooks, and the development plugin with Neovim. Use when using or changing anything in crates/plugins or pkg/tess-dev, or when making a plugin.
 ---
 
 # tess-plugins
 
-What a plugin is, its files, the manifest's keys and the palette: `docs/plugins/index.md`. The Neovim
-plugin: `docs/plugins/nvim.md`.
+What a plugin is, its files, the manifest's keys and the palette: `docs/plugins/index.md`. The
+development plugin: `docs/plugins/dev.md`, and its editor: `docs/plugins/nvim.md`.
 
 ## Modules
 
@@ -41,16 +41,17 @@ plugin's `hyprland.lua`.
    `docs/packages/index.md`.
 3. A program of its own is an app: see `new-app`. It is not in the installer's `PACKAGES`.
 
-## The Neovim plugin
+## The development plugin
 
-`pkg/tess-nvim/init.lua` is copied to the owner's home and starts `config/lua/tessos/init.lua`. Its
+`pkg/tess-dev` depends on [`tess-code`](../tess-code/SKILL.md) and sets up Neovim.
+`pkg/tess-dev/init.lua` is copied to the owner's home and starts `config/lua/tessos/init.lua`. Its
 modules are under `tessos.` so that they never shadow the owner's `config.*` and `plugins.*`, and
 `options`, `keymaps` and `autocmds` load on LazyVim's `…Defaults` events, before the owner's.
 
 Try a change with a home of its own, on any machine with Neovim:
 
 ```sh
-export HOME=$(mktemp -d) PLUGIN=$PWD/pkg/tess-nvim
+export HOME=$(mktemp -d) PLUGIN=$PWD/pkg/tess-dev
 "$PLUGIN/enable" && TESSOS_NVIM=$PLUGIN/config nvim
 ```
 

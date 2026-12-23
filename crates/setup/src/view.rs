@@ -1834,12 +1834,12 @@ mod tests {
         assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
         click(&mut ui, &mut wizard, "Plugins");
         click(&mut ui, &mut wizard, "plugin vm");
-        click(&mut ui, &mut wizard, "plugin nvim");
+        click(&mut ui, &mut wizard, "plugin dev");
         assert_eq!(
             wizard.choices.packages(),
-            ["firefox", "krita", "tess-nvim", "tess-vm"]
+            ["firefox", "krita", "tess-dev", "tess-vm"]
         );
-        click(&mut ui, &mut wizard, "plugin nvim");
+        click(&mut ui, &mut wizard, "plugin dev");
         click(&mut ui, &mut wizard, "Bash");
         click(&mut ui, &mut wizard, "font");
         click(&mut ui, &mut wizard, "Use system theme colors");

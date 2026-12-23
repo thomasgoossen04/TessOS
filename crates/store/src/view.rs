@@ -1382,13 +1382,13 @@ mod tests {
             // The lists follow the message that the action is done.
             std::thread::sleep(Duration::from_millis(50));
             ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
-            assert_eq!(app.installed_map.contains_key("tess-nvim"), installed);
-            assert_eq!(app.plugins_on.contains(&"nvim".into()), on, "{button}");
+            assert_eq!(app.installed_map.contains_key("tess-dev"), installed);
+            assert_eq!(app.plugins_on.contains(&"dev".into()), on, "{button}");
         };
-        act("plugin-install-nvim", true, true);
-        act("plugin-switch-nvim", true, false);
-        act("plugin-switch-nvim", true, true);
-        act("plugin-remove-nvim", false, false);
+        act("plugin-install-dev", true, true);
+        act("plugin-switch-dev", true, false);
+        act("plugin-switch-dev", true, true);
+        act("plugin-remove-dev", false, false);
     }
 
     #[test]

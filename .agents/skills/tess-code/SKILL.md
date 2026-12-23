@@ -1,0 +1,52 @@
+---
+name: tess-code
+description: The Code app of the development plugin - coding agent CLIs side by side in terminals, their files kept out of the repositories, a worktree for each agent, and messages and merges between them. Use when using or changing anything in crates/code or pkg/tess-code.
+---
+
+# tess-code
+
+What it does and why: `docs/code/index.md`. It is installed by the
+[development plugin](../tess-plugins/SKILL.md), whose `pkg/tess-dev/hyprland.lua` has Super+C.
+
+## Modules
+
+- `src/kind.rs`: the programs. `Kind::command` has each one's flags for folders, tools and resuming.
+- `src/project.rs`: `Project`, `Store` (everything under `~/.local/share/tessos/code`) and `Settings`.
+- `src/files.rs`: linking the files for agents into checkouts, moving them out and back.
+- `src/git.rs`: worktrees and merges.
+- `src/team.rs`: `Team`, who there is and their messages, and `Office`, which answers on the socket.
+- `src/mcp.rs`: `tess-code mcp`, the same requests as tools.
+- `src/pane.rs`: one open agent, and announcing messages in its prompt.
+- `src/strip.rs`: where the columns are.
+- `src/view.rs`: `Code`, the window. Without a `System` it is a simulation.
+
+## Invariants
+
+- Enter is only sent after the announcement's mark shows on the screen. Anything else can answer a
+  permission dialog for the owner.
+- Nothing that isn't merged is deleted: `git::remove_worktree` checks for changes and commits first.
+- The app replaces only links that point into its own store, never a file.
+- The checkouts of a repository share `.git/info/exclude`, so `files::link` takes all of them and
+  excludes what is linked in any.
+- The first agent of a project is the boss and works in the folders themselves; `Store::places` and
+  `Team` both go by the order of the agents.
+- Folders change only while there is at most one agent, and one job runs at a time.
+- OpenCode runs with `--standalone`: its shared server would give all agents one agent's tools.
+- `Ask` and `Request` go between processes of the same build, so their fields can change.
+
+## Changing it
+
+`cargo test -p tess-code` and `cargo run -p tess-code -- --simulate`. The tests use repositories in a
+temporary folder. `cargo run -p tess-code` runs it for real, on any machine with one of the programs.
+
+The programs change their flags. After changing `kind.rs`, or when one stops working, run this in a
+folder that the installed programs trust. It starts each one for some seconds without asking a model
+anything, and fails with the screen of one that doesn't start the tools or show a pasted line, which
+includes one that opens with a dialog, to sign in or to update:
+
+```sh
+TESS_CODE_TRY=$PWD cargo test -p tess-code installed_programs -- --ignored
+```
+
+A new program is a `Kind` with its flags, and an optional dependency in `pkg/tess-code/PKGBUILD` if
+Arch has it.

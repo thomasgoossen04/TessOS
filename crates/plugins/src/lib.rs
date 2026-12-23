@@ -14,7 +14,7 @@ pub const DIR: &str = "/usr/share/tessos/plugins";
 
 /// The manifests of TessOS's own plugins, so that they can be offered before they are installed.
 const OFFICIAL: [(&str, &str); 3] = [
-    ("nvim", include_str!("../../../pkg/tess-nvim/plugin.conf")),
+    ("dev", include_str!("../../../pkg/tess-dev/plugin.conf")),
     (
         "proton",
         include_str!("../../../pkg/tess-proton/plugin.conf"),

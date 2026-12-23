@@ -1,0 +1,15 @@
+[package]
+name = "tess-code"
+description = "Coding agents side by side, with their files kept out of the repositories."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["fs", "ipc", "llm", "terminal", "ui", "uic"] }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

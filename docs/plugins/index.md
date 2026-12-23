@@ -4,7 +4,7 @@ A plugin is an optional part of TessOS: something too specific, heavy or complic
 system, which TessOS sets up completely for the owner who wants it. This page covers what plugins
 are, how they are used and how one is made.
 
-- [nvim.md](nvim.md): the Neovim plugin.
+- [dev.md](dev.md): the development plugin, with [nvim.md](nvim.md) on its editor.
 - [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.
 
@@ -73,7 +73,7 @@ folder.
 
 TessOS's own plugins have their manifest and hooks in `pkg/tess-ID/`, beside the `PKGBUILD`, and a
 line in `OFFICIAL` in `crates/plugins/src/lib.rs`, which offers them before they are installed.
-`pkg/tess-nvim` is an example without a program of its own, and `pkg/tess-vm` one with an app.
+`pkg/tess-dev` is an example with hooks, and `pkg/tess-vm` one with an app.
 
 A package from anywhere else needs no change to TessOS: once it is installed, its manifest puts it
 in the App Store's list and in `tess-plugins list`, where the owner turns it on.

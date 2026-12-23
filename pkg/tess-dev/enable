@@ -6,6 +6,8 @@ kept="$HOME/.config/nvim.tessos"
 own="$HOME/.config/nvim.before-tessos"
 
 if grep -qs '^-- TessOS' "$config/init.lua"; then
+    # The editor was a plugin of its own, in another folder.
+    sed -i 's|/plugins/nvim/config|/plugins/dev/config|; s|install nvim|install dev|' "$config/init.lua"
     exit 0
 fi
 if [ -e "$config" ] || [ -L "$config" ]; then

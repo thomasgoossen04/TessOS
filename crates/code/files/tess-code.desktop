@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Code
+Comment=Coding agents side by side
+Exec=tess-code
+Icon=utilities-terminal
+Categories=Development;
+Keywords=code;agent;ai;claude;codex;opencode;gemini;antigravity;worktree;git;

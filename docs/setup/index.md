@@ -40,8 +40,8 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
    Uncheck any package to remove it. AUR packages are checked with `tess-aur` before preview
    and built through `/usr/local/bin/yay`; packages listed as compromised are blocked so they can
    be inspected manually in a terminal.
-7. **Plugins** offers [bigger extras](../plugins/index.md) such as Neovim as a complete editor or
-   virtual machines. Their packages join the others, and setup turns them on.
+7. **Plugins** offers [bigger extras](../plugins/index.md) such as coding agents with a
+   complete editor, or virtual machines. Their packages join the others, and setup turns them on.
 8. **Bash** starts with Oh My Bash off. Search by name or page through all 83 themes.
    Choose **random** to pick a style at shell startup. **Use system theme colors**
    updates the samples with the palette from Appearance and applies it to the prompt at setup.
