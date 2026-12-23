@@ -11,6 +11,7 @@ What it does and why: `docs/code/index.md`. It is installed by the
 ## Modules
 
 - `src/kind.rs`: the programs. `Kind::command` has each one's flags for folders, tools and resuming.
+  `Kind::Own` is a program the owner added; `Own` in `Settings` has its command.
 - `src/project.rs`: `Project`, `Store` (everything under `~/.local/share/tessos/code`) and `Settings`.
 - `src/files.rs`: linking the files for agents into checkouts, moving them out and back.
 - `src/git.rs`: worktrees and merges.
@@ -34,6 +35,11 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - OpenCode runs with `--standalone`: its shared server would give all agents one agent's tools.
 - `Ask` and `Request` go between processes of the same build, so their fields can change.
 
+- An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in
+  the project with an error, since dropping it would lose track of its worktrees.
+- `Settings::name`, `resumes` and `program` answer for every kind; `Kind::name` and `Kind::find` know only
+  the built-in ones.
+
 ## Changing it
 
 `cargo test -p tess-code` and `cargo run -p tess-code -- --simulate`. The tests use repositories in a
@@ -49,5 +55,8 @@ includes one that opens with a dialog, to sign in or to update:
 TESS_CODE_TRY=$PWD cargo test -p tess-code installed_programs -- --ignored
 ```
 
-A new program is a `Kind` with its flags, and an optional dependency in `pkg/tess-code/PKGBUILD` if
+Set `TESS_CODE_PROGRAM` to a command to try one of the owner's too. A script that waits for its model or for you
+fails with its screen.
+
+A program with tools or flags worth knowing is a `Kind` with them, and an optional dependency in `pkg/tess-code/PKGBUILD` if
 Arch has it.

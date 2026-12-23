@@ -130,7 +130,7 @@ impl Pane {
     pub(crate) fn announce(
         &mut self,
         waiting: &[(u64, String)],
-        kind: Kind,
+        kind: &Kind,
         now: Instant,
         shows: impl FnOnce(&str) -> bool,
     ) -> Step {
@@ -180,7 +180,7 @@ impl Pane {
     }
 
     /// Announces waiting messages in the terminal. Returns when to look again.
-    pub(crate) fn deliver(&mut self, waiting: &[(u64, String)], kind: Kind) -> Option<Duration> {
+    pub(crate) fn deliver(&mut self, waiting: &[(u64, String)], kind: &Kind) -> Option<Duration> {
         if self.ended.is_some() {
             return None;
         }
@@ -256,6 +256,7 @@ pub(crate) fn short(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Settings;
     use g1::ui::Modifiers;
 
     fn pane() -> Pane {
@@ -283,7 +284,7 @@ mod tests {
         let from = [(7, "two".to_owned())];
         let start = pane.started;
         let time = |seconds: u64| start + Duration::from_secs(seconds);
-        let mut go = |seconds, shows| pane.announce(&from, Kind::Claude, time(seconds), |_| shows);
+        let mut go = |seconds, shows| pane.announce(&from, &Kind::Claude, time(seconds), |_| shows);
         assert!(matches!(go(1, true), Step::Wait(_)), "it is still starting");
         let Step::Paste(text) = go(5, false) else {
             panic!("no paste");
@@ -310,12 +311,12 @@ mod tests {
         assert!(!pane.has_draft(), "an answer to a dialog");
         pane.follow(&typed("es"), &[]);
         assert_eq!(
-            pane.announce(&from, Kind::Codex, later, |_| false),
+            pane.announce(&from, &Kind::Codex, later, |_| false),
             Step::Nothing
         );
         pane.follow(&[], &[ENTER]);
         assert!(matches!(
-            pane.announce(&from, Kind::Gemini, later, |_| false),
+            pane.announce(&from, &Kind::Antigravity, later, |_| false),
             Step::Paste(text) if text.contains("tess-code inbox")
         ));
     }
@@ -326,10 +327,10 @@ mod tests {
         let later = pane.started + Duration::from_secs(60);
         pane.announced = 7;
         assert_eq!(
-            pane.announce(&[], Kind::Claude, later, |_| false),
+            pane.announce(&[], &Kind::Claude, later, |_| false),
             Step::Nothing
         );
-        let step = pane.announce(&[(8, "two".into())], Kind::Claude, later, |_| false);
+        let step = pane.announce(&[(8, "two".into())], &Kind::Claude, later, |_| false);
         assert!(matches!(step, Step::Paste(_)));
     }
 
@@ -342,7 +343,7 @@ mod tests {
         }
     }
 
-    fn deliver_for(pane: &mut Pane, kind: Kind, time: Duration) {
+    fn deliver_for(pane: &mut Pane, kind: &Kind, time: Duration) {
         let end = Instant::now() + time;
         while Instant::now() < end && pane.announced == 0 {
             pane.deliver(&[(1, "two".into())], kind);
@@ -359,7 +360,7 @@ mod tests {
         };
         let mut pane = Pane::new(false, Ok(Some(terminal)));
         pane.started = Instant::now().checked_sub(SETTLE).expect("uptime");
-        deliver_for(&mut pane, Kind::Claude, Duration::from_secs(5));
+        deliver_for(&mut pane, &Kind::Claude, Duration::from_secs(5));
         assert_eq!(pane.announced, 1);
         let end = Instant::now() + Duration::from_secs(5);
         let shows = |pane: &Pane| {
@@ -386,28 +387,34 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let mut pane = Pane::new(false, Ok(Some(terminal)));
         pane.started = Instant::now().checked_sub(SETTLE).expect("uptime");
-        deliver_for(&mut pane, Kind::Claude, Duration::from_secs(3));
+        deliver_for(&mut pane, &Kind::Claude, Duration::from_secs(3));
         assert!(matches!(pane.notice, Notice::Refused { .. }));
         let screen = pane.terminal.as_ref().expect("terminal").screen();
         let screen = screen.expect("screen");
         assert!((0..screen.rows).all(|row| !screen.line(row).contains("chosen")));
     }
 
-    /// Starts each installed program in the folder `TESS_CODE_TRY`, which they have to trust, and
-    /// says whether it starts the tools and shows a pasted announcement. Nothing is sent to a model.
+    /// Starts each installed program in the folder `TESS_CODE_TRY`, which they have to trust,
+    /// and the command in `TESS_CODE_PROGRAM`, and says whether it starts the tools and shows a pasted announcement. Nothing is sent to a model.
     #[test]
     #[ignore = "starts the installed agents"]
     fn installed_programs_take_the_tools_and_show_a_paste() {
         let folder = std::path::PathBuf::from(std::env::var("TESS_CODE_TRY").expect("a folder"));
         let folder = &folder;
+        let mut settings = Settings::default();
+        if let Ok(command) = std::env::var("TESS_CODE_PROGRAM") {
+            settings.add_own("own", &command, "");
+        }
+        let own = settings.own.iter().map(|own| own.id.clone());
+        let settings = &settings;
         let try_one = move |kind: Kind| {
-            let program = kind.find()?;
+            let (program, extra) = settings.program(&kind, false).ok()?;
             let name = format!("tess-code-try-{}-{}", kind.id(), std::process::id());
             let log = std::env::temp_dir().join(name);
             let script = format!("cat > '{}'", log.display());
             let command = kind.command(&crate::kind::Launch {
                 program: &program,
-                extra: &[],
+                extra: &extra,
                 folders: std::slice::from_ref(folder),
                 session: &kind.new_session(),
                 resume: false,
@@ -427,7 +434,10 @@ mod tests {
             (!tools || !shown).then(|| format!("{kind:?}: tools {tools}, shown {shown}\n{screen}"))
         };
         let failed: Vec<String> = std::thread::scope(|scope| {
-            let tries = Kind::ALL.map(|kind| scope.spawn(move || try_one(kind)));
+            let kinds = Kind::KNOWN.into_iter().chain(own.map(Kind::Own));
+            let tries: Vec<_> = kinds
+                .map(|kind| scope.spawn(move || try_one(kind)))
+                .collect();
             tries
                 .into_iter()
                 .filter_map(|one| one.join().expect("a try"))

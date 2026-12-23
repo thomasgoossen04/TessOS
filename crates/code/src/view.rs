@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use g1::terminal::Terminal;
 use g1::ui::{
-    Action, Cursor, Cx, DialogError, Element, ElementId, FileDialog, FileDialogHandle,
+    Action, Align, Cursor, Cx, DialogError, Element, ElementId, FileDialog, FileDialogHandle,
     FileDialogKind, TextField, View, column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
@@ -21,7 +21,7 @@ use tess_ui::{Appearance, section_header};
 
 use crate::files;
 use crate::git;
-use crate::kind::{Kind, Launch, token};
+use crate::kind::{Kind, Launch, Own, token};
 use crate::pane::{self, Pane, short};
 use crate::project::{self, Agent, Folder, Project, Settings, Store, WIDTHS};
 use crate::strip;
@@ -85,6 +85,10 @@ pub(crate) struct Code {
     look: Appearance,
     settings: Settings,
     arguments: Vec<TextField>,
+    /// The command and the arguments for resuming of each program the owner added.
+    own: Vec<[TextField; 2]>,
+    /// The name, command and arguments for resuming of one to add.
+    adding: [TextField; 3],
     /// Which of the lists for the theme is open.
     list: Option<usize>,
     projects: Vec<Project>,
@@ -122,6 +126,13 @@ fn expand(typed: &str) -> PathBuf {
         None if typed.is_empty() => home(),
         None => typed.into(),
     }
+}
+
+fn own_fields(own: &Own) -> [TextField; 2] {
+    [
+        TextField::new(&own.command).with_placeholder("Command"),
+        TextField::new(&own.resume).with_placeholder("To resume"),
+    ]
 }
 
 fn samples() -> Vec<Project> {
@@ -171,6 +182,9 @@ impl Code {
                 Page::Agents
             },
             arguments: settings.arguments.iter().map(TextField::new).collect(),
+            own: settings.own.iter().map(own_fields).collect(),
+            adding: ["Qwen", "qwen --verbose", "--continue"]
+                .map(|example| TextField::default().with_placeholder(example)),
             look: match &system {
                 Some(system) if system.own_theme => settings.look,
                 _ => look,
@@ -272,8 +286,9 @@ impl Code {
         let project = &self.projects[at];
         let agent = project.agents[index].clone();
         let boss = index == 0;
-        let started = self.spawn(project, &agent);
-        let mut pane = Pane::new(agent.started, started);
+        let resume = agent.started && self.settings.resumes(&agent.kind);
+        let started = self.spawn(project, &agent, resume);
+        let mut pane = Pane::new(resume, started);
         pane.background = self.look.theme().colors().canvas.with_alpha(1.0);
         let introduce = |office: &Office, name: &str| {
             let mut team = office.team();
@@ -282,13 +297,16 @@ impl Code {
                 drop(team.post(&project.id, name, "the Code app", &text));
             }
         };
-        if self.system.is_some() && !agent.started {
-            // Programs that take the tools get this from them.
-            if !boss && !agent.kind.has_tools() {
+        if self.system.is_some() {
+            // Programs that take the tools get this from them, and an agent alone is an ordinary
+            // session. The owner's programs have no option for the project's other folders.
+            let folders = matches!(agent.kind, Kind::Own(_)) && project.folders.len() > 1;
+            let concerns = !boss || project.agents.len() > 1 || folders;
+            if !resume && concerns && !agent.kind.has_tools() {
                 introduce(&self.office, &agent.name);
             }
             let first = &project.agents[0];
-            if index == 1 && !first.kind.has_tools() {
+            if index == 1 && !agent.started && !first.kind.has_tools() {
                 introduce(&self.office, &first.name);
             }
         }
@@ -306,7 +324,12 @@ impl Code {
         self.refocus = true;
     }
 
-    fn spawn(&self, project: &Project, agent: &Agent) -> Result<Option<Terminal>, String> {
+    fn spawn(
+        &self,
+        project: &Project,
+        agent: &Agent,
+        resume: bool,
+    ) -> Result<Option<Terminal>, String> {
         let Some(system) = &self.system else {
             return Ok(None);
         };
@@ -316,7 +339,7 @@ impl Code {
             token: token.clone(),
             project: project.id.clone(),
             name: agent.name.clone(),
-            program: agent.kind.name().into(),
+            program: self.settings.name(&agent.kind),
             branch: project::branch(&agent.name),
             places: project
                 .folders
@@ -330,10 +353,7 @@ impl Code {
                 .collect(),
             inbox: Vec::new(),
         });
-        let program = agent
-            .kind
-            .find()
-            .ok_or_else(|| format!("{} isn't installed.", agent.kind.name()))?;
+        let (program, extra) = self.settings.program(&agent.kind, resume)?;
         let tools = [
             system.program.to_string_lossy().into_owned(),
             "mcp".into(),
@@ -344,10 +364,10 @@ impl Code {
         ];
         let mut command = agent.kind.command(&Launch {
             program: &program,
-            extra: &self.settings.arguments(agent.kind),
+            extra: &extra,
             folders: &places,
             session: &agent.session,
-            resume: agent.started,
+            resume,
             tools: &tools,
         });
         command
@@ -362,7 +382,7 @@ impl Code {
         }
         Terminal::spawn(command, pane::options(self.look, self.settings.font_size))
             .map(Some)
-            .map_err(|e| format!("{} doesn't start: {e}", agent.kind.name()))
+            .map_err(|e| format!("{} doesn't start: {e}", self.settings.name(&agent.kind)))
     }
 
     /// Runs `task` on a thread; git takes a while in a large repository.
@@ -384,12 +404,12 @@ impl Code {
             return;
         };
         if project.agents.is_empty() {
-            let name = store.agent_name(&project, kind);
+            let name = store.agent_name(&project, &kind);
             self.add(&id, name, kind);
             return;
         }
         self.run("Making worktrees…".into(), move || {
-            let name = store.agent_name(&project, kind);
+            let name = store.agent_name(&project, &kind);
             store.make_worktrees(&project, &name)?;
             Ok(Done::Made {
                 project: id,
@@ -406,8 +426,8 @@ impl Code {
         let agents = &mut self.projects[at].agents;
         agents.push(Agent {
             name,
-            kind,
             session: kind.new_session(),
+            kind,
             started: false,
             width: self.settings.width as f32 / 100.0,
         });
@@ -491,7 +511,7 @@ impl Code {
                     unresumed.push((at, index));
                 }
                 let waiting = self.office.team().waiting(&project.id, &agent.name);
-                if let Some(time) = pane.deliver(&waiting, agent.kind) {
+                if let Some(time) = pane.deliver(&waiting, &agent.kind) {
                     cx.request_redraw_after(time);
                 }
             }
@@ -618,12 +638,18 @@ impl Code {
         let idle = self.job.is_none();
         let mut buttons = row().gap(6.0).align_center();
         let mut any = false;
-        for kind in Kind::ALL {
-            if self.system.is_some() && kind.find().is_none() {
+        let own = self
+            .settings
+            .own
+            .iter()
+            .map(|own| Kind::Own(own.id.clone()));
+        let kinds: Vec<Kind> = Kind::KNOWN.into_iter().chain(own).collect();
+        for kind in kinds {
+            if self.system.is_some() && self.settings.program(&kind, false).is_err() {
                 continue;
             }
             any = true;
-            let start = btn(kind.name(), Variant::Outline, Size::Sm)
+            let start = btn(&self.settings.name(&kind), Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("start {}", kind.id())))
                 .disabled(!idle);
             if start.clicked() {
@@ -633,7 +659,7 @@ impl Code {
         }
         if !any {
             buttons = buttons.child(muted(
-                "Install Claude Code, Codex, Antigravity, OpenCode or Gemini CLI first.",
+                "Install Claude Code, Codex, Antigravity or OpenCode, or add a program under Settings.",
             ));
         }
         buttons
@@ -839,10 +865,10 @@ impl Code {
                 .background(pane.background)
                 .child(view)
         } else {
-            column()
-                .grow(1.0)
-                .padding(20.0)
-                .child(muted(&format!("{} runs here.", agent.kind.name())))
+            column().grow(1.0).padding(20.0).child(muted(&format!(
+                "{} runs here.",
+                self.settings.name(&agent.kind)
+            )))
         };
         if let Some(fresh) = again {
             self.restart(at, index, fresh);
@@ -1206,6 +1232,64 @@ impl Code {
         ]
     }
 
+    /// The rows of the programs the owner added, and one to add another.
+    fn own_programs(&mut self) -> Vec<Element> {
+        let mut rows = Vec::new();
+        let mut removed = None;
+        for (index, own) in self.settings.own.iter_mut().enumerate() {
+            let [command, resume] = &mut self.own[index];
+            let state = match own.start(false) {
+                Some((path, _)) => short(&path),
+                None => "Not installed".into(),
+            };
+            let remove = ui_icon_button(
+                &format!("remove program {}", own.id),
+                UiIcon::Trash,
+                Variant::Ghost,
+                Size::Sm,
+            );
+            if remove.clicked() {
+                removed = Some(index);
+            }
+            let fields = row()
+                .gap(8.0)
+                .align_center()
+                .child(row().width(280.0).child(text_field(command).grow(1.0)))
+                .child(row().width(140.0).child(text_field(resume).grow(1.0)))
+                .child(remove);
+            own.command.clone_from(&command.text);
+            own.resume.clone_from(&resume.text);
+            rows.push(settings_row(&own.name, &state, fields));
+        }
+        if let Some(index) = removed {
+            self.settings.own.remove(index);
+            self.own.remove(index);
+        }
+        let [name, command, resume] = &mut self.adding;
+        let add = btn_outline("Add program")
+            .disabled(name.text.trim().is_empty() || command.text.trim().is_empty());
+        if add.clicked() {
+            self.settings
+                .add_own(&name.text, &command.text, &resume.text);
+            self.own.extend(self.settings.own.last().map(own_fields));
+            for field in &mut self.adding {
+                field.set_text("");
+            }
+        }
+        let [name, command, resume] = &mut self.adding;
+        rows.push(
+            row()
+                .padding(16.0)
+                .gap(8.0)
+                .align(Align::End)
+                .child(field("Name", "", text_field(name)).grow(1.0))
+                .child(field("Command", "", text_field(command)).grow(2.0))
+                .child(field("To resume", "", text_field(resume)).grow(1.0))
+                .child(add.shrink(0.0)),
+        );
+        rows
+    }
+
     fn settings(&mut self) -> Element {
         let before = self.settings.clone();
         let own_theme = self.system.as_ref().is_none_or(|system| system.own_theme);
@@ -1219,7 +1303,7 @@ impl Code {
         let width = number_stepper("column-width", &mut self.settings.width, 20, 100, 5);
         let size = number_stepper("font-size", &mut self.settings.font_size, 8, 32, 1);
         let mut programs = Vec::new();
-        for (index, kind) in Kind::ALL.into_iter().enumerate() {
+        for (index, kind) in Kind::KNOWN.into_iter().enumerate() {
             let state = if self.system.is_none() {
                 "Installed".to_owned()
             } else {
@@ -1234,6 +1318,7 @@ impl Code {
             ));
             self.settings.arguments[index].clone_from(&self.arguments[index].text);
         }
+        let own = self.own_programs();
         if self.settings != before {
             self.clear();
             if let Some(system) = &self.system {
@@ -1266,6 +1351,12 @@ impl Code {
                 "Programs",
                 "Extra arguments, such as --model, with a space between them.",
                 programs,
+            ))
+            .child(settings_section(
+                "Your own programs",
+                "Any other agent that runs in a terminal: its command, and the arguments that go on \
+                 with the last conversation, if it has any.",
+                own,
             ))
             .child(settings_section(
                 "Shortcuts",
@@ -1350,6 +1441,7 @@ impl Code {
             (self.error.clone(), self.note.clone(), self.busy.clone()),
             (self.removing, self.refocus, self.details.len()),
             (self.folder.text.clone(), self.look, self.list),
+            self.settings.own.len(),
         )
     }
 
@@ -1539,6 +1631,31 @@ mod tests {
             click(&mut ui, &mut app, "start claude");
             assert_eq!(app.projects[1].agents.len(), 1, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn a_program_of_the_owner_is_added_started_and_removed() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "Settings");
+        for (field, text) in app.adding.iter_mut().zip(["Qwen", "qwen", "--continue"]) {
+            field.set_text(text);
+        }
+        click(&mut ui, &mut app, "Add program");
+        let own = Own {
+            id: "qwen".into(),
+            name: "Qwen".into(),
+            command: "qwen".into(),
+            resume: "--continue".into(),
+        };
+        assert_eq!(app.settings.own, [own]);
+        assert!(app.adding.iter().all(|field| field.text.is_empty()));
+        click(&mut ui, &mut app, "project website");
+        click(&mut ui, &mut app, "start qwen");
+        assert_eq!(app.projects[1].agents[0].kind, Kind::Own("qwen".into()));
+        click(&mut ui, &mut app, "Settings");
+        click(&mut ui, &mut app, "remove program qwen");
+        assert!(app.settings.own.is_empty() && app.own.is_empty());
+        assert_eq!(app.projects[1].agents.len(), 1);
     }
 
     #[test]

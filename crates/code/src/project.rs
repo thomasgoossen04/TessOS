@@ -7,7 +7,7 @@ use tess_ui::Appearance;
 
 use crate::files;
 use crate::git;
-use crate::kind::Kind;
+use crate::kind::{Kind, Own};
 
 /// The least and most of the strip a column takes.
 pub(crate) const WIDTHS: std::ops::RangeInclusive<f32> = 0.2..=1.0;
@@ -90,12 +90,10 @@ impl Project {
                 });
             } else if let Some(name) = key.strip_prefix("agent.") {
                 let words: Vec<&str> = value.split_whitespace().collect();
-                if let [kind, session, started, width] = words[..]
-                    && let Some(kind) = Kind::from_id(kind)
-                {
+                if let [kind, session, started, width] = words[..] {
                     project.agents.push(Agent {
                         name: name.into(),
-                        kind,
+                        kind: Kind::from_id(kind),
                         session: session.into(),
                         started: started == "started",
                         width: width
@@ -280,7 +278,7 @@ impl Store {
     }
 
     /// A free name for a new agent. Branches of closed agents whose work was kept count as taken.
-    pub(crate) fn agent_name(&self, project: &Project, kind: Kind) -> String {
+    pub(crate) fn agent_name(&self, project: &Project, kind: &Kind) -> String {
         unique(kind.id(), |name| {
             project.agents.iter().any(|agent| agent.name == name)
                 || self.dir(&project.id).join("worktrees").join(name).exists()
@@ -357,8 +355,10 @@ pub(crate) struct Settings {
     pub font_size: i64,
     /// The theme on a system that has none for its desktop.
     pub look: Appearance,
-    /// Arguments for the programs, in the order of [`Kind::ALL`].
-    pub arguments: [String; Kind::ALL.len()],
+    /// Arguments for the known programs, in the order of [`Kind::KNOWN`].
+    pub arguments: [String; Kind::COUNT],
+    /// The programs the owner added.
+    pub own: Vec<Own>,
 }
 
 impl Default for Settings {
@@ -368,6 +368,7 @@ impl Default for Settings {
             font_size: 13,
             look: Appearance::default(),
             arguments: Default::default(),
+            own: Vec::new(),
         }
     }
 }
@@ -384,9 +385,21 @@ impl Settings {
                 "width" => settings.width = value.parse().unwrap_or(50).clamp(20, 100),
                 "font-size" => settings.font_size = value.parse().unwrap_or(13).clamp(8, 32),
                 _ => {
-                    let kind = key.strip_prefix("arguments.").and_then(Kind::from_id);
-                    if let Some(at) = Kind::ALL.iter().position(|k| Some(*k) == kind) {
-                        settings.arguments[at] = value.into();
+                    let Some((what, id)) = key.split_once('.') else {
+                        continue;
+                    };
+                    let known = Kind::KNOWN.iter().position(|kind| kind.id() == id);
+                    let own = settings.own.iter_mut().find(|own| own.id == id);
+                    match (what, known, own) {
+                        ("arguments", Some(at), _) => settings.arguments[at] = value.into(),
+                        ("program", None, None) if slug(id) == id => settings.own.push(Own {
+                            id: id.into(),
+                            name: value.into(),
+                            ..Own::default()
+                        }),
+                        ("command", _, Some(own)) => own.command = value.into(),
+                        ("resume", _, Some(own)) => own.resume = value.into(),
+                        _ => {}
                     }
                 }
             }
@@ -401,23 +414,72 @@ impl Settings {
             self.font_size,
             self.look.file()
         );
-        for (kind, arguments) in Kind::ALL.iter().zip(&self.arguments) {
+        for (kind, arguments) in Kind::KNOWN.iter().zip(&self.arguments) {
             if !arguments.trim().is_empty() {
                 text += &format!("arguments.{} = {}\n", kind.id(), arguments.trim());
+            }
+        }
+        for own in &self.own {
+            text += &format!("program.{} = {}\n", own.id, own.name);
+            text += &format!("command.{} = {}\n", own.id, own.command.trim());
+            if own.resumes() {
+                text += &format!("resume.{} = {}\n", own.id, own.resume.trim());
             }
         }
         text
     }
 
-    pub(crate) fn arguments(&self, kind: Kind) -> Vec<String> {
-        let at = Kind::ALL
-            .iter()
-            .position(|k| *k == kind)
-            .unwrap_or_default();
-        self.arguments[at]
-            .split_whitespace()
+    /// Adds a program of the owner's. Its id comes from its name, so that adding it again brings back
+    /// the agents that ran it.
+    pub(crate) fn add_own(&mut self, name: &str, command: &str, resume: &str) {
+        let id = unique(&slug(&name.trim().to_lowercase()), |id| {
+            !matches!(Kind::from_id(id), Kind::Own(_)) || self.own(id).is_some()
+        });
+        self.own.push(Own {
+            id,
+            name: name.trim().into(),
+            command: command.trim().into(),
+            resume: resume.trim().into(),
+        });
+    }
+
+    fn own(&self, id: &str) -> Option<&Own> {
+        self.own.iter().find(|own| own.id == id)
+    }
+
+    pub(crate) fn name(&self, kind: &Kind) -> String {
+        let own = self.own(kind.id()).map(|own| own.name.as_str());
+        own.unwrap_or(kind.name()).to_owned()
+    }
+
+    /// Whether the program can go on with a conversation.
+    pub(crate) fn resumes(&self, kind: &Kind) -> bool {
+        match kind {
+            Kind::Own(id) => self.own(id).is_some_and(Own::resumes),
+            Kind::Claude | Kind::Codex | Kind::Antigravity | Kind::OpenCode => true,
+        }
+    }
+
+    /// The path of a program and the owner's arguments for it.
+    pub(crate) fn program(
+        &self,
+        kind: &Kind,
+        resume: bool,
+    ) -> Result<(PathBuf, Vec<String>), String> {
+        let missing = || format!("{} isn't installed.", self.name(kind));
+        if let Kind::Own(id) = kind {
+            let own = self.own(id).ok_or_else(|| {
+                format!("{id} isn't one of the programs. Add it under Settings to go on.")
+            })?;
+            return own.start(resume).ok_or_else(missing);
+        }
+        let given = Kind::KNOWN.iter().zip(&self.arguments);
+        let arguments = given
+            .filter(|(known, _)| *known == kind)
+            .flat_map(|(_, arguments)| arguments.split_whitespace())
             .map(str::to_owned)
-            .collect()
+            .collect();
+        Ok((kind.find().ok_or_else(missing)?, arguments))
     }
 }
 
@@ -445,7 +507,13 @@ mod tests {
                 name: "app".into(),
                 path: "/home/alex/a = b".into(),
             }],
-            agents: vec![agent("claude"), agent("claude-2")],
+            agents: vec![
+                agent("claude"),
+                Agent {
+                    kind: Kind::Own("gone".into()),
+                    ..agent("gone")
+                },
+            ],
         };
         assert_eq!(Project::parse("p", &project.file()), project);
         let mut settings = Settings {
@@ -455,9 +523,28 @@ mod tests {
         };
         settings.arguments[1] = "--model a=b".into();
         assert_ne!(settings.look, Appearance::default());
+        settings.add_own(" Qwen 3 ", "sh -c a=b", "--continue");
+        settings.add_own("Claude", "claude --bare", "");
         assert_eq!(Settings::parse(&settings.file()), settings);
-        assert_eq!(settings.arguments(Kind::Codex), ["--model", "a=b"]);
         assert_eq!(Settings::parse("width = 9000\n").width, 100);
+    }
+
+    #[test]
+    fn programs_of_the_owner_have_ids_of_their_own() {
+        let mut settings = Settings::default();
+        settings.add_own("Qwen 3", "sh -c true", "");
+        settings.add_own("qwen 3", "sh", "--continue");
+        settings.add_own("Claude", "/nonexistent/claude", "");
+        let ids: Vec<&str> = settings.own.iter().map(|own| own.id.as_str()).collect();
+        assert_eq!(ids, ["qwen-3", "qwen-3-2", "claude-2"]);
+        let kind = |id: &str| Kind::from_id(id);
+        assert_eq!(settings.name(&kind("qwen-3")), "Qwen 3");
+        assert_eq!(settings.name(&kind("claude")), "Claude Code");
+        assert!(!settings.resumes(&kind("qwen-3")) && settings.resumes(&kind("qwen-3-2")));
+        let (_, arguments) = settings.program(&kind("qwen-3"), false).expect("a shell");
+        assert_eq!(arguments, ["-c", "true"]);
+        assert!(settings.program(&kind("claude-2"), false).is_err());
+        assert!(settings.program(&kind("gemini"), false).is_err());
     }
 
     #[test]
@@ -474,7 +561,7 @@ mod tests {
         store.add_folder(&mut project, &notes).expect("folder");
         assert!(store.add_folder(&mut project, &notes).is_err());
         project.agents = vec![agent("claude"), agent("claude-2")];
-        assert_eq!(store.agent_name(&project, Kind::Claude), "claude-3");
+        assert_eq!(store.agent_name(&project, &Kind::Claude), "claude-3");
 
         store.make_worktrees(&project, "claude-2").expect("trees");
         assert_eq!(
@@ -489,7 +576,7 @@ mod tests {
         assert_eq!(store.remove_worktrees(&project, "claude-2").len(), 1);
         project.agents.pop();
         assert_eq!(
-            store.agent_name(&project, Kind::Claude),
+            store.agent_name(&project, &Kind::Claude),
             "claude-3",
             "work was kept"
         );

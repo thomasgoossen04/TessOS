@@ -2,8 +2,9 @@
 
 `tess-code` runs coding agents side by side. It opens with Super+C and comes with the
 [development plugin](../plugins/dev.md). The agents are the command line programs themselves, each in
-a terminal: Claude Code, Codex, Antigravity, OpenCode and Gemini CLI. The app gives them their files,
-a place to work and a way to reach each other. It offers the programs that are installed.
+a terminal: Claude Code, Codex, Antigravity, OpenCode, and [any other](#your-own-programs) you add. The app
+gives them their files, a place to work and a way to reach each other. It offers the programs that are
+installed.
 
 ## Projects
 
@@ -66,7 +67,7 @@ stay, and the app says where. The boss closes last.
 
 Claude Code, Codex and OpenCode take the tools for one session, from `tess-code mcp`, a server for the
 [Model Context Protocol](https://modelcontextprotocol.io), which is JSON-RPC over the standard
-streams. It also tells them their part in the team. Antigravity and Gemini CLI have no option for that,
+streams. It also tells them their part in the team. Antigravity and your own programs don't get them,
 so they use the commands, and get their part as a message.
 
 A message waits in the app, which announces it in the reader's prompt with a line of text and Enter.
@@ -82,6 +83,25 @@ as the owner.
 
 The width of new columns, the text size, and extra arguments for each program, such as `--model`.
 They are in `~/.config/tessos/code.conf`. Terminals take the colors of the theme when they start.
+
+### Your own programs
+
+Any agent that runs in a terminal can be added under **Your own programs**. For
+[pi](https://pi.dev) on a local model, started by a script `qwen`:
+
+| Field | Example | What it is |
+|-------|---------|------------|
+| Name | `Qwen` | What its button says; its agents are called `qwen`, `qwen-2` and so on |
+| Command | `qwen` | The program and its arguments, with spaces between them |
+| To resume | `--continue` | Added to the command to go on with the last conversation of the folder it runs in |
+
+The program is looked up in `PATH` and the folders that installers of agents use, or is a path, which can
+start with `~/`. No shell reads the command, so quotes and aliases don't work in it: put anything longer
+in a script. Without arguments to resume, each start is a new conversation.
+
+The app doesn't know such a program's options, so it tells the agent about the project's other folders
+and its part in the team in a message. Removing a program keeps its agents in their projects, and adding
+one with the same name brings them back.
 
 `tess-code --simulate` shows sample projects and starts and changes nothing.
 

@@ -9,19 +9,33 @@ use g1::llm::JsonValue;
 /// The name the agents see the tools under.
 const SERVER: &str = "team";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kind {
     Claude,
     Codex,
     Antigravity,
     OpenCode,
-    Gemini,
+    /// One the owner added, by its id. [`Own`] in the settings has the rest, and may be gone.
+    Own(String),
+}
+
+/// A program the owner added.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Own {
+    /// Its name in files and for agents, without spaces.
+    pub id: String,
+    pub name: String,
+    /// The program and its arguments.
+    pub command: String,
+    /// The arguments that go on with the last conversation of a folder. Without any, each start is a
+    /// new conversation.
+    pub resume: String,
 }
 
 /// What an agent is started with.
 pub(crate) struct Launch<'a> {
     pub program: &'a Path,
-    /// The owner's own arguments for this program.
+    /// The owner's arguments for this program.
     pub extra: &'a [String],
     /// The folder it runs in, then the project's others.
     pub folders: &'a [PathBuf],
@@ -44,67 +58,95 @@ pub(crate) fn token() -> String {
     uuid()
 }
 
+/// The path of `program`, from `PATH` or the folders the installers of agents use, which a desktop
+/// session doesn't have in its `PATH`. One with a `/` is a path itself.
+pub(crate) fn find(program: &str) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let is_program = |path: &PathBuf| path.is_file();
+    if program.contains('/') {
+        let path = match program.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => program.into(),
+        };
+        return Some(path).filter(is_program);
+    }
+    let own = [".local/bin", ".opencode/bin", ".bun/bin", ".npm-global/bin"];
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .chain(own.map(|dir| home.join(dir)))
+        .map(|dir| dir.join(program))
+        .find(is_program)
+}
+
+impl Own {
+    /// The path of its program and the arguments after it, or none when it isn't installed.
+    pub(crate) fn start(&self, resume: bool) -> Option<(PathBuf, Vec<String>)> {
+        let mut words = self.command.split_whitespace();
+        let program = find(words.next()?)?;
+        let resume = if resume { self.resume.as_str() } else { "" };
+        let arguments = words.chain(resume.split_whitespace());
+        Some((program, arguments.map(str::to_owned).collect()))
+    }
+
+    pub(crate) fn resumes(&self) -> bool {
+        !self.resume.trim().is_empty()
+    }
+}
+
 impl Kind {
-    pub(crate) const ALL: [Kind; 5] = [
-        Kind::Claude,
-        Kind::Codex,
-        Kind::Antigravity,
-        Kind::OpenCode,
-        Kind::Gemini,
-    ];
+    pub(crate) const COUNT: usize = 4;
+
+    /// The programs whose flags are known here.
+    pub(crate) const KNOWN: [Kind; Kind::COUNT] =
+        [Kind::Claude, Kind::Codex, Kind::Antigravity, Kind::OpenCode];
 
     /// The name of its program, which files and agents' names use.
-    pub(crate) fn id(self) -> &'static str {
+    pub(crate) fn id(&self) -> &str {
         match self {
             Kind::Claude => "claude",
             Kind::Codex => "codex",
             Kind::Antigravity => "agy",
             Kind::OpenCode => "opencode",
-            Kind::Gemini => "gemini",
+            Kind::Own(id) => id,
         }
     }
 
-    pub(crate) fn name(self) -> &'static str {
+    /// What the owner reads; `Settings::name` knows the names of the owner's programs.
+    pub(crate) fn name(&self) -> &str {
         match self {
             Kind::Claude => "Claude Code",
             Kind::Codex => "Codex",
             Kind::Antigravity => "Antigravity",
             Kind::OpenCode => "OpenCode",
-            Kind::Gemini => "Gemini CLI",
+            Kind::Own(id) => id,
         }
     }
 
-    pub(crate) fn from_id(id: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|kind| kind.id() == id)
+    /// A program that isn't known counts as the owner's, so that its agents stay in their project.
+    pub(crate) fn from_id(id: &str) -> Kind {
+        let known = Kind::KNOWN.into_iter().find(|kind| kind.id() == id);
+        known.unwrap_or_else(|| Kind::Own(id.into()))
     }
 
     /// Whether it takes the tools for one session. The others use the commands of `tess-code`.
-    pub(crate) fn has_tools(self) -> bool {
+    pub(crate) fn has_tools(&self) -> bool {
         matches!(self, Kind::Claude | Kind::Codex | Kind::OpenCode)
     }
 
-    /// The program, from `PATH` or the folders the installers of these programs use, which a desktop
-    /// session doesn't have in its `PATH`.
-    pub(crate) fn find(self) -> Option<PathBuf> {
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        let own = [".local/bin", ".opencode/bin", ".bun/bin", ".npm-global/bin"];
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .chain(own.map(|dir| home.join(dir)))
-            .map(|dir| dir.join(self.id()))
-            .find(|path| path.is_file())
+    pub(crate) fn find(&self) -> Option<PathBuf> {
+        find(self.id())
     }
 
     /// A name for a conversation, for the programs that let their caller choose it.
-    pub(crate) fn new_session(self) -> String {
+    pub(crate) fn new_session(&self) -> String {
         match self {
-            Kind::Claude | Kind::Gemini => uuid(),
+            Kind::Claude => uuid(),
             Kind::OpenCode => format!("ses_{}", uuid().replace('-', "")),
             // These go on with the last conversation of their folder.
-            Kind::Codex | Kind::Antigravity => "last".into(),
+            Kind::Codex | Kind::Antigravity | Kind::Own(_) => "last".into(),
         }
     }
 
-    pub(crate) fn command(self, launch: &Launch) -> Command {
+    pub(crate) fn command(&self, launch: &Launch) -> Command {
         let mut command = Command::new(launch.program);
         let others = launch.folders.get(1..).unwrap_or_default();
         let list = |words: &[String]| {
@@ -114,7 +156,7 @@ impl Kind {
             .tools
             .split_first()
             .map_or(("", &[][..]), |(first, rest)| (first.as_str(), rest));
-        if self == Kind::Codex && launch.resume {
+        if *self == Kind::Codex && launch.resume {
             command.args(["resume", "--last"]);
         }
         command.args(launch.extra);
@@ -173,18 +215,7 @@ impl Kind {
                     .args(["--standalone", "--session", launch.session])
                     .env("OPENCODE_CONFIG_CONTENT", config.to_string());
             }
-            Kind::Gemini => {
-                for folder in others {
-                    command.arg("--include-directories").arg(folder);
-                }
-                command
-                    .arg(if launch.resume {
-                        "--resume"
-                    } else {
-                        "--session-id"
-                    })
-                    .arg(launch.session);
-            }
+            Kind::Own(_) => {}
         }
         if let Some(folder) = launch.folders.first() {
             command.current_dir(folder);
@@ -226,10 +257,37 @@ mod tests {
     }
 
     #[test]
+    fn a_program_of_the_owner_is_its_command_and_resumes_when_told_how() {
+        let mut own = Own {
+            command: "/bin/sh  -c true".into(),
+            ..Own::default()
+        };
+        let shell = PathBuf::from("/bin/sh");
+        let words = |words: &[&str]| words.iter().map(|&w| w.to_owned()).collect::<Vec<_>>();
+        assert!(!own.resumes());
+        assert_eq!(
+            own.start(true),
+            Some((shell.clone(), words(&["-c", "true"])))
+        );
+        own.resume = "--continue".into();
+        assert!(own.resumes());
+        assert_eq!(
+            own.start(false),
+            Some((shell.clone(), words(&["-c", "true"])))
+        );
+        let resumed = words(&["-c", "true", "--continue"]);
+        assert_eq!(own.start(true), Some((shell, resumed)));
+        for missing in ["", "/nonexistent/agent", "~/nonexistent-agent"] {
+            own.command = missing.into();
+            assert_eq!(own.start(false), None, "{missing}");
+        }
+    }
+
+    #[test]
     fn every_kind_gets_the_owners_arguments_and_claude_valid_json() {
-        for kind in Kind::ALL {
-            assert_eq!(Kind::from_id(kind.id()), Some(kind));
-            let args = arguments(kind, false);
+        for kind in Kind::KNOWN.into_iter().chain([Kind::Own("qwen".into())]) {
+            assert_eq!(Kind::from_id(kind.id()), kind);
+            let args = arguments(kind.clone(), false);
             assert!(
                 args.windows(2).any(|w| w == ["--model", "best"]),
                 "{kind:?}"
