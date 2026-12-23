@@ -22,7 +22,10 @@ The fixer works on a copy of `HEAD`, so it can't disturb the files you are editi
 ```sh
 dir=$(mktemp -d)/fix
 git worktree add --detach "$dir" HEAD
+ln -s "$(realpath vendor/g1)" "$(dirname "$dir")/g1"
 ```
+
+`vendor/g1` is a relative link, so a worktree finds g1 beside itself.
 
 Its prompt has everything it needs, since it starts with no context: the directory, the command that
 shows the failure and its output, and these instructions: work only in that directory, follow
