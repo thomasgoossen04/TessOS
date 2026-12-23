@@ -1,0 +1,10 @@
+// Administrators who sit at the computer connect and disconnect VPNs without a password, as they do
+// Wi-Fi. The configurations belong to root, so this runs nothing they didn't add with one.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.local && subject.active && subject.isInGroup("wheel") &&
+        /^(wg-quick|openvpn-client)@[A-Za-z0-9_-]+\.service$/.test(action.lookup("unit")) &&
+        /^(start|stop)$/.test(action.lookup("verb"))) {
+        return polkit.Result.YES;
+    }
+});

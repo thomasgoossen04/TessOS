@@ -34,6 +34,7 @@ computer. On an installed system, run `tess-settings`.
 | Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
+| VPN | [WireGuard and OpenVPN connections](#vpn): adding, connecting, connecting at startup and removing them |
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
 | Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
@@ -43,6 +44,7 @@ computer. On an installed system, run `tess-settings`.
 | Widgets | The clock, Spotlight, Tess and the owner's own [widgets](#widgets) on or off, and their settings |
 | Plugins | Installing, removing and switching [plugins](#plugins) (shared with `tess-store`) |
 | Syncthing | The [folders that sync with other devices](../plugins/syncthing.md). There while the plugin `syncthing` is installed |
+| Tailscale | The owner's devices on [one private network](../plugins/tailscale.md). There while the plugin `tailscale` is installed |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`) |
 | Snapshots | Earlier states of the system and [rolling back](../store/snapshots.md) to one (shared with `tess-store`) |
 | Startup | [Secure Boot](../setup/boot.md) and whether the passphrase, the TPM or the TPM with a PIN unlocks the disk |
@@ -146,6 +148,35 @@ iwd doesn't know asks for its passphrase in the row below it; iwd gets it throug
 a command line, and keeps it. The wired ports (`tess_bar::wired`) show whether a cable is in and
 their address; systemd-networkd configures them with DHCP by itself. The page reads everything
 again every three seconds while it is shown.
+
+### VPN
+
+**Add a VPN** takes the configuration that a workplace, provider or router gives: a WireGuard `.conf`
+or an OpenVPN `.ovpn`, as a file or as text. Keys that lie beside an OpenVPN file are put into it, and
+a user name and password are asked for when the server wants them. Codes that change at each login, and
+other kinds of VPN such as IPsec, are not supported.
+
+A configuration runs as root, and both kinds have settings that run commands, load code or read any
+file. The page therefore writes a new configuration from the settings it knows to be harmless, and shows
+the lines it left out. A file with control characters, or lines longer than OpenVPN reads, is refused,
+because the VPN's program could read it differently than the page does. Keys are only taken from files
+beside the configuration.
+
+| File | What it holds |
+|------|---------------|
+| `/etc/wireguard/ID.conf` | A WireGuard configuration, run by `wg-quick@ID.service` |
+| `/etc/openvpn/client/ID.conf`, `ID.auth` | An OpenVPN configuration and its login, run by `openvpn-client@ID.service` |
+| `/etc/tessos/vpn/ID.conf` | The name, kind, server and reach, which is what the page shows |
+
+Only root reads the first two, since they hold keys. A VPN that has no file in `/etc/tessos/vpn` isn't
+listed.
+
+Adding, removing and **At startup** ask for the password. Connecting and disconnecting don't: a polkit
+rule (`50-tess-vpn.rules`) lets an administrator at the computer start and stop these services, as they
+may change Wi-Fi. Connecting a VPN that takes all traffic first disconnects another that does.
+
+WireGuard has no connection that can fail, so a VPN that sent something and got nothing back shows *No
+answer yet*. OpenVPN says itself when it is connected. DNS servers of either go to systemd-resolved.
 
 ### Bluetooth
 

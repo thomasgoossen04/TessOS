@@ -4,14 +4,14 @@
 use g1::llm::JsonValue;
 
 /// The value at `path`, whose parts are member names or places in a list, separated by dots.
-pub(super) fn at<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
+pub(crate) fn at<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
     path.split('.').try_fold(value, |value, part| match value {
         JsonValue::Array(items) => items.get(part.parse::<usize>().ok()?),
         value => value.get(part),
     })
 }
 
-pub(super) fn at_mut<'a>(value: &'a mut JsonValue, path: &str) -> Option<&'a mut JsonValue> {
+pub(crate) fn at_mut<'a>(value: &'a mut JsonValue, path: &str) -> Option<&'a mut JsonValue> {
     path.split('.').try_fold(value, |value, part| match value {
         JsonValue::Array(items) => items.get_mut(part.parse::<usize>().ok()?),
         JsonValue::Object(members) => members
@@ -23,7 +23,7 @@ pub(super) fn at_mut<'a>(value: &'a mut JsonValue, path: &str) -> Option<&'a mut
 }
 
 /// Sets the value at `path`, making the objects on the way there.
-pub(super) fn put(value: &mut JsonValue, path: &str, new: JsonValue) {
+pub(crate) fn put(value: &mut JsonValue, path: &str, new: JsonValue) {
     let Some((parent, name)) = path.rsplit_once('.') else {
         if let (JsonValue::Array(items), Ok(i)) = (&mut *value, path.parse::<usize>()) {
             if let Some(item) = items.get_mut(i) {
@@ -48,37 +48,37 @@ pub(super) fn put(value: &mut JsonValue, path: &str, new: JsonValue) {
     }
 }
 
-pub(super) fn text<'a>(value: &'a JsonValue, path: &str) -> &'a str {
+pub(crate) fn text<'a>(value: &'a JsonValue, path: &str) -> &'a str {
     at(value, path)
         .and_then(JsonValue::as_str)
         .unwrap_or_default()
 }
 
-pub(super) fn number(value: &JsonValue, path: &str) -> f64 {
+pub(crate) fn number(value: &JsonValue, path: &str) -> f64 {
     at(value, path)
         .and_then(JsonValue::as_f64)
         .unwrap_or_default()
 }
 
-pub(super) fn flag(value: &JsonValue, path: &str) -> bool {
+pub(crate) fn flag(value: &JsonValue, path: &str) -> bool {
     at(value, path)
         .and_then(JsonValue::as_bool)
         .unwrap_or_default()
 }
 
-pub(super) fn list<'a>(value: &'a JsonValue, path: &str) -> &'a [JsonValue] {
+pub(crate) fn list<'a>(value: &'a JsonValue, path: &str) -> &'a [JsonValue] {
     at(value, path).map(JsonValue::items).unwrap_or_default()
 }
 
 /// The strings of a list.
-pub(super) fn strings(value: &JsonValue, path: &str) -> Vec<String> {
+pub(crate) fn strings(value: &JsonValue, path: &str) -> Vec<String> {
     list(value, path)
         .iter()
         .filter_map(|item| item.as_str().map(str::to_owned))
         .collect()
 }
 
-pub(super) fn members(value: &JsonValue) -> &[(String, JsonValue)] {
+pub(crate) fn members(value: &JsonValue) -> &[(String, JsonValue)] {
     match value {
         JsonValue::Object(members) => members,
         _ => &[],
@@ -86,7 +86,7 @@ pub(super) fn members(value: &JsonValue) -> &[(String, JsonValue)] {
 }
 
 /// The items of the list at `path`, to change; an empty list is made where there is none.
-pub(super) fn items_mut<'a>(value: &'a mut JsonValue, path: &str) -> &'a mut Vec<JsonValue> {
+pub(crate) fn items_mut<'a>(value: &'a mut JsonValue, path: &str) -> &'a mut Vec<JsonValue> {
     if !matches!(at(value, path), Some(JsonValue::Array(_))) {
         put(value, path, JsonValue::Array(Vec::new()));
     }

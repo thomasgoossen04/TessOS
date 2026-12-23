@@ -6,7 +6,8 @@ description: Plugins, the optional parts of TessOS that are packages with a mani
 # tess-plugins
 
 What a plugin is, its files, the manifest's keys and the palette: `docs/plugins/index.md`. The
-Syncthing plugin: `docs/plugins/syncthing.md`. The
+Syncthing plugin: `docs/plugins/syncthing.md`. The Tailscale plugin:
+`docs/plugins/tailscale.md`. The
 development plugin: `docs/plugins/dev.md`, and its editor: `docs/plugins/nvim.md`.
 
 ## Modules

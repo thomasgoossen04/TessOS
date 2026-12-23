@@ -7,9 +7,8 @@ mod device;
 mod folder;
 mod form;
 mod info;
-mod json;
 mod options;
-mod state;
+pub(crate) mod state;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -25,12 +24,12 @@ use g1::uic::{
     settings_row, settings_section, ui_icon_button,
 };
 
+use crate::json::{at, flag, items_mut, list, members, number, put, strings, text};
 use api::{Api, Error, encode};
 use device::DeviceEditor;
 use folder::{Editing, FolderEditor, Ignores};
 use form::id;
 use info::{About, Info};
-use json::{at, flag, items_mut, list, members, number, put, strings, text};
 use options::{AdvancedEditor, OptionsEditor};
 use state::{State, amount, bytes, device_label, duration, folder_label, share, short, when};
 

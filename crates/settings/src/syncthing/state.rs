@@ -8,7 +8,7 @@ use g1::llm::JsonValue;
 use g1::uic::Tone;
 
 use super::api::{Api, Error, encode};
-use super::json::{flag, items_mut, list, members, number, put, text};
+use crate::json::{flag, items_mut, list, members, number, put, text};
 
 /// How far the scan of a folder is, in bytes and bytes a second.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -545,7 +545,7 @@ pub(super) fn when(time: &str, now: &str) -> String {
 }
 
 /// Bytes the way Syncthing writes them.
-pub(super) fn bytes(count: f64) -> String {
+pub(crate) fn bytes(count: f64) -> String {
     let mut count = count;
     for unit in ["B", "KiB", "MiB", "GiB"] {
         if count < 1024.0 {

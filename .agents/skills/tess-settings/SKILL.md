@@ -51,6 +51,11 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/network.rs`: the Network page: `tess_bar::wifi` and `tess_bar::wired`, read every three
   seconds while shown; the passphrase row under the network being joined. Row buttons get ids from
   the network's object (`row_button`) so a list that reorders keeps clicks on the right row.
+- `src/vpn/mod.rs`: the VPN page: `Vpn`s from `/etc/tessos/vpn`, their units' states, and the jobs that
+  add and remove them through `Admin`. `src/vpn/import.rs`: `read` writes a new
+  configuration from a WireGuard or OpenVPN file, never copying a line of it. `INTERFACE`, `PEER` and
+  `SAFE` are the settings it keeps. Before adding one, check in the program's manual that no form of it
+  runs, loads, reads or writes a file. `files/tess-vpn.rules` is the polkit rule.
 - `src/bluetooth.rs`: the Bluetooth page: `tess_bar::bluetooth`, read every three seconds while
   shown; a search holds its own thread for `SEARCH`, since BlueZ ends it with the connection.
 - `src/input.rs`: the Keyboard & mouse page: `Input`, one line of Lua that `eval` applies and the
@@ -84,8 +89,12 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
     `Go`; changes are `Step`s that run in order on a worker.
   - `folder.rs`, `device.rs`, `options.rs`: the editors, which turn into `Step`s. `info.rs`: the
     lists that open from the page.
-  - `form.rs`: `Form`, rows that edit a `JsonValue` by path (`options.natEnabled`); `json.rs` has the
-    paths.
+  - `form.rs`: `Form`, rows that edit a `JsonValue` by path (`options.natEnabled`).
+- `src/tailscale.rs`: the page of the plugin `tailscale` ([docs](../../../docs/plugins/tailscale.md)),
+  over the `tailscale` command. `start_login` runs `tailscale up` until the owner logged in; the page
+  to open comes from `AuthURL` in the state. Try commands on a daemon of your own: `tailscaled
+  --tun=userspace-networking --statedir=DIR --socket=DIR/s.sock --no-logs-no-support`.
+- `src/json.rs`: reading and changing a `JsonValue` by path.
 - `src/snapshots.rs`: the Snapshots page: `tess_store::snapshots` and `snapshots_ui` with the shared
   password dialog.
 - `src/startup.rs`: the Startup page over `tess-boot report`, `enroll` and `tpm` of `tess-setup`. The
