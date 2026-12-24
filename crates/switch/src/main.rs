@@ -150,8 +150,6 @@ fn icons(wake: &Wake) -> IconCache {
 
 /// Shows the windows and follows the orders on standard input.
 fn follow() -> Result<(), String> {
-    // It may start the program again, so it comes before anything is read.
-    tess_ui::avoid_broken_vulkan()?;
     let (send, orders) = channel();
     let wake = Wake::default();
     {
@@ -249,7 +247,6 @@ fn show(view: &mut Switcher, window: WindowOptions) -> Result<(), String> {
 
 /// Sample windows in an ordinary window, where Tab goes on and Enter chooses.
 fn simulate() -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let (_send, orders) = channel();
     let wake = Wake::default();
     let mut icons = icons(&wake);

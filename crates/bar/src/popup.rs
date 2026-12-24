@@ -440,7 +440,6 @@ impl View for PopupView {
 /// `app ...`).
 pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     let popup = Popup::parse(args).ok_or("unknown popup")?;
-    tess_ui::avoid_broken_vulkan()?;
     if !simulate && let Some(path) = state_path() {
         // A popup the bar opened has the bar's environment.
         let panel = tess_shell::section().map_or(String::new(), |section| {

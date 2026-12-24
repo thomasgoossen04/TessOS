@@ -34,7 +34,6 @@ fn main() -> Result<(), String> {
         Appearance::load()
     };
     let mut app = Disks::new(cli.simulate, look, cli.usage, cli.drive);
-    tess_ui::avoid_broken_vulkan()?;
     let options = AppOptions {
         window: WindowOptions {
             title: "Disk Manager".into(),

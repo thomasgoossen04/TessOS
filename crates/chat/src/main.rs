@@ -160,7 +160,6 @@ fn run(opts: Options) -> Result<(), String> {
         );
 
         if opts.simulate {
-            tess_ui::avoid_broken_vulkan()?;
             let options = AppOptions {
                 window: WindowOptions {
                     title: "Tess (simulated)".into(),

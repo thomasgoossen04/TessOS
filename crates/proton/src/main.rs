@@ -73,7 +73,6 @@ fn main() -> Result<(), String> {
         }
         window
     };
-    tess_ui::avoid_broken_vulkan()?;
     let options = AppOptions {
         window: WindowOptions {
             title: "Windows apps".into(),

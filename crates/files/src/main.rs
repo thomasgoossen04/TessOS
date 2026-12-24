@@ -64,7 +64,6 @@ fn main() -> Result<(), String> {
     if cli.desktop || std::env::args_os().next().is_some_and(is_desktop) {
         return desktop();
     }
-    tess_ui::avoid_broken_vulkan()?;
     if cli.picker {
         return pick_files();
     }

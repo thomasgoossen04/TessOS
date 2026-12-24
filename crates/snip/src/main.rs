@@ -79,8 +79,6 @@ fn run(cli: &Cli) -> Result<(), String> {
     if lock.is_none() {
         return Ok(());
     }
-    // It may start the program again, so it comes before the capture and the threads.
-    tess_ui::avoid_broken_vulkan()?;
     let look = Appearance::load();
     let shots = match &cli.picture {
         Some(path) => vec![capture::picture(path)?],

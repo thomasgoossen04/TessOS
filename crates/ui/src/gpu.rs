@@ -16,9 +16,3 @@ pub fn has_vulkan() -> bool {
     })
     .is_ok()
 }
-
-/// Entry hook kept for apps that call it before opening a window. `g1::gpu` falls back to OpenGL
-/// on any Vulkan error itself.
-pub fn avoid_broken_vulkan() -> Result<(), String> {
-    Ok(())
-}

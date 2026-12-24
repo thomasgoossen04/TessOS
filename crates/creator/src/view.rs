@@ -48,7 +48,6 @@ struct Creator {
 pub(crate) fn run(output: Option<PathBuf>) -> Result<(), String> {
     let mut window = Creator::new(output.unwrap_or_else(downloads));
     window.list();
-    tess_ui::avoid_broken_vulkan()?;
     let options = AppOptions {
         window: WindowOptions {
             title: "TessOS ISO Creator".into(),

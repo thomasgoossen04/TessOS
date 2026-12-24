@@ -36,7 +36,6 @@ struct Greeter {
 
 /// Shows the login screen until somebody is logged in.
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let users = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
     let mut greeter = Greeter::new(
         Appearance::load(),

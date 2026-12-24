@@ -73,7 +73,6 @@ fn run_widget(initial_query: &str) -> Result<(), String> {
 }
 
 fn run_simulate(args: &[&str]) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let mut look = Appearance::load();
     let mut query_parts = Vec::new();
     let mut i = 0;

@@ -87,7 +87,6 @@ pub(crate) fn show(
     fps: u32,
     window: bool,
 ) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let mut live = Live::new(scene, fps);
     live.look = Appearance::load();
     live.listening = !window;

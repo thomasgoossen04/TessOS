@@ -1904,10 +1904,6 @@ impl View for DesktopSimulator {
 }
 
 fn main() -> ExitCode {
-    if let Err(e) = tess_ui::avoid_broken_vulkan() {
-        eprintln!("desktop-simulator: {e}");
-        return ExitCode::FAILURE;
-    }
     let mut sim = DesktopSimulator::default();
     let options = AppOptions {
         window: WindowOptions {

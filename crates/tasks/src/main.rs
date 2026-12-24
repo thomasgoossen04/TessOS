@@ -67,7 +67,6 @@ fn main() -> Result<(), String> {
         follow_theme,
         cli.page.unwrap_or(Page::Processes),
     );
-    tess_ui::avoid_broken_vulkan()?;
     let options = AppOptions {
         window: WindowOptions {
             title: "Task Manager".into(),

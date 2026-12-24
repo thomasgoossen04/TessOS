@@ -55,7 +55,6 @@ enum Action {
 pub(crate) const TITLE: &str = "Passwords";
 
 fn window(home: Option<&Path>, setup: bool) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let look = Appearance::load();
     // Asked before this program has a window of its own.
     let target = home.and_then(|_| hand::Window::active());

@@ -21,7 +21,6 @@ struct Cli {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
-    tess_ui::avoid_broken_vulkan()?;
     let look = if cli.simulate {
         Appearance::default()
     } else {

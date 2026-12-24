@@ -26,8 +26,8 @@ each app, so it has no package.
 - **Package progress.** `Packages` reads pacman's lines and says how far a transaction is, for the
   progress bars of the installer and desktop setup.
 - **Vulkan check.** `has_vulkan` checks whether g1 can open a presenting Vulkan device on the
-  compositor's GPU (without probing unrelated drivers); `avoid_broken_vulkan` is a no-op hook,
-  as `g1-gpu` falls back to OpenGL on any Vulkan error itself.
+  compositor's GPU (without probing unrelated drivers). Apps open their windows without it, as `g1-gpu`
+  falls back to OpenGL on any Vulkan error itself.
 
 ## The desktop theme
 

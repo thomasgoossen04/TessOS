@@ -1,6 +1,6 @@
 ---
 name: tess-ui
-description: What the TessOS apps' interfaces share - reading the chosen theme and falling back to OpenGL. Use when using or changing anything in crates/ui.
+description: What the TessOS apps' interfaces share - reading the chosen theme and checking for Vulkan. Use when using or changing anything in crates/ui.
 ---
 
 # tess-ui
@@ -32,7 +32,7 @@ What it offers and why: `docs/ui/index.md`.
   A key goes into `set`, `text`, their test, the docs and the Displays page of `tess-settings`.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
 - `src/header.rs`: `section_header`, the header of cards inside a window.
-- `src/gpu.rs`: `has_vulkan` (checks Vulkan on the presenting GPU) and `avoid_broken_vulkan` (no-op, since g1-gpu falls back to OpenGL itself).
+- `src/gpu.rs`: `has_vulkan` (checks Vulkan on the presenting GPU). g1-gpu falls back to OpenGL by itself.
 - `src/prompt.rs`: the Oh My Bash prompt: the themes of `files/prompts.txt`, their colors, the
   script setup writes, and `refresh`, which the settings app runs after a theme change. It rewrites
   only a script that starts with `MARKER` and uses the desktop theme's colors (`;38;2;`), keeping

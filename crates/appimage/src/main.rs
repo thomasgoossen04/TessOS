@@ -51,7 +51,6 @@ fn main() -> Result<(), String> {
         window.error = error;
         window
     };
-    tess_ui::avoid_broken_vulkan()?;
     let options = AppOptions {
         window: WindowOptions {
             title: "Open AppImage".into(),

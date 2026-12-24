@@ -46,7 +46,6 @@ fn run(cli: Cli) -> Result<(), String> {
         Some(Action::GiveBack) => return cards::give_back(&home()?),
         None => {}
     }
-    tess_ui::avoid_broken_vulkan()?;
     let (home, look) = if cli.simulate {
         (None, Appearance::default())
     } else {

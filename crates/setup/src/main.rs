@@ -24,8 +24,6 @@ struct Cli {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
-    // Before the theme is applied, which renders with the GPU.
-    tess_ui::avoid_broken_vulkan()?;
     let (home, choices) = if cli.simulate {
         (None, Choices::new(Appearance::default()))
     } else {

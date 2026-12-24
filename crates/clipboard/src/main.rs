@@ -170,7 +170,6 @@ fn serve() -> Result<(), String> {
 
 /// Shows what the other process keeps, and tells it what the owner does.
 fn show() -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     std::thread::spawn(|| {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         std::process::exit(0);
@@ -226,7 +225,6 @@ fn show_panel(panel: &mut Panel, window: WindowOptions) -> Result<(), String> {
 
 /// Sample entries in an ordinary window. Nothing is read from or put on the clipboard.
 fn simulate() -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let (send, _requests) = channel();
     let window = WindowOptions {
         title: "Clipboard history (simulated)".into(),

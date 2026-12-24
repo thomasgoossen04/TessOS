@@ -290,7 +290,6 @@ fn run_widget() -> Result<(), String> {
 }
 
 fn run_simulate(section: &str) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let config = SetupPanels::default().to_config();
     let bar = config.bars.get(section).cloned().unwrap_or_default();
     let transparent = transparent(&bar);

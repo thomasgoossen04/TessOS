@@ -260,7 +260,6 @@ pub fn run_with(
     size: (u32, u32),
     configure: impl FnOnce(&mut WindowOptions),
 ) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     if std::env::var_os(SHELL).is_some() {
         STDIN_WATCHER.call_once(|| {
             std::thread::spawn(|| {

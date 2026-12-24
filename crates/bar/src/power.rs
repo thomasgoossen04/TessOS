@@ -284,7 +284,6 @@ impl View for PowerMenuView {
 
 /// Opens the centered power menu layer-shell overlay (or a regular window in `simulate` mode).
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     let mut view = PowerMenuView::new(simulate);
     let window = if simulate {
         WindowOptions {
