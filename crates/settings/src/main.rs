@@ -10,6 +10,7 @@ mod bar;
 mod bluetooth;
 mod default_apps;
 mod displays;
+mod graphics;
 mod hardware;
 mod hypr;
 mod input;
@@ -45,7 +46,7 @@ use work::Work;
 struct Cli {
     /// Show the app with sample data and change nothing on this computer.
     simulate: bool,
-    /// The page to open: accounts, appearance, wallpaper, bar, displays, sound, network, bluetooth, input,
+    /// The page to open: accounts, appearance, wallpaper, bar, displays, graphics, sound, network, bluetooth, input,
     /// power, keybinds, default-apps, widgets, updates, ai or about.
     page: Option<Page>,
 }

@@ -32,6 +32,7 @@ computer. On an installed system, run `tess-settings`.
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
 | Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
+| Graphics | The graphics cards and which are asleep, and on a computer with [hybrid graphics](../gpu/index.md) the mode, each app's card and what keeps the dedicated one awake |
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | VPN | [WireGuard and OpenVPN connections](#vpn): adding, connecting, connecting at startup and removing them |

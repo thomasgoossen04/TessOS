@@ -27,6 +27,13 @@ are involved. Two threads may shut the same socket down at once: `close`, and th
 was started there, and only PowerShell was tried as the shell of its SSH server.
 - **Done when:** an agent works on a Windows computer, and one whose SSH server uses `cmd` can be added.
 
+### Let the dedicated card of a laptop sleep
+A card that stays awake empties the battery whatever [`tess-gpu`](docs/gpu/index.md) puts on it.
+NVIDIA's cards older than the RTX 30 series need a module option and udev rules to sleep, and the
+System Monitor and About run `nvidia-smi`, which wakes one.
+- **Done when:** on a laptop with an NVIDIA card, `tess-gpu` shows it asleep on an idle desktop, also
+  with System Monitor and Settings open.
+
 ## Blocked
 
 ### Publish the first release from GitHub

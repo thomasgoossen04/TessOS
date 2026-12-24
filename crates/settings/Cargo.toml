@@ -13,6 +13,7 @@ tess-agent = { workspace = true }
 tess-bar = { workspace = true }
 tess-chat = { workspace = true }
 tess-files = { workspace = true }
+tess-gpu = { workspace = true }
 tess-plugins = { workspace = true }
 tess-search = { workspace = true }
 tess-shell = { workspace = true }

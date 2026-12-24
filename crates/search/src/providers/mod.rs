@@ -89,14 +89,23 @@ pub(crate) fn shell_quote(text: &str) -> String {
 
 /// Spawns `program` detached from stdin/stdout/stderr so closing spotlight never kills it.
 pub(crate) fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
-    Command::new(program)
-        .args(args)
+    let mut command = Command::new(program);
+    command.args(args);
+    spawn(command)
+}
+
+/// Spawns `command` detached, as [`spawn_detached`] does.
+pub(crate) fn spawn(mut command: Command) -> Result<(), String> {
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("failed to start `{program}`: {e}"))
+        .map_err(|e| {
+            let program = command.get_program().to_string_lossy();
+            format!("failed to start `{program}`: {e}")
+        })
 }
 
 /// Spawns a shell command line detached via `sh -c`.
@@ -110,6 +119,15 @@ pub(crate) fn spawn_in_terminal(
     working_dir: Option<&Path>,
     program_args: &[String],
 ) -> Result<(), String> {
+    spawn(terminal_command(terminal, working_dir, program_args))
+}
+
+/// The command that opens the terminal emulator on `program_args`.
+pub(crate) fn terminal_command(
+    terminal: &str,
+    working_dir: Option<&Path>,
+    program_args: &[String],
+) -> Command {
     let mut cmd = Command::new(terminal);
     if let Some(dir) = working_dir {
         if terminal.contains("ghostty") {
@@ -121,10 +139,5 @@ pub(crate) fn spawn_in_terminal(
     if !program_args.is_empty() {
         cmd.arg("-e").args(program_args);
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("failed to start `{terminal}`: {e}"))
+    cmd
 }
