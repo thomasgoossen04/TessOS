@@ -199,7 +199,9 @@ as the owner.
 
 The width of new columns, the text size, whether agents keep their conversations when the app closes,
 which [build folders](#disk-space) are deleted, the shortcuts, and extra arguments for each program, such as `--model`.
-They are in `~/.config/tessos/code.conf`. Terminals take the colors of the theme when they start.
+They are in `~/.config/tessos/code.conf`. Running terminals follow the theme within
+a few seconds. A program that picks its own colors, instead of the terminal's, keeps them unless it follows
+the terminal's light or dark.
 
 ### Your own programs
 

@@ -54,8 +54,6 @@ pub(crate) enum Step {
 
 pub(crate) struct Pane {
     pub terminal: Option<Terminal>,
-    /// The background the terminal started with.
-    pub background: Color,
     /// Why there is no program, or how it ended.
     pub ended: Option<String>,
     pub resumed: bool,
@@ -78,7 +76,6 @@ pub(crate) struct Pane {
 pub(crate) struct Shell {
     /// `None` in a simulation.
     pub terminal: Option<Terminal>,
-    pub background: Color,
     pub folder: PathBuf,
     pub shown: bool,
     /// The agent's share of the column's height.
@@ -102,20 +99,19 @@ impl Shell {
         command.current_dir(folder).env_remove("CLAUDECODE");
         let terminal = Terminal::spawn(command, options(look, font_size))
             .map_err(|e| format!("The terminal doesn't start: {e}"))?;
-        Ok(Shell::with(terminal, folder, look))
+        Ok(Shell::with(terminal, folder))
     }
 
-    pub(crate) fn with(terminal: Terminal, folder: &Path, look: Appearance) -> Shell {
+    pub(crate) fn with(terminal: Terminal, folder: &Path) -> Shell {
         Shell {
             terminal: Some(terminal),
-            ..Shell::sample(folder, look)
+            ..Shell::sample(folder)
         }
     }
 
-    pub(crate) fn sample(folder: &Path, look: Appearance) -> Shell {
+    pub(crate) fn sample(folder: &Path) -> Shell {
         Shell {
             terminal: None,
-            background: look.theme().colors().canvas.with_alpha(1.0),
             folder: folder.into(),
             shown: true,
             ratio: 0.6,
@@ -146,7 +142,6 @@ impl Pane {
         };
         Pane {
             terminal,
-            background: Color::TRANSPARENT,
             ended,
             resumed,
             started: Instant::now(),
@@ -353,8 +348,8 @@ fn rgb(canvas: Color, color: Color) -> Rgb {
     }
 }
 
-/// The terminal in the colors of the theme, as `tess-ui` gives them to Ghostty.
-pub(crate) fn options(look: Appearance, font_size: i64) -> TerminalOptions {
+/// The colors of the theme for a terminal, as `tess-ui` gives them to Ghostty.
+pub(crate) fn colors(look: Appearance) -> Colors {
     let c = look.theme().colors();
     let (black, white, bright) = match look.mode {
         Mode::Dark => (c.field, c.text, c.text),
@@ -365,15 +360,19 @@ pub(crate) fn options(look: Appearance, font_size: i64) -> TerminalOptions {
         black, c.danger, c.success, c.warning, c.emphasis, c.syntax, c.literal, white, c.muted,
         c.danger, c.success, c.warning, c.emphasis, c.syntax, c.literal, bright,
     ];
+    Colors {
+        foreground: rgb(c.text),
+        background: rgb(c.canvas.with_alpha(1.0)),
+        cursor: rgb(c.accent.with_alpha(1.0)),
+        selection: rgb(c.selection),
+        ansi: ansi.map(rgb),
+    }
+}
+
+pub(crate) fn options(look: Appearance, font_size: i64) -> TerminalOptions {
     TerminalOptions {
         font_size: font_size as f32,
-        colors: Colors {
-            foreground: rgb(c.text),
-            background: rgb(c.canvas.with_alpha(1.0)),
-            cursor: rgb(c.accent.with_alpha(1.0)),
-            selection: rgb(c.selection),
-            ansi: ansi.map(rgb),
-        },
+        colors: colors(look),
         ..TerminalOptions::default()
     }
 }
@@ -527,6 +526,28 @@ mod tests {
             Err(g1::terminal::Error::Library { .. }) => None,
             Err(error) => panic!("{error}"),
         }
+    }
+
+    #[test]
+    fn a_running_terminal_takes_another_theme() {
+        let Some(mut terminal) = terminal(Command::new("cat")) else {
+            return;
+        };
+        let mut look = Appearance::default();
+        look.mode = match look.mode {
+            Mode::Dark => Mode::Light,
+            Mode::Light => Mode::Dark,
+        };
+        let other = colors(look);
+        assert_ne!(
+            terminal.screen().expect("screen").background,
+            other.background
+        );
+        terminal.set_colors(other).expect("colors");
+        assert_eq!(
+            terminal.screen().expect("screen").background,
+            other.background
+        );
     }
 
     fn deliver_for(pane: &mut Pane, kind: &Kind, time: Duration) {
