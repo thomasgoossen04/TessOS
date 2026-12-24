@@ -23,7 +23,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a
   passphrase agent on a second connection while the join waits), `bluetooth` (BlueZ over D-Bus, no
   pairing agent), `wired` (`/sys/class/net` and `ip`), `profiles`
-  (power-profiles-daemon), `audio` (`wpctl`), `backlight` (`brightnessctl`), `quiet` (do not
+  (power-profiles-daemon), `battery` (`/sys/class/power_supply`, with the time left), `audio` (`wpctl`), `backlight` (`brightnessctl`), `quiet` (do not
   disturb, held by `tess-notifications`), `theme` (gives the desktop a look) and `props` (reading `GetManagedObjects` and
   properties). Their calls block; callers run them off the UI thread. Each has a `sample` for
   simulation
@@ -54,7 +54,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   `$XDG_RUNTIME_DIR/tess-bar-*.sock`.
 - `src/popup.rs`: the popups (`tess-bar popup <kind>`): start menu, calendar, sound, network
   (`tess_bar::wifi`), quick settings (`src/popup/quick.rs`, which embeds the sound and network
-  panels), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `start_menu` (`tess-bar
+  panels), the popup of the battery and the power button (`src/popup/power.rs`), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `start_menu` (`tess-bar
   start-menu`, the Super key) opens it without a click. `open` toggles and
   replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and passes the bar's
   geometry in `TESS_POPUP_AT`.
@@ -62,7 +62,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   outlive the popup that asked for it. They report failures with `notify-send`.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
   with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down; its
-  `ACTIONS` are shared with the start menu. Actions run on a thread; the menu closes on success
+  `ACTIONS` are shared with the start menu and the power popup. Actions run on a thread; the menu closes on success
   and shows the command's error otherwise. `systemctl` power actions need polkit, which is why
   the package depends on it. Lock and Suspend go through `tess-shell` so Suspend waits for
   [lock confirmation](../../../docs/shell/index.md#locking-and-idle).
@@ -105,5 +105,5 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
 
 `cargo test -p tess-bar` runs the parsers, layout helpers and headless renders of the bar, dock
 and every popup. Preview with `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`,
-`--simulate popup start|quick|ai|calendar|audio|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
+`--simulate popup start|quick|ai|power|calendar|audio|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
 and layout switching inside the VM. On an installed system, `tess fork bar` builds a changed one.

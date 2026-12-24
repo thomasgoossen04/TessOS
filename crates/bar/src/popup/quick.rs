@@ -2,12 +2,13 @@
 //! sound, brightness, the power profile and the theme. What it reads and changes goes through the
 //! library modules the settings app uses.
 
+use super::power::profile_choice;
 use super::{
     AudioPanel, NetworkPanel, NetworkScan, Outcome, background, caption, glyph, launch, menu_row,
     note, percent, title,
 };
 use g1::ui::{Align, Cx, Element, Waker, column, div, label, row, scroll_y};
-use g1::uic::{Mode, ThemeColors, ThemePreset, UiIcon, current_theme, segmented, slider};
+use g1::uic::{Mode, ThemeColors, ThemePreset, UiIcon, current_theme, slider};
 use std::sync::mpsc::{self, Receiver, Sender};
 use tess_bar::bluetooth::{self, Bluetooth, Device};
 use tess_bar::profiles::{self, Profiles};
@@ -338,30 +339,11 @@ impl QuickPanel {
 
     fn power(&mut self, colors: &ThemeColors) -> Option<Element> {
         let profiles = self.profiles.as_mut()?;
-        let names: Vec<&str> = profiles
-            .available
-            .iter()
-            .map(|p| profiles::label(p))
-            .collect();
-        let active = profiles
-            .available
-            .iter()
-            .position(|p| *p == profiles.active)
-            .unwrap_or(0);
-        let choice = segmented("quick-profile", &names, active);
-        if let Some(picked) = choice.selected()
-            && picked != active
-        {
-            let profile = profiles.available[picked].clone();
-            profiles.active.clone_from(&profile);
+        let (choice, picked) = profile_choice("quick-profile", profiles, colors);
+        if let Some(profile) = picked {
             self.run(move || profiles::set(&profile));
         }
-        Some(
-            column()
-                .gap(6.0)
-                .child(caption("Power profile", colors))
-                .child(choice),
-        )
+        Some(choice)
     }
 
     /// The paired devices, to connect and disconnect.

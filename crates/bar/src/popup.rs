@@ -1,12 +1,13 @@
-//! Popups that open from the bar: the start menu, quick settings, AI, calendar, sound, network, tray
+//! Popups that open from the bar: the start menu, quick settings, power, AI, calendar, sound, network, tray
 //! menus and the dock's app menu. Each runs as its own process (`tess-bar popup <kind>`) on a transparent
 //! overlay over the whole monitor, so a click outside the panel closes it. Opening the popup that
 //! is already open closes it, and opening another replaces it.
 
 mod ai;
+mod power;
 mod quick;
 
-use crate::power;
+use crate::power as power_menu;
 use crate::system;
 use crate::tray::TrayItem;
 use g1::dbus::{Connection, Value};
@@ -41,6 +42,7 @@ pub(crate) enum Popup {
     Network,
     Quick,
     Ai,
+    Power,
     Tray(TrayItem),
     /// The dock's menu for an app: its windows' addresses, and whether it is pinned.
     App {
@@ -62,6 +64,7 @@ impl Popup {
             Popup::Network => "network".into(),
             Popup::Quick => "quick".into(),
             Popup::Ai => "ai".into(),
+            Popup::Power => "power".into(),
             Popup::Tray(item) => format!("tray:{}", item.id),
             Popup::App { key, .. } => format!("app:{key}"),
         }
@@ -76,6 +79,7 @@ impl Popup {
             Popup::Network => args.push("network".into()),
             Popup::Quick => args.push("quick".into()),
             Popup::Ai => args.push("ai".into()),
+            Popup::Power => args.push("power".into()),
             Popup::Tray(item) => {
                 args.extend(["tray".into(), item.service.clone(), item.path.clone()]);
                 args.push(item.menu.clone().unwrap_or_default());
@@ -104,6 +108,7 @@ impl Popup {
             ["network"] => Popup::Network,
             ["quick"] => Popup::Quick,
             ["ai"] => Popup::Ai,
+            ["power"] => Popup::Power,
             ["tray", service, path, menu, title] => Popup::Tray(TrayItem {
                 id: format!("{service}{path}"),
                 service: (*service).into(),
@@ -139,6 +144,7 @@ impl Popup {
             Popup::Network => 340.0,
             Popup::Quick => 380.0,
             Popup::Ai => 320.0,
+            Popup::Power => 340.0,
             Popup::Tray(_) => 270.0,
             Popup::App { .. } => 250.0,
         }
@@ -399,6 +405,7 @@ enum Content {
     Network(NetworkPanel),
     Quick(Box<quick::QuickPanel>),
     Ai(ai::AiPanel),
+    Power(power::PowerPanel),
     Tray(TrayMenu),
     App(AppMenu),
 }
@@ -434,6 +441,7 @@ impl View for PopupView {
                 Content::Network(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Quick(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Ai(panel) => panel.start(cx.waker(), self.simulate),
+                Content::Power(panel) => panel.start(cx.waker(), self.simulate),
                 Content::Tray(menu) => menu.start(cx.waker()),
                 _ => {}
             }
@@ -470,6 +478,7 @@ impl View for PopupView {
                 Content::Network(panel) => panel.render(cx, &colors),
                 Content::Quick(panel) => panel.render(cx, &colors, look, &mut outcome),
                 Content::Ai(panel) => panel.render(&colors, &mut outcome),
+                Content::Power(panel) => panel.render(&colors, &mut outcome),
                 Content::Tray(menu) => menu.render(&colors, &mut outcome),
                 Content::App(menu) => menu.render(&colors, &mut outcome, simulate),
             };
@@ -506,8 +515,8 @@ impl View for PopupView {
     }
 }
 
-/// Runs the popup `args` names (`start`, `quick`, `ai`, `calendar`, `audio`, `network`, `tray ...`,
-/// `app ...`).
+/// Runs the popup `args` names (`start`, `quick`, `ai`, `power`, `calendar`, `audio`, `network`,
+/// `tray ...`, `app ...`).
 pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     let popup = Popup::parse(args).ok_or("unknown popup")?;
     if !simulate && let Some(path) = state_path() {
@@ -540,6 +549,7 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
         Popup::Network => Content::Network(NetworkPanel::default()),
         Popup::Quick => Content::Quick(Box::default()),
         Popup::Ai => Content::Ai(ai::AiPanel::default()),
+        Popup::Power => Content::Power(power::PowerPanel::default()),
         Popup::Tray(item) => Content::Tray(TrayMenu::new(item)),
         Popup::App {
             key,
@@ -963,8 +973,8 @@ impl StartMenu {
             )
             .child(spacer());
         let buttons = [
-            ("lock", UiIcon::Lock, power::ACTIONS[0].command),
-            ("logout", UiIcon::LogOut, power::ACTIONS[1].command),
+            ("lock", UiIcon::Lock, power_menu::ACTIONS[0].command),
+            ("logout", UiIcon::LogOut, power_menu::ACTIONS[1].command),
             ("settings", UiIcon::Settings, "tess-settings"),
             ("power", UiIcon::Power, "tess-bar power-menu"),
         ];
@@ -1031,7 +1041,7 @@ impl StartMenu {
         }
         if self.config.show_power {
             body = body.child(div().height(1.0).margin(4.0).background(colors.line));
-            for action in &power::ACTIONS {
+            for action in &power_menu::ACTIONS {
                 let item = menu_row(
                     &format!("power-{}", action.label),
                     Some(glyph(action.icon, 18.0, colors.text)),
@@ -2150,6 +2160,7 @@ mod tests {
             Content::Network(NetworkPanel::default()),
             Content::Quick(Box::default()),
             Content::Ai(ai::AiPanel::default()),
+            Content::Power(power::PowerPanel::default()),
             Content::Tray(TrayMenu::new(crate::tray::simulated_items().remove(0))),
             Content::App(AppMenu {
                 key: "firefox".into(),

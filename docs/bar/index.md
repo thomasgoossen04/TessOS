@@ -4,7 +4,7 @@
 One binary serves any number of panels: a top menu bar (`[bar]`) and a bottom dock
 (`[taskbar]`), a single Windows-style bottom taskbar, an edge-to-edge top bar, or vertical
 sidebars. Its buttons open popups next to the bar: a start menu, quick
-settings, a calendar, sound and network settings, tray menus and the dock's app menus.
+settings, power, a calendar, sound and network settings, tray menus and the dock's app menus.
 
 ## Choosing a mode
 
@@ -115,16 +115,11 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   the network popup, which lists Wi-Fi networks and joins one, asking for its passphrase when it
   is new. It uses the library's `wifi` module, as Settings → Network does.
 - `battery`: battery level and charging status from `/sys/class/power_supply` (`always_show`);
-  shows its percentage unless `display = icon`.
+  shows its percentage unless `display = icon`. Click for [the power popup](#power) (`on_click`
+  replaces it).
 - `settings`: a cog that opens [quick settings](#quick-settings); right-click opens the
   [settings app](../settings/index.md) (`on_click` and `on_right_click` replace these).
-- `power`: power button that opens the centered, themed power menu popup (`tess-bar power-menu`)
-  with `1`–`5` shortcuts for Lock, Log out, Suspend, Restart and Shut down (or runs a custom
-  `on_click` command). **Super+P** opens the same menu. Lock and Suspend use
-  [the shell's session lock](../shell/index.md#locking-and-idle). Suspend requires confirmation
-  that the session is locked. Suspend, Restart and Shut down ask logind, which lets the active session
-  do them through polkit (a dependency of the package). The menu closes once an action went
-  through and otherwise shows why it failed.
+- `power`: power button that opens [the power popup](#power) (`on_click` replaces it).
 - `separator`, `spacer`: visual divider and flexible spacing.
 
 ## Start menu
@@ -176,6 +171,23 @@ tess-bar theme press dark   # a theme, light or dark, or both
 tess-bar layout floating    # floating, tiling or scrolling
 ```
 
+## Power
+
+The battery and the power button open the same popup:
+
+- **The battery**: its level, the watts that go in or out, and about how long it lasts or takes to
+  fill. The estimate uses the mean rate since the popup opened, as the momentary one jumps with
+  everything the computer does. Several batteries count as one, and those of mice and headsets don't
+  count. A computer without a battery has no such part.
+- **The power profile**: the profiles of power-profiles-daemon, while it is installed.
+- **Lock, Log out, Suspend, Restart and Shut down**.
+
+**Super+P** (`tess-bar power-menu`) opens the actions as a centered menu for the keyboard, with the
+shortcuts `1`–`5`. It closes once an action went through and otherwise shows why it failed. Lock and
+Suspend use [the shell's session lock](../shell/index.md#locking-and-idle), and Suspend requires
+confirmation that the session is locked. Suspend, Restart and Shut down ask logind, which lets the
+active session do them through polkit (a dependency of the package).
+
 ## Starting the AI
 
 While the AI isn't running, its button opens a popup that says what the model is doing: stopped,
@@ -224,4 +236,4 @@ stream on `.socket2.sock` keeps the workspaces and windows current.
 
 On a development machine, `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`)
 previews a simulated bar without Hyprland, and `--simulate popup start` (or `quick`, `ai`,
-`calendar`, `audio`, `network`) previews a popup.
+`power`, `calendar`, `audio`, `network`) previews a popup.

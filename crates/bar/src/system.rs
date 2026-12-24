@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use tess_bar::ModuleConfig;
+use tess_bar::battery::{self, Status};
 use tess_strata::status::{self, Phase};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -308,29 +309,11 @@ pub(crate) fn read_network() -> NetworkState {
 }
 
 pub(crate) fn read_battery() -> BatteryState {
-    let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
-        return BatteryState::default();
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("BAT") {
-            continue;
-        }
-        let path = entry.path();
-        let cap = fs::read_to_string(path.join("capacity"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok());
-        if let Some(percent) = cap {
-            let status = fs::read_to_string(path.join("status")).unwrap_or_default();
-            let charging = matches!(status.trim(), "Charging" | "Full");
-            return BatteryState {
-                present: true,
-                percent: percent.min(100),
-                charging,
-            };
-        }
-    }
-    BatteryState::default()
+    battery::read().map_or_else(BatteryState::default, |battery| BatteryState {
+        present: true,
+        percent: battery.percent,
+        charging: matches!(battery.status, Status::Charging | Status::Full),
+    })
 }
 
 /// The service that runs the model on this computer.

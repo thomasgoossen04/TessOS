@@ -1253,7 +1253,7 @@ impl BarView {
         el
     }
 
-    fn render_battery(&mut self, key: &str, p: &Paint) -> Option<Element> {
+    fn render_battery(&mut self, key: &str, cx: &Cx, p: &Paint) -> Option<Element> {
         let cfg = self.module_cfg("battery");
         let always = cfg.always_show.unwrap_or(false);
         if !self.battery.present && !always {
@@ -1285,15 +1285,16 @@ impl BarView {
             "AC".into()
         };
         let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
-        if el.clicked()
-            && let Some(cmd) = cfg.on_click.as_deref()
-        {
-            system::spawn_shell(cmd);
+        if el.clicked() {
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Power, cx, key),
+            }
         }
         Some(el)
     }
 
-    fn render_power(&mut self, key: &str, p: &Paint) -> Element {
+    fn render_power(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
         let cfg = self.module_cfg("power");
         let mode = self.display(&cfg, None);
         let glyph = cfg
@@ -1312,7 +1313,10 @@ impl BarView {
             p,
         );
         if el.clicked() && !self.simulate {
-            system::spawn_shell(cfg.on_click.as_deref().unwrap_or("tess-bar power-menu"));
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Power, cx, key),
+            }
         }
         el
     }
@@ -1417,9 +1421,9 @@ impl BarView {
                 "tray" => Some(self.render_tray(cx, p)),
                 "audio" => Some(self.render_audio(&key, cx, p)),
                 "network" => Some(self.render_network(&key, cx, p)),
-                "battery" => self.render_battery(&key, p),
+                "battery" => self.render_battery(&key, cx, p),
                 "settings" => Some(self.render_settings(&key, cx, p)),
-                "power" => Some(self.render_power(&key, p)),
+                "power" => Some(self.render_power(&key, cx, p)),
                 custom => self.render_custom(custom, &key, p),
             };
             if self.hover_hit.get() {

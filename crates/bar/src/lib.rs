@@ -4,6 +4,7 @@
 
 pub mod audio;
 pub mod backlight;
+pub mod battery;
 pub mod bluetooth;
 pub mod icons;
 pub mod oled;
