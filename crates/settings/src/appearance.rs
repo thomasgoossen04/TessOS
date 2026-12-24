@@ -132,6 +132,7 @@ impl AppearancePage {
         }
         page.child(self.style())
             .child(self.themes())
+            .child(self.palettes())
             .child(self.accents())
             .child(self.titlebars())
             .child(self.unlock_screen(admin))
@@ -140,9 +141,7 @@ impl AppearancePage {
     /// The disk unlock screen and boot splash, which take the desktop theme when asked.
     fn unlock_screen(&mut self, admin: &mut Admin) -> Element {
         let look = self.look;
-        let same = self.boot.is_some_and(|boot| {
-            boot.preset == look.preset && boot.mode == look.mode && boot.seed == look.seed
-        });
+        let same = self.boot.is_some_and(|boot| boot.same_theme(look));
         let hint = match self.boot {
             Some(boot) => format!(
                 "Asks for the disk's passphrase at start, with the boot splash. It uses {} {}.",
@@ -345,36 +344,83 @@ impl AppearancePage {
         )
     }
 
+    fn palettes(&mut self) -> Element {
+        let mut grid = column().gap(8.0).padding(12.0);
+        let looks: Vec<Appearance> = self.look.palettes().collect();
+        for group in looks.chunks(6) {
+            let mut line = row().gap(8.0);
+            for &look in group {
+                let colors = look.theme().colors();
+                let mut bars = row().gap(3.0);
+                for color in [colors.accent, colors.success, colors.warning, colors.danger] {
+                    bars = bars.child(div().height(8.0).grow(1.0).rounded(3.0).background(color));
+                }
+                let content = column()
+                    .gap(8.0)
+                    .child(
+                        label(look.palette_name())
+                            .text_size(13.0)
+                            .text_color(colors.text)
+                            .nowrap(),
+                    )
+                    .child(bars);
+                let tile = pick(
+                    &format!("palette {}", look.palette_name()),
+                    look == self.look,
+                    content,
+                )
+                .width(106.0)
+                .background(colors.surface.with_alpha(1.0));
+                if tile.clicked() {
+                    self.look = look;
+                }
+                line = line.child(tile);
+            }
+            grid = grid.child(line);
+        }
+        settings_section(
+            &format!("Colors · {}", self.look.palette_name()),
+            "Well-known palettes that every theme can wear, light and dark.",
+            vec![grid],
+        )
+    }
+
     fn accents(&mut self) -> Element {
         let text = current_theme().palette.text;
         let mut swatches = row().gap(9.0).padding(12.0);
-        for seed in Seed::ALL {
-            let fill = Appearance { seed, ..self.look }.theme().colors().accent;
+        for look in self.look.accents() {
+            let fill = look.theme().colors().accent;
             let swatch = div()
-                .id(ElementId::new(&format!("accent {}", seed.name())))
+                .id(ElementId::new(&format!("accent {}", look.accent_name())))
                 .size(26.0, 26.0)
                 .rounded(13.0)
                 .background(fill)
                 .focusable()
-                .border(if self.look.seed == seed { 3.0 } else { 0.0 }, text)
+                .border(if self.look == look { 3.0 } else { 0.0 }, text)
                 .focus_visual(Visual::default().with_border(text));
             if swatch.clicked() {
-                self.look.seed = seed;
+                self.look = look;
                 self.accent.set_text("");
             }
             swatches = swatches.child(swatch);
         }
-        let custom = text_field(&mut self.accent).width(140.0);
-        if let Some(seed) = custom_seed(self.accent.text.trim()) {
-            self.look.seed = seed;
+        let mut rows = vec![swatches];
+        // A palette has only its own colors.
+        if self.look.scheme.is_none() {
+            let custom = text_field(&mut self.accent).width(140.0);
+            if let Some(seed) = custom_seed(self.accent.text.trim()) {
+                self.look.seed = seed;
+            }
+            rows.push(settings_row(
+                "Custom color",
+                "A hex color such as #607ccb.",
+                custom,
+            ));
         }
         settings_section(
-            &format!("Accent · {}", self.look.seed.name()),
+            &format!("Accent · {}", self.look.accent_name()),
             "The color of selections, switches and highlights.",
-            vec![
-                swatches,
-                settings_row("Custom color", "A hex color such as #607ccb.", custom),
-            ],
+            rows,
         )
     }
 

@@ -125,7 +125,10 @@ impl Wizard {
     }
 
     fn problem(&self) -> Option<&'static str> {
-        if !self.accent.text.is_empty() && custom_seed(&self.accent.text).is_none() {
+        if self.look.scheme.is_none()
+            && !self.accent.text.is_empty()
+            && custom_seed(&self.accent.text).is_none()
+        {
             return Some("Use a six-digit accent such as #6c65ed.");
         }
         if !self.choices.picture_valid() {
@@ -324,30 +327,70 @@ impl Wizard {
             }
             body = body.child(line);
         }
+        body = body.child(heading(
+            &format!("Colors · {}", self.look.palette_name()),
+            3,
+        ));
+        let looks: Vec<Appearance> = self.look.palettes().collect();
+        for group in looks.chunks(6) {
+            let mut line = row().gap(8.0);
+            for &look in group {
+                let colors = look.theme().colors();
+                let mut bars = row().gap(3.0);
+                for color in [colors.accent, colors.success, colors.warning, colors.danger] {
+                    bars = bars.child(div().height(8.0).grow(1.0).rounded(3.0).background(color));
+                }
+                let content = column()
+                    .gap(8.0)
+                    .child(
+                        label(look.palette_name())
+                            .text_size(13.0)
+                            .text_color(colors.text)
+                            .nowrap(),
+                    )
+                    .child(bars);
+                let item = pick(
+                    &format!("palette {}", look.palette_name()),
+                    look == self.look,
+                    content,
+                )
+                .width(106.0)
+                .background(colors.surface.with_alpha(1.0));
+                if item.clicked() {
+                    self.look = look;
+                }
+                line = line.child(item);
+            }
+            body = body.child(line);
+        }
         let mut swatches = row().gap(9.0);
-        for seed in Seed::ALL {
-            let fill = Appearance { seed, ..self.look }.theme().colors().accent;
+        for look in self.look.accents() {
+            let fill = look.theme().colors().accent;
             let button = div()
-                .id(ElementId::new(seed.name()))
+                .id(ElementId::new(look.accent_name()))
                 .size(28.0, 28.0)
                 .rounded(14.0)
                 .background(fill)
                 .focusable()
                 .border(
-                    if self.look.seed == seed { 3.0 } else { 0.0 },
+                    if self.look == look { 3.0 } else { 0.0 },
                     current_theme().palette.text,
                 )
                 .focus_visual(Visual::default().with_border(current_theme().palette.text));
             if button.clicked() {
-                self.look.seed = seed;
+                self.look = look;
                 self.accent.set_text("");
             }
             swatches = swatches.child(button);
         }
-        let custom = row()
+        let mut custom = row()
             .gap(18.0)
-            .child(field("Theme name", "Optional", text_field(&mut self.name)).grow(1.0))
-            .child(field("Custom accent", "Hex color", text_field(&mut self.accent)).grow(1.0));
+            .child(field("Theme name", "Optional", text_field(&mut self.name)).grow(1.0));
+        // A palette has only its own colors.
+        if self.look.scheme.is_none() {
+            custom = custom
+                .child(field("Custom accent", "Hex color", text_field(&mut self.accent)).grow(1.0));
+        }
         if let Some(seed) = custom_seed(&self.accent.text) {
             self.look.seed = seed;
         } else if self.accent.text.is_empty() && matches!(self.look.seed, Seed::Custom(_)) {
@@ -355,7 +398,7 @@ impl Wizard {
         }
         self.choices.name = self.name.text.clone();
         self.choices.theme = self.look.file();
-        body.child(heading(&format!("Accent · {}", self.look.seed.name()), 3))
+        body.child(heading(&format!("Accent · {}", self.look.accent_name()), 3))
             .child(swatches)
             .child(custom)
     }
@@ -821,6 +864,7 @@ impl Wizard {
                     "Light"
                 },
             ))
+            .child(kv_text("Colors", self.look.palette_name()))
             .child(kv_text(
                 "Accent",
                 &self.look.theme().colors().accent.to_hex(),

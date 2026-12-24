@@ -290,7 +290,7 @@ fn radii(theme: &UicTheme) -> Vec<(&'static str, String)> {
 
 /// The shape of a theme in the windows of Firefox.
 fn shape(selector: &str, preset: ThemePreset, mode: Mode) -> String {
-    // The seed only colors.
+    // The seed and the palette only color.
     let theme = UicTheme::preset(preset, mode, Seed::default());
     let style = &theme.style;
     let popup = px(style.panel_radius.min(POPUP_RADIUS));
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn text_reads_on_what_it_is_on() {
-        for look in looks() {
+        for look in looks().flat_map(Appearance::palettes) {
             let colors = colors(look);
             let color = |key: &str| {
                 let found = colors.iter().find(|(name, _, _)| *name == key);
@@ -539,7 +539,7 @@ mod tests {
                 ("ntp_text", "ntp_background"),
             ] {
                 let found = contrast(color(text), color(back));
-                let name = name(look.preset, look.mode);
+                let name = format!("{} {}", name(look.preset, look.mode), look.palette_name());
                 assert!(found >= READABLE, "{name}: {text} on {back}: {found}");
             }
         }

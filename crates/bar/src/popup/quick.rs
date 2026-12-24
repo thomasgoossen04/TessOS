@@ -23,6 +23,7 @@ enum Page {
     Bluetooth,
     Sound,
     Theme,
+    Colors,
 }
 
 /// A control's state, read on a thread of its own so that none waits for another.
@@ -136,6 +137,7 @@ impl QuickPanel {
             Page::Bluetooth => self.bluetooth(colors, outcome),
             Page::Sound => self.audio.render(colors),
             Page::Theme => themes(colors, look, outcome),
+            Page::Colors => palettes(colors, look, outcome),
         };
         // The network page has a title of its own, beside its summary.
         let name = match self.page {
@@ -143,6 +145,7 @@ impl QuickPanel {
             Page::Bluetooth => "Bluetooth",
             Page::Sound => "Sound",
             Page::Theme => "Theme",
+            Page::Colors => "Colors",
         };
         let back = icon_button("quick-back", UiIcon::ChevronLeft, colors);
         if back.clicked() {
@@ -215,6 +218,16 @@ impl QuickPanel {
         if theme.clicked() {
             self.page = Page::Theme;
         }
+        let palette = more_row(
+            "quick-colors",
+            UiIcon::Droplet,
+            "Colors",
+            look.palette_name(),
+            colors,
+        );
+        if palette.clicked() {
+            self.page = Page::Colors;
+        }
         let settings = menu_row(
             "quick-settings",
             Some(glyph(UiIcon::Settings, 16.0, colors.text)),
@@ -234,6 +247,7 @@ impl QuickPanel {
                 .gap(1.0)
                 .child(div().height(1.0).background(colors.line))
                 .child(theme)
+                .child(palette)
                 .child(settings),
         )
     }
@@ -477,36 +491,76 @@ fn dark_tile(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> E
 fn themes(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> Element {
     let mut list = scroll_y("quick-themes").max_height(360.0).gap(1.0);
     for preset in ThemePreset::ALL {
-        let own = Appearance { preset, ..look }.theme().colors();
-        let mut dots = row().gap(4.0);
-        for color in [own.canvas, own.accent, own.secondary] {
-            dots = dots.child(
-                div()
-                    .size(12.0, 12.0)
-                    .rounded(6.0)
-                    .border(1.0, colors.line)
-                    .background(color),
-            );
-        }
-        let chosen = preset == look.preset;
-        let icon = if chosen {
-            glyph(UiIcon::Check, 16.0, colors.accent)
-        } else {
-            div().size(16.0, 16.0)
-        };
-        let item = line_row(
-            &format!("theme-{}", preset.name()),
-            icon,
-            preset.name(),
-            dots,
-            colors,
-        );
-        if item.clicked() && !chosen {
-            outcome.look = Some(Appearance { preset, ..look });
-        }
-        list = list.child(item);
+        let choice = Appearance { preset, ..look };
+        let id = format!("theme-{}", preset.name());
+        list = list.child(look_row(&id, preset.name(), choice, look, colors, outcome));
     }
     list
+}
+
+/// The palettes, then the accents of the chosen one.
+fn palettes(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> Element {
+    let mut list = scroll_y("quick-palettes").max_height(300.0).gap(1.0);
+    for choice in look.palettes() {
+        let name = choice.palette_name();
+        let id = format!("palette-{name}");
+        list = list.child(look_row(&id, name, choice, look, colors, outcome));
+    }
+    let mut accents = column().gap(6.0).padding_xy(10.0, 0.0);
+    for group in look.accents().chunks(9) {
+        let mut line = row().gap(8.0);
+        for &choice in group {
+            let swatch = div()
+                .id(format!("accent-{}", choice.accent_name()).as_str())
+                .interactive()
+                .size(20.0, 20.0)
+                .rounded(10.0)
+                .border(if choice == look { 2.0 } else { 0.0 }, colors.text)
+                .background(choice.theme().palette.accent);
+            if swatch.clicked() && choice != look {
+                outcome.look = Some(choice);
+            }
+            line = line.child(swatch);
+        }
+        accents = accents.child(line);
+    }
+    column()
+        .gap(8.0)
+        .child(list)
+        .child(note(&format!("Accent · {}", look.accent_name()), colors))
+        .child(accents)
+}
+
+/// A look to choose, with a few of its colors.
+fn look_row(
+    id: &str,
+    name: &str,
+    choice: Appearance,
+    now: Appearance,
+    colors: &ThemeColors,
+    outcome: &mut Outcome,
+) -> Element {
+    let own = choice.theme().colors();
+    let mut dots = row().gap(4.0);
+    for color in [own.canvas, own.accent, own.secondary] {
+        dots = dots.child(
+            div()
+                .size(12.0, 12.0)
+                .rounded(6.0)
+                .border(1.0, colors.line)
+                .background(color),
+        );
+    }
+    let icon = if choice == now {
+        glyph(UiIcon::Check, 16.0, colors.accent)
+    } else {
+        div().size(16.0, 16.0)
+    };
+    let item = line_row(id, icon, name, dots, colors);
+    if item.clicked() && choice != now {
+        outcome.look = Some(choice);
+    }
+    item
 }
 
 fn icon_button(id: &str, icon: UiIcon, colors: &ThemeColors) -> Element {
@@ -721,6 +775,7 @@ mod tests {
             ("more-bluetooth", Page::Bluetooth),
             ("quick-sound", Page::Sound),
             ("quick-theme", Page::Theme),
+            ("quick-colors", Page::Colors),
         ] {
             click(&mut view, &mut ui, arrow);
             assert_eq!(panel(&view).page, page);
@@ -728,6 +783,18 @@ mod tests {
             assert_eq!(panel(&view).page, Page::Main);
         }
         assert!(!ui.close_requested());
+    }
+
+    #[test]
+    fn a_palette_and_one_of_its_accents_are_chosen() {
+        let (mut view, mut ui) = opened(Appearance::default());
+        click(&mut view, &mut ui, "quick-colors");
+        click(&mut view, &mut ui, "palette-Mono");
+        assert_eq!(view.look.palette_name(), "Mono");
+        click(&mut view, &mut ui, "accent-Blue");
+        assert_eq!(view.look.accent_name(), "Blue");
+        click(&mut view, &mut ui, "palette-Theme's own");
+        assert_eq!(view.look, Appearance::default());
     }
 
     #[test]

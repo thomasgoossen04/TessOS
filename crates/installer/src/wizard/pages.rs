@@ -6,10 +6,10 @@ use g1::ui::{
     row, scroll_y, spacer,
 };
 use g1::uic::{
-    Material, Mode, Seed, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog,
-    badge, btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header,
-    checkbox, current_theme, field, heading, kv_text, menu_item, muted, popover_menu, progress_bar,
-    search_input, text_field, theme_backdrop, ui_icon_button, ui_icon_styled,
+    Material, Mode, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog, badge,
+    btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox,
+    current_theme, field, heading, kv_text, menu_item, muted, popover_menu, progress_bar,
+    search_input, select_scrolling, text_field, theme_backdrop, ui_icon_button, ui_icon_styled,
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
@@ -404,22 +404,38 @@ impl Wizard {
             themes = themes.child(line);
         }
         let mut seeds = column().gap(8.0);
-        for line in Seed::ALL.chunks(17) {
+        for line in chosen.accents().chunks(17) {
             let mut swatches = row().gap(6.0);
-            for &seed in line {
-                let item = swatch(Appearance { seed, ..chosen }, seed == chosen.seed);
+            for &look in line {
+                let item = swatch(look, look == chosen);
                 if item.clicked() {
-                    self.appearance.seed = seed;
+                    self.appearance = look;
                 }
                 swatches = swatches.child(item);
             }
             seeds = seeds.child(swatches);
         }
+        let looks: Vec<Appearance> = chosen.palettes().collect();
+        let names: Vec<&str> = looks.iter().map(|look| look.palette_name()).collect();
+        let mut index = looks.iter().position(|look| *look == chosen).unwrap_or(0);
+        let palettes = select_scrolling("palette", &names, &mut index, &mut self.palettes_open, 6)
+            .width(200.0);
+        if palettes.changed() {
+            self.appearance = looks[index];
+        }
+        let accent = format!("Accent color: {}", chosen.accent_name());
         page()
             .child(modes)
             .child(heading("Theme", 3))
             .child(themes)
-            .child(heading(&format!("Accent color: {}", chosen.seed.name()), 3))
+            .child(
+                row()
+                    .gap(12.0)
+                    .align_center()
+                    .child(heading(&accent, 3).grow(1.0))
+                    .child(label("Colors"))
+                    .child(palettes),
+            )
             .child(seeds)
     }
 
@@ -836,14 +852,16 @@ impl Wizard {
         };
         let look = self.appearance;
         let look = format!(
-            "{}, {}, {} accent",
+            "{}, {}, {}{} accent",
             look.preset.name(),
             if look.mode == Mode::Dark {
                 "dark"
             } else {
                 "light"
             },
-            look.seed.name().to_lowercase()
+            look.scheme
+                .map_or(String::new(), |scheme| format!("{} colors, ", scheme.name)),
+            look.accent_name().to_lowercase()
         );
         let summary = column()
             .gap(8.0)
@@ -1038,7 +1056,7 @@ fn secret_field(field: &mut TextField, shown: bool) -> Element {
 fn swatch(look: Appearance, selected: bool) -> Element {
     let text = current_theme().palette.text;
     let item = div()
-        .id(ElementId::new(look.seed.name()))
+        .id(ElementId::new(look.accent_name()))
         .size(26.0, 26.0)
         .rounded(13.0)
         .background(look.theme().colors().accent)

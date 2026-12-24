@@ -22,7 +22,7 @@ use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius,
 use view::{BarView, STRIP, Strip, Surface};
 
 const USAGE: &str = "usage: tess-bar [power-menu | start-menu | theme [<name>] [light|dark] | \
-     layout <floating|tiling|scrolling> | popup <kind> | refresh [module] | \
+     colors [<palette>|own] [<accent>] | layout <floating|tiling|scrolling> | popup <kind> | refresh [module] | \
      --simulate [bar|taskbar|power|popup <kind>]]";
 pub(crate) const DEFAULT_DOCK_LENGTH: u32 = 640;
 
@@ -330,6 +330,7 @@ fn main() -> ExitCode {
         ["popup", kind @ ..] => popup::run(kind, false),
         ["start-menu"] => popup::start_menu(),
         ["theme", words @ ..] => desktop::set_theme(words),
+        ["colors", words @ ..] => desktop::set_colors(words),
         ["layout", name] => hypr::set_layout(name),
         ["--simulate", "popup", kind @ ..] => popup::run(kind, true),
         ["apply-look"] => desktop::apply_look(),

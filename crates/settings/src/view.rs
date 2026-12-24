@@ -268,7 +268,9 @@ impl Page {
             Page::Accounts => {
                 "user users account picture avatar name password add delete administrator admin permissions groups login automatic"
             }
-            Page::Appearance => "theme dark light mode accent color colour title bars style look",
+            Page::Appearance => {
+                "theme dark light mode accent color colour colors colours palette scheme black white title bars style look"
+            }
             Page::Wallpaper => {
                 "background picture image video animated moving live desktop icons files folders monitor pause battery"
             }

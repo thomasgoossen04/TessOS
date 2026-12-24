@@ -101,6 +101,7 @@ pub(crate) struct Wizard {
     machine: Machine,
     page: Page,
     appearance: Appearance,
+    palettes_open: bool,
     keyboard: usize,
     /// What `set_keyboard` was last given.
     applied: Option<usize>,
@@ -167,6 +168,7 @@ impl Wizard {
         Wizard {
             page: Page::Keyboard,
             appearance: Appearance::default(),
+            palettes_open: false,
             keyboard: machine.keyboard().unwrap_or_default(),
             applied: None,
             keyboard_error: String::new(),

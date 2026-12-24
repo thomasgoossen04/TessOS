@@ -1,7 +1,10 @@
 //! The theme the owner chose, as the installer writes it and the apps read it.
 
 use g1::ui::{Color, Cx};
-use g1::uic::{IconSet, Material, Mode, Seed, ThemePreset, UicTheme, apply_theme, current_theme};
+use g1::uic::{
+    Hue, IconSet, Material, Mode, SCHEMES, Scheme, Seed, ThemePreset, UicTheme, apply_theme,
+    current_theme,
+};
 
 /// Where an installed system keeps the choice.
 pub const THEME_FILE: &str = "/etc/tessos/theme.conf";
@@ -11,7 +14,13 @@ pub const THEME_FILE: &str = "/etc/tessos/theme.conf";
 pub struct Appearance {
     pub preset: ThemePreset,
     pub mode: Mode,
+    /// The accent in the theme's own colors.
     pub seed: Seed,
+    /// The palette the theme wears; `None` is its own colors.
+    pub scheme: Option<&'static Scheme>,
+    /// The accent among the palette's colors; `None` is the palette's own choice, which is never
+    /// named here.
+    pub hue: Option<Hue>,
     pub titlebar: Titlebar,
     /// The icon set of every TessOS interface; `None` is the theme's own.
     pub icons: Option<IconSet>,
@@ -61,11 +70,73 @@ pub enum Titlebar {
 
 impl Appearance {
     pub fn theme(self) -> UicTheme {
-        let theme = UicTheme::preset(self.preset, self.mode, self.seed);
+        let theme = match self.scheme {
+            Some(scheme) => UicTheme::preset(self.preset, self.mode, Seed::Original)
+                .with_scheme(scheme, self.hue),
+            None => UicTheme::preset(self.preset, self.mode, self.seed),
+        };
         match self.icons {
             Some(set) => theme.with_icon_set(set),
             None => theme,
         }
+    }
+
+    /// The palettes to choose from, each as this look in it, after the theme's own colors.
+    pub fn palettes(self) -> impl Iterator<Item = Appearance> {
+        let schemes = SCHEMES.iter().map(Some);
+        std::iter::once(None)
+            .chain(schemes)
+            .map(move |scheme| Appearance {
+                scheme,
+                hue: if scheme == self.scheme {
+                    self.hue
+                } else {
+                    None
+                },
+                ..self
+            })
+    }
+
+    pub fn palette_name(self) -> &'static str {
+        self.scheme.map_or("Theme's own", |scheme| scheme.name)
+    }
+
+    /// The accents to choose from, each as this look with it: the palette's colors, or the seeds
+    /// in the theme's own colors.
+    pub fn accents(self) -> Vec<Appearance> {
+        match self.scheme {
+            Some(scheme) => scheme
+                .hues()
+                .into_iter()
+                .map(|hue| Appearance {
+                    hue: (hue != scheme.accent).then_some(hue),
+                    ..self
+                })
+                .collect(),
+            None => Seed::ALL
+                .into_iter()
+                .map(|seed| Appearance { seed, ..self })
+                .collect(),
+        }
+    }
+
+    pub fn accent_name(self) -> &'static str {
+        match self.scheme {
+            Some(scheme) => self.hue.unwrap_or(scheme.accent).name(),
+            None => self.seed.name(),
+        }
+    }
+
+    /// Whether both have the same theme in the same colors, whatever their icons and windows.
+    pub fn same_theme(self, other: Appearance) -> bool {
+        self.preset == other.preset
+            && self.mode == other.mode
+            && self.scheme == other.scheme
+            && if self.scheme.is_some() {
+                self.hue == other.hue
+            } else {
+                self.seed == other.seed
+            }
     }
 
     /// Whether the theme's windows let the compositor's blur of the desktop through them.
@@ -101,6 +172,12 @@ impl Appearance {
             Seed::Custom(color) => color.to_hex(),
             named => named.name().to_owned(),
         };
+        let scheme = self
+            .scheme
+            .map_or(String::new(), |scheme| format!("palette={}\n", scheme.name));
+        let hue = self
+            .hue
+            .map_or(String::new(), |hue| format!("accent={}\n", hue.name()));
         let titlebar = match self.titlebar {
             Titlebar::Theme => String::new(),
             Titlebar::Preset(preset) => format!("titlebars={}\n", preset.name()),
@@ -114,7 +191,7 @@ impl Appearance {
             .opacity
             .map_or(String::new(), |percent| format!("opacity={percent}\n"));
         format!(
-            "theme={}\nmode={mode}\nseed={}\n{titlebar}{icons}{opacity}",
+            "theme={}\nmode={mode}\nseed={}\n{scheme}{hue}{titlebar}{icons}{opacity}",
             self.preset.name(),
             seed
         )
@@ -133,6 +210,8 @@ impl Appearance {
                     let named = Seed::ALL.into_iter().find(|s| s.name() == name);
                     look.seed = named.or_else(|| custom_seed(name)).unwrap_or(look.seed);
                 }
+                Some(("palette", name)) => look.scheme = Scheme::from_name(name),
+                Some(("accent", name)) => look.hue = Hue::from_name(name),
                 Some(("opacity", value)) => {
                     look.opacity = value
                         .trim()
@@ -155,6 +234,10 @@ impl Appearance {
                 _ => {}
             }
         }
+        look.hue = look.scheme.and_then(|scheme| {
+            look.hue
+                .filter(|hue| *hue != scheme.accent && scheme.hues().contains(hue))
+        });
         look
     }
 
@@ -222,8 +305,7 @@ mod tests {
                     mode,
                     seed: Seed::Teal,
                     titlebar: Titlebar::Preset(preset),
-                    icons: None,
-                    opacity: None,
+                    ..Default::default()
                 };
                 assert_eq!(Appearance::parse(&look.file()), look);
                 let off = Appearance {
@@ -242,6 +324,43 @@ mod tests {
             assert_eq!(look.theme().style.icon_set, set);
         }
         assert_eq!(Appearance::parse("icons=nonsense\n").icons, None);
+    }
+
+    #[test]
+    fn every_palette_and_accent_survives_the_file() {
+        let plain = Appearance::default();
+        assert_eq!(plain.palettes().count(), 1 + SCHEMES.len());
+        assert_eq!(plain.palettes().next(), Some(plain));
+        assert!(!plain.file().contains("palette="));
+        for palette in plain.palettes() {
+            let mut names = Vec::new();
+            for look in palette.accents() {
+                assert_eq!(Appearance::parse(&look.file()), look);
+                assert!(!names.contains(&look.accent_name()));
+                names.push(look.accent_name());
+            }
+            // The palette's own accent is one of the choices.
+            assert!(palette.accents().contains(&palette));
+        }
+        let nord = Appearance::parse("palette=Nord\naccent=Orange\n");
+        let colors = Scheme::from_name("Nord").expect("Nord").dark;
+        assert_eq!(nord.theme().palette.accent, colors.orange);
+        // Another palette starts with its own accent, and the chosen one keeps its own.
+        assert!(nord.palettes().any(|look| look == nord));
+        assert_eq!(nord.palettes().filter(|look| look.hue.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn an_unknown_palette_or_accent_is_the_default() {
+        assert_eq!(
+            Appearance::parse("palette=nonsense\naccent=Red\n"),
+            Appearance::default()
+        );
+        // Nord has no pink of its own, and cyan is its accent anyway.
+        for accent in ["Pink", "Cyan", "nonsense"] {
+            let look = Appearance::parse(&format!("palette=Nord\naccent={accent}\n"));
+            assert_eq!((look.palette_name(), look.hue), ("Nord", None));
+        }
     }
 
     #[test]

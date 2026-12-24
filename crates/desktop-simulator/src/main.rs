@@ -1034,6 +1034,8 @@ impl DesktopSimulator {
             }
             .id(format!("sim-seed-{name}").as_str());
             if btn.clicked() {
+                self.look.scheme = None;
+                self.look.hue = None;
                 self.look.seed = seed;
             }
             seed_row = seed_row.child(btn);

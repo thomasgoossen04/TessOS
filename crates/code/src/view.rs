@@ -13,7 +13,7 @@ use g1::ui::{
     FileDialogKind, Key, TextField, View, Visual, column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
+    Mode, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
     btn_primary, callout, card, current_theme, dialog_card, empty_state, field, heading, kbd,
     menu_item, modal_backdrop, muted, number_stepper, ornate, overline, progress_bar,
     resizable_split, segmented, select_scrolling, settings_row, settings_section,
@@ -2572,9 +2572,22 @@ impl Code {
         let themes = ThemePreset::ALL.map(ThemePreset::name);
         let theme = ThemePreset::ALL.iter().position(|t| *t == look.preset);
         let (theme, preset) = choose("theme", 0, &themes, theme.unwrap_or_default());
-        let seeds = Seed::ALL.map(Seed::name);
-        let seed = Seed::ALL.iter().position(|s| *s == look.seed);
-        let (accent, seed) = choose("accent", 1, &seeds, seed.unwrap_or_default());
+        let palettes: Vec<Appearance> = look.palettes().collect();
+        let names: Vec<&str> = palettes.iter().map(|look| look.palette_name()).collect();
+        let at = palettes.iter().position(|other| *other == look);
+        let at = at.unwrap_or_default();
+        let (colors, palette) = choose("palette", 1, &names, at);
+        if palette != at {
+            look = palettes[palette];
+        }
+        let accents = look.accents();
+        let names: Vec<&str> = accents.iter().map(|look| look.accent_name()).collect();
+        let at = accents.iter().position(|other| *other == look);
+        let at = at.unwrap_or_default();
+        let (accent, hue) = choose("accent", 2, &names, at);
+        if hue != at {
+            look = accents[hue];
+        }
         let modes = [Mode::Dark, Mode::Light];
         let mode = segmented(
             "mode",
@@ -2585,7 +2598,6 @@ impl Code {
             look.mode = modes[chosen];
         }
         look.preset = ThemePreset::ALL[preset];
-        look.seed = Seed::ALL[seed];
         if look != self.settings.look {
             self.settings.look = look;
             self.look = look;
@@ -2593,7 +2605,8 @@ impl Code {
         vec![
             settings_row("Theme", "", theme),
             settings_row("Mode", "", row().child(mode)),
-            settings_row("Color", "", accent),
+            settings_row("Colors", "", colors),
+            settings_row("Accent", "", accent),
         ]
     }
 

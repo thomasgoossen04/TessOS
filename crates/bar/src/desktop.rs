@@ -77,6 +77,61 @@ pub(crate) fn set_theme(words: &[&str]) -> Result<(), String> {
     apply_look()
 }
 
+/// `tess-bar colors [<palette>|own] [<accent>]`: shows the desktop's palette, or gives it another,
+/// another accent, or both.
+pub(crate) fn set_colors(words: &[&str]) -> Result<(), String> {
+    let now = Appearance::load();
+    if words.is_empty() {
+        let names = |looks: Vec<Appearance>, name: fn(Appearance) -> &'static str| {
+            looks.into_iter().map(name).collect::<Vec<_>>().join(", ")
+        };
+        let palettes = now.palettes().skip(1).collect();
+        println!(
+            "{}, {}\nPalettes: own, {}\nAccents: {}",
+            now.palette_name(),
+            now.accent_name(),
+            names(palettes, Appearance::palette_name),
+            names(now.accents(), Appearance::accent_name)
+        );
+        return Ok(());
+    }
+    theme::save(&home()?, recolored(now, words)?)?;
+    apply_look()
+}
+
+/// `now` in the palette, the accent or both that `words` name. The palette may be two words.
+fn recolored(now: Appearance, words: &[&str]) -> Result<Appearance, String> {
+    let plain = |name: &str| name.to_lowercase().replace('é', "e");
+    let palette = |words: &[&str]| {
+        let name = plain(&words.join(" "));
+        if name == "own" {
+            return now.palettes().next();
+        }
+        now.palettes()
+            .skip(1)
+            .find(|look| plain(look.palette_name()) == name)
+    };
+    if let Some(look) = palette(words) {
+        return Ok(look);
+    }
+    let (accent, name) = words.split_last().ok_or("name a palette or an accent")?;
+    let look = if name.is_empty() {
+        now
+    } else {
+        palette(name).ok_or_else(|| format!("there is no palette `{}`", name.join(" ")))?
+    };
+    look.accents()
+        .into_iter()
+        .find(|look| plain(look.accent_name()) == plain(accent))
+        .ok_or_else(|| {
+            if name.is_empty() {
+                format!("there is no palette or accent `{accent}`")
+            } else {
+                format!("{} has no accent `{accent}`", look.palette_name())
+            }
+        })
+}
+
 /// `now` with what `words` name: a theme, which may be two words, light or dark, or both.
 fn chosen(now: Appearance, words: &[&str]) -> Result<Appearance, String> {
     let mut look = now;
@@ -159,6 +214,23 @@ pub(crate) fn start_ai(how: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_are_named_by_palette_accent_or_both() {
+        let now = Appearance::default();
+        let names = |words: &[&str]| {
+            recolored(now, words).map(|look| (look.palette_name(), look.accent_name()))
+        };
+        assert_eq!(names(&["nord"]), Ok(("Nord", "Cyan")));
+        assert_eq!(names(&["rose", "pine", "blue"]), Ok(("Rosé Pine", "Blue")));
+        assert_eq!(names(&["Night", "Owl"]), Ok(("Night Owl", "Blue")));
+        assert_eq!(names(&["teal"]), Ok(("Theme's own", "Teal")));
+        assert_eq!(names(&["mono", "ink"]), Ok(("Mono", "Ink")));
+        assert!(names(&["nord", "teal"]).is_err());
+        assert!(names(&["nonsense"]).is_err());
+        let mono = recolored(now, &["mono", "red"]).expect("Mono");
+        assert_eq!(recolored(mono, &["own"]), Ok(now));
+    }
 
     #[test]
     fn starting_with_the_computer_asks_once() {
