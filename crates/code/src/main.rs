@@ -1,5 +1,6 @@
 //! `tess-code`, coding agents side by side. See `docs/code/index.md`.
 
+mod about;
 mod away;
 mod changes;
 mod devices;

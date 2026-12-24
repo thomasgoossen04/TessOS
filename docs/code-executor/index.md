@@ -18,6 +18,9 @@ That key can't open a shell. Its line in `authorized_keys` starts `connect` what
 `restrict` turns off forwarding and terminals. Adding a device tests this, and removes the key again if
 another command ran.
 
+On Windows the owner's shell for SSH can be cmd or PowerShell. Whatever is sent there is one call of
+`cmd` that starts in the owner's folder and has no quotes inside, because the two read those differently.
+
 `connect` only passes bytes on to `serve`, which runs in the owner's session on the device. It has to
 be there because a program that an SSH server starts on Windows has no desktop and no graphics card, and
 because work goes on when the connection breaks. `serve` accepts only processes of its own user.

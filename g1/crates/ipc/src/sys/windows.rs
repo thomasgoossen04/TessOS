@@ -112,6 +112,7 @@ unsafe extern "system" {
     fn GetNamedPipeServerProcessId(pipe: Handle, pid: *mut u32) -> i32;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
     fn GetCurrentProcess() -> Handle;
+    fn GetCurrentThread() -> Handle;
     fn DuplicateHandle(
         source_process: Handle,
         source: Handle,
@@ -127,6 +128,9 @@ unsafe extern "system" {
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+    fn OpenThreadToken(thread: Handle, access: u32, as_self: i32, token: *mut Handle) -> i32;
+    fn ImpersonateNamedPipeClient(pipe: Handle) -> i32;
+    fn RevertToSelf() -> i32;
     fn GetTokenInformation(
         token: Handle,
         class: u32,
@@ -139,6 +143,7 @@ unsafe extern "system" {
 
 pub(crate) struct Socket {
     pipe: OwnedHandle,
+    server_end: bool,
     read_event: Mutex<OwnedHandle>,
     write_event: Mutex<OwnedHandle>,
     peer_pid: u32,
@@ -205,6 +210,7 @@ impl Socket {
             peer_process: open_process(PROCESS_DUP_HANDLE, peer_pid),
             peer_pid,
             pipe,
+            server_end,
             pending: Mutex::new(VecDeque::new()),
             closing: AtomicBool::new(false),
         })
@@ -215,7 +221,11 @@ impl Socket {
             pid: self.peer_pid,
             uid: None,
             gid: None,
-            sid: process_sid(self.peer_pid),
+            sid: self
+                .server_end
+                .then(|| client_sid(&self.pipe))
+                .flatten()
+                .or_else(|| process_sid(self.peer_pid)),
         })
     }
 
@@ -418,6 +428,28 @@ fn open_process(access: u32, pid: u32) -> Option<OwnedHandle> {
     Some(unsafe { OwnedHandle::from_raw_handle(handle) })
 }
 
+/// The user of the client of `pipe`, as the pipe knows it: a process without administrator rights
+/// can't open one that has them, even of the same user.
+fn client_sid(pipe: &OwnedHandle) -> Option<String> {
+    // SAFETY: `pipe` is a live server end. This thread is the client only until `RevertToSelf`.
+    if unsafe { ImpersonateNamedPipeClient(pipe.as_raw_handle()) } == 0 {
+        return None;
+    }
+    let mut token: Handle = std::ptr::null_mut();
+    // SAFETY: `token` is writable; the token is opened with the rights of the process itself.
+    let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) };
+    // SAFETY: ends the impersonation started above.
+    if unsafe { RevertToSelf() } == 0 {
+        // Going on would run the rest of this thread as the client.
+        std::process::abort();
+    }
+    if opened == 0 {
+        return None;
+    }
+    // SAFETY: `token` is a new, valid handle that nothing else owns.
+    token_sid(&unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
 fn process_sid(pid: u32) -> Option<String> {
     let process = open_process(PROCESS_QUERY_LIMITED_INFORMATION, pid)?;
     let mut token: Handle = std::ptr::null_mut();
@@ -426,7 +458,10 @@ fn process_sid(pid: u32) -> Option<String> {
         return None;
     }
     // SAFETY: `token` is a new, valid handle that nothing else owns.
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    token_sid(&unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+fn token_sid(token: &OwnedHandle) -> Option<String> {
     let mut info = [0u64; 64];
     let mut returned = 0u32;
     // SAFETY: `info` is writable for the length passed and 8-byte aligned for `TOKEN_USER`.

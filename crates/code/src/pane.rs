@@ -652,6 +652,7 @@ mod tests {
             let command = kind.command(&crate::kind::Launch {
                 program: &program,
                 extra: &extra,
+                model: "",
                 folders: std::slice::from_ref(folder),
                 session: &kind.new_session(),
                 resume: false,

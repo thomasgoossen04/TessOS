@@ -68,10 +68,11 @@ impl Way {
         }
     }
 
-    /// `script` for the shell of the device's system, whatever the owner's shell there is.
+    /// `script` for the shell of the device's system, whatever the owner's shell there is. On Windows it
+    /// starts in the owner's folder and can't have quotes, which cmd and PowerShell read differently.
     fn script(&self, script: &str) -> String {
         if self.is_windows {
-            format!("cmd /d /c \"{script}\"")
+            format!("cmd /d /c \"cd /d %USERPROFILE% && {script}\"")
         } else {
             format!("/bin/sh -c '{}'", script.replace('\'', r"'\''"))
         }
@@ -113,10 +114,14 @@ fn way(address: &str) -> Result<Way, String> {
 
 /// The system and processor of the device, as Rust names them.
 fn system(way: &mut Way) -> Result<(String, String), String> {
-    let unix = way.run("uname -sm", Stdio::null());
-    if let Ok(text) = &unix
-        && let Some((os, arch)) = text.split_once(' ')
-    {
+    // Every shell knows this one: cmd repeats it and PowerShell answers with a drive.
+    let home = way.run("echo $HOME", Stdio::null())?;
+    way.is_windows = !home.starts_with('/');
+    if !way.is_windows {
+        let text = way.run("uname -sm", Stdio::null())?;
+        let (os, arch) = text
+            .split_once(' ')
+            .ok_or_else(|| format!("There is no executor for {text}."))?;
         let os = match os {
             "Linux" => "linux",
             "Darwin" => "macos",
@@ -125,12 +130,11 @@ fn system(way: &mut Way) -> Result<(String, String), String> {
         let arch = if arch == "arm64" { "aarch64" } else { arch };
         return Ok((os.into(), arch.into()));
     }
-    way.is_windows = true;
     let arch = way.sh("echo %PROCESSOR_ARCHITECTURE%")?;
     let arch = match arch.trim() {
         "ARM64" => "aarch64",
         "AMD64" => "x86_64",
-        _ => return Err(unix.err().unwrap_or(arch)),
+        other => return Err(format!("There is no executor for Windows on {other}.")),
     };
     Ok(("windows".into(), arch.into()))
 }
@@ -215,13 +219,13 @@ fn deliver(way: &Way, os: &str, arch: &str) -> Result<String, String> {
     let packed = way.dir.join("source.tar.gz");
     pack(&packed)?;
     if way.is_windows {
-        let dir = r"%USERPROFILE%\.tess-code\source";
+        let dir = r".tess-code\source";
         way.send(
             &format!("(if not exist {dir} mkdir {dir}) & tar -xzf - -C {dir}"),
             &packed,
         )?;
         say("Building it there, which takes some minutes the first time…");
-        way.sh(&format!("cd /d {dir} && cargo build --release"))
+        way.sh(&format!("cd {dir} && cargo build --release"))
             .map_err(needs_rust)?;
         return Ok(format!(r"{dir}\target\release\{EXECUTOR}.exe"));
     }
@@ -243,7 +247,7 @@ fn needs_rust(error: String) -> String {
     format!("{error}\nThe device needs Rust to build the executor: https://rustup.rs")
 }
 
-/// Makes the key for a device, which exists nowhere else, and returns its public half.
+/// Makes the key for a device, which exists nowhere else, and returns its public half without the type.
 fn make_key(dir: &Path) -> Result<String, String> {
     let key = dir.join("key");
     if !key.exists() {
@@ -259,8 +263,9 @@ fn make_key(dir: &Path) -> Result<String, String> {
     }
     let public = std::fs::read_to_string(dir.join("key.pub"))
         .map_err(|e| format!("can't read the key: {e}"))?;
-    let words: Vec<&str> = public.split_whitespace().take(2).collect();
-    Ok(words.join(" "))
+    let body = public.split_whitespace().nth(1);
+    body.map(str::to_owned)
+        .ok_or_else(|| "The key has no public half.".into())
 }
 
 /// Tries to run another command with the key. The device has to ignore it.
@@ -297,7 +302,7 @@ pub(crate) fn add(root: &Path, name: &str, address: &str) -> Result<(), String> 
     say(&format!("It runs {os} on {arch}."));
     let program = deliver(&way, &os, &arch)?;
     say("Installing it…");
-    let install = format!("{program} install --client {client} --key \"{public}\"");
+    let install = format!("{program} install --client {client} --key {public}");
     way.sh(&install)?;
     if !way.is_windows {
         drop(way.sh("rm -f ~/.tess-code/incoming"));
@@ -346,7 +351,7 @@ pub(crate) fn remove(root: &Path, name: &str, only_here: bool) -> Result<(), Str
         let mut way = way(&address)?;
         system(&mut way)?;
         let program = if way.is_windows {
-            format!(r"%USERPROFILE%\.tess-code\bin\{EXECUTOR}.exe")
+            format!(r".tess-code\bin\{EXECUTOR}.exe")
         } else {
             format!("\"$HOME/.tess-code/bin/{EXECUTOR}\"")
         };
@@ -382,6 +387,9 @@ mod tests {
         };
         assert_eq!(way.script("echo 'a'"), r"/bin/sh -c 'echo '\''a'\'''");
         way.is_windows = true;
-        assert_eq!(way.script("echo a"), "cmd /d /c \"echo a\"");
+        assert_eq!(
+            way.script("echo a"),
+            "cmd /d /c \"cd /d %USERPROFILE% && echo a\""
+        );
     }
 }

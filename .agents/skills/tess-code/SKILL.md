@@ -12,6 +12,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
 
 - `src/kind.rs`: the programs. `Kind::command` has each one's flags for folders, tools and resuming.
   `Kind::Own` is a program the owner added; `Own` in `Settings` has its command.
+- `src/about.rs`: asks the programs for their models and what is left of the owner's plan, and reads the
+  answers. `Code::model_choice` and `Code::usage` in `view.rs` show them.
 - `src/project.rs`: `Project`, `Store` (everything under `~/.local/share/tessos/code`) and `Settings`.
 - `src/files.rs`: linking the files for agents into checkouts, moving them out and back.
 - `src/git.rs`: worktrees and merges.
@@ -88,6 +90,9 @@ includes one that opens with a dialog, to sign in or to update:
 ```sh
 TESS_CODE_TRY=$PWD cargo test -p tess-code installed_programs -- --ignored
 ```
+
+What they say about models and usage changes too: `cargo test -p tess-code installed_programs_answer --
+--ignored --nocapture` shows what `about.rs` reads from each.
 
 Set `TESS_CODE_PROGRAM` to a command to try one of the owner's too. A script that waits for its model or for you
 fails with its screen.

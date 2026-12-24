@@ -22,11 +22,10 @@ In about 1 of 200 runs on a Mac, the test `large_messages_go_through_and_oversiz
 are involved. Two threads may shut the same socket down at once: `close`, and the reader that it wakes.
 - **Done when:** that test passes 2000 times in a row on a Mac.
 
-### Try the executor on Windows
-`tess-code-executor` compiles for Windows and was never run there: its setup through `cmd`, the key of an
-administrator, `command=` in `authorized_keys`, and starting in the desktop session.
-- **Done when:** `tess-code add-device` sets up a Windows computer, a command runs there and in its desktop
-  session, and an agent works there.
+### Try an agent on Windows
+`tess-code add-device` sets up a Windows computer and commands run there in the desktop session. No agent
+was started there, and only PowerShell was tried as the shell of its SSH server.
+- **Done when:** an agent works on a Windows computer, and one whose SSH server uses `cmd` can be added.
 
 ## Blocked
 
