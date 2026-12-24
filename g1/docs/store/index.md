@@ -19,7 +19,8 @@ This page covers the storage engine, KV, ORM and transactions. The other pages:
 Both KV and ORM data share one copy-on-write (CoW) B+tree with 4 KiB pages, separated by internal
 key prefixes. Commits write fresh pages, flush according to `Durability`, and atomically flip
 between two alternating superblocks (pages 0 and 1). An exclusive advisory file lock prevents two
-processes from opening the same store at once.
+processes from opening the same store at once. Dropping the `Store` releases it, so the path can be
+opened again right away, even while the program is starting child processes.
 
 The on-disk layout follows `Redundancy`:
 

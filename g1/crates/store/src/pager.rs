@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::{Deref, DerefMut};
 use std::path::Path;
 
 use crate::crc::crc32c;
@@ -138,11 +139,35 @@ enum Backend {
         data: Vec<[u8; PAGE_SIZE]>,
         extra: Vec<[u8; PAGE_SIZE]>,
     },
-    SingleFile(File),
+    SingleFile(LockedFile),
     Folder {
-        data: File,
+        data: LockedFile,
         extra: File,
     },
+}
+
+/// A file under an exclusive lock that drop releases. Closing alone would leave it held for as long
+/// as a duplicate of the handle is open, as in a child process that has not yet called `exec`.
+struct LockedFile(File);
+
+impl Deref for LockedFile {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl DerefMut for LockedFile {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
+}
+
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 pub(crate) struct Pager {
@@ -220,8 +245,7 @@ impl Pager {
         {
             fs::create_dir_all(parent)?;
         }
-        let file = open_rw_create(path)?;
-        lock_file(&file)?;
+        let file = lock_file(open_rw_create(path)?)?;
         let sb = initial_superblock(options.mode, redundancy);
         let mut pager = Self {
             backend: Backend::SingleFile(file),
@@ -237,8 +261,7 @@ impl Pager {
     }
 
     fn open_single_file(path: &Path, durability: Durability) -> Result<Self, Error> {
-        let file = open_rw(path)?;
-        lock_file(&file)?;
+        let file = lock_file(open_rw(path)?)?;
         let mut pager = Self {
             backend: Backend::SingleFile(file),
             redundancy: Redundancy::DetectOnly,
@@ -276,8 +299,7 @@ impl Pager {
                     });
                 }
             };
-            let data = open_rw_create(&data_path)?;
-            lock_file(&data)?;
+            let data = lock_file(open_rw_create(&data_path)?)?;
             let extra = open_rw_create(&extra_path)?;
             let sb = initial_superblock(options.mode, redundancy);
             let mut pager = Self {
@@ -303,8 +325,7 @@ impl Pager {
             });
         };
 
-        let data = open_rw(&data_path)?;
-        lock_file(&data)?;
+        let data = lock_file(open_rw(&data_path)?)?;
         let extra = open_rw(&extra_path)?;
         let mut pager = Self {
             backend: Backend::Folder { data, extra },
@@ -698,9 +719,9 @@ fn open_rw_create(path: &Path) -> Result<File, Error> {
         .open(path)?)
 }
 
-fn lock_file(file: &File) -> Result<(), Error> {
+fn lock_file(file: File) -> Result<LockedFile, Error> {
     match file.try_lock() {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(LockedFile(file)),
         Err(std::fs::TryLockError::WouldBlock) => Err(Error::Locked),
         Err(std::fs::TryLockError::Error(source)) => Err(Error::Io { source }),
     }
@@ -804,4 +825,38 @@ pub(crate) fn read_u64(bytes: &[u8], offset: usize) -> u64 {
         bytes[offset + 6],
         bytes[offset + 7],
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A duplicate of the locked handle is what a child process holds until it calls `exec`.
+    #[test]
+    fn dropping_the_pager_unlocks_a_file_another_handle_still_has_open() {
+        for redundancy in [Redundancy::DetectOnly, Redundancy::Mirror] {
+            let name = format!("g1-store-unlock-{}-{redundancy:?}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            let options = StoreOptions {
+                redundancy,
+                ..StoreOptions::default()
+            };
+            let mut duplicates = Vec::new();
+            // The first round creates the store, the later ones open it.
+            for _ in 0..3 {
+                let pager = Pager::open(&path, options).expect("the lock is free");
+                let (Backend::SingleFile(file) | Backend::Folder { data: file, .. }) =
+                    &pager.backend
+                else {
+                    panic!("a file-backed pager");
+                };
+                duplicates.push(file.try_clone().expect("duplicates"));
+            }
+            if path.is_dir() {
+                fs::remove_dir_all(&path).expect("removes");
+            } else {
+                fs::remove_file(&path).expect("removes");
+            }
+        }
+    }
 }

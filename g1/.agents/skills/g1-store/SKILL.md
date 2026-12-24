@@ -42,7 +42,9 @@ in `docs/store/index.md`.
   uses a single file; `Mirror` uses a folder (`data.g1s` + `mirror.g1s`); `Parity { stripe }`
   (`2..=64`) uses a folder (`data.g1s` + `parity.g1s`, where `parity.g1s` pages 0–1 mirror the
   superblocks and page `2 + s` holds the XOR parity of data pages in stripe `s`). Uses
-  `std::fs::File::try_lock` for exclusive cross-process locking.
+  `std::fs::File::try_lock` for exclusive cross-process locking. `LockedFile` unlocks on drop:
+  the lock belongs to the open file description, which a child shares from `fork` until `exec`, so
+  closing the handle alone can leave the path `Locked` for the next open.
 - **Checksums (`crc.rs`).** CRC32C via SSE4.2 (`_mm_crc32_u64`) or AArch64 `__crc32cd`, chosen by
   runtime feature detection, falling back to slicing-by-8 tables. `#[cfg(target_arch)]` lives only
   there (it is not OS-specific, so it is not a `sys/` concern). A unit test checks the hardware
