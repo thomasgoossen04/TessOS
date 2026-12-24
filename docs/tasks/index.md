@@ -37,9 +37,10 @@ rendering never blocks on I/O. The sidebar lets the owner switch between *Fast (
 *Normal (1s)*, *Slow (2s)* and *Paused*, or trigger an immediate refresh.
 
 It starts at *Fast*, where the charts span 30 seconds; they span a minute at *Normal* and two at
-*Slow*. A new value slides in over the time until the next one. For that the charts redraw about 60
-times a second while the Performance page is open (the per-core graphs 30 times), and only once per
-sample in a theme without motion.
+*Slow*. A new value slides in over the time until the next one. For that the charts redraw
+each time they have moved by half a pixel while the Performance page is open, at most about 60 times
+a second: narrow graphs, such as the per-core ones, and slower updates take fewer frames. In a theme
+without motion they redraw once per sample.
 
 ## Running outside TessOS
 

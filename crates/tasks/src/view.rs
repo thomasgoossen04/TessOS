@@ -29,10 +29,9 @@ use crate::work::{Event, ResourceKind, Speed, Worker};
 /// How many samples a chart shows. The history holds one more that has slid out on the left and one
 /// that slides in on the right.
 const SHOWN: usize = HISTORY_LEN - 2;
-/// The time between frames while charts slide. The graphs of the logical processors are narrow and
-/// many, so they take fewer.
+/// The least and the most time between frames while charts slide.
 const SLIDE_FRAME: Duration = Duration::from_millis(16);
-const CORE_SLIDE_FRAME: Duration = Duration::from_millis(33);
+const LONGEST_SLIDE_FRAME: Duration = Duration::from_millis(100);
 
 /// How many equal spans of time the marks under a chart divide it into.
 const TICKS: usize = 6;
@@ -166,6 +165,8 @@ pub(crate) struct TaskManager {
     slide_secs: f64,
     /// How much of the latest sample has slid into the charts, `0..=1`.
     slide: f64,
+    /// How old each sample of a history is, for tooltips, with the `sample_secs` they are for.
+    ages: (f64, Vec<String>),
 
     snapshot: Option<Arc<Snapshot>>,
     services: Vec<RawService>,
@@ -227,6 +228,7 @@ impl TaskManager {
             arrived: Instant::now(),
             slide_secs: 0.5,
             slide: 1.0,
+            ages: (0.0, Vec::new()),
             snapshot: None,
             services: Vec::new(),
             services_gen: 0,
@@ -1342,10 +1344,6 @@ impl TaskManager {
     /// spans of time under it. Its right edge is the previous sample when a new one arrives, and
     /// reaches the new one by the time the next is due.
     fn history_chart(&self, id: &str, ticks: usize) -> Chart {
-        let ages: Vec<String> = (0..HISTORY_LEN)
-            .rev()
-            .map(|i| self.age(i, " ago"))
-            .collect();
         let ticks: Vec<(f64, String)> = (0..=ticks)
             .map(|i| {
                 let text = self.age(SHOWN - i * SHOWN / ticks, "");
@@ -1353,10 +1351,22 @@ impl TaskManager {
             })
             .collect();
         chart(id)
-            .labels(&ages)
+            .labels(&self.ages.1)
             .window(self.slide, SHOWN as f64)
             .ticks(&ticks)
             .height(230.0)
+    }
+
+    /// The id of a chart as wide as any on the Performance page but the thumbnails.
+    fn widest_chart(&self) -> String {
+        match &self.selected_resource {
+            ResourceKind::Cpu if self.cpu_per_core => "chart-core-0".into(),
+            ResourceKind::Cpu => "chart-cpu".into(),
+            ResourceKind::Memory => "chart-mem".into(),
+            ResourceKind::Disk(name) => format!("chart-disk-{name}"),
+            ResourceKind::Network(name) => format!("chart-net-{name}"),
+            ResourceKind::Gpu(id) => format!("chart-gpu-{id}"),
+        }
     }
 
     /// How long ago `samples` samples were, such as `25s`.
@@ -2468,6 +2478,10 @@ impl View for TaskManager {
         if let Some(interval) = self.speed.interval() {
             self.sample_secs = interval.as_secs_f64();
         }
+        if self.ages.0 != self.sample_secs {
+            let ages = (0..HISTORY_LEN).rev().map(|i| self.age(i, " ago"));
+            self.ages = (self.sample_secs, ages.collect());
+        }
         let theme = self.look.theme();
         self.slide = if theme.motion == Motion::Off {
             1.0
@@ -2475,12 +2489,9 @@ impl View for TaskManager {
             (self.arrived.elapsed().as_secs_f64() / self.slide_secs).min(1.0)
         };
         if self.page == Page::Performance && self.slide < 1.0 {
-            let per_core = self.cpu_per_core && self.selected_resource == ResourceKind::Cpu;
-            cx.request_redraw_after(if per_core {
-                CORE_SLIDE_FRAME
-            } else {
-                SLIDE_FRAME
-            });
+            let chart = cx.rect_of(self.widest_chart().as_str());
+            let width = chart.map_or(0.0, |r| r.width * cx.scale());
+            cx.request_redraw_after(slide_frame(self.slide_secs, width));
         }
         tess_ui::use_theme(cx, theme);
         cx.set_blur_behind(self.look.see_through());
@@ -2558,6 +2569,14 @@ fn metric_big(title: &str, value: &str) -> Element {
         .gap(2.0)
         .child(label(title).text_size(11.5).text_color(p.muted))
         .child(label(value).text_size(19.0).text_color(p.text).medium())
+}
+
+/// The time in which a chart `width` target pixels wide slides by half a pixel, when a sample takes
+/// `secs` to slide in. Frames in between would look the same.
+fn slide_frame(secs: f64, width: f32) -> Duration {
+    let sample = f64::from(width.max(1.0)) / SHOWN as f64;
+    let half = Duration::from_secs_f64((secs * 0.5 / sample).min(1.0));
+    half.clamp(SLIDE_FRAME, LONGEST_SLIDE_FRAME)
 }
 
 /// The values of a history in another unit.
@@ -2806,6 +2825,22 @@ mod tests {
                 .map(|i| app.age(SHOWN - i * SHOWN / TICKS, ""))
                 .collect();
             assert_eq!(marks, expected);
+        }
+    }
+
+    #[test]
+    fn slow_and_narrow_charts_slide_in_fewer_frames() {
+        assert_eq!(slide_frame(0.5, 1200.0), SLIDE_FRAME);
+        assert_eq!(slide_frame(2.0, 1200.0), Duration::from_millis(50));
+        assert_eq!(slide_frame(0.5, 300.0), Duration::from_millis(50));
+        assert_eq!(slide_frame(2.0, 0.0), LONGEST_SLIDE_FRAME);
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = TaskManager::new(true, Appearance::default(), false, Page::Performance);
+        wait_snapshot(&mut ui, &mut app);
+        for per_core in [false, true] {
+            app.cpu_per_core = per_core;
+            ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+            assert!(ui.rect_of(app.widest_chart().as_str()).is_some());
         }
     }
 
