@@ -58,23 +58,51 @@ pub(crate) fn add_worktree(dir: &Path, branch: &str, to: &Path) -> Result<(), St
     .map(drop)
 }
 
+/// The work that would be lost with the worktree `at` and its branch, or an error if that isn't known.
+pub(crate) fn unmerged_work(dir: &Path, branch: &str, at: &Path) -> Result<Option<String>, String> {
+    let count = |commits: usize, of: &str| {
+        let s = if commits == 1 { "" } else { "s" };
+        Some(format!("Not merged: {commits} commit{s} of {of}"))
+    };
+    if at.exists() {
+        if !is_clean(at)? {
+            return Ok(Some(format!("Not committed: changes in {}", at.display())));
+        }
+        let head = git(at, &["rev-parse", "HEAD"])?;
+        let loose = [
+            "rev-list",
+            "--count",
+            &head,
+            "--not",
+            "--branches",
+            "--remotes",
+            "--tags",
+        ];
+        // Its own HEAD doesn't count, so this asks the other checkout.
+        let loose = git(dir, &loose)?.parse().unwrap_or(1);
+        if loose > 0 {
+            return Ok(count(loose, "no branch"));
+        }
+    }
+    if has_branch(dir, branch) {
+        let commits = unmerged(dir, branch)?;
+        if commits > 0 {
+            return Ok(count(commits, branch));
+        }
+    }
+    Ok(None)
+}
+
 /// Removes the worktree `at` and its branch if nothing in them would be lost. Otherwise says why it
 /// leaves them.
 pub(crate) fn remove_worktree(dir: &Path, branch: &str, at: &Path) -> Result<(), String> {
+    if let Some(work) = unmerged_work(dir, branch, at)? {
+        return Err(work);
+    }
     if at.exists() {
-        if !is_clean(at)? {
-            return Err(format!(
-                "{} has changes that aren't committed",
-                at.display()
-            ));
-        }
-        let commits = unmerged(dir, branch)?;
-        if commits > 0 {
-            return Err(format!("{commits} commits of {branch} aren't merged"));
-        }
         git(dir, &["worktree", "remove", &at.to_string_lossy()])?;
     }
-    if has_branch(dir, branch) && unmerged(dir, branch)? == 0 {
+    if has_branch(dir, branch) {
         // `-d` compares with the upstream branch where there is one, not with the checkout.
         git(dir, &["branch", "-D", branch])?;
     }

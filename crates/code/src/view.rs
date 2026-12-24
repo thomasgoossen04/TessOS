@@ -32,6 +32,7 @@ use crate::pane::{self, Pane, Shell, short};
 use crate::project::{self, Agent, Away, Folder, Project, Settings, Store, WIDTHS};
 use crate::strip;
 use crate::team::{self, Member, Office, Place};
+use crate::tidy::{self, BuildFolder, Leftover, Survey, size};
 use crate::work::{self, Checkout, Op, Unsaved};
 use tess_code_executor::protocol::{Info, Program, Request};
 
@@ -50,6 +51,11 @@ const NO_PROGRAMS: &str =
     "Install Claude Code, Codex, Antigravity or OpenCode, or add a program under Settings.";
 const SIDEBAR: f32 = 220.0;
 /// How often the theme is read again.
+/// How long after the app opens it cleans up, and how often after that.
+const TIDY_FIRST: Duration = Duration::from_mins(1);
+const TIDY: Duration = Duration::from_mins(30);
+/// How old the sizes on the page of the folders may be.
+const SURVEY: Duration = Duration::from_mins(1);
 const REFRESH: Duration = Duration::from_secs(3);
 
 /// What the app uses of the computer.
@@ -97,6 +103,8 @@ enum Done {
     },
     /// A closed agent's worktrees are gone, except these.
     Removed { kept: Vec<String> },
+    /// What was cleaned up, a line for each thing.
+    Cleaned(Vec<String>),
     /// The owner's work on a checkout of `project` is done.
     Git {
         project: String,
@@ -179,6 +187,16 @@ pub(crate) struct Code {
     /// The window closes in the next frame.
     leave: bool,
     removing: bool,
+    /// What is known to take space, and when it was measured.
+    survey: Survey,
+    surveyed: Option<Instant>,
+    /// A survey that runs, and whether to clean up after it.
+    surveying: Option<(bool, Receiver<Survey>)>,
+    /// When to clean up next.
+    tidy_at: Option<Instant>,
+    /// The closed agent whose unmerged work is about to be deleted.
+    discarding: Option<Leftover>,
+    build_names: TextField,
     checked: Instant,
 }
 
@@ -302,6 +320,7 @@ impl Code {
         let settings = system.as_ref().map_or_else(Settings::default, |system| {
             Settings::parse(&std::fs::read_to_string(&system.settings).unwrap_or_default())
         });
+        let build_names = TextField::new(&settings.build_names);
         let projects = system
             .as_ref()
             .map_or_else(samples, |system| system.store.load());
@@ -351,6 +370,12 @@ impl Code {
             goodbye: None,
             leave: false,
             removing: false,
+            survey: Survey::default(),
+            surveyed: None,
+            surveying: None,
+            tidy_at: None,
+            discarding: None,
+            build_names,
             checked: Instant::now(),
         }
     }
@@ -360,6 +385,9 @@ impl Code {
         if let Some(system) = &self.system {
             self.office.open(&system.socket)?;
             self.office.open_devices(system.store.devices());
+            self.tidy_at = Some(Instant::now() + TIDY_FIRST);
+        } else {
+            self.survey = Survey::sample();
         }
         self.look_for_programs();
         for project in &self.projects {
@@ -779,7 +807,16 @@ impl Code {
                             kind,
                             away,
                         })) => self.add(&project, name, kind, away),
-                        Ok(Ok(Done::Removed { kept })) => self.note = kept.join("\n"),
+                        Ok(Ok(Done::Removed { kept })) => {
+                            self.surveyed = None;
+                            self.note = kept.join("\n");
+                        }
+                        Ok(Ok(Done::Cleaned(gone))) => {
+                            self.surveyed = None;
+                            if !gone.is_empty() && self.note.is_empty() {
+                                self.note = format!("Cleaned up: {}.", gone.join(", "));
+                            }
+                        }
                         Ok(Ok(Done::Git { project, op, told })) => {
                             if matches!(op, Op::Commit { .. }) {
                                 self.changes.committed();
@@ -803,6 +840,7 @@ impl Code {
         if self.system.is_none() {
             return;
         }
+        self.poll_survey();
         let mut unresumed = Vec::new();
         for (at, project) in self.projects.iter().enumerate() {
             let Some(panes) = self.panes.get_mut(&project.id) else {
@@ -828,6 +866,80 @@ impl Code {
             }
         }
         cx.request_redraw_after(REFRESH);
+    }
+
+    /// Measures what takes space when it is time to, and cleans up.
+    fn poll_survey(&mut self) {
+        if let Some((tidies, survey)) = &self.surveying {
+            let tidies = *tidies;
+            match survey.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self.surveying = None,
+                // Worktrees are made by jobs, so while none runs every one there has its agent.
+                Ok(_) if self.job.is_some() => {
+                    self.surveying = None;
+                    if tidies {
+                        self.tidy_at = Some(Instant::now());
+                    }
+                }
+                Ok(survey) => {
+                    self.surveying = None;
+                    self.survey = survey;
+                    self.surveyed = Some(Instant::now());
+                    if tidies {
+                        self.tidy();
+                    }
+                }
+            }
+            return;
+        }
+        let tidies = self.tidy_at.is_some_and(|at| Instant::now() >= at);
+        let is_old = self.surveyed.is_none_or(|at| at.elapsed() >= SURVEY);
+        let Some(system) = self.system.as_ref().filter(|_| self.job.is_none()) else {
+            return;
+        };
+        if tidies || self.page == Page::Folders && is_old {
+            let (send, receive) = mpsc::channel();
+            let (store, projects) = (system.store.clone(), self.projects.clone());
+            let names = self.settings.rules().names;
+            std::thread::spawn(move || drop(send.send(tidy::survey(&store, &projects, &names))));
+            self.surveying = Some((tidies, receive));
+            if tidies {
+                self.tidy_at = Some(Instant::now() + TIDY);
+            }
+        }
+    }
+
+    fn tidy(&mut self) {
+        let rules = self.settings.rules();
+        let is_large = |bytes| rules.limit.is_some_and(|limit| bytes > limit);
+        let leftovers = &self.survey.leftovers;
+        if leftovers.iter().all(|left| !left.work.is_empty())
+            && !self
+                .survey
+                .build
+                .iter()
+                .any(|folder| is_large(folder.bytes))
+        {
+            return;
+        }
+        let survey = self.survey.clone();
+        self.clean_up(move |store, projects| Ok(tidy::clean(store, projects, &survey, &rules)));
+    }
+
+    /// Runs `task`, which deletes something and says what.
+    fn clean_up(
+        &mut self,
+        task: impl FnOnce(&Store, &[Project]) -> Result<Vec<String>, String> + Send + 'static,
+    ) {
+        let Some(system) = &self.system else {
+            self.note = "These are samples, so nothing is deleted.".into();
+            return;
+        };
+        let (store, projects) = (system.store.clone(), self.projects.clone());
+        self.run("Cleaning up…".into(), move || {
+            task(&store, &projects).map(Done::Cleaned)
+        });
     }
 
     /// The repositories of a project as each of its agents has them.
@@ -1977,7 +2089,8 @@ impl Code {
             self.removing = true;
         }
         let devices = self.devices_card();
-        page.children(devices).child(
+        let space = self.space_card();
+        page.children(devices).children(space).child(
             card()
                 .full_width()
                 .shrink(0.0)
@@ -2001,6 +2114,98 @@ impl Code {
                 ))
                 .child(row().child(remove)),
         )
+    }
+
+    /// The worktrees that closed agents left and the build folders, with their sizes.
+    fn space_card(&mut self) -> Option<Element> {
+        let project = &self.projects[self.chosen];
+        let is_open = |name: &str| project.agents.iter().any(|agent| agent.name == name);
+        let leftovers = self.survey.leftovers.iter();
+        let leftovers: Vec<Leftover> = leftovers
+            .filter(|left| left.project == project.id && !is_open(&left.agent))
+            .cloned()
+            .collect();
+        let build = self.survey.build.iter();
+        let build: Vec<BuildFolder> = build
+            .filter(|folder| folder.project == project.id)
+            .cloned()
+            .collect();
+        if leftovers.is_empty() && build.is_empty() {
+            return None;
+        }
+        let about = if self.settings.empty_builds {
+            format!(
+                "Worktrees of closed agents go once their work is merged, and build folders over {} \
+                 GB when nothing uses them. Settings has the limit.",
+                self.settings.build_limit
+            )
+        } else {
+            "Worktrees of closed agents go once their work is merged.".to_owned()
+        };
+        let mut rows = card()
+            .full_width()
+            .shrink(0.0)
+            .gap(12.0)
+            .child(section_header("Disk space", &about));
+        let button = |text: &str, id: &str| {
+            btn(text, Variant::Outline, Size::Sm)
+                .id(ElementId::new(id))
+                .disabled(self.job.is_some())
+        };
+        let (mut left_out, mut emptied) = (None, None);
+        for left in leftovers {
+            let remove = button("Remove", &format!("remove leftover {}", left.agent));
+            let work = if left.work.is_empty() {
+                "Closed, and all of its work is merged".to_owned()
+            } else {
+                format!("Closed. {}", left.work.join(". "))
+            };
+            let about = format!("{}. {work}", size(left.bytes));
+            rows = rows.child(settings_row(&left.agent, &about, remove.clone()));
+            if remove.clicked() {
+                left_out = Some(left);
+            }
+        }
+        for folder in build {
+            let within = folder.path.strip_prefix(&folder.checkout);
+            let within = within.unwrap_or(&folder.path).display().to_string();
+            let empty = button("Delete", &format!("empty {}", folder.path.display()));
+            let whose = match folder.agent.as_str() {
+                "" => short(&folder.checkout),
+                agent => format!("the worktree of {agent}"),
+            };
+            let about = format!("{} of build files in {whose}", size(folder.bytes));
+            rows = rows.child(settings_row(&within, &about, empty.clone()));
+            if empty.clicked() {
+                emptied = Some(folder);
+            }
+        }
+        if let Some(left) = left_out {
+            self.clear();
+            if left.work.is_empty() {
+                self.clean_up(move |store, projects| {
+                    let project = projects.iter().find(|project| project.id == left.project);
+                    let project = project.ok_or("The project is gone.")?;
+                    let kept = store.remove_worktrees(project, &left.agent);
+                    if kept.is_empty() {
+                        Ok(vec![format!("{} ({})", left.agent, size(left.bytes))])
+                    } else {
+                        Err(kept.join("\n"))
+                    }
+                });
+            } else {
+                self.discarding = Some(left);
+            }
+        }
+        if let Some(folder) = emptied {
+            self.clear();
+            let names = self.settings.rules().names;
+            self.clean_up(move |_, _| {
+                let bytes = tidy::empty(&folder, &names, Duration::ZERO)?;
+                Ok(vec![format!("{} ({})", folder.path.display(), size(bytes))])
+            });
+        }
+        Some(rows)
     }
 
     /// Which devices the project may use.
@@ -2362,6 +2567,10 @@ impl Code {
         let width = number_stepper("column-width", &mut self.settings.width, 20, 100, 5);
         let size = number_stepper("font-size", &mut self.settings.font_size, 8, 32, 1);
         let keep = switch_toggle("", &mut self.settings.keep_conversations);
+        let empties = switch_toggle("", &mut self.settings.empty_builds);
+        let limit = number_stepper("build-limit", &mut self.settings.build_limit, 5, 1000, 5);
+        let names = text_field(&mut self.build_names);
+        self.settings.build_names.clone_from(&self.build_names.text);
         let mut programs = Vec::new();
         for (index, kind) in Kind::KNOWN.into_iter().enumerate() {
             let state = if self.system.is_none() {
@@ -2421,6 +2630,22 @@ impl Code {
                 )],
             ))
             .child(settings_section(
+                "Disk space",
+                "Builds fill folders that can be made again. The app looks at those of every project \
+                 and worktree each half hour, and deletes one that is too large when nothing uses it \
+                 or changed it for ten minutes. The next build takes longer.",
+                vec![
+                    settings_row("Delete large build folders", "", empties),
+                    settings_row("Too large", "Gigabytes for one folder", limit),
+                    settings_row(
+                        "Build folders",
+                        "Names with a space between them, such as target node_modules. Only what \
+                         git ignores counts.",
+                        row().width(320.0).child(names.grow(1.0)),
+                    ),
+                ],
+            ))
+            .child(settings_section(
                 "Programs",
                 "Extra arguments, such as --model, with a space between them.",
                 programs,
@@ -2458,6 +2683,28 @@ impl Code {
             if let Some(dialog) = self.changes.dialog(&checkouts) {
                 return Some(dialog);
             }
+        }
+        if let Some(left) = self.discarding.clone() {
+            let mut open = true;
+            let about = format!(
+                "{}. This work is deleted for good. To keep it, merge {} first, with Merge in the \
+                 Changes view.",
+                left.work.join(". "),
+                project::branch(&left.agent)
+            );
+            let title = format!("Delete the work of {}?", left.agent);
+            let dialog = alert_dialog("discard", &title, &about, "Delete", true, &mut open);
+            if dialog.changed() {
+                self.discarding = None;
+                self.clean_up(move |store, projects| {
+                    let project = projects.iter().find(|project| project.id == left.project);
+                    store.discard(project.ok_or("The project is gone.")?, &left.agent)?;
+                    Ok(vec![format!("{} ({})", left.agent, size(left.bytes))])
+                });
+            } else if !open {
+                self.discarding = None;
+            }
+            return Some(dialog);
         }
         if self.removing {
             let mut open = true;
@@ -2925,6 +3172,32 @@ mod tests {
         assert!(app.error.contains("Close them first"));
         click(&mut ui, &mut app, "update device windows-pc");
         assert!(app.note.contains("sample") && app.setup.is_none());
+    }
+
+    #[test]
+    fn what_closed_agents_left_is_shown_and_deleted_after_a_question() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "Folders and files");
+        click(&mut ui, &mut app, "remove leftover claude-5");
+        assert!(app.note.contains("samples") && app.discarding.is_none());
+        click(&mut ui, &mut app, "remove leftover claude-6");
+        assert!(app.discarding.is_some() && app.note.is_empty());
+
+        let (scratch, mut app) = two_agents("leftover");
+        let tree = scratch.0.join("data/projects/app/worktrees/two/app");
+        commit(&tree, "work", "x");
+        app.projects[0].agents.truncate(1);
+        let store = app.system.as_ref().expect("system").store.clone();
+        let look = |app: &Code| tidy::survey(&store, &app.projects, &[]);
+        app.survey = look(&app);
+        app.tidy();
+        assert!(app.job.is_none(), "the work isn't merged");
+        crate::git::merge(&app.projects[0].folders[0].path, "code/two").expect("merge");
+        app.survey = look(&app);
+        app.tidy();
+        let done = app.job.take().expect("a job").recv().expect("done");
+        assert!(matches!(done, Ok(Done::Cleaned(gone)) if gone.len() == 1));
+        assert!(!tree.exists());
     }
 
     #[test]

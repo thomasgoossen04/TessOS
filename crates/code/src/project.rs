@@ -9,6 +9,7 @@ use crate::files;
 use crate::git;
 use crate::keys::Shortcuts;
 use crate::kind::{Kind, Own};
+use crate::tidy::Rules;
 
 /// The least and most of the strip a column takes.
 pub(crate) const WIDTHS: std::ops::RangeInclusive<f32> = 0.2..=1.0;
@@ -190,7 +191,7 @@ impl Store {
         self.dir(project).join("files").join(&folder.name)
     }
 
-    fn worktree(&self, project: &str, agent: &str, folder: &Folder) -> PathBuf {
+    pub(crate) fn worktree(&self, project: &str, agent: &str, folder: &Folder) -> PathBuf {
         self.dir(project)
             .join("worktrees")
             .join(agent)
@@ -370,6 +371,74 @@ impl Store {
         Ok(())
     }
 
+    /// The folder with the worktrees of an agent.
+    pub(crate) fn worktrees(&self, project: &str, agent: &str) -> PathBuf {
+        self.dir(project).join("worktrees").join(agent)
+    }
+
+    /// The closed agents that still have worktrees.
+    pub(crate) fn leftovers(&self, project: &Project) -> Vec<String> {
+        let all = std::fs::read_dir(self.dir(&project.id).join("worktrees"));
+        let mut left: Vec<String> = all
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| project.agents.iter().all(|agent| agent.name != *name))
+            .collect();
+        left.sort();
+        left
+    }
+
+    /// The work that would be lost with the worktrees of an agent, a line for each folder.
+    pub(crate) fn unmerged_work(&self, project: &Project, agent: &str) -> Vec<String> {
+        let mut work = Vec::new();
+        for folder in &project.folders {
+            let tree = self.worktree(&project.id, agent, folder);
+            match git::unmerged_work(&folder.path, &branch(agent), &tree) {
+                Ok(lost) => work.extend(lost),
+                Err(why) => work.push(why),
+            }
+        }
+        let trees = std::fs::read_dir(self.worktrees(&project.id, agent));
+        for tree in trees.into_iter().flatten().flatten() {
+            if project
+                .folders
+                .iter()
+                .all(|folder| *folder.name != *tree.file_name())
+            {
+                work.push(format!(
+                    "Of no folder of the project: {}",
+                    tree.path().display()
+                ));
+            }
+        }
+        work
+    }
+
+    /// Deletes the worktrees and branches of a closed agent with all work in them.
+    pub(crate) fn discard(&self, project: &Project, agent: &str) -> Result<(), String> {
+        if project.agents.iter().any(|open| open.name == agent) {
+            return Err(format!("{agent} is open."));
+        }
+        for folder in &project.folders {
+            let tree = self.worktree(&project.id, agent, folder);
+            if tree.exists() {
+                let tree = tree.to_string_lossy();
+                git::git(&folder.path, &["worktree", "remove", "--force", &tree])?;
+            }
+            if git::has_branch(&folder.path, &branch(agent)) {
+                git::git(&folder.path, &["branch", "-D", &branch(agent)])?;
+            }
+        }
+        drop(std::fs::remove_dir_all(self.agent_dir(&project.id, agent)));
+        let trees = self.worktrees(&project.id, agent);
+        match std::fs::remove_dir_all(&trees) {
+            Err(e) if trees.exists() => Err(format!("can't delete {}: {e}", trees.display())),
+            _ => Ok(()),
+        }
+    }
+
     /// Removes the worktrees of an agent, except those with work that would be lost. Returns why
     /// they stay.
     pub(crate) fn remove_worktrees(&self, project: &Project, agent: &str) -> Vec<String> {
@@ -384,9 +453,7 @@ impl Store {
                 kept.push(format!("{why}. It stays in {}.", tree.display()));
             }
         }
-        drop(std::fs::remove_dir(
-            self.dir(&project.id).join("worktrees").join(agent),
-        ));
+        drop(std::fs::remove_dir(self.worktrees(&project.id, agent)));
         drop(std::fs::remove_dir_all(self.agent_dir(&project.id, agent)));
         kept
     }
@@ -400,6 +467,12 @@ pub(crate) struct Settings {
     pub font_size: i64,
     /// Opening a project again goes on with its agents' conversations, instead of new ones.
     pub keep_conversations: bool,
+    /// Build folders over the limit are emptied.
+    pub empty_builds: bool,
+    /// The limit in gigabytes.
+    pub build_limit: i64,
+    /// The names of build folders, with a space between them.
+    pub build_names: String,
     /// The theme on a system that has none for its desktop.
     pub look: Appearance,
     /// Arguments for the known programs, in the order of [`Kind::KNOWN`].
@@ -415,6 +488,9 @@ impl Default for Settings {
             width: 50,
             font_size: 13,
             keep_conversations: true,
+            empty_builds: true,
+            build_limit: 50,
+            build_names: "target".into(),
             look: Appearance::default(),
             arguments: Default::default(),
             own: Vec::new(),
@@ -435,6 +511,11 @@ impl Settings {
                 "width" => settings.width = value.parse().unwrap_or(50).clamp(20, 100),
                 "font-size" => settings.font_size = value.parse().unwrap_or(13).clamp(8, 32),
                 "conversations" => settings.keep_conversations = value != "new",
+                "empty-build-folders" => settings.empty_builds = value != "off",
+                "build-folder-limit" => {
+                    settings.build_limit = value.parse().unwrap_or(50).clamp(5, 1000);
+                }
+                "build-folders" => settings.build_names = value.into(),
                 _ => {
                     let Some((what, id)) = key.split_once('.') else {
                         continue;
@@ -461,7 +542,8 @@ impl Settings {
 
     pub(crate) fn file(&self) -> String {
         let mut text = format!(
-            "width = {}\nfont-size = {}\nconversations = {}\n{}",
+            "width = {}\nfont-size = {}\nconversations = {}\nempty-build-folders = {}\n\
+             build-folder-limit = {}\nbuild-folders = {}\n{}",
             self.width,
             self.font_size,
             if self.keep_conversations {
@@ -469,6 +551,9 @@ impl Settings {
             } else {
                 "new"
             },
+            if self.empty_builds { "on" } else { "off" },
+            self.build_limit,
+            self.build_names.trim(),
             self.look.file()
         );
         for (kind, arguments) in Kind::KNOWN.iter().zip(&self.arguments) {
@@ -498,6 +583,17 @@ impl Settings {
             command: command.trim().into(),
             resume: resume.trim().into(),
         });
+    }
+
+    /// Which build folders are emptied, and when.
+    pub(crate) fn rules(&self) -> Rules {
+        let names = self.build_names.split_whitespace();
+        Rules {
+            names: names.map(str::to_owned).collect(),
+            limit: self
+                .empty_builds
+                .then_some(self.build_limit as u64 * 1_000_000_000),
+        }
     }
 
     fn own(&self, id: &str) -> Option<&Own> {
@@ -607,6 +703,9 @@ mod tests {
         assert_eq!(Project::parse("p", &project.file()), project);
         let mut settings = Settings {
             width: 70,
+            empty_builds: false,
+            build_limit: 80,
+            build_names: "target node_modules".into(),
             look: Appearance::parse("theme=Zen\nmode=light\nseed=Teal\n"),
             ..Settings::default()
         };

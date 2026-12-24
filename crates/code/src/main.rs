@@ -14,6 +14,7 @@ mod sample;
 mod setup;
 mod strip;
 mod team;
+mod tidy;
 mod view;
 mod work;
 

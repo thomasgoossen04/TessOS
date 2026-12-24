@@ -26,6 +26,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `src/setup.rs`: adding and removing one. The program there is [`tess-code-executor`](../tess-code-executor/SKILL.md),
   whose crate also has the messages, `mcp` (the team as tools) and how git is run.
 - `src/pane.rs`: one open agent with the owner's `Shell` below it, and announcing messages in its prompt.
+- `src/tidy.rs`: `survey` measures build folders and worktrees of closed agents, `clean` and `empty` delete
+  them. `Code::poll_survey` has when.
 - `src/strip.rs`: where the columns are.
 - `src/keys.rs`: `Shortcuts`, the keys the owner can change; `ACTIONS` in `view.rs` has the same order.
 - `src/view.rs`: `Code`, the window. Without a `System` it is a simulation.
@@ -36,7 +38,12 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `Pane::check_draft` can't tell, it stays a draft: Enter would send what the owner hasn't finished.
 - Enter is only sent after the announcement's mark shows on the screen. Anything else can answer a
   permission dialog for the owner.
-- Nothing that isn't merged is deleted: `git::remove_worktree` checks for changes and commits first.
+- Nothing that isn't merged is deleted: `git::remove_worktree` checks for changes and commits first. Only
+  `Store::discard` skips that, after the owner's answer to a question that names the work.
+- `tidy::empty` deletes only what git ignores as a whole, asked again right before, and never what a program
+  has open. It moves the folder into git's own first, so a build that starts meanwhile isn't broken.
+- Leftovers are removed only in a job: worktrees are made by jobs, before their agent is in the project, and
+  would look like leftovers.
 - The app replaces only links that point into its own store, never a file.
 - The checkouts of a repository share `.git/info/exclude`, so `files::link` takes all of them and
   excludes what is linked in any.

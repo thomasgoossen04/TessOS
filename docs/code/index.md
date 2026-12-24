@@ -77,8 +77,26 @@ With others beside it, the first agent is the boss: it hands out tasks and merge
 branches. It never starts agents; only the owner does. A merge takes only committed work, and a
 conflict stays in the boss's folder for it to resolve.
 
-Closing an agent removes its worktrees and branch if everything in them is merged. Otherwise they
-stay, and the app says where. The boss closes last.
+Closing an agent removes its worktrees and branch if everything in them is merged, with all that was
+built there. Otherwise they stay, and the app says why. The boss closes last.
+
+## Disk space
+
+**Folders and files** shows what a project takes on the disk that can go, with sizes:
+
+| | Goes by itself | With its button |
+|---|---|---|
+| Worktrees of closed agents | Once their work is merged | Also before that, after a question, and the work is lost |
+| Build folders, in the project's folder and in each worktree | When one is over the limit, no program uses it and nothing in it changed for ten minutes | When no program uses it |
+
+A build folder is one with a name from the list under **Settings**, **Disk space**, that git ignores as a
+whole. The list starts with `target`, Rust's, and can have others such as `node_modules`. The limit is
+50 GB for each folder, and emptying large ones can be turned off. The app looks a minute after it opens
+and then each half hour, at all projects. It deletes the whole folder, because it can't tell which files in
+it a build still needs; the next build makes it again.
+
+Files that agents make elsewhere, such as disks of virtual machines in `/var/tmp`, aren't found, and neither
+are builds on [other devices](#other-devices).
 
 ## Changes
 
@@ -180,7 +198,7 @@ as the owner.
 ## Settings
 
 The width of new columns, the text size, whether agents keep their conversations when the app closes,
-the shortcuts, and extra arguments for each program, such as `--model`.
+which [build folders](#disk-space) are deleted, the shortcuts, and extra arguments for each program, such as `--model`.
 They are in `~/.config/tessos/code.conf`. Terminals take the colors of the theme when they start.
 
 ### Your own programs
