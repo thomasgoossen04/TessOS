@@ -5,7 +5,7 @@
 use g1_ui::{Color, Shadows};
 
 use crate::seed::{contrast, ensure_contrast, to_lch, tone};
-use crate::theme::{Mode, Palette};
+use crate::theme::{DEFAULT_SELECTION, Mode, Palette};
 
 /// A color of a [`Scheme`] to use as the accent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -345,7 +345,26 @@ pub fn apply_scheme(base: &Palette, scheme: &Scheme, mode: Mode, accent: Option<
     let near = |a: Color, b: Color| contrast(a, b) < 1.3;
     let fills = [c.surface, c.field, c.canvas];
 
-    let text = readable(c.text, &[c.surface, c.field, c.canvas, c.raised]);
+    // Themes without a selection color get a tint of the accent, over a panel or the canvas.
+    let selected = |over: Color| {
+        let amount = match (base.selection, dark) {
+            (None, _) => DEFAULT_SELECTION,
+            (Some(_), true) => 0.22,
+            (Some(_), false) => 0.16,
+        };
+        over.lerp(accent, amount)
+    };
+    let text = readable(
+        c.text,
+        &[
+            c.surface,
+            c.field,
+            c.canvas,
+            c.raised,
+            selected(c.surface),
+            selected(c.canvas),
+        ],
+    );
     let muted = readable(c.muted, &fills);
 
     let base_canvas = to_lch(base.canvas);
@@ -389,7 +408,6 @@ pub fn apply_scheme(base: &Palette, scheme: &Scheme, mode: Mode, accent: Option<
 
     let emphasis = readable(accent, &fills);
     let tint = |amount: f32| c.surface.lerp(accent, amount);
-    let selection = tint(if dark { 0.22 } else { 0.16 });
     let danger = readable(c.red, &fills);
     // The scheme's shades stand in for the theme's, and what is neither is tinted.
     let neutral = to_lch(c.surface);
@@ -442,7 +460,7 @@ pub fn apply_scheme(base: &Palette, scheme: &Scheme, mode: Mode, accent: Option<
         panel_border: base.panel_border.map(|old| outline(old, c.line)),
         control_border: base.control_border.map(|_| accent),
         inset: base.inset.map(|_| if dark { c.canvas } else { c.surface }),
-        selection: base.selection.map(|_| selection),
+        selection: base.selection.map(|_| selected(c.surface)),
         focus_ring: base.focus_ring.map(|_| tint(0.45)),
         segment_fill: base
             .segment_fill
@@ -488,7 +506,8 @@ mod tests {
                 (
                     "text on selection",
                     p.text,
-                    p.selection.unwrap_or(p.surface),
+                    p.selection
+                        .unwrap_or_else(|| p.surface.lerp(p.accent, DEFAULT_SELECTION)),
                 ),
                 ("muted", p.muted, p.surface),
                 ("muted on field", p.muted, p.field),

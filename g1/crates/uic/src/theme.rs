@@ -278,6 +278,9 @@ impl Default for UicTheme {
     }
 }
 
+/// How much of the accent shows in the selection of a theme without a color for it.
+pub(crate) const DEFAULT_SELECTION: f32 = 0.28;
+
 impl UicTheme {
     /// Builds a theme from one of the 18 built-in presets, a mode, and a seed color.
     pub fn preset(preset: ThemePreset, mode: Mode, seed: Seed) -> UicTheme {
@@ -516,7 +519,9 @@ impl UicTheme {
             accent: p.accent,
             accent_hover: p.accent.lerp(mix_target, if dark { 0.12 } else { 0.14 }),
             accent_text: p.on_accent,
-            selection: p.selection.unwrap_or_else(|| p.accent.with_alpha(0.28)),
+            selection: p
+                .selection
+                .unwrap_or_else(|| p.accent.with_alpha(DEFAULT_SELECTION)),
             text: p.text,
             text_muted: p.muted,
             danger: p.danger,
