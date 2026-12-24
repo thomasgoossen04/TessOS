@@ -1,8 +1,8 @@
-# The source of TessOS and of g1 as this checkout has them, so that an installed system can rebuild
-# the apps. The version counts both histories, so it rises with every commit of either.
+# The source of TessOS and of g1 as this checkout has it, so that an installed system can rebuild the
+# apps. The version counts the commits, so it rises with each one.
 pkgname=tess-source
 _root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
-pkgver=$(git -C "$_root" rev-list --count HEAD).$(git -C "$_root/vendor/g1/" rev-list --count HEAD)
+pkgver=$(git -C "$_root" rev-list --count HEAD)
 pkgrel=1
 pkgdesc="The source of the TessOS apps and of g1"
 arch=('any')
@@ -24,9 +24,5 @@ _copy() {
 package() {
     local dest="$pkgdir/usr/share/tessos/source"
     _copy "$_root" "$dest"
-    # The link to a g1 checkout becomes the files of g1.
-    rm -f "$dest/vendor/g1"
-    _copy "$_root/vendor/g1/" "$dest/vendor/g1"
-    printf 'tessos=%s\ng1=%s\n' "$(git -C "$_root" rev-parse HEAD)" \
-        "$(git -C "$_root/vendor/g1/" rev-parse HEAD)" >"$dest/.tessos-release"
+    printf 'tessos=%s\n' "$(git -C "$_root" rev-parse HEAD)" >"$dest/.tessos-release"
 }

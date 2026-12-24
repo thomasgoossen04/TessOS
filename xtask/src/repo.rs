@@ -297,7 +297,7 @@ fn newest_input_mtime(
 }
 
 fn g1_newest_mtime(root: &Path) -> Option<SystemTime> {
-    let g1 = root.join("vendor").join("g1");
+    let g1 = root.join("g1");
     let mut newest = None;
     walk_newest_mtime(&g1.join("crates"), &mut newest);
     for file in ["Cargo.toml", "Cargo.lock"] {

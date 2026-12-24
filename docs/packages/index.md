@@ -52,7 +52,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 
 TessOS apps build from the local checkout. The third-party packages use pinned downloads. An app's `pkgver` is
 read from its crate's `Cargo.toml`, so the crate holds the only copy of the version. No package has an epoch, which
-[marks a fork](../cli/index.md). `tess-source`'s version counts the commits of TessOS and g1.
+[marks a fork](../cli/index.md). `tess-source`'s version counts the commits of this repository.
 
 ## Building
 

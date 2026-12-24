@@ -48,9 +48,7 @@ pub(crate) fn publish(root: &Path) -> Result<(), String> {
 pub(crate) fn prepare(root: &Path) -> Result<PathBuf, String> {
     crate::refuse_agents("sign a release")?;
     let key = Key::release(root)?;
-    for dir in [root.to_path_buf(), root.join("vendor/g1/")] {
-        clean(&dir)?;
-    }
+    clean(root)?;
     repo::build(root)?;
     let dir = root.join("out").join("release");
     collect(&root.join("out").join("repo"), &dir, &key)?;

@@ -332,7 +332,10 @@ fn audit_versions(root: &Path) -> Vec<String> {
         if !changed {
             continue;
         }
-        let Some(old) = git(root, &["show", &format!("@{{upstream}}:{rel}/Cargo.toml")]) else {
+        let Some(old) = git(
+            root,
+            &["show", &format!("@{{upstream}}:./{rel}/Cargo.toml")],
+        ) else {
             continue;
         };
         let new = std::fs::read_to_string(&manifest).unwrap_or_default();

@@ -1,6 +1,7 @@
 //! Repo tooling for TessOS, run as `cargo xtask <command>`. Plain std, no dependencies.
 //!
-//! - `check`     everything: fmt, clippy, tests, the dependency audit, the version and skill checks
+//! - `check`     everything: fmt, clippy, tests, the dependency audit, the version and skill checks,
+//!   and g1's own check when `g1/` changed since the last push
 //! - `deps`      only the dependency audit
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
@@ -100,6 +101,9 @@ fn check(root: &Path) -> bool {
         report("version check", audit_versions(root)),
     );
     step("skill check", report("skill check", audit_skills(root)));
+    if g1_changed(root) {
+        step("g1", cargo(&root.join("g1"), &["xtask", "check"]));
+    }
 
     println!();
     if failed.is_empty() {
@@ -109,6 +113,19 @@ fn check(root: &Path) -> bool {
         println!("xtask check: FAILED: {}", failed.join(", "));
         false
     }
+}
+
+/// Whether `g1/` differs from the last pushed commit, untracked files included. A branch without an
+/// upstream, such as an agent's worktree, is compared with `origin/main`, and without that either
+/// g1 counts as changed.
+fn g1_changed(root: &Path) -> bool {
+    let changed = ["@{upstream}", "origin/main"]
+        .iter()
+        .find_map(|base| git(root, &["diff", "--name-only", base, "--", "g1"]));
+    let new = git(root, &["ls-files", "--others", "--exclude-standard", "g1"]);
+    [changed, new]
+        .iter()
+        .any(|files| files.as_ref().is_none_or(|files| !files.trim().is_empty()))
 }
 
 /// Prints the error of a command, and says whether it succeeded.
@@ -163,7 +180,7 @@ fn audit_deps(root: &Path) -> Vec<String> {
         Ok(list) => list,
         Err(e) => return vec![e],
     };
-    let g1 = match read_allowlist(&root.join("vendor").join("g1").join("deps.allow")) {
+    let g1 = match read_allowlist(&root.join("g1").join("deps.allow")) {
         Ok(list) => list,
         Err(e) => return vec![e],
     };
