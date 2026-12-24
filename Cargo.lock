@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "tess-tasks"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "g1",
  "tess-ui",
