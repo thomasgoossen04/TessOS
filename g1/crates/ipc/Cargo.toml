@@ -1,7 +1,7 @@
 [package]
 name = "g1-ipc"
 description = "Local IPC between processes: framed messages, calls and streams, peer credentials and fd passing."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
