@@ -103,7 +103,9 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   passphrase and PIN go through `Sudo::feed`.
 - `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
-  button to open `tess-store`. `src/channel.rs`: `Channel`, release or nightly builds, read from
+  button to open `tess-store`. `Progress` reads what pacman prints (`tess_ui::Packages`), which
+  `Sudo::follow` passes on through a file: a pipe would break, and pacman with it, when the window
+  is closed during an update. `src/channel.rs`: `Channel`, release or nightly builds, read from
   `/etc/pacman.conf` and changed by `files/tess-channel`, which the installer also runs (`trust`).
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
   while shown) with the download's progress and speed, the model list (`llama_models`), the games

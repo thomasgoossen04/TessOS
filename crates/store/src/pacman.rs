@@ -3,8 +3,12 @@
 //! Parsing functions take `&str` so they are unit-tested without touching a live system.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 /// Where a package comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -327,29 +331,94 @@ pub fn remove_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     Ok(format!("Removed {pkg}."))
 }
 
-/// Runs `yay -Sua --noconfirm` to apply pending AUR updates.
-pub fn run_aur_updates() -> Result<(), String> {
-    let out = Command::new("yay")
-        .args(["-Sua", "--noconfirm"])
-        .output()
-        .map_err(|e| format!("can't run yay: {e}"))?;
-    if out.status.success() {
+/// Runs `yay -Sua --noconfirm` to apply pending AUR updates, passing on the lines it prints.
+pub fn run_aur_updates(on_line: impl FnMut(&str)) -> Result<(), String> {
+    let mut yay = Command::new("yay");
+    yay.args(["-Sua", "--noconfirm"]);
+    let (status, said) =
+        follow(&mut yay, None, on_line).map_err(|e| format!("can't run yay: {e}"))?;
+    if status.success() {
         Ok(())
+    } else if said.is_empty() {
+        Err("AUR updates failed.".into())
     } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() {
-            "AUR updates failed.".into()
-        } else {
-            err
-        })
+        Err(said)
     }
+}
+
+/// Runs `command` with `input`, passing on each line it prints, and returns its status and errors.
+/// The output goes through files, since a program that installs packages must not be stopped by a
+/// broken pipe when the window that shows it is closed.
+pub fn follow(
+    command: &mut Command,
+    input: Option<&str>,
+    mut on_line: impl FnMut(&str),
+) -> std::io::Result<(ExitStatus, String)> {
+    let (output, errors) = (unnamed_file()?, unnamed_file()?);
+    let mut child = command
+        .stdin(match input {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        })
+        .stdout(output.try_clone()?)
+        .stderr(errors.try_clone()?)
+        .spawn()?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        drop(stdin.write_all(input.as_bytes()));
+    }
+    let (mut at, mut rest) = (0, Vec::new());
+    loop {
+        let status = child.try_wait()?;
+        at += read_from(&output, at, &mut rest)?;
+        while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = rest.drain(..=end).collect();
+            on_line(String::from_utf8_lossy(&line).trim_end());
+        }
+        if let Some(status) = status {
+            let mut said = Vec::new();
+            read_from(&errors, 0, &mut said)?;
+            return Ok((status, String::from_utf8_lossy(&said).trim().to_owned()));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Appends what `file` holds after `at` and returns its length. The program writes at the position
+/// it shares with `file`, so that stays as it is.
+fn read_from(file: &File, at: u64, into: &mut Vec<u8>) -> std::io::Result<u64> {
+    let mut buffer = [0; 8192];
+    let mut read = 0;
+    loop {
+        match file.read_at(&mut buffer, at + read)? {
+            0 => return Ok(read),
+            n => {
+                into.extend_from_slice(&buffer[..n]);
+                read += n as u64;
+            }
+        }
+    }
+}
+
+/// A file only this program and those it starts can reach.
+fn unnamed_file() -> std::io::Result<File> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("tess-store-{}-{n}", std::process::id()));
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    std::fs::remove_file(&path)?;
+    Ok(file)
 }
 
 /// Applies system updates with `sudo pacman -Syu --noconfirm`, optionally followed by AUR updates.
 pub fn update_system_with_sudo(password: &str, include_aur: bool) -> Result<String, String> {
     run_sudo(password, "/usr/bin/pacman", &["-Syu", "--noconfirm"])?;
     if include_aur {
-        run_aur_updates()?;
+        run_aur_updates(|_| {})?;
         return Ok("System and AUR packages updated.".into());
     }
     Ok("System packages updated.".into())
@@ -540,6 +609,19 @@ fn run_or_none(program: &str, args: &[&str], none: i32) -> Result<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_followed_program_passes_on_its_lines_and_errors() {
+        let mut lines = Vec::new();
+        let script = "read word; echo $word; sleep 0.3; printf 'two\\nend\\n'; echo no >&2; exit 3";
+        let mut command = Command::new("sh");
+        let done = follow(command.args(["-c", script]), Some("one\n"), |line| {
+            lines.push(line.to_owned());
+        });
+        let (status, said) = done.expect("sh");
+        assert_eq!((status.code(), said.as_str()), (Some(3), "no"));
+        assert_eq!(lines, ["one", "two", "end"]);
+    }
 
     #[test]
     fn validates_package_names() {

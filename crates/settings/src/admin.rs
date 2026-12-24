@@ -3,7 +3,7 @@
 //! the UI thread with it. A wrong password keeps the dialog open.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use g1::ui::{Cx, Element, Key, TextField, column, label, row};
@@ -24,6 +24,20 @@ pub(crate) struct Sudo {
 impl Sudo {
     pub(crate) fn run(&self, program: &str, args: &[&str]) -> Result<(), String> {
         sudo(&self.password, program, args, None)
+    }
+
+    /// Runs a program and passes on each line it prints. It keeps running if the window is closed.
+    pub(crate) fn follow(
+        &self,
+        program: &str,
+        args: &[&str],
+        on_line: impl FnMut(&str),
+    ) -> Result<(), String> {
+        let mut command = command(&self.password, program, args)?;
+        let input = format!("{}\n", self.password);
+        let (status, said) = tess_store::pacman::follow(&mut command, Some(&input), on_line)
+            .map_err(|e| format!("can't run sudo: {e}"))?;
+        outcome(program, status, &said)
     }
 
     /// Runs a program with `input` on its standard input, for what no command line may show.
@@ -58,17 +72,7 @@ const SKIP: &str =
 /// `sudo` with the password on its input, then `input` for [`SKIP`]; with no program it only checks
 /// the password.
 fn sudo(password: &str, program: &str, args: &[&str], input: Option<&str>) -> Result<(), String> {
-    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
-        return Err("Enter your account password.".into());
-    }
-    let mut command = Command::new("/usr/bin/sudo");
-    command.args(["-k", "-S", "-p", ""]);
-    if program.is_empty() {
-        command.arg("-v");
-    } else {
-        command.arg("--").arg(program).args(args);
-    }
-    let mut child = command
+    let mut child = command(password, program, args)?
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -81,17 +85,38 @@ fn sudo(password: &str, program: &str, args: &[&str], input: Option<&str>) -> Re
     let out = child
         .wait_with_output()
         .map_err(|e| format!("sudo failed: {e}"))?;
-    if out.status.success() {
+    outcome(
+        program,
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim(),
+    )
+}
+
+fn command(password: &str, program: &str, args: &[&str]) -> Result<Command, String> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err("Enter your account password.".into());
+    }
+    let mut command = Command::new("/usr/bin/sudo");
+    command.args(["-k", "-S", "-p", ""]);
+    if program.is_empty() {
+        command.arg("-v");
+    } else {
+        command.arg("--").arg(program).args(args);
+    }
+    Ok(command)
+}
+
+fn outcome(program: &str, status: ExitStatus, said: &str) -> Result<(), String> {
+    if status.success() {
         return Ok(());
     }
-    let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
     let lower = said.to_lowercase();
     if lower.contains("incorrect password") || lower.contains("try again") {
         Err("That password is wrong.".into())
     } else if said.is_empty() {
         Err(format!("{program} failed."))
     } else {
-        Err(said)
+        Err(said.to_owned())
     }
 }
 
