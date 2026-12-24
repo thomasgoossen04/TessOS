@@ -9,7 +9,7 @@ mod view;
 mod work;
 
 use g1::cli::Args;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use g1::uic::{Mode, ThemePreset};
 use tess_ui::Appearance;
 
@@ -73,6 +73,10 @@ fn main() -> Result<(), String> {
             size: (1140, 740),
             min_size: Some(((SIDEBAR_WIDTH + CONTENT_MIN) as u32, 520)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-tasks".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

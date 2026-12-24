@@ -3,6 +3,6 @@ Type=Application
 Name=Code
 Comment=Coding agents side by side
 Exec=tess-code
-Icon=utilities-terminal
+Icon=tess-code
 Categories=Development;
 Keywords=code;agent;ai;claude;codex;opencode;antigravity;worktree;git;

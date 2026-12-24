@@ -16,6 +16,9 @@ before adding one that `PLAN.md` or `docs/architecture.md` doesn't already name.
    in `[workspace.dependencies]`.
 3. **Code**: `src/main.rs` with a `//!` overview; split logic that can be tested without touching a
    system into modules with unit tests (see `build-and-test`).
+   A program with a window sets `LinuxOptions::app_id` to `tess-<app>`, the name of its `.desktop`
+   file, or the window switcher and the dock can't tell it from other apps. It has an icon of its own
+   in `crates/<app>/files/tess-<app>.svg` (see `docs/branding.md`).
 4. **Skill**: `.agents/skills/tess-<app>/SKILL.md` (see `writing-docs`), and a row for it in the
    skills table of `AGENTS.md` if the general row isn't enough.
 5. **Docs**: `docs/<app>/index.md`, and a line for it in `docs/index.md`.

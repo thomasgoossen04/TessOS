@@ -73,8 +73,8 @@ end
 local function key_of(w)
     local class = w.initial_class
     if not class or class == "" then return nil end
-    -- Every TessOS app has the class g1, so those go by title.
-    if class == "g1" then class = "g1 " .. (w.initial_title or "") end
+    -- TessOS apps go by title, which tells the file picker from the file browser.
+    if class == "g1" or class:find("^tess%-") then class = "g1 " .. (w.initial_title or "") end
     return (class:gsub("%c", " "))
 end
 

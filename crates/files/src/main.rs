@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use g1::cli::Args;
 use g1::ipc::Message;
-use g1::ui::{Anchor, AppOptions, KeyboardInteractivity, WindowOptions};
+use g1::ui::{Anchor, AppOptions, KeyboardInteractivity, LinuxOptions, WindowOptions};
 
 use tess_files::{apps, paths};
 use view::{Files, PICKER_TITLE};
@@ -110,6 +110,10 @@ fn options(title: &str, size: (u32, u32)) -> AppOptions {
             size,
             min_size: Some((420, 320)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-files".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

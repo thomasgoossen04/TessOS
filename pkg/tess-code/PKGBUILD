@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Coding agents side by side, with their files kept out of the repositories"
 arch=('x86_64')
 license=('MIT')
-depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'openssh'
+depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'hicolor-icon-theme' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'openssh'
     'vulkan-icd-loader' 'wayland' 'xdg-utils')
 optdepends=('openai-codex: Codex' 'opencode: OpenCode'
     'xdg-desktop-portal: choosing folders in a dialog')
@@ -23,4 +23,6 @@ package() {
         -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/code/files/tess-code.desktop" \
         -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/crates/code/files/tess-code.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

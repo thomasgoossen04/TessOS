@@ -35,7 +35,7 @@ mod widgets;
 mod work;
 
 use g1::cli::Args;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use view::{Page, Settings};
@@ -74,6 +74,10 @@ fn main() -> Result<(), String> {
             min_size: Some(((view::SIDEBAR + view::CONTENT_MIN) as u32, 480)),
             // Always, since the theme can change to Glass while the window is open.
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-settings".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

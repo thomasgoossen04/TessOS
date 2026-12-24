@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="256" height="256">
+  <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b4f7a"/><stop offset="1" stop-color="#23253f"/></linearGradient></defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#tile)"/>
+  <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="46,44 26,64 46,84" stroke="#ffffff"/>
+    <polyline points="82,44 102,64 82,84" stroke="#ffffff"/>
+    <line x1="71" y1="38" x2="57" y2="90" stroke="#f0a04b"/>
+  </g>
+</svg>

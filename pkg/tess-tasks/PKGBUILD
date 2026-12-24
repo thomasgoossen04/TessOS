@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The TessOS task manager and system monitor"
 arch=('x86_64')
 license=('MIT')
-depends=('gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'procps-ng' 'systemd' 'vulkan-icd-loader'
+depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxkbcommon' 'procps-ng' 'systemd' 'vulkan-icd-loader'
     'wayland')
 options=('!debug' '!lto')
 
@@ -19,4 +19,6 @@ package() {
     install -Dm755 "$_root/target/release/tess-tasks" -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/tasks/files/tess-tasks.desktop" \
         -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/crates/tasks/files/tess-tasks.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

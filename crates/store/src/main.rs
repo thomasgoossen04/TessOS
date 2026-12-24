@@ -5,7 +5,7 @@ mod view;
 mod work;
 
 use g1::cli::Args;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use view::{AppStore, CONTENT_MIN, Page, SIDEBAR_WIDTH};
@@ -33,6 +33,10 @@ fn main() -> Result<(), String> {
             size: (1140, 740),
             min_size: Some(((SIDEBAR_WIDTH + CONTENT_MIN) as u32, 520)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-store".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

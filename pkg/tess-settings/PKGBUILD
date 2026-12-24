@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The TessOS system settings app"
 arch=('x86_64')
 license=('MIT')
-depends=('adw-gtk-theme' 'adwaita-fonts' 'breeze-icons' 'btrfs-progs' 'dconf' 'earlyoom' 'fakeroot' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hwdata' 'hyprland'
+depends=('adw-gtk-theme' 'adwaita-fonts' 'breeze-icons' 'btrfs-progs' 'dconf' 'earlyoom' 'fakeroot' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hicolor-icon-theme' 'hwdata' 'hyprland'
     'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'qt5ct' 'qt6ct' 'imagemagick' 'libwebp' 'openvpn' 'polkit' 'sudo' 'systembus-notify' 'systemd' 'systemd-resolvconf' 'tess-files' 'tess-gpu' 'tess-shell' 'tess-titlebars' 'tess-wallpaper' 'util-linux'
     'vulkan-icd-loader' 'wayland' 'wireguard-tools' 'wireplumber' 'xdg-utils')
 options=('!debug' '!lto')
@@ -24,4 +24,6 @@ package() {
         "$pkgdir/usr/lib/systemd/system/earlyoom.service.d/tessos.conf"
     install -Dm644 "$_root/crates/settings/files/tess-vpn.rules" \
         "$pkgdir/usr/share/polkit-1/rules.d/50-tess-vpn.rules"
+    install -Dm644 "$_root/crates/settings/files/tess-settings.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

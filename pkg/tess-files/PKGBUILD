@@ -6,8 +6,8 @@ pkgrel=1
 pkgdesc="The TessOS file browser and file picker"
 arch=('x86_64')
 license=('MIT')
-depends=('coreutils' 'curl' 'gcc-libs' 'ghostty' 'glib2' 'glibc' 'gvfs' 'gvfs-smb' 'imagemagick'
-    'libarchive' 'libglvnd' 'libxkbcommon' 'shared-mime-info' 'sudo' 'systemd' 'tess-appimage' 'udisks2'
+depends=('coreutils' 'curl' 'gcc-libs' 'ghostty' 'glib2' 'glibc' 'gvfs' 'gvfs-smb' 'hicolor-icon-theme'
+    'imagemagick' 'libarchive' 'libglvnd' 'libxkbcommon' 'shared-mime-info' 'sudo' 'systemd' 'tess-appimage' 'udisks2'
     'util-linux' 'vulkan-icd-loader' 'wayland' 'wl-clipboard' 'xdg-desktop-portal'
     'xdg-desktop-portal-gtk' 'xdg-desktop-portal-hyprland' 'xdg-utils')
 optdepends=('ffmpeg: previews of videos'
@@ -34,4 +34,6 @@ package() {
     install -Dm644 "$files/hyprland-portals.conf" -t "$pkgdir/etc/xdg/xdg-desktop-portal"
     install -Dm644 "$files/"org.*.service -t "$pkgdir/usr/share/dbus-1/services"
     install -Dm644 "$files/tessos-files.js" -t "$pkgdir/etc/firefox/defaults/pref"
+    install -Dm644 "$files/tess-files.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

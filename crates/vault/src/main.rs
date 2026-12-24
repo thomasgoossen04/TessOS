@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use g1::cli::{Args, Commands};
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use bw::Stop;
@@ -65,6 +65,10 @@ fn window(home: Option<&Path>, setup: bool) -> Result<(), String> {
             size: (620, 660),
             min_size: Some((480, 420)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-vault".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

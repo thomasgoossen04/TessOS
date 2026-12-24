@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="TessOS plugin: Bitwarden and Vaultwarden passwords in every program"
 arch=('x86_64')
 license=('MIT')
-depends=('ca-certificates-utils' 'coreutils' 'curl' 'gcc-libs' 'glibc' 'hyprland' 'libglvnd' 'libnotify'
+depends=('ca-certificates-utils' 'coreutils' 'curl' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'hyprland' 'libglvnd' 'libnotify'
     'libxkbcommon' 'openssh' 'polkit' 'tess-plugins' 'tessos-bw' 'vulkan-icd-loader' 'wayland'
     'wl-clipboard' 'wtype' 'xdg-utils')
 optdepends=('vaultwarden: keep the vault on this computer, which the setup installs'
@@ -30,4 +30,6 @@ package() {
         -t "$pkgdir/usr/share/tessos/plugins/vault"
     install -Dm755 "$plugin/enable" "$plugin/disable" "$plugin/lock" \
         -t "$pkgdir/usr/share/tessos/plugins/vault"
+    install -Dm644 "$files/tess-vault.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

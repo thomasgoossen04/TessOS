@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use g1::cli::{Args, Commands};
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 /// Create and run virtual machines.
@@ -57,6 +57,10 @@ fn run(cli: Cli) -> Result<(), String> {
             size: (860, 680),
             min_size: Some((640, 480)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-vm".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

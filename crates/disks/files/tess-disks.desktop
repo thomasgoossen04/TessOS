@@ -3,6 +3,6 @@ Type=Application
 Name=Disk Manager
 Comment=Drives, partitions and what takes up the space
 Exec=tess-disks
-Icon=drive-harddisk
+Icon=tess-disks
 Categories=System;
 Keywords=disk;drive;partition;format;usb;resize;space;usage;storage;encrypt;ssd;health;

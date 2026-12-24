@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use g1::cli::{Args, Commands};
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use team::Question;
@@ -191,6 +191,10 @@ fn window(simulate: bool) -> Result<(), String> {
             size: (1400, 860),
             min_size: Some((720, 480)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-code".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

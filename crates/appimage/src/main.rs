@@ -8,7 +8,7 @@ mod view;
 use std::path::PathBuf;
 
 use g1::cli::Args;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use library::Library;
@@ -57,6 +57,10 @@ fn main() -> Result<(), String> {
             size: (600, 560),
             min_size: Some((460, 420)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-appimage".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

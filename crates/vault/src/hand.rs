@@ -40,7 +40,7 @@ impl Window {
     /// Whether typing works there. g1 reads where a key is on the keyboard, and `wtype` types with
     /// a keyboard of its own.
     pub(crate) fn takes_typing(&self) -> bool {
-        self.class != "g1"
+        self.class != "g1" && !self.class.starts_with("tess-")
     }
 
     fn focus(&self) {
@@ -158,7 +158,8 @@ mod tests {
             class: class.into(),
             ..Default::default()
         };
-        assert!(window("firefox").takes_typing() && !window("g1").takes_typing());
+        assert!(window("firefox").takes_typing());
+        assert!(!window("g1").takes_typing() && !window("tess-files").takes_typing());
     }
 
     #[test]

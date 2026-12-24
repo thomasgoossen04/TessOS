@@ -3,6 +3,6 @@ Type=Application
 Name=Virtual machines
 Comment=Run Windows or another Linux in a window
 Exec=tess-vm
-Icon=computer
+Icon=tess-vm
 Categories=System;Emulator;
 Keywords=vm;virtual;machine;qemu;kvm;windows;libvirt;iso;

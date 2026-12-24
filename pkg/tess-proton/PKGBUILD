@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc="TessOS plugin: Windows apps and games with Proton"
 arch=('x86_64')
 license=('MIT')
-depends=('gamemode' 'gcc-libs' 'glibc' 'icoutils' 'imagemagick' 'lib32-gamemode' 'lib32-mangohud'
+depends=('gamemode' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'icoutils' 'imagemagick' 'lib32-gamemode' 'lib32-mangohud'
     'libglvnd' 'libxkbcommon' 'mangohud' 'steam' 'tess-files' 'tess-plugins' 'umu-launcher'
     'util-linux' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
@@ -23,4 +23,6 @@ package() {
         -t "$pkgdir/usr/share/applications"
     install -Dm644 "$_root/pkg/tess-proton/plugin.conf" \
         -t "$pkgdir/usr/share/tessos/plugins/proton"
+    install -Dm644 "$_root/crates/proton/files/tess-proton.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

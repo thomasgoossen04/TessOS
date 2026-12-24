@@ -9,7 +9,7 @@ mod view;
 mod work;
 
 use g1::cli::Args;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use view::{CONTENT_MIN, Disks, SIDEBAR};
@@ -40,6 +40,10 @@ fn main() -> Result<(), String> {
             size: (1080, 760),
             min_size: Some(((SIDEBAR + CONTENT_MIN) as u32, 520)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-disks".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

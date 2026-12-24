@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The TessOS disk manager"
 arch=('x86_64')
 license=('MIT')
-depends=('btrfs-progs' 'dosfstools' 'e2fsprogs' 'exfatprogs' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon'
+depends=('btrfs-progs' 'dosfstools' 'e2fsprogs' 'exfatprogs' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxkbcommon'
     'ntfsprogs' 'polkit' 'tess-files' 'udisks2' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
 
@@ -19,4 +19,6 @@ package() {
     install -Dm755 "$_root/target/release/tess-disks" -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/disks/files/tess-disks.desktop" \
         -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/crates/disks/files/tess-disks.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

@@ -3,6 +3,6 @@ Type=Application
 Name=Settings
 Comment=Appearance, displays, sound and the rest of the system
 Exec=tess-settings
-Icon=preferences-system
+Icon=tess-settings
 Categories=Settings;System;
 Keywords=settings;preferences;theme;display;monitor;sound;volume;

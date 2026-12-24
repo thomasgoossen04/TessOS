@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use g1::cli::Args;
-use g1::ui::{AppOptions, WindowOptions};
+use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
 use tess_ui::Appearance;
 
 use apps::Library;
@@ -79,6 +79,10 @@ fn main() -> Result<(), String> {
             size: (860, 700),
             min_size: Some((640, 480)),
             transparent: true,
+            linux: LinuxOptions {
+                app_id: "tess-proton".into(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

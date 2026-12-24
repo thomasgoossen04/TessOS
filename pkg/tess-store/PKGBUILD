@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The TessOS app store and package manager"
 arch=('x86_64')
 license=('MIT')
-depends=('btrfs-progs' 'fakeroot' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'snapper' 'sudo' 'tess-plugins' 'vulkan-icd-loader'
+depends=('btrfs-progs' 'fakeroot' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'snapper' 'sudo' 'tess-plugins' 'vulkan-icd-loader'
     'wayland' 'yay')
 options=('!debug' '!lto')
 
@@ -27,4 +27,6 @@ package() {
         -t "$pkgdir/usr/lib/systemd/system"
     install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
     ln -s ../tess-snapshots-clean.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    install -Dm644 "$_root/crates/store/files/tess-store.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }
