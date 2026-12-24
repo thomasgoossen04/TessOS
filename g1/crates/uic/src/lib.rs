@@ -1,6 +1,6 @@
 //! Themeable UI components for `g1-ui`.
 //!
-//! Ships 18 peer house styles loaded from `crates/uic/themes.json`, 16 OKLCH seed colors (plus
+//! Ships 18 peer house styles loaded from `crates/uic/themes.json`, 25 color schemes, 16 OKLCH seed colors (plus
 //! `Seed::Original` and `Seed::Custom`), the Lucide 1.89.0 vector icon set, and a full set of
 //! buttons, inputs, navigation, overlays, data displays, charts, layout shells, widgets, rich text views,
 //! and translations (`tr!`, `trn!`, [`Catalog`]). See `docs/uic/index.md`.
@@ -29,6 +29,7 @@ mod overlays;
 mod phosphor_fill;
 mod pixelarticons;
 mod rich_text;
+mod scheme;
 mod seed;
 mod svg_path;
 mod table;
@@ -80,6 +81,7 @@ pub use overlays::{
 pub use rich_text::{
     code_block, code_block_highlighted, code_view, diff_viewer, log_viewer, markdown,
 };
+pub use scheme::{Hue, SCHEMES, Scheme, SchemeColors, apply_scheme};
 pub use seed::{Seed, apply_seed};
 pub use table::{Column, DataTable, RowSelection, TableState, data_table, table_cell};
 pub use text_area::{TextArea, text_area};

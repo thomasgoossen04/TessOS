@@ -1,14 +1,16 @@
 # g1-uic Example
 
 `g1-uic` is the themeable component layer for `g1-ui`, providing 50+ pure-Rust components, charts, 18 peer
-house styles, 16 OKLCH seed colors, and the Lucide 1.89.0 icon set. This example is an interactive
+house styles, 25 color schemes, 16 OKLCH seed colors, and the Lucide 1.89.0 icon set. This example is an interactive
 desktop documentation and showcase app with live `Preview | Code` tabs, API tables, and a `Ctrl+K`
 command palette.
 
 ## What it demonstrates
 
 - Switching all 18 peer themes, Light/Dark mode, 16 OKLCH seed colors (+ Original), corner radius,
-  and density live from the Theming page or sidebar controls.
+  and density live from the Theming page or the top bar.
+- Dressing any theme in one of 25 hand-picked color schemes (Mono, Catppuccin, Gruvbox, Nord, ...) and
+  choosing the accent from the scheme's own colors.
 - Searching and previewing Lucide icons with custom colors and stroke widths.
 - Interactive demos with Rust snippets for buttons, badges, cards, alerts, inputs, `TextArea`,
   tabs, segmented controls, accordions, overlays, tables, trees, timelines, code blocks, Markdown,
@@ -53,6 +55,7 @@ them:
 
 ```bash
 cargo run -p example-uic -- --colors Office dark Teal
+cargo run -p example-uic -- --colors Office dark Nord Orange
 ```
 
 ## Documentation

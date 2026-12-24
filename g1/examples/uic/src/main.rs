@@ -22,10 +22,11 @@ use g1::ui::{
     label, row, run, scroll_y,
 };
 use g1::uic::{
-    LucideIcon, Mode, Seed, Size, ThemePreset, Tone, UicTheme, Variant, alert_dialog, app_shell,
-    apply_theme, badge, body_text, btn, btn_primary, command_palette, current_theme, dialog_card,
-    drawer, icon_button, icon_muted, icon_styled, kbd, kv_row, kv_text, modal_backdrop, ornate,
-    overline, presence, separator, sidebar_item, toast_layer, tone_text, topbar,
+    Hue, LucideIcon, Mode, Palette, SCHEMES, Scheme, Seed, Size, ThemePreset, Tone, UicTheme,
+    Variant, alert_dialog, app_shell, apply_theme, badge, body_text, btn, btn_primary,
+    command_palette, current_theme, dialog_card, drawer, icon_button, icon_muted, icon_styled, kbd,
+    kv_row, kv_text, modal_backdrop, ornate, overline, presence, separator, sidebar_item,
+    toast_layer, tone_text, topbar,
 };
 
 use state::{
@@ -59,6 +60,37 @@ fn sidebar_order() -> Vec<usize> {
     let mut order: Vec<usize> = (0..NAV.len()).collect();
     order.sort_by_key(|&i| (group_start(i), NAV[i].1.to_lowercase()));
     order
+}
+
+/// A scheme at a glance: its background, panel and text, and four of its colors.
+pub(crate) fn scheme_strip(own: &Palette, scheme: Option<&Scheme>, mode: Mode) -> Element {
+    let shown = scheme.map_or(
+        [
+            own.canvas,
+            own.surface,
+            own.text,
+            own.accent,
+            own.success,
+            own.warning,
+            own.danger,
+        ],
+        |scheme| {
+            let c = scheme.colors(mode);
+            let accent = c.hue(scheme.accent);
+            [
+                c.canvas, c.surface, c.text, accent, c.green, c.yellow, c.red,
+            ]
+        },
+    );
+    let mut strip = row()
+        .border(1.0, current_theme().palette.border)
+        .rounded(3.0)
+        .clip()
+        .shrink(0.0);
+    for color in shown {
+        strip = strip.child(div().size(9.0, 14.0).background(color));
+    }
+    strip
 }
 
 #[derive(Default)]
@@ -145,11 +177,52 @@ impl DocsApp {
                 13.0,
             ));
         if theme_btn.clicked() {
-            self.d.theme_menu_open = !self.d.theme_menu_open;
-            self.d.seed_menu_open = false;
+            let open = !self.d.theme_menu_open;
+            self.d.close_menus();
+            self.d.theme_menu_open = open;
         }
 
-        let swatch = self.d.seed().color().unwrap_or(p.accent);
+        let scheme = self.d.scheme();
+        let scheme_btn = row()
+            .id("topbar-scheme-btn")
+            .height(30.0)
+            .padding_xy(10.0, 0.0)
+            .gap(8.0)
+            .align_center()
+            .background(p.field)
+            .border(
+                bw,
+                if self.d.scheme_menu_open {
+                    p.accent
+                } else {
+                    p.border
+                },
+            )
+            .rounded(t.style.radius)
+            .hover(Visual::background(t.control_fill()))
+            .focusable()
+            .child(icon_muted(LucideIcon::Palette, 13.0))
+            .child(
+                label(scheme.map_or("Theme's own", |s| s.name))
+                    .text_size(12.5)
+                    .nowrap(),
+            )
+            .child(icon_muted(
+                if self.d.scheme_menu_open {
+                    LucideIcon::ChevronUp
+                } else {
+                    LucideIcon::ChevronDown
+                },
+                13.0,
+            ));
+        if scheme_btn.clicked() {
+            let open = !self.d.scheme_menu_open;
+            self.d.close_menus();
+            self.d.scheme_menu_open = open;
+        }
+
+        let accents = self.d.accents(p.accent);
+        let (accent_name, swatch) = accents[self.d.accent_idx().min(accents.len() - 1)];
         let seed_btn = row()
             .id("topbar-seed-btn")
             .height(30.0)
@@ -176,7 +249,7 @@ impl DocsApp {
                     .border(1.0, Color::rgba(0.0, 0.0, 0.0, 0.25))
                     .shrink(0.0),
             )
-            .child(label(self.d.seed().name()).text_size(12.5).nowrap())
+            .child(label(accent_name).text_size(12.5).nowrap())
             .child(icon_muted(
                 if self.d.seed_menu_open {
                     LucideIcon::ChevronUp
@@ -186,8 +259,9 @@ impl DocsApp {
                 13.0,
             ));
         if seed_btn.clicked() {
-            self.d.seed_menu_open = !self.d.seed_menu_open;
-            self.d.theme_menu_open = false;
+            let open = !self.d.seed_menu_open;
+            self.d.close_menus();
+            self.d.seed_menu_open = open;
         }
 
         let mode_label = match self.d.mode {
@@ -235,6 +309,7 @@ impl DocsApp {
             .gap(8.0)
             .align_center()
             .child(theme_btn)
+            .child(scheme_btn)
             .child(seed_btn)
             .child(zoom)
             .child(btn(mode_label, Variant::Outline, Size::Sm).on_click(ACT_TOGGLE_MODE))
@@ -293,10 +368,9 @@ impl DocsApp {
     }
 
     fn overlay(&mut self, cx: &Cx) -> Option<Element> {
-        if self.d.theme_menu_open || self.d.seed_menu_open {
+        if self.d.theme_menu_open || self.d.scheme_menu_open || self.d.seed_menu_open {
             if cx.key_presses().iter().any(|k| k.key == Key::Escape) {
-                self.d.theme_menu_open = false;
-                self.d.seed_menu_open = false;
+                self.d.close_menus();
                 return None;
             }
             let t = current_theme();
@@ -308,8 +382,7 @@ impl DocsApp {
                 .full_size()
                 .interactive();
             if dismiss.clicked() {
-                self.d.theme_menu_open = false;
-                self.d.seed_menu_open = false;
+                self.d.close_menus();
                 return None;
             }
             let (anchor, list, width) = if self.d.theme_menu_open {
@@ -349,11 +422,52 @@ impl DocsApp {
                     col = col.child(item);
                 }
                 (cx.rect_of("topbar-theme-btn"), col, 184.0)
+            } else if self.d.scheme_menu_open {
+                let own = self.d.own_palette();
+                let mut col = column().gap(2.0);
+                for i in 0..=SCHEMES.len() {
+                    let active = i == self.d.scheme_idx;
+                    let scheme = i.checked_sub(1).map(|i| &SCHEMES[i]);
+                    let mut item = row()
+                        .id(format!("dd-scheme-{i}").as_str())
+                        .height(30.0)
+                        .padding_xy(10.0, 0.0)
+                        .gap(10.0)
+                        .align_center()
+                        .rounded((t.style.radius - 2.0).max(0.0))
+                        .background(if active {
+                            p.selection.unwrap_or_else(|| p.accent.with_alpha(0.16))
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .hover(Visual::background(p.field))
+                        .interactive()
+                        .child(scheme_strip(&own, scheme, self.d.mode))
+                        .child(
+                            label(scheme.map_or("Theme's own", |s| s.name))
+                                .text_size(12.5)
+                                .nowrap()
+                                .grow(1.0),
+                        );
+                    if active {
+                        item = item.child(icon_styled(
+                            LucideIcon::Check,
+                            13.0,
+                            tone_text(&t, Tone::Accent),
+                            2.2,
+                        ));
+                    }
+                    if item.clicked() {
+                        self.d.choose_scheme(i);
+                        self.d.close_menus();
+                    }
+                    col = col.child(item);
+                }
+                (cx.rect_of("topbar-scheme-btn"), col, 220.0)
             } else {
                 let mut col = column().gap(2.0);
-                for (i, &seed) in Seed::ALL.iter().enumerate() {
-                    let active = i == self.d.seed_idx;
-                    let sw = seed.color().unwrap_or(p.accent);
+                for (i, (name, sw)) in self.d.accents(p.accent).into_iter().enumerate() {
+                    let active = i == self.d.accent_idx();
                     let mut item = row()
                         .id(format!("dd-seed-{i}").as_str())
                         .height(30.0)
@@ -376,7 +490,7 @@ impl DocsApp {
                                 .border(1.0, Color::rgba(0.0, 0.0, 0.0, 0.25))
                                 .shrink(0.0),
                         )
-                        .child(label(seed.name()).text_size(12.5).grow(1.0));
+                        .child(label(name).text_size(12.5).grow(1.0));
                     if active {
                         item = item.child(icon_styled(
                             LucideIcon::Check,
@@ -386,7 +500,7 @@ impl DocsApp {
                         ));
                     }
                     if item.clicked() {
-                        self.d.seed_idx = i;
+                        self.d.choose_accent(i);
                         self.d.seed_menu_open = false;
                     }
                     col = col.child(item);
@@ -441,7 +555,9 @@ impl DocsApp {
                 &mut self.d.alert_open,
             )
         }));
-        let (preset, seed, dark) = (self.d.preset(), self.d.seed(), self.d.mode.is_dark());
+        let (preset, dark) = (self.d.preset(), self.d.mode.is_dark());
+        let scheme = self.d.scheme().map_or("Theme's own", |s| s.name);
+        let accent = self.d.accents(Color::TRANSPARENT)[self.d.accent_idx()].0;
         let drawer_open = self.d.drawer_open;
         layers.extend(presence("docs-drawer", drawer_open, || {
             drawer(
@@ -451,7 +567,8 @@ impl DocsApp {
                 column()
                     .gap(8.0)
                     .child(kv_text("Theme", preset.name()))
-                    .child(kv_text("Seed", seed.name()))
+                    .child(kv_text("Color scheme", scheme))
+                    .child(kv_text("Accent", accent))
                     .child(kv_row(
                         "Mode",
                         badge(if dark { "Dark" } else { "Light" }, Tone::Accent),
@@ -469,7 +586,8 @@ impl DocsApp {
         let mut items: Vec<String> = NAV.iter().map(|(_, t)| format!("Go to {t}")).collect();
         items.push("Toggle Light / Dark Mode".into());
         items.push("Next Theme Preset".into());
-        items.push("Next Seed Color".into());
+        items.push("Next Color Scheme".into());
+        items.push("Next Accent Color".into());
         let refs: Vec<&str> = items.iter().map(String::as_str).collect();
         let pal = command_palette(
             "docs-cmd",
@@ -486,8 +604,12 @@ impl DocsApp {
             } else if idx == NAV.len() + 1 {
                 self.d.preset_idx = (self.d.preset_idx + 1) % ThemePreset::ALL.len();
                 self.d.custom_radius = false;
+            } else if idx == NAV.len() + 2 {
+                let next = (self.d.scheme_idx + 1) % (SCHEMES.len() + 1);
+                self.d.choose_scheme(next);
             } else {
-                self.d.seed_idx = (self.d.seed_idx + 1) % Seed::ALL.len();
+                let count = self.d.accents(Color::TRANSPARENT).len();
+                self.d.choose_accent((self.d.accent_idx() + 1) % count);
             }
         }
         pal
@@ -536,33 +658,41 @@ impl View for DocsApp {
     }
 }
 
-/// Writes `name=#rrggbb` lines for a theme, `light` or `dark`, and a seed color.
-fn print_colors(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn std::error::Error>> {
-    let usage = "usage: --colors <theme> <light|dark> <seed>";
-    let (Some(theme), Some(mode), Some(seed)) = (args.next(), args.next(), args.next()) else {
+/// Writes `name=#rrggbb` lines for a theme, `light` or `dark`, and a seed color, or a color scheme
+/// with one of its hues.
+fn print_colors(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let usage = "usage: --colors <theme> <light|dark> <seed | scheme [hue]>";
+    let [theme, mode, color, hue @ ..] = args else {
         return Err(usage.into());
     };
-    let theme = ThemePreset::from_name(&theme).ok_or(usage)?;
+    let theme = ThemePreset::from_name(theme).ok_or(usage)?;
     let mode = match mode.as_str() {
         "light" => Mode::Light,
         "dark" => Mode::Dark,
         _ => return Err(usage.into()),
     };
-    let seed = Seed::ALL
-        .into_iter()
-        .find(|s| s.name() == seed)
-        .ok_or(usage)?;
+    let hue = match hue {
+        [] => None,
+        [name] => Some(Hue::from_name(name).ok_or(usage)?),
+        _ => return Err(usage.into()),
+    };
+    let theme = if let Some(scheme) = Scheme::from_name(color) {
+        UicTheme::preset(theme, mode, Seed::Original).with_scheme(scheme, hue)
+    } else {
+        let seed = Seed::ALL.into_iter().find(|s| s.name() == color);
+        UicTheme::preset(theme, mode, seed.ok_or(usage)?)
+    };
     let mut out = std::io::stdout().lock();
-    for (name, color) in UicTheme::preset(theme, mode, seed).colors().named() {
+    for (name, color) in theme.colors().named() {
         writeln!(out, "{name}={}", color.to_hex())?;
     }
     Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--colors") {
-        return print_colors(args);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--colors") {
+        return print_colors(&args[1..]);
     }
     if std::env::args().any(|a| a == "--sync-gallery") {
         sync_gallery()?;
@@ -623,4 +753,58 @@ fn every_docs_page_renders_cleanly() {
             "page {page_idx} produced no draw commands"
         );
     }
+}
+
+#[test]
+fn a_scheme_and_its_accent_are_chosen_from_the_top_bar() {
+    use g1::ui::{ElementId, InputEvent, MouseButton, Point, Ui};
+    use g1::uic::current_theme;
+
+    struct Probe<'a>(&'a mut DocsApp, f32);
+    impl View for Probe<'_> {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            self.1 = cx.zoom();
+            self.0.render(cx)
+        }
+    }
+
+    // Rects are in zoomed units, the mouse in surface pixels.
+    fn click(ui: &mut Ui, app: &mut DocsApp, id: &str) {
+        let vp = g1::ui::Size::new(1280.0, 800.0);
+        for _ in 0..3 {
+            ui.frame(app, vp, 1.0, 0.016);
+        }
+        let mut probe = Probe(app, 1.0);
+        ui.frame(&mut probe, vp, 1.0, 0.016);
+        let zoom = probe.1;
+        let rect = ui.rect_of(ElementId::new(id)).expect(id);
+        assert!(
+            rect.x >= 0.0 && rect.x + rect.width <= vp.width / zoom,
+            "{id} is outside"
+        );
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (rect.x + rect.width / 2.0) * zoom,
+            (rect.y + rect.height / 2.0) * zoom,
+        )));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        for _ in 0..3 {
+            ui.frame(app, vp, 1.0, 0.016);
+        }
+    }
+
+    g1::ui::store::set_ephemeral(true);
+    let mut app = DocsApp::default();
+    let mut ui = Ui::new(app.d.build_theme().to_ui_theme());
+    click(&mut ui, &mut app, "topbar-scheme-btn");
+    click(&mut ui, &mut app, "dd-scheme-1");
+    assert_eq!(app.d.scheme().map(|s| s.name), Some("Mono"));
+    let ink = SCHEMES[0].colors(app.d.mode).text;
+    assert_eq!(current_theme().palette.accent, ink);
+    click(&mut ui, &mut app, "topbar-seed-btn");
+    click(&mut ui, &mut app, "dd-seed-1");
+    assert_eq!(app.d.hue, Some(Hue::Red));
+    click(&mut ui, &mut app, "topbar-scheme-btn");
+    click(&mut ui, &mut app, "dd-scheme-0");
+    assert_eq!((app.d.scheme().is_none(), app.d.hue), (true, None));
 }

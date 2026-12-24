@@ -8,6 +8,7 @@ use g1_ui::{Color, Cx, Font, Motion, Point, Shadow, Shadows, Theme};
 use nanoserde::DeJson;
 
 use crate::icon_sets::IconSet;
+use crate::scheme::{Hue, Scheme, apply_scheme};
 use crate::seed::{Seed, apply_seed, contrast};
 
 const THEMES_JSON: &str = include_str!("../themes.json");
@@ -409,6 +410,14 @@ impl UicTheme {
     pub fn with_seed(mut self, seed: Seed) -> UicTheme {
         self.seed = seed;
         self.palette = apply_seed(&self.palette, seed, self.style.material);
+        self
+    }
+
+    /// Dresses the theme in a hand-picked color scheme, with one of its hues as the accent, or the
+    /// scheme's own one. It takes the place of a seed color.
+    pub fn with_scheme(mut self, scheme: &Scheme, accent: Option<Hue>) -> UicTheme {
+        self.seed = Seed::Original;
+        self.palette = apply_scheme(&self.palette, scheme, self.mode, accent);
         self
     }
 

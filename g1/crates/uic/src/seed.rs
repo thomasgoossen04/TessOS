@@ -102,10 +102,10 @@ impl Seed {
 }
 
 #[derive(Clone, Copy)]
-struct Lch {
-    c: f64,
-    h: f64,
-    lum: f64,
+pub(crate) struct Lch {
+    pub(crate) c: f64,
+    pub(crate) h: f64,
+    pub(crate) lum: f64,
 }
 
 fn srgb_to_linear(v: f32) -> f64 {
@@ -144,7 +144,7 @@ pub(crate) fn contrast(a: Color, b: Color) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-fn to_lch(color: Color) -> Lch {
+pub(crate) fn to_lch(color: Color) -> Lch {
     let r = srgb_to_linear(color.r);
     let g = srgb_to_linear(color.g);
     let b = srgb_to_linear(color.b);
@@ -173,7 +173,7 @@ fn oklch_to_linear(l_in: f64, c: f64, cos_h: f64, sin_h: f64) -> [f64; 3] {
     ]
 }
 
-fn tone(h: f64, c: f64, lum: f64, alpha: f32) -> Color {
+pub(crate) fn tone(h: f64, c: f64, lum: f64, alpha: f32) -> Color {
     let cos_h = h.cos();
     let sin_h = h.sin();
     let mut low = 0.0;
@@ -219,7 +219,7 @@ enum Role {
     Rotated,
 }
 
-fn ensure_contrast(fg: Color, bg: Color) -> Color {
+pub(crate) fn ensure_contrast(fg: Color, bg: Color) -> Color {
     let a = to_lch(fg);
     let b = to_lch(bg);
     let ratio = (a.lum.max(b.lum) + 0.05) / (a.lum.min(b.lum) + 0.05);

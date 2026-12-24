@@ -21,6 +21,11 @@ let theme = UicTheme::preset(ThemePreset::Glass, Mode::Dark, Seed::Violet)
     .with_radius(8.0)
     .with_density(Density::Default);
 apply_theme(cx, theme);
+
+// Or in a color scheme, with one of its own colors as the accent:
+let nord = Scheme::from_name("Nord").expect("a built-in scheme");
+let theme = UicTheme::preset(ThemePreset::Glass, Mode::Dark, Seed::Original)
+    .with_scheme(nord, Some(Hue::Orange));
 ### icons-grid
 // Follows the active theme's IconSet (override with `.with_icon_set(...)`):
 let theme = UicTheme::preset(ThemePreset::Material3, Mode::Dark, Seed::Blue)
