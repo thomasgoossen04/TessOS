@@ -15,12 +15,13 @@ use g1::ui::{
 use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
     btn_primary, callout, card, current_theme, dialog_card, empty_state, field, heading, kbd,
-    menu_item, modal_backdrop, muted, number_stepper, ornate, overline, resizable_split, segmented,
-    select_scrolling, settings_row, settings_section, sidebar_item_ui_icon, sidebar_toggle,
-    switch_toggle, text_field, ui_icon, ui_icon_button,
+    menu_item, modal_backdrop, muted, number_stepper, ornate, overline, progress_bar,
+    resizable_split, segmented, select_scrolling, settings_row, settings_section,
+    sidebar_item_ui_icon, sidebar_toggle, switch_toggle, text_field, ui_icon, ui_icon_button,
 };
 use tess_ui::{Appearance, section_header};
 
+use crate::about::{self, Limit, Model};
 use crate::away::{self, Failure, Session, What};
 use crate::changes::{self, Changes, Scene, Wish, counts, dismissed, menu_below, tip};
 use crate::devices::{Devices, State, ask, is_address};
@@ -28,6 +29,7 @@ use crate::files;
 use crate::git;
 use crate::keys::{Shortcuts, is_modifier};
 use crate::kind::{Kind, Launch, Own, token};
+use crate::loaded::Loaded;
 use crate::pane::{self, Pane, Shell, short};
 use crate::project::{self, Agent, Away, Folder, Project, Settings, Store, WIDTHS};
 use crate::strip;
@@ -56,6 +58,8 @@ const TIDY_FIRST: Duration = Duration::from_mins(1);
 const TIDY: Duration = Duration::from_mins(30);
 /// How old the sizes on the page of the folders may be.
 const SURVEY: Duration = Duration::from_mins(1);
+/// How old what is left of the plans may be while its page is open.
+const USAGE: Duration = Duration::from_mins(2);
 const REFRESH: Duration = Duration::from_secs(3);
 
 /// What the app uses of the computer.
@@ -79,6 +83,8 @@ enum Page {
     /// Its folders and files for agents.
     Folders,
     NewProject,
+    /// What is left of the owner's plans.
+    Usage,
     Settings,
 }
 
@@ -99,6 +105,7 @@ enum Done {
         project: String,
         name: String,
         kind: Kind,
+        model: String,
         away: Option<Away>,
     },
     /// A closed agent's worktrees are gone, except these.
@@ -181,6 +188,15 @@ pub(crate) struct Code {
     changes: Changes,
     /// The menu of programs for a new agent is open.
     starting: bool,
+    /// The models of each program by its id, asked for when one can be started.
+    models: HashMap<String, Loaded<(), Vec<Model>>>,
+    /// The model chosen in each list of models, by the id of the list.
+    picked: HashMap<String, String>,
+    /// The list of models that is open.
+    model_list: Option<String>,
+    /// What is left of the plan of each program by its id, and the time it was asked for.
+    usage: HashMap<String, Loaded<Instant, Vec<Limit>>>,
+    usage_at: Instant,
     /// Looking for unsaved work before something closes.
     looking: Option<(Leaving, Receiver<Found>)>,
     goodbye: Option<Goodbye>,
@@ -211,6 +227,38 @@ fn expand(typed: &str) -> PathBuf {
     }
 }
 
+/// A program in the menu for a new agent, with its models beside it.
+fn start_row(item: Element, models: Option<Element>) -> Element {
+    row()
+        .gap(6.0)
+        .align_center()
+        .child(item.grow(1.0))
+        .children(models)
+}
+
+fn limit_row(limit: &Limit) -> Element {
+    let tone = match limit.left {
+        left if left < 0.1 => Tone::Danger,
+        left if left < 0.25 => Tone::Warning,
+        _ => Tone::Success,
+    };
+    let percent = format!("{:.0}% left", limit.left * 100.0);
+    let control = row()
+        .gap(12.0)
+        .align_center()
+        .child(
+            row()
+                .width(200.0)
+                .child(progress_bar(limit.left, tone).grow(1.0)),
+        )
+        .child(
+            row()
+                .width(64.0)
+                .child(label(&percent).text_size(12.5).nowrap()),
+        );
+    settings_row(&limit.name, &limit.resets, control)
+}
+
 fn own_fields(own: &Own) -> [TextField; 2] {
     [
         TextField::new(&own.command).with_placeholder("Command"),
@@ -227,6 +275,7 @@ fn samples() -> Vec<Project> {
         name: name.into(),
         kind,
         session: "sample".into(),
+        model: String::new(),
         started: false,
         width: 0.5,
         away: None,
@@ -366,6 +415,11 @@ impl Code {
             name: TextField::default().with_placeholder("The name of the folder"),
             picking: None,
             starting: false,
+            models: HashMap::new(),
+            picked: HashMap::new(),
+            model_list: None,
+            usage: HashMap::new(),
+            usage_at: Instant::now(),
             looking: None,
             goodbye: None,
             leave: false,
@@ -590,6 +644,7 @@ impl Code {
             extra: &extra,
             folders: &places,
             session: &agent.session,
+            model: &agent.model,
             resume,
             tools: &tools,
             config_dir: config_dir.as_deref(),
@@ -638,8 +693,9 @@ impl Code {
         }
         let environment = repositories.first().map(|(_, dir)| author(dir));
         let environment = environment.unwrap_or_default();
-        let (kind, session, device) = (
+        let (kind, model, session, device) = (
             agent.kind.clone(),
+            agent.model.clone(),
             agent.session.clone(),
             away.device.clone(),
         );
@@ -655,6 +711,7 @@ impl Code {
                 extra: &extra,
                 folders,
                 session: &session,
+                model: &model,
                 resume,
                 tools: &[
                     info.executor.clone(),
@@ -687,7 +744,7 @@ impl Code {
     }
 
     /// Starts another agent, on this computer or on a device.
-    fn new_agent(&mut self, kind: Kind, device: Option<String>) {
+    fn new_agent(&mut self, kind: Kind, model: String, device: Option<String>) {
         self.clear();
         let project = self.projects[self.chosen].clone();
         let id = project.id.clone();
@@ -698,12 +755,12 @@ impl Code {
                 device,
                 id: name.clone(),
             });
-            self.add(&id, name, kind, away);
+            self.add(&id, name, kind, model, away);
             return;
         };
         if project.agents.is_empty() {
             let name = store.agent_name(&project, &kind);
-            self.add(&id, name, kind, None);
+            self.add(&id, name, kind, model, None);
             return;
         }
         self.run("Making worktrees…".into(), move || {
@@ -718,11 +775,12 @@ impl Code {
                 project: id,
                 name,
                 kind,
+                model,
             })
         });
     }
 
-    fn add(&mut self, project: &str, name: String, kind: Kind, away: Option<Away>) {
+    fn add(&mut self, project: &str, name: String, kind: Kind, model: String, away: Option<Away>) {
         let Some(at) = self.projects.iter().position(|p| p.id == project) else {
             return;
         };
@@ -731,6 +789,7 @@ impl Code {
             name,
             session: kind.new_session(),
             kind,
+            model,
             started: false,
             width: self.settings.width as f32 / 100.0,
             away,
@@ -805,8 +864,9 @@ impl Code {
                             project,
                             name,
                             kind,
+                            model,
                             away,
-                        })) => self.add(&project, name, kind, away),
+                        })) => self.add(&project, name, kind, model, away),
                         Ok(Ok(Done::Removed { kept })) => {
                             self.surveyed = None;
                             self.note = kept.join("\n");
@@ -1147,12 +1207,20 @@ impl Code {
     fn sidebar(&mut self) -> Element {
         let toggle = sidebar_toggle("code-sidebar", &mut self.collapsed);
         if self.collapsed {
-            let look = if self.page == Page::Settings {
-                Variant::Secondary
-            } else {
-                Variant::Ghost
+            let look = |page| {
+                if self.page == page {
+                    Variant::Secondary
+                } else {
+                    Variant::Ghost
+                }
             };
-            let settings = ui_icon_button("Settings", UiIcon::Settings, look, Size::Sm);
+            let usage = ui_icon_button("Usage", UiIcon::Gauge, look(Page::Usage), Size::Sm);
+            let settings =
+                ui_icon_button("Settings", UiIcon::Settings, look(Page::Settings), Size::Sm);
+            if usage.clicked() {
+                self.clear();
+                self.page = Page::Usage;
+            }
             if settings.clicked() {
                 self.clear();
                 self.page = Page::Settings;
@@ -1161,9 +1229,11 @@ impl Code {
                 .width(48.0)
                 .full_height()
                 .padding(10.0)
+                .gap(6.0)
                 .align_center()
                 .child(toggle)
                 .child(spacer())
+                .child(usage)
                 .child(settings);
         }
         let mut list = column().gap(4.0);
@@ -1210,6 +1280,17 @@ impl Code {
             self.folder.set_text("");
             self.name.set_text("");
         }
+        let usage = sidebar_item_ui_icon(
+            "Usage",
+            UiIcon::Gauge,
+            "Usage",
+            self.page == Page::Usage,
+            "",
+        );
+        if usage.clicked() {
+            self.clear();
+            self.page = Page::Usage;
+        }
         let settings = sidebar_item_ui_icon(
             "Settings",
             UiIcon::Settings,
@@ -1237,7 +1318,7 @@ impl Code {
             )
             .child(overline("PROJECTS"))
             .child(scroll_y("projects").grow(1.0).child(list.child(new)))
-            .child(settings)
+            .child(column().gap(4.0).child(usage).child(settings))
     }
 
     /// The programs that are installed.
@@ -1250,21 +1331,68 @@ impl Code {
         all.filter(installed).collect()
     }
 
+    /// The list of the models of `kind` for the button `start`, and the chosen one, which is empty for
+    /// the one the program would take. The owner's programs have none.
+    fn model_choice(&mut self, cx: &Cx, kind: &Kind, start: &str) -> (Option<Element>, String) {
+        if matches!(kind, Kind::Own(_)) {
+            return (None, String::new());
+        }
+        let program = self.system.as_ref().map(|_| kind.find());
+        let known = self.models.entry(kind.id().into()).or_default();
+        let (waker, asked) = (cx.waker(), kind.clone());
+        known.want(
+            program.is_some().then_some(&waker),
+            (),
+            move || match program {
+                None => Ok(about::sample_models(&asked)),
+                Some(Some(program)) => about::models(&asked, &program),
+                // It runs on a device only.
+                Some(None) if asked == Kind::Claude => Ok(about::claude_models()),
+                Some(None) => Ok(Vec::new()),
+            },
+        );
+        let models = known.get().and_then(|(_, models)| models.ok());
+        let models = models.map_or(&[][..], Vec::as_slice);
+        let id = format!("model of {start}");
+        let names: Vec<&str> = std::iter::once("Default model")
+            .chain(models.iter().map(|model| model.name.as_str()))
+            .collect();
+        let picked = self.picked.get(&id);
+        let at = models.iter().position(|model| Some(&model.id) == picked);
+        let mut index = at.map_or(0, |at| at + 1);
+        let mut open = self.model_list.as_ref() == Some(&id);
+        let list = select_scrolling(&id, &names, &mut index, &mut open, 8);
+        let model = index.checked_sub(1).and_then(|at| models.get(at));
+        let model = model.map(|model| model.id.clone()).unwrap_or_default();
+        if open {
+            self.model_list = Some(id.clone());
+        } else if self.model_list.as_ref() == Some(&id) {
+            self.model_list = None;
+        }
+        self.picked.insert(id, model.clone());
+        let list = row().width(190.0).shrink(0.0).child(list.grow(1.0));
+        (Some(list), model)
+    }
+
     /// The buttons that start the first agent.
-    fn starters(&mut self) -> Element {
+    fn starters(&mut self, cx: &Cx) -> Element {
         let programs = self.programs();
         if programs.is_empty() {
             return muted(NO_PROGRAMS);
         }
-        let mut buttons = row().gap(6.0).align_center();
+        let mut buttons = column().gap(6.0);
         for kind in programs {
+            let id = format!("start {}", kind.id());
+            let (models, model) = self.model_choice(cx, &kind, &id);
             let start = btn(&self.settings.name(&kind), Variant::Outline, Size::Sm)
-                .id(ElementId::new(&format!("start {}", kind.id())))
+                .id(ElementId::new(&id))
+                .width(150.0)
                 .disabled(self.job.is_some());
             if start.clicked() {
-                self.new_agent(kind, None);
+                self.new_agent(kind, model, None);
             }
-            buttons = buttons.child(start);
+            let line = row().gap(6.0).align_center().child(start);
+            buttons = buttons.child(line.children(models));
         }
         buttons
     }
@@ -1284,8 +1412,11 @@ impl Code {
             self.starting = !self.starting;
             if self.starting {
                 self.reach(&self.projects[self.chosen].devices);
+                // Ask those again that failed.
+                self.models
+                    .retain(|_, models| !matches!(models.get(), Some((_, Err(_)))));
             }
-        } else if self.starting && dismissed(cx, BUTTON, MENU) {
+        } else if self.starting && self.model_list.is_none() && dismissed(cx, BUTTON, MENU) {
             self.starting = false;
         }
         let mut parts = vec![button];
@@ -1304,12 +1435,13 @@ impl Code {
         }
         for kind in programs {
             let id = format!("start {}", kind.id());
+            let (models, model) = self.model_choice(cx, &kind, &id);
             let item =
                 menu_item(&id, &self.settings.name(&kind), "", false).id(ElementId::new(&id));
             if item.clicked() {
-                chosen = Some((kind, None));
+                chosen = Some((kind, model, None));
             }
-            items.push(item);
+            items.push(start_row(item, models));
         }
         for device in devices {
             items.push(overline(&format!("ON {}", device.to_uppercase())).padding(6.0));
@@ -1320,23 +1452,25 @@ impl Code {
                 Ok(programs) => {
                     for kind in programs {
                         let id = format!("start {} on {device}", kind.id());
+                        let (models, model) = self.model_choice(cx, &kind, &id);
                         let item = menu_item(&id, &self.settings.name(&kind), "", false)
                             .id(ElementId::new(&id));
                         if item.clicked() {
-                            chosen = Some((kind, Some(device.clone())));
+                            chosen = Some((kind, model, Some(device.clone())));
                         }
-                        items.push(item);
+                        items.push(start_row(item, models));
                     }
                 }
                 Err(why) => items.push(muted(&why).padding(8.0)),
             }
         }
-        if let Some((kind, device)) = chosen {
+        if let Some((kind, model, device)) = chosen {
             self.starting = false;
+            self.model_list = None;
             self.page = Page::Agents;
-            self.new_agent(kind, device);
+            self.new_agent(kind, model, device);
         }
-        parts.push(menu_below(BUTTON, MENU, 240.0, items));
+        parts.push(menu_below(BUTTON, MENU, 360.0, items));
         parts
     }
 
@@ -1403,7 +1537,9 @@ impl Code {
     fn turn(&mut self) {
         self.page = match self.page {
             Page::Changes => Page::Agents,
-            Page::Agents | Page::Folders | Page::NewProject | Page::Settings => Page::Changes,
+            Page::Agents | Page::Folders | Page::NewProject | Page::Usage | Page::Settings => {
+                Page::Changes
+            }
         };
         self.refocus = true;
     }
@@ -1445,7 +1581,7 @@ impl Code {
             .child(self.top(cx))
             .children(self.messages());
         if empty || self.projects[self.chosen].agents.is_empty() {
-            let start = self.starters();
+            let start = self.starters(cx);
             return page.child(column().grow(1.0).justify_center().child(empty_state(
                 "No agents",
                 "The first one works in the project's own folders. Each one after it gets \
@@ -2554,6 +2690,58 @@ impl Code {
         rows
     }
 
+    /// What is left of the plan of each program that is installed.
+    fn usage(&mut self, cx: &mut Cx) -> Element {
+        let again = ui_icon_button("refresh usage", UiIcon::Refresh, Variant::Ghost, Size::Sm)
+            .id("refresh usage");
+        if again.clicked() || self.usage_at.elapsed() >= USAGE {
+            self.usage_at = Instant::now();
+        }
+        cx.request_redraw_after(USAGE.saturating_sub(self.usage_at.elapsed()));
+        let mut sections = Vec::new();
+        for kind in self.programs() {
+            if matches!(kind, Kind::Own(_)) {
+                continue;
+            }
+            let program = self.system.as_ref().map(|_| kind.find());
+            let known = self.usage.entry(kind.id().into()).or_default();
+            let (waker, asked) = (cx.waker(), kind.clone());
+            known.want(
+                program.is_some().then_some(&waker),
+                self.usage_at,
+                move || match program {
+                    None => about::sample_limits(&asked),
+                    Some(Some(program)) => about::limits(&asked, &program),
+                    Some(None) => Err("It isn't installed.".into()),
+                },
+            );
+            let rows = match known.get() {
+                None => vec![muted("Asking…").padding(12.0)],
+                Some((_, Err(why))) => vec![muted(why).padding(12.0)],
+                Some((_, Ok(limits))) => limits.iter().map(limit_row).collect(),
+            };
+            sections.push(settings_section(kind.name(), "", rows));
+        }
+        if sections.is_empty() {
+            sections.push(muted(NO_PROGRAMS));
+        }
+        column()
+            .padding(20.0)
+            .gap(12.0)
+            .child(
+                row()
+                    .gap(8.0)
+                    .align_center()
+                    .child(heading("Usage", 1))
+                    .child(tip("refresh usage tip", "Ask again", again)),
+            )
+            .child(muted(
+                "What is left of your plan with each program, for the account it is signed in with on \
+                 this computer.",
+            ))
+            .children(sections)
+    }
+
     fn settings(&mut self, cx: &mut Cx) -> Element {
         let before = self.settings.clone();
         let own_theme = self.system.as_ref().is_none_or(|system| system.own_theme);
@@ -2822,6 +3010,7 @@ impl Code {
         (
             (self.page, self.chosen, self.collapsed, self.goodbye.clone()),
             (self.changes.shape(), self.starting, self.leave),
+            (self.model_list.clone(), self.picked.clone(), self.usage_at),
             self.projects.clone(),
             (self.error.clone(), self.note.clone(), self.busy.clone()),
             (self.removing, self.refocus, self.details.len()),
@@ -2847,6 +3036,7 @@ impl Code {
             Page::Changes => self.changes(cx),
             Page::Folders => self.folders(cx),
             Page::NewProject => self.new_project(cx),
+            Page::Usage => self.usage(cx),
             Page::Settings => self.settings(cx),
         };
         if let Some(wish) = self.changes.take_wish() {
@@ -3147,6 +3337,39 @@ mod tests {
     }
 
     #[test]
+    fn a_new_agent_gets_the_chosen_model() {
+        let (mut ui, mut app) = sample();
+        let choose = |ui: &mut Ui, app: &mut Code, start: &str| {
+            let list = ElementId::new(&format!("model of {start}"));
+            let button = ui.rect_of(list.child(0)).expect("a list");
+            click_at(ui, app, button);
+            assert!(app.model_list.is_some());
+            frames(ui, app, 60);
+            let option = ui.rect_of(list.child(3)).expect("a model");
+            click_at(ui, app, option);
+            assert_eq!(app.model_list, None);
+        };
+        click(&mut ui, &mut app, "New agent");
+        frames(&mut ui, &mut app, 5);
+        choose(&mut ui, &mut app, "start claude");
+        assert!(app.starting, "the menu stays open");
+        click(&mut ui, &mut app, "start claude");
+        click(&mut ui, &mut app, "New agent");
+        click(&mut ui, &mut app, "start codex");
+        let agents = &app.projects[0].agents;
+        assert_eq!(
+            (agents[3].model.as_str(), agents[4].model.as_str()),
+            ("opus", "")
+        );
+
+        click(&mut ui, &mut app, "project website");
+        frames(&mut ui, &mut app, 5);
+        choose(&mut ui, &mut app, "start codex");
+        click(&mut ui, &mut app, "start codex");
+        assert_eq!(app.projects[1].agents[0].model, "small");
+    }
+
+    #[test]
     fn a_project_chooses_its_devices_and_agents_start_on_them() {
         let (mut ui, mut app) = sample();
         click(&mut ui, &mut app, "New agent");
@@ -3221,6 +3444,8 @@ mod tests {
             assert!(app.page == Page::Folders && app.details.len() == 2);
             click(&mut ui, &mut app, "Settings");
             assert!(app.page == Page::Settings);
+            click(&mut ui, &mut app, "Usage");
+            assert!(app.page == Page::Usage && app.usage.len() == Kind::COUNT);
             click(&mut ui, &mut app, "New project");
             click(&mut ui, &mut app, "project website");
             click(&mut ui, &mut app, "start claude");
@@ -3449,6 +3674,7 @@ mod tests {
                 name: name.into(),
                 kind: Kind::Claude,
                 session: "s".into(),
+                model: String::new(),
                 started: true,
                 width: 0.5,
                 away: None,

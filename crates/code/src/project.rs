@@ -34,6 +34,8 @@ pub(crate) struct Agent {
     pub name: String,
     pub kind: Kind,
     pub session: String,
+    /// The one the owner chose, or nothing for the one the program would take.
+    pub model: String,
     /// Whether it ran before, so that there is a conversation to resume.
     pub started: bool,
     /// Its share of the strip's width.
@@ -108,6 +110,10 @@ impl Project {
                         id: id.into(),
                     });
                 }
+            } else if let Some(name) = key.strip_prefix("agent-model.") {
+                if let Some(agent) = project.agents.iter_mut().find(|a| a.name == name) {
+                    agent.model = value.into();
+                }
             } else if let Some(name) = key.strip_prefix("folder.") {
                 project.folders.push(Folder {
                     name: name.into(),
@@ -120,6 +126,7 @@ impl Project {
                         name: name.into(),
                         kind: Kind::from_id(kind),
                         session: session.into(),
+                        model: String::new(),
                         started: started == "started",
                         width: width
                             .parse()
@@ -147,6 +154,9 @@ impl Project {
                 if agent.started { "started" } else { "new" },
                 agent.width
             );
+            if !agent.model.is_empty() {
+                text += &format!("agent-model.{} = {}\n", agent.name, agent.model);
+            }
             if let Some(away) = &agent.away {
                 text += &format!(
                     "agent-device.{} = {} {}\n",
@@ -669,6 +679,7 @@ mod tests {
             name: name.into(),
             kind: Kind::Claude,
             session: "s".into(),
+            model: String::new(),
             started: true,
             width: 0.5,
             away: None,
@@ -695,6 +706,7 @@ mod tests {
                         device: "mac".into(),
                         id: "claude-2-ab12".into(),
                     }),
+                    model: "opus".into(),
                     ..agent("claude-2")
                 },
             ],

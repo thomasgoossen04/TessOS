@@ -40,6 +40,8 @@ pub(crate) struct Launch<'a> {
     pub program: &'a Path,
     /// The owner's arguments for this program.
     pub extra: &'a [String],
+    /// The model the owner chose for this agent, or nothing for the one the program would take.
+    pub model: &'a str,
     /// The folder it runs in, then the project's others.
     pub folders: &'a [PathBuf],
     pub session: &'a str,
@@ -99,6 +101,20 @@ pub(crate) fn find(program: &str) -> Option<PathBuf> {
         .chain(own.map(|dir| home.join(dir)))
         .map(|dir| dir.join(program))
         .find(is_program)
+}
+
+/// `arguments` without the options for a model, which some programs refuse to get twice.
+fn without_model(arguments: &[String]) -> Vec<&String> {
+    let mut kept = Vec::new();
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
+        if argument == "--model" || argument == "-m" {
+            arguments.next();
+        } else if !argument.starts_with("--model=") {
+            kept.push(argument);
+        }
+    }
+    kept
 }
 
 impl Own {
@@ -189,7 +205,13 @@ impl Kind {
         if *self == Kind::Codex && launch.resume {
             command.args(["resume", "--last"]);
         }
-        command.args(launch.extra);
+        if launch.model.is_empty() || matches!(self, Kind::Own(_)) {
+            command.args(launch.extra);
+        } else {
+            command
+                .args(without_model(launch.extra))
+                .args(["--model", launch.model]);
+        }
         match self {
             Kind::Claude => {
                 let server =
@@ -271,9 +293,14 @@ mod tests {
     use super::*;
 
     fn arguments(kind: Kind, resume: bool) -> Vec<String> {
+        arguments_with(kind, resume, "")
+    }
+
+    fn arguments_with(kind: Kind, resume: bool, model: &str) -> Vec<String> {
         let launch = Launch {
             program: Path::new("agent"),
-            extra: &["--model".into(), "best".into()],
+            extra: &["--model".into(), "best".into(), "--fast".into()],
+            model,
             folders: &["/a".into(), "/b".into()],
             session: "S",
             resume,
@@ -302,6 +329,21 @@ mod tests {
                 .any(|w| w == ["--add-dir", "/cfg"])
         );
         assert_ne!(Kind::Claude.new_session(), Kind::Claude.new_session());
+    }
+
+    #[test]
+    fn the_chosen_model_replaces_the_one_in_the_arguments() {
+        for kind in Kind::KNOWN {
+            for resume in [false, true] {
+                let args = arguments_with(kind.clone(), resume, "small");
+                let models = args.iter().filter(|arg| *arg == "--model").count();
+                assert!(models == 1 && !args.contains(&"best".into()), "{args:?}");
+                assert!(args.windows(2).any(|w| w == ["--model", "small"]));
+                assert!(args.contains(&"--fast".into()));
+            }
+        }
+        let given = ["-m", "a", "--model=b", "c"].map(str::to_owned);
+        assert_eq!(without_model(&given), ["c"]);
     }
 
     #[test]

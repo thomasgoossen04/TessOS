@@ -329,6 +329,7 @@ mod tests {
             name: name.into(),
             kind: Kind::Claude,
             session: "s".into(),
+            model: String::new(),
             started: true,
             width: 0.5,
             away: None,

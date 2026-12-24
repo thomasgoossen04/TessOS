@@ -36,6 +36,14 @@ Codex and Antigravity resume the last conversation of the folder they run in. Wi
 **Agents** and **Changes** at the top switch between the columns and [what they changed](#changes);
 Ctrl+Shift+G does the same. **New agent** adds one, and the folder icon opens **Folders and files**.
 
+### The model of an agent
+
+Beside each program that can be started is a list of its models. The agent starts with the chosen one each
+time, also when its conversation goes on, and it replaces a `--model` in the program's
+[arguments](#settings). **Default model** leaves the choice to the program. The programs name their models
+themselves, on this computer also for a device; Claude Code can't, so it has the names that stand for the
+latest Fable, Opus, Sonnet and Haiku. Your own programs have no list.
+
 ### A terminal for each agent
 
 The terminal icon above a column, or Ctrl+` for the focused one, opens your own shell below the agent. It
@@ -194,6 +202,14 @@ something the owner was asked about. It also waits while something you typed is 
 The tools and commands reach the app over a socket in `$XDG_RUNTIME_DIR`. A token names the agent
 that asks, so that a message has the right sender. It is no protection between agents, which all run
 as the owner.
+
+## Usage
+
+**Usage**, above **Settings**, shows what is left of your plan with each installed program and when it is full
+again. The app asks the programs themselves, which uses nothing of the plan: `/usage` of Claude Code, the
+app server of Codex and `agy usage`. It asks again every two minutes while the page is open, and with the
+button beside the title. The numbers are for the account a program is signed in with on this computer;
+another device can have another. OpenCode has no plan of its own and can't tell.
 
 ## Settings
 
