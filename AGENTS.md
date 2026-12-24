@@ -9,14 +9,14 @@ booted and rolled back to.
 
 - `PLAN.md`: the rolling queue of work. Take the top item unless the human names another.
 - `docs/`: how TessOS works and why, an `index.md` in every folder. `docs/architecture.md` holds the
-  design and every decision made so far. `docs/g1-wishlist.md`: what TessOS needs from g1.
+  design and every decision made so far. `docs/g1-wishlist.md`: larger g1 changes TessOS wants.
 - `crates/<app>/` (`tess-<app>`): the TessOS apps, all Rust on g1.
-- `vendor/g1`: goosestack-1, the Rust building blocks all code here uses (symlink to `~/Dev/g1`).
-  g1 is developed elsewhere; never change it from here. Look it up with `cargo g1` instead of opening
-  its files: run `cargo g1 skill` before the first Rust of a session; see `using-g1`.
+- `g1/`: goosestack-1, the general-purpose Rust building blocks all code here uses. A workspace of its
+  own with its own rules (`g1/AGENTS.md`), docs and skills. Look it up with `cargo g1` instead of
+  opening its files: run `cargo g1 skill` before the first Rust of a session; see `using-g1`.
 - `xtask/`: the repo's tooling (`cargo xtask check`), plain Rust with no dependencies.
 - `deps.allow`: external crates TessOS itself adds, each with a reason (g1's own are allowed through
-  `vendor/g1/deps.allow`).
+  `g1/deps.allow`).
 - `.agents/skills/`: the skills below, plus one per app (`tess-<app>/`). `CLAUDE.md` and `.claude`
   are symlinks to `AGENTS.md` and `.agents`; Codex and Antigravity read `AGENTS.md` and
   `.agents/skills/` directly. Edit the originals only.
@@ -26,8 +26,9 @@ booted and rolled back to.
 1. **Never push.** Don't run `git push` in any form, and never use `--no-verify` to get around the
    hook. Pushing is for the human. Commit on your own; see `git-workflow`.
 2. **Rust on g1.** The one exception is the Hyprland plugin for title bars, which must be C++ and
-   only draws and handles the bars. No async. If g1 is missing something general-purpose, add it to
-   `docs/g1-wishlist.md` instead of writing a workaround; see `using-g1`.
+   only draws and handles the bars. No async. If g1 lacks something general-purpose or has a bug,
+   change g1 instead of writing a workaround: small changes on your own, larger ones only with the
+   human's permission, and always by g1's own rules. `using-g1` says which is which.
 3. **No new external crate without the human's approval.** See `adding-a-dependency`.
 4. **Keep `PLAN.md` current in the same commit as the work.** Remove what's finished, add what's
    newly planned; see `planning`.
@@ -48,7 +49,7 @@ booted and rolled back to.
 | Task | Skill |
 |------|-------|
 | Picking up, finishing or adding work | `.agents/skills/planning/SKILL.md` |
-| Writing Rust, or needing something g1 doesn't have | `.agents/skills/using-g1/SKILL.md` |
+| Writing Rust, needing something g1 doesn't have, or changing g1 | `.agents/skills/using-g1/SKILL.md` |
 | Starting a new app (crate) | `.agents/skills/new-app/SKILL.md` |
 | Building, testing, the ISO and the VM | `.agents/skills/build-and-test/SKILL.md` |
 | Writing docs, README, skills or comments | `.agents/skills/writing-docs/SKILL.md` |

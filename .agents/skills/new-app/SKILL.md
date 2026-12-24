@@ -12,8 +12,8 @@ before adding one that `PLAN.md` or `docs/architecture.md` doesn't already name.
    one-line `description`, and `edition`, `rust-version`, `license` and `publish` from the workspace
    (`.workspace = true`), plus `[lints] workspace = true`. Dependencies only as
    `{ workspace = true }`.
-2. **Workspace**: add `"crates/<app>"` to `members` in the root `Cargo.toml`. The first app that
-   uses g1 adds `g1 = { path = "vendor/g1/crates/g1" }` to `[workspace.dependencies]`.
+2. **Workspace**: add `"crates/<app>"` to `members` in the root `Cargo.toml`. g1 is already
+   in `[workspace.dependencies]`.
 3. **Code**: `src/main.rs` with a `//!` overview; split logic that can be tested without touching a
    system into modules with unit tests (see `build-and-test`).
 4. **Skill**: `.agents/skills/tess-<app>/SKILL.md` (see `writing-docs`), and a row for it in the

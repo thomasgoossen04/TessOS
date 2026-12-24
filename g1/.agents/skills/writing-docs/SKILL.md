@@ -116,6 +116,6 @@ before you finish. Skills follow the same rule as docs: describe what is, never 
 
 ## What stays out of `docs/`
 
-- `README.md` at the root: the front page for people (what g1 is, how to start).
-- `AGENTS.md` and `.agents/skills/`: how agents work in this repo and with each block (see crate
+- `README.md` in g1's folder: the front page for people (what g1 is, how to start).
+- `AGENTS.md` and `.agents/skills/`: how agents work on g1 and with each block (see crate
   skills above), not what the framework is.

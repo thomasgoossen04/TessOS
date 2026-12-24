@@ -41,5 +41,5 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [tasks/](tasks/index.md): `tess-tasks`, the task manager and system monitor.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.
-- [g1-wishlist.md](g1-wishlist.md): the building blocks TessOS needs from goosestack-1.
+- [g1-wishlist.md](g1-wishlist.md): larger changes to goosestack-1 that TessOS wants.
 - [repo/](repo/index.md): how this repository works: layout, tooling, conventions.

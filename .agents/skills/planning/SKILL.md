@@ -20,9 +20,9 @@ Don't add items that only verify finished work, such as "check X in the VM". Ver
 the **Done when** of the item that builds it. When the work is finished but the human still has to
 check it, remove the item and tell them what to run and what they should see.
 
-Items are ordered: the top of **Queue** is next. **Blocked** holds items waiting on something outside
-this repo (g1 blocks, the human). **Later** holds ideas that aren't ordered yet. **Open questions**
-holds decisions for the human.
+Items are ordered: the top of **Queue** is next. **Blocked** holds items waiting on something
+outside the agent's reach (the human, or a larger g1 change they have not agreed to). **Later**
+holds ideas that aren't ordered yet. **Open questions** holds decisions for the human.
 
 ## Taking work
 
@@ -38,8 +38,8 @@ In the same commit as the last piece of the work:
    `docs/architecture.md` (and the topic's page in `docs/`) so it describes the system as it is now.
 3. **Add** anything you discovered that needs doing as a new item, in the right place in the order.
    Follow-up work you are leaving behind goes in as an item, never as a TODO in code.
-4. If you needed something from g1 that doesn't exist, add it to `docs/g1-wishlist.md` and put the
-   item that waits for it under Blocked.
+4. If the work built something from `docs/g1-wishlist.md`, remove it there. If it needs a larger g1
+   change, add that to the wishlist and put the item that waits for it under Blocked (see `using-g1`).
 
 ## Open questions
 

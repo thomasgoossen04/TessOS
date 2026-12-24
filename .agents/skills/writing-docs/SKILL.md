@@ -24,7 +24,7 @@ each file, `///` on items only when the name and signature don't say enough, no 
 docs/
 ├── index.md          # one line per page and folder
 ├── architecture.md   # the design and every decision
-├── g1-wishlist.md    # what TessOS needs from g1
+├── g1-wishlist.md    # larger g1 changes TessOS wants
 ├── <app>/            # one folder per app, named like crates/<app>
 │   └── index.md
 ├── iso/              # topics that are not one app: the ISO, packages, the base system
@@ -36,6 +36,8 @@ docs/
 - One topic per page, named in `kebab-case`. A page starts with a `#` title and one or two sentences
   on what it covers. Link instead of repeating; each fact has one home.
 - Change the docs in the same commit as the behaviour they describe.
+
+g1's docs and skills are in `g1/docs/` and `g1/.agents/skills/`, and describe g1 without TessOS.
 
 ## App skills
 

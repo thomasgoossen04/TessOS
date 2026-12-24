@@ -1,12 +1,12 @@
 ---
 name: g1-tool
-description: The `g1` command (run as `cargo g1` in this repo) that prints g1's API, guides, examples, source and skills in small parts for AI agents - docs, search, example, src, skill. Use to look up anything in g1 without opening whole files, and when changing anything in tool/.
+description: The `g1` command (run as `cargo g1` in its repository) that prints g1's API, guides, examples, source and skills in small parts for AI agents - docs, search, example, src, skill. Use to look up anything in g1 without opening whole files, and when changing anything in tool/.
 ---
 
 # g1-tool
 
 `cargo g1 skill` explains the commands; [the guide](../../../docs/tool/index.md) says how it works.
-In this repo it is `cargo g1 <command>`; elsewhere the installed program is `g1`.
+In the repository it is `cargo g1 <command>`; elsewhere the installed program is `g1`.
 
 ## How it's built
 

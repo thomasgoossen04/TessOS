@@ -31,6 +31,9 @@ Bump once per session; a later task that names a higher level raises the bump.
 | minor | `1.3.0` | `0.5.0` |
 | major | `2.0.0` | ask the human (it usually means "this app is done": `1.0.0`) |
 
+g1's crates follow the same levels, and a bumped block bumps the umbrella `g1` too: see
+`cargo g1 skill versioning`.
+
 A new crate starts at `0.1.0`; the session that creates it doesn't bump it again. When the work
 clearly needs a higher level than you were given, raise it with the human instead of picking one.
 

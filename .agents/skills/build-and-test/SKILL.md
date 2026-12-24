@@ -10,7 +10,7 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 
 | Command | What it does |
 |---------|--------------|
-| `cargo xtask check` | The check required before every commit: `cargo fmt --check` (TessOS's own crates), clippy with `-D warnings`, `cargo test` (all `--workspace --all-features`), the dependency audit, the version check and the skill check |
+| `cargo xtask check` | The check required before every commit: `cargo fmt --check` (TessOS's own crates), clippy with `-D warnings`, `cargo test` (all `--workspace --all-features`), the dependency audit, the version check, the skill check, and g1's own full check when `g1/` changed since the last push |
 | `cargo xtask deps` | Only the dependency audit: every external crate is in `deps.allow` or g1's; members take dependencies only as `{ workspace = true }` |
 | `cargo xtask versions` | Only the version check (see `versioning`) |
 | `cargo xtask skills` | Only the skill check: every `tess-<app>` has `.agents/skills/tess-<app>/SKILL.md` and `docs/<app>/index.md` |
@@ -24,8 +24,12 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 | `cargo xtask vm --gpu [--fresh]` | The same with the host's NVIDIA card passed through (see `docs/iso/index.md`); for the human to run |
 | `cargo xtask vm [--fresh]` | Boots QEMU from the kept disk (or ISO when empty / `--fresh`), with the serial console on the terminal (see `docs/iso/index.md`) |
 
-Run `cargo fmt` to fix formatting; `--all` would reformat g1 too. Plain `cargo build` and `cargo test -p tess-<app>` work as
-usual while you iterate. TessOS targets x86_64 Linux only.
+Run `cargo fmt` to fix formatting; g1 is formatted from its own folder. Plain `cargo build` and
+`cargo test -p tess-<app>` work as usual while you iterate. TessOS targets x86_64 Linux only.
+
+In `g1/` the same commands are g1's own: `cargo xtask check --quick` there checks g1 for this machine,
+and the full check also type-checks it for Windows, macOS and the browser (`cargo g1 skill
+build-and-test`).
 
 ## The host is not the test machine
 

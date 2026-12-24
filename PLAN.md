@@ -49,7 +49,6 @@ publish.
 - Support hibernation.
 - Automated install tests in QEMU for full, partial and no encryption. Cover normal and snapshot
   boots, including a non-US keyboard at unlock.
-- CI on GitHub, checking out g1 from its mirror (<https://github.com/thomasgoossen04/g1>) into
-  `vendor/g1`.
+- CI on GitHub.
 
 ## Open questions

@@ -14,10 +14,10 @@ use g1, or write it here.
 TessOS follows g1's rules (`cargo g1 skill adding-a-dependency`): external crates
 only for what shouldn't be reinvented (cryptography, thin OS or graphics bindings, huge proven
 algorithms); never async runtimes, `serde`, `syn`/`quote`/`proc-macro2`, `anyhow`/`thiserror` or
-convenience frameworks. If the need is general-purpose, it probably belongs in g1: add it to
-`docs/g1-wishlist.md` instead.
+convenience frameworks. If the need is general-purpose, it probably belongs in g1: see
+"When g1 is missing something" in `using-g1`.
 
-Crates g1 already uses are allowed through `vendor/g1/deps.allow`. TessOS's own `deps.allow` lists
+Crates g1 already uses are allowed through `g1/deps.allow`. TessOS's own `deps.allow` lists
 only what TessOS adds.
 
 ## Procedure
@@ -32,6 +32,8 @@ only what TessOS adds.
    the features needed; in the app as `name = { workspace = true }`; to `deps.allow`, the crate and
    everything it pulls in that g1 doesn't, under a comment naming it and the approval date.
 5. Run `cargo xtask check`; its dependency audit fails until the lists cover the whole tree.
+
+A crate for g1 itself follows `cargo g1 skill adding-a-dependency` and goes in `g1/deps.allow`.
 
 ## Arch packages
 

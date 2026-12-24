@@ -1,7 +1,7 @@
 # What TessOS needs from g1
 
-This page lists gaps in g1 that affect TessOS. [The plan](../PLAN.md) tracks the work in TessOS
-that depends on them.
+This page lists gaps in g1 that affect TessOS and take a larger change, which needs the human's
+permission. [The plan](../PLAN.md) tracks the work in TessOS that depends on them.
 
 ## Terminal recovery
 

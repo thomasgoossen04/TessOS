@@ -35,7 +35,8 @@ Co-Authored-By: <your agent's attribution line, if your tool defines one>
 
 Subject: `<area>: <what it does>`, imperative, lower case after the colon, at most ~72 characters,
 no trailing period. The area is the crate without its `tess-` prefix (`installer`, `agent`,
-`settings`), or `iso`, `pkg`, `xtask`, `plan`, `docs`, `skills`, `repo`.
+`settings`), the full name for a g1 crate (`g1-ui`, or `g1` for all of it), or `iso`, `pkg`,
+`xtask`, `plan`, `docs`, `skills`, `repo`.
 
 ## Off limits
 

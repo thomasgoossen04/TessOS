@@ -5,11 +5,11 @@ description: What to do when work turns up a problem unrelated to the current ta
 
 # Delegating unrelated fixes
 
-A problem in TessOS that your task didn't cause and doesn't cover goes to another agent. Start it
-without asking, tell the human that you did, and carry on with your own work.
+A problem in TessOS or g1 that your task didn't cause and doesn't cover goes to another agent. Start
+it without asking, tell the human that you did, and carry on with your own work.
 
 - A problem your own change caused, or that is part of your task, is yours to fix.
-- A problem in g1 is not fixed from here: report it to the human (see `using-g1`).
+- A problem in g1 whose fix would be one of the larger changes in `using-g1` is reported to the human.
 - A problem that exists only with uncommitted changes you didn't make belongs to whoever is making
   them: report it to the human.
 - One fixer per problem. **A fixer never starts another agent**: it fixes what it was given and
@@ -22,14 +22,12 @@ The fixer works on a copy of `HEAD`, so it can't disturb the files you are editi
 ```sh
 dir=$(mktemp -d)/fix
 git worktree add --detach "$dir" HEAD
-ln -s "$(realpath vendor/g1)" "$(dirname "$dir")/g1"
 ```
-
-`vendor/g1` is a relative link, so a worktree finds g1 beside itself.
 
 Its prompt has everything it needs, since it starts with no context: the directory, the command that
 shows the failure and its output, and these instructions: work only in that directory, follow
-`AGENTS.md` (including the version bump), commit, don't push, don't start other agents.
+`AGENTS.md`, and `g1/AGENTS.md` for anything in `g1/` (including the version bump), commit, don't
+push, don't start other agents.
 
 ## Judge how hard it is
 
@@ -41,7 +39,7 @@ lower one.
 |-------------|-------------------|---------------------|
 | Easy: the error points at the cause (a type error, a lint, one wrong line) | `minimal` | low |
 | Moderate: the cause has to be traced through a few files | `medium` | medium |
-| Hard: intermittent, concurrency, memory safety, `unsafe`, boot, disk or package internals | `high` | high |
+| Hard: intermittent, concurrency, memory safety, `unsafe`, GPU, storage, boot, disk or package internals | `high` | high |
 
 ## Pick the agent
 

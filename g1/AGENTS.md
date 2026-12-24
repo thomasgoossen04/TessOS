@@ -4,6 +4,11 @@ g1 (goosestack-1) is a set of building blocks for Rust that fixes two problems: 
 times** and **complicated code**. Every block keeps its dependency tree minimal and its API small and
 plain, and works on Linux, macOS and Windows without platform-specific code from the user.
 
+g1 lives in the TessOS repository, whose apps are built on it, and knows nothing of TessOS: no TessOS
+names, paths or assumptions in its code, docs or examples. It is a workspace of its own; run the
+commands below, and read the paths, from `g1/`. The rules here hold for everything under `g1/`, and
+win over TessOS's (`../AGENTS.md`) where they differ.
+
 - `crates/g1/`: the umbrella crate users depend on. By default it is only `g1-core`, re-exported at
   the root; every other block is an optional feature exposed as a module (`g1::gpu`, ...).
 - `crates/core/` (`g1-core`): the foundation: things that make everyday Rust easier and faster
@@ -16,8 +21,8 @@ plain, and works on Linux, macOS and Windows without platform-specific code from
 - `examples/`: small runnable Cargo projects (`examples/<block>/`) showcasing each block through the
   umbrella `g1` crate, each with a `README.md`.
 - `tool/` (`g1-tool`): the `g1` command, which looks up g1's API, guides, examples and source for
-  agents; `cargo g1` in this repo.
-- `xtask/`: the repo's tooling (`cargo xtask check`), plain Rust with no dependencies.
+  agents; `cargo g1` here and at the root of the repository.
+- `xtask/`: g1's tooling (`cargo xtask check`), plain Rust with no dependencies.
 - `deps.allow`: the only external crates allowed anywhere in the dependency tree, each with a reason.
 - `.agents/skills/`: the skills below, plus one per building block (`g1-<block>/`) on how to use and
   change it. `.claude/skills` and `CLAUDE.md` are symlinks to these files;
@@ -39,7 +44,8 @@ Open a file only to edit it, at the lines `cargo g1 src` gave.
 ## Hard rules
 
 1. **Never push.** Don't run `git push` in any form (and never use `--no-verify` to get around the hook).
-   Pushing is for the human who drives the session. Commit on your own; see `git-workflow`.
+   Pushing is for the human who drives the session. Commit on your own; see
+   `../.agents/skills/git-workflow/SKILL.md`.
 2. **No new external dependency without the human's approval.** Propose it with the numbers from
    `adding-a-dependency`, then wait. `cargo xtask check` rejects any crate missing from `deps.allow`.
 3. **No `syn`, `quote` or `proc-macro2`.** Proc macros parse `proc_macro::TokenStream` by hand;
@@ -61,13 +67,16 @@ Open a file only to edit it, at the lines `cargo g1 src` gave.
     `README.md` in `examples/<block>/` for each block, and update it when the block's API changes.
     See `writing-examples`.
 12. **Hand unrelated problems to another agent.** A failure or bug that your task didn't cause and
-    doesn't cover goes to a second, cheaper agent, started without asking; see `delegating-fixes`.
+    doesn't cover goes to a second, cheaper agent, started without asking; see
+    `../.agents/skills/delegating-fixes/SKILL.md`.
+13. **Larger changes need the human's permission.** Fixes and small additions don't. "Changing g1" in
+    `../.agents/skills/using-g1/SKILL.md` says which is which.
 
 ## Skills: read the one that matches the task
 
 | Task | Skill |
 |------|-------|
-| Writing or reviewing any code in this repo | `.agents/skills/writing-g1/SKILL.md` |
+| Writing or reviewing any code in g1 | `.agents/skills/writing-g1/SKILL.md` |
 | Writing docs, README, doc comments or code comments | `.agents/skills/writing-docs/SKILL.md` |
 | Writing or updating a runnable example in `examples/` | `.agents/skills/writing-examples/SKILL.md` |
 | Building, testing, checking other platforms, measuring compile time | `.agents/skills/build-and-test/SKILL.md` |
@@ -75,8 +84,8 @@ Open a file only to edit it, at the lines `cargo g1 src` gave.
 | Writing a `macro_rules!` or proc macro | `.agents/skills/writing-macros/SKILL.md` |
 | Needing a crate from crates.io | `.agents/skills/adding-a-dependency/SKILL.md` |
 | Starting any task that changes a crate; version numbers | `.agents/skills/versioning/SKILL.md` |
-| Finding a problem unrelated to your task | `.agents/skills/delegating-fixes/SKILL.md` |
-| Committing, branches, what git commands are off limits | `.agents/skills/git-workflow/SKILL.md` |
+| Finding a problem unrelated to your task | `../.agents/skills/delegating-fixes/SKILL.md` |
+| Committing, branches, what git commands are off limits | `../.agents/skills/git-workflow/SKILL.md` |
 | Using or changing a building block | `.agents/skills/g1-<block>/SKILL.md` (e.g. `g1-core`) |
 
 ## Keep the rules in one place

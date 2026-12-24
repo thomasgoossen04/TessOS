@@ -1,6 +1,6 @@
 ---
 name: writing-g1
-description: The rules for writing Rust in the g1 repo - small APIs, plain data, owned values over lifetimes, error enums, no async, one API for every platform, compile-time-friendly generics, docs and tests. Use before writing, changing or reviewing any code in g1.
+description: The rules for writing Rust in g1 - small APIs, plain data, owned values over lifetimes, error enums, no async, one API for every platform, compile-time-friendly generics, docs and tests. Use before writing, changing or reviewing any code in g1.
 ---
 
 # Writing g1 code
