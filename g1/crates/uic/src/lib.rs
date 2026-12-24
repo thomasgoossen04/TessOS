@@ -14,6 +14,7 @@ mod chart;
 mod clipboard;
 mod colors;
 mod data;
+mod diff;
 mod heroicons_solid;
 mod i18n;
 mod icon_sets;
@@ -54,6 +55,7 @@ pub use data::{
     modal_backdrop, skeleton, skeleton_card, table_header, table_row, table_row_height,
     timeline_item, toast, toast_layer, topbar, tree_item,
 };
+pub use diff::{Diff, DiffKind, DiffLine, diff_view};
 pub use g1_ui::Motion;
 pub use i18n::{Catalog, set_catalog, translate, translate_plural, untranslated};
 pub use icons::{

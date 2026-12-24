@@ -31,6 +31,7 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
 | Layouts | `app_shell`, `split_pane`, `resizable_split`, `settings_row`, `settings_section`, `status_bar`, `master_detail`, `sidebar_toggle`, `collapsible_sidebar` | `src/layout_shell.rs` |
 | Widgets | `color_picker`, `alert_dialog`, `sparkline`, `filter_bar`, `notification_item` | `src/widgets.rs` |
 | Rich text | `code_block`, `code_block_highlighted`, `code_view`, `markdown`, `diff_viewer`, `log_viewer` | `src/rich_text.rs` |
+| Diffs | `Diff` (`parse`, `file`), `DiffLine`, `DiffKind`, `diff_view` | `src/diff.rs` |
 | Translation | `Catalog`, `set_catalog`, `untranslated`, `tr!`, `trn!` (`translate`, `translate_plural`) | `src/i18n.rs` |
 | Clipboard | internal process-local buffer shared by `text_area` and `code_block` | `src/clipboard.rs` |
 

@@ -95,6 +95,11 @@ spacing are in `UicTheme::style`.
   `markdown`, `diff_viewer`, `log_viewer`. These build all they are given. For long tables put
   `table_row`s in a `g1_ui::scroll_rows` with rows of `table_row_height()`, and show long files with
   `code_view`, which builds only the lines in view, as `text_area` does.
+- **Diffs**: `Diff::parse` reads what `git diff` or `diff -u` wrote, and `diff_view` shows it inline or
+  split, with line numbers and a stronger color behind the part of a line that changed. It fills the
+  space its parent gives it and builds only the lines in view, so keep the `Diff` and call `diff_view`
+  every frame. `Diff::file` is a whole file in the same look. `diff_viewer` shows a few lines of a
+  diff in a frame.
 - **Charts**: `chart`, `pie_chart`, `donut_chart`, `radar_chart`, `heatmap_chart`,
   `candlestick_chart`; see [Charts](#charts).
 - **Data tables**: `data_table`, `Column`, `TableState`, `RowSelection`, `table_cell`; see

@@ -2,10 +2,10 @@
 
 use g1::ui::{Element, Justify, column, label, row, shader, spacer, store};
 use g1::uic::{
-    Catalog, Column, LucideIcon, RowSelection, Size, Tone, Variant, avatar, badge, body_text,
+    Catalog, Column, Diff, LucideIcon, RowSelection, Size, Tone, Variant, avatar, badge, body_text,
     btn_outline, btn_primary, code_block_highlighted, code_view, color_picker, current_theme,
-    data_table, diff_viewer, empty_state, field, heading, icon_button, inline_code, kv_row,
-    kv_text, log_viewer, markdown, master_detail, muted, notification_item, number_stepper,
+    data_table, diff_view, diff_viewer, empty_state, field, heading, icon_button, inline_code,
+    kv_row, kv_text, log_viewer, markdown, master_detail, muted, notification_item, number_stepper,
     pagination, resizable_split, search_input, segmented, separator, set_catalog, settings_row,
     settings_section, sidebar_item, skeleton, skeleton_card, slider, sparkline, split_pane,
     status_bar, switch_toggle, table_cell, table_header, table_row, text_area, text_field,
@@ -303,6 +303,15 @@ pub(crate) fn markdown_page(d: &mut Demo) -> Element {
         .child(demo("markdown-basic", &mut d.tabs[57], md))
 }
 
+const PATCH: &str = "@@ -12,4 +12,5 @@ fn main() {
+ let mut app = App::default();
+-let options = AppOptions { size: (800, 600), ..Default::default() };
++let options = AppOptions { size: (1280, 800), ..Default::default() };
++app.load(\"notes.txt\");
+ run(&mut app, options)?;
+ Ok(())
+";
+
 pub(crate) fn diff_logs_page(d: &mut Demo) -> Element {
     let df = diff_viewer(
         "crates/uic/src/lib.rs",
@@ -342,6 +351,16 @@ pub(crate) fn diff_logs_page(d: &mut Demo) -> Element {
             "Unified diff and severity-filtered log viewers.",
         ))
         .child(demo("diff-basic", &mut d.tabs[58], df))
+        .child(sub(
+            "Files",
+            "diff_view numbers the lines, marks the part of a line that changed and shows both sides.",
+        ))
+        .child(column().height(150.0).child(diff_view(
+            "demo-diff",
+            "rust",
+            &Diff::parse(PATCH),
+            true,
+        )))
         .child(demo("diff-log", &mut d.tabs[59], logs))
 }
 

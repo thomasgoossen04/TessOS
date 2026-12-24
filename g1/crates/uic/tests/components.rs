@@ -5,9 +5,9 @@ use g1_ui::{
     TextField, Ui, View, column, div, label,
 };
 use g1_uic::{
-    Column, Density, IconSet, LucideIcon, Mode, RowSelection, Seed, TableState, TextArea,
+    Column, Density, Diff, IconSet, LucideIcon, Mode, RowSelection, Seed, TableState, TextArea,
     ThemePreset, ToastPosition, Toasts, Tone, UiIcon, UicTheme, accordion, apply_theme,
-    btn_primary, card, code_view, command_palette, data_table, drawer, modal_backdrop,
+    btn_primary, card, code_view, command_palette, data_table, diff_view, drawer, modal_backdrop,
     number_stepper, pagination, persistent, presence, radio_group, resizable_split, segmented,
     select, select_scrolling, sidebar_item, sidebar_item_icon, table_cell, tabs, text_area,
     toast_layer, ui_icon,
@@ -1355,4 +1355,41 @@ fn a_table_without_rows_or_columns_says_so() {
     assert_eq!(glyphs(&ui), "NameAgeNorows".len());
     press_key(&mut ui, &mut view, Key::Down);
     assert!(view.selected().is_empty());
+}
+
+#[test]
+fn a_diff_fills_its_place_and_builds_only_the_lines_that_show() {
+    struct Changes(Diff, bool);
+    impl View for Changes {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            apply_theme(cx, UicTheme::default());
+            column()
+                .full_size()
+                .child(div().height(100.0).shrink(0.0))
+                .child(diff_view("diff", "rust", &self.0, self.1))
+        }
+    }
+    let size = Size::new(800.0, 600.0);
+    let show = |count: usize, split: bool, line: &str| {
+        let lines = format!("-{line}\n+{line} \n").repeat(count);
+        let patch = format!("@@ -1,{count} +1,{count} @@\n{lines}");
+        let mut view = Changes(Diff::parse(&patch), split);
+        let mut ui = Ui::new(UicTheme::default().to_ui_theme());
+        for _ in 0..3 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        ui
+    };
+    for split in [false, true] {
+        let ui = show(2000, split, "let x = 1;");
+        let rect = ui.rect_of(ElementId::new("diff")).expect("diff");
+        let zoom = ui.draw_list().scale;
+        assert!((rect.width * zoom - size.width).abs() < 0.1);
+        assert!(((rect.y + rect.height) * zoom - size.height).abs() < 0.1);
+        assert_eq!(glyphs(&ui), glyphs(&show(9000, split, "let x = 1;")));
+        let bar = ElementId::new("diff").child(2);
+        assert!(ui.rect_of(bar).is_none(), "short lines have no bar");
+        let long = show(3, split, &"word ".repeat(200));
+        assert!(long.rect_of(bar).is_some());
+    }
 }

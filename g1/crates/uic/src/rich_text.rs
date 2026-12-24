@@ -1,6 +1,7 @@
 //! Rich text display: syntax-highlighted code blocks, markdown, unified diffs, and log viewer.
 
 use crate::tr;
+use std::ops::Range;
 use std::time::Duration;
 
 use g1_ui::{
@@ -29,132 +30,99 @@ fn is_type_name(word: &str) -> bool {
     word.chars().next().is_some_and(char::is_uppercase)
 }
 
-fn highlight_line(line: &str, hash_comments: bool, t: &UicTheme) -> Element {
+/// The pieces of a line of code and their colors, in order and without gaps.
+fn tokens(line: &str, hash_comments: bool, t: &UicTheme) -> Vec<(Range<usize>, Color)> {
     let p = &t.palette;
-    if line.is_empty() {
-        return label(" ").text_size(12.0).line_height(1.5);
-    }
     let bytes = line.as_bytes();
+    let mut tokens = Vec::new();
     let mut i = 0;
-    let mut r = row().align_center();
-
+    let run = |from: usize, belongs: fn(u8) -> bool| {
+        let rest = &bytes[from..];
+        from + rest.iter().take_while(|&&b| belongs(b)).count()
+    };
     while i < bytes.len() {
+        let start = i;
         let rest = &line[i..];
-        if rest.starts_with("//") || (hash_comments && bytes[i] == b'#') {
-            r = r.child(
-                label(rest)
-                    .text_size(12.0)
-                    .text_color(p.muted)
-                    .line_height(1.5)
-                    .nowrap()
-                    .shrink(0.0),
-            );
-            break;
-        }
-        if bytes[i] == b'"' {
-            let start = i;
+        let first = bytes[i];
+        let color = if rest.starts_with("//") || (hash_comments && first == b'#') {
+            i = bytes.len();
+            p.muted
+        } else if first == b'"' {
             i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                } else if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += if bytes[i] == b'\\' { 2 } else { 1 };
             }
-            r = r.child(
-                label(&line[start..i])
-                    .text_size(12.0)
-                    .text_color(p.literal)
-                    .line_height(1.5)
-                    .nowrap()
-                    .shrink(0.0),
-            );
-            continue;
-        }
-        if bytes[i] == b'@' || (bytes[i] == b'#' && !hash_comments && rest.starts_with("#[")) {
-            let start = i;
-            i += 1;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'[' | b']'))
-            {
-                i += 1;
-            }
-            r = r.child(
-                label(&line[start..i])
-                    .text_size(12.0)
-                    .text_color(p.emphasis)
-                    .line_height(1.5)
-                    .nowrap()
-                    .shrink(0.0),
-            );
-            continue;
-        }
-        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
-            let start = i;
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-                i += 1;
-            }
+            i = (i + 1).min(bytes.len());
+            p.literal
+        } else if first == b'@' || (!hash_comments && rest.starts_with("#[")) {
+            i = run(i + 1, |b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'_' | b'[' | b']')
+            });
+            p.emphasis
+        } else if first.is_ascii_alphabetic() || first == b'_' {
+            i = run(i, |b| b.is_ascii_alphanumeric() || b == b'_');
             let word = &line[start..i];
-            let color = if is_keyword(word) {
+            if is_keyword(word) {
                 p.syntax
             } else if is_type_name(word) {
                 p.emphasis
             } else {
                 p.text
-            };
-            r = r.child(
-                label(word)
-                    .text_size(12.0)
-                    .text_color(color)
-                    .line_height(1.5)
-                    .nowrap()
-                    .shrink(0.0),
-            );
-            continue;
-        }
-        if bytes[i].is_ascii_digit() {
-            let start = i;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'.'))
-            {
-                i += 1;
             }
-            r = r.child(
-                label(&line[start..i])
-                    .text_size(12.0)
-                    .text_color(p.literal)
-                    .line_height(1.5)
-                    .nowrap()
-                    .shrink(0.0),
-            );
-            continue;
-        }
-        let start = i;
-        while i < bytes.len() {
-            let b = bytes[i];
-            if b == b'"'
-                || b == b'@'
-                || b.is_ascii_alphanumeric()
-                || b == b'_'
-                || line[i..].starts_with("//")
-                || (hash_comments && b == b'#')
-            {
-                break;
+        } else if first.is_ascii_digit() {
+            i = run(i, |b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.'));
+            p.literal
+        } else {
+            while i < bytes.len() {
+                let b = bytes[i];
+                if matches!(b, b'"' | b'@' | b'_')
+                    || b.is_ascii_alphanumeric()
+                    || line[i..].starts_with("//")
+                    || (b == b'#' && (hash_comments || line[i..].starts_with("#[")))
+                {
+                    break;
+                }
+                i += line[i..].chars().next().map_or(1, char::len_utf8);
             }
-            let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
-            i += ch_len;
+            p.text.with_alpha(0.85)
+        };
+        tokens.push((start..i, color));
+    }
+    tokens
+}
+
+/// A line of code in the colors of `lang`, with `mark` behind the bytes in `marked`.
+pub(crate) fn highlight_line(
+    line: &str,
+    lang: &str,
+    marked: &Range<usize>,
+    mark: Color,
+    t: &UicTheme,
+) -> Element {
+    let piece = |text: &str| {
+        label(text.replace('\t', "    "))
+            .text_size(CODE_SIZE)
+            .line_height(1.5)
+            .nowrap()
+            .shrink(0.0)
+    };
+    let mut r = row().align_center();
+    if line.is_empty() {
+        return r.child(piece(" "));
+    }
+    let hash_comments = matches!(lang, "toml" | "bash" | "sh" | "yaml" | "py" | "python");
+    for (token, color) in tokens(line, hash_comments, t) {
+        let from = marked.start.clamp(token.start, token.end);
+        let to = marked.end.clamp(from, token.end);
+        for (part, behind) in [
+            (token.start..from, Color::TRANSPARENT),
+            (from..to, mark),
+            (to..token.end, Color::TRANSPARENT),
+        ] {
+            if !part.is_empty() {
+                r = r.child(piece(&line[part]).text_color(color).background(behind));
+            }
         }
-        r = r.child(
-            label(&line[start..i])
-                .text_size(12.0)
-                .text_color(p.text.with_alpha(0.85))
-                .line_height(1.5)
-                .nowrap()
-                .shrink(0.0),
-        );
     }
     r
 }
@@ -184,7 +152,8 @@ pub fn code_block_highlighted(
     code_frame(id, lang, lines, body, &t)
 }
 
-const CODE_ROW: f32 = 19.0;
+pub(crate) const CODE_ROW: f32 = 19.0;
+pub(crate) const CODE_SIZE: f32 = 12.0;
 
 /// [`code_block_highlighted`] with line numbers for files of any length: `height` logical pixels of
 /// code that scroll, of which only the lines that show are built.
@@ -200,18 +169,17 @@ pub fn code_view(id: &str, lang: &str, lines: &[&str], height: f32) -> Element {
     code_frame(id, lang, lines, body, &t)
 }
 
-fn code_background(t: &UicTheme) -> Color {
+pub(crate) fn code_background(t: &UicTheme) -> Color {
     t.palette.inset.unwrap_or(t.palette.field)
 }
 
 /// Room for the line numbers of `count` lines.
-fn number_width(count: usize) -> f32 {
+pub(crate) fn number_width(count: usize) -> f32 {
     let digits = count.max(1).ilog10() + 1;
     digits.max(3) as f32 * 8.0
 }
 
 fn code_line(idx: usize, line: &str, lang: &str, numbers: Option<f32>, t: &UicTheme) -> Element {
-    let hash_comments = matches!(lang, "toml" | "bash" | "sh" | "yaml" | "py" | "python");
     let mut r = row().align_center().gap(12.0);
     if let Some(width) = numbers {
         r = r.child(
@@ -223,7 +191,7 @@ fn code_line(idx: usize, line: &str, lang: &str, numbers: Option<f32>, t: &UicTh
                 .nowrap(),
         );
     }
-    r.child(highlight_line(line, hash_comments, t))
+    r.child(highlight_line(line, lang, &(0..0), Color::TRANSPARENT, t))
 }
 
 /// The border, header and copy button around the lines in `body`.
@@ -394,7 +362,8 @@ pub fn markdown(id: &str, lines: &[&str]) -> Element {
     out
 }
 
-/// Unified diff viewer tinting `+`, `-`, and `@@` lines.
+/// Unified diff viewer tinting `+`, `-`, and `@@` lines. Builds every line: for the diffs of files
+/// use [`diff_view`](crate::diff_view).
 pub fn diff_viewer(filename: &str, lines: &[&str]) -> Element {
     let t = current_theme();
     let p = &t.palette;
