@@ -6,7 +6,7 @@ mod pages;
 #[cfg(test)]
 mod tests;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -108,7 +108,7 @@ pub(crate) struct Wizard {
     keyboard_error: String,
     try_typing: TextField,
     locale: usize,
-    timezones: Vec<String>,
+    timezones: Vec<Zone>,
     timezone: String,
     timezone_search: TextField,
     online: bool,
@@ -176,7 +176,7 @@ impl Wizard {
             locale: 0,
             timezones: timezones(),
             timezone: "UTC".into(),
-            timezone_search: TextField::default().with_placeholder("Search a city or region"),
+            timezone_search: TextField::default().with_placeholder("Search a city or country"),
             online: false,
             networks: Vec::new(),
             scanned: false,
@@ -575,16 +575,54 @@ impl View for Wizard {
     }
 }
 
+/// A time zone, and the country it is found by.
+#[derive(Debug, PartialEq, Eq)]
+struct Zone {
+    name: String,
+    country: String,
+}
+
+impl Zone {
+    /// Whether `search` is part of its name or its country.
+    fn matches(&self, search: &str) -> bool {
+        let plain = |text: &str| text.to_lowercase().replace('_', " ");
+        let search = plain(search.trim());
+        plain(&self.name).contains(&search) || plain(&self.country).contains(&search)
+    }
+}
+
 /// Every time zone of the running system, `UTC` first.
-fn timezones() -> Vec<String> {
-    let table = std::fs::read_to_string("/usr/share/zoneinfo/zone1970.tab").unwrap_or_default();
-    let mut zones: Vec<String> = table
+fn timezones() -> Vec<Zone> {
+    let read = |name: &str| {
+        std::fs::read_to_string(format!("/usr/share/zoneinfo/{name}")).unwrap_or_default()
+    };
+    zones(&read("zone.tab"), &read("iso3166.tab"))
+}
+
+/// The zones of a `zone.tab`, where each country has its own, unlike in `zone1970.tab`.
+fn zones(table: &str, countries: &str) -> Vec<Zone> {
+    let countries: BTreeMap<&str, &str> = countries
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| line.split('\t').nth(2))
-        .map(String::from)
+        .filter_map(|line| line.split_once('\t'))
         .collect();
-    zones.sort();
-    zones.insert(0, "UTC".into());
+    let mut zones: Vec<Zone> = table
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut columns = line.split('\t');
+            let code = columns.next()?;
+            Some(Zone {
+                name: columns.nth(1)?.into(),
+                country: countries.get(code).copied().unwrap_or_default().into(),
+            })
+        })
+        .collect();
+    zones.sort_by(|a, b| a.name.cmp(&b.name));
+    let utc = Zone {
+        name: "UTC".into(),
+        country: String::new(),
+    };
+    zones.insert(0, utc);
     zones
 }

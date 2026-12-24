@@ -471,15 +471,20 @@ impl Wizard {
             locales = locales.child(item);
         }
         let search = search_input("timezone-search", &mut self.timezone_search, "");
-        let wanted = self.timezone_search.text.to_lowercase().replace(' ', "_");
         let mut zones = column().gap(4.0).padding(4.0);
         for zone in &self.timezones {
-            if !zone.to_lowercase().contains(&wanted) {
+            if !zone.matches(&self.timezone_search.text) {
                 continue;
             }
-            let item = choice(zone, zone, "", *zone == self.timezone, true);
+            let item = choice(
+                &zone.name,
+                &zone.name,
+                &zone.country,
+                zone.name == self.timezone,
+                true,
+            );
             if item.clicked() {
-                self.timezone = zone.clone();
+                self.timezone = zone.name.clone();
             }
             zones = zones.child(item);
         }

@@ -16,6 +16,8 @@ Then the wizard shows progress and the log, and offers to restart. After a failu
 review with the choices kept.
 
 - Everything works with the mouse or with Tab, Enter and Space; `Alt+Left` goes back.
+- Time zones come from the live system's `zone.tab`, in which each country has its own, and the search
+  finds them by city or by country.
 - Appearance offers the 18 themes, light or dark, a [palette](../ui/index.md) and an accent. The wizard takes on the choice,
   with the theme's backgrounds and decorations, at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`, `palette=`, `accent=`).
 - The first page suggests a layout when USB keyboards report a supported, consistent HID country
