@@ -209,6 +209,11 @@ impl Terminal {
         })
     }
 
+    /// The process id of the program.
+    pub fn id(&self) -> u32 {
+        self.pty.id()
+    }
+
     /// Writes `bytes` to the program as typed input.
     pub fn send(&self, bytes: impl Into<Vec<u8>>) {
         let bytes = bytes.into();

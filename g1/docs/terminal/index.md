@@ -53,6 +53,7 @@ is not shown keeps running and keeps its screen, so tabs are a `Vec<Terminal>` a
 |---|---|
 | `send`, `paste` | typing into the program from your code |
 | `title`, `take_bell`, `exit_status` | tab labels and notifications |
+| `id` | the program's process id, such as for finding out what a shell runs |
 | `screen`, `selection_text` | reading what it shows |
 | `font_size`, `set_font_size` | zoom |
 
