@@ -207,7 +207,8 @@ profiles its hardware has.
 
 The times are listeners in `~/.config/tessos/hypridle.conf`, which starts as a copy of
 `/etc/tessos/hypridle.conf` and replaces it for [Hypridle](../shell/index.md#locking-and-idle).
-Listeners of the owner's own in that file stay.
+Listeners of the owner's own in that file stay. **Suspend on battery** counts only while the charger
+is not connected, **Suspend** always.
 
 ### Keybinds
 

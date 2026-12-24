@@ -22,8 +22,8 @@ use tess_ui::Appearance;
 /// How long a change of the config or a widget's end may wait to be seen.
 const TICK: Duration = Duration::from_millis(200);
 
-const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | idle | fill-width |\n     \
-     dim <monitor> | undim <monitor> | standby <monitor> | wake <monitor>]";
+const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | suspend-on-battery | idle |\n     \
+     fill-width | dim <monitor> | undim <monitor> | standby <monitor> | wake <monitor>]";
 
 /// A request to the running shell, and the call its answer goes to.
 type Request = (String, Call);
@@ -155,7 +155,8 @@ fn main() -> ExitCode {
         [] => serve(),
         ["toggle", name] => toggle(name),
         ["lock"] => lock::lock(),
-        ["suspend"] => lock::suspend(),
+        ["suspend-on-battery"] if !tess_shell::battery::discharging() => Ok(()),
+        ["suspend" | "suspend-on-battery"] => lock::suspend(),
         ["idle"] => idle(),
         ["fill-width"] => fill::run(),
         ["dim", monitor] => dim::dim(monitor),

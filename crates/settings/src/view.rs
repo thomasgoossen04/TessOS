@@ -1054,7 +1054,9 @@ mod tests {
         let mut ui = Ui::new(Theme::dark());
         frames(&mut ui, &mut settings, 3);
         assert!(ui.rect_of(ElementId::new("power-profile")).is_some());
-        assert!(ui.rect_of(ElementId::new("idle-lock").child(0)).is_some());
+        for wait in ["idle-lock", "idle-battery", "idle-suspend"] {
+            assert!(ui.rect_of(ElementId::new(wait).child(0)).is_some());
+        }
     }
 
     #[test]

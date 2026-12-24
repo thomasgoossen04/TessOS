@@ -21,6 +21,8 @@ const DISPLAYS_ON: &str = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" }
 pub struct Times {
     pub lock: u32,
     pub displays: u32,
+    /// Suspends only while the computer runs on its battery.
+    pub battery: u32,
     pub suspend: u32,
 }
 
@@ -29,6 +31,7 @@ impl Default for Times {
         Times {
             lock: 300,
             displays: 600,
+            battery: 900,
             suspend: 0,
         }
     }
@@ -75,6 +78,7 @@ impl Times {
     fn slot(&mut self, listener: &str) -> Option<&mut u32> {
         match value(listener, "on-timeout")? {
             "tess-shell lock" => Some(&mut self.lock),
+            "tess-shell suspend-on-battery" => Some(&mut self.battery),
             "tess-shell suspend" => Some(&mut self.suspend),
             DISPLAYS_OFF => Some(&mut self.displays),
             _ => None,
@@ -86,6 +90,7 @@ impl Times {
         let mut times = Times {
             lock: 0,
             displays: 0,
+            battery: 0,
             suspend: 0,
         };
         for listener in split(text).1 {
@@ -104,6 +109,7 @@ impl Times {
         for (seconds, command, resume) in [
             (self.lock, "tess-shell lock", None),
             (self.displays, DISPLAYS_OFF, Some(DISPLAYS_ON)),
+            (self.battery, "tess-shell suspend-on-battery", None),
             (self.suspend, "tess-shell suspend", None),
         ] {
             if seconds == 0 {
@@ -223,6 +229,7 @@ mod tests {
         let times = Times {
             lock: 0,
             displays: 120,
+            battery: 600,
             suspend: 1800,
         };
         let set = times.set_in(&text);

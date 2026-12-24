@@ -130,7 +130,7 @@ fn serve() -> Result<(), String> {
                 playing = tess_strata::games::playing(&games);
             }
             let everywhere = config.pause_games && playing
-                || config.pause_battery && desktop::on_battery()
+                || config.pause_battery && tess_shell::battery::discharging()
                 || desktop::locked();
             let covered = if config.pause_covered && !everywhere {
                 desktop::covered()

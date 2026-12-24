@@ -25,7 +25,8 @@ The program:
 - `src/player.rs`: `spec` gives the program for a source: `swaybg` for a picture, `mpvpaper` for a
   video, `tess-wallpaper --live` for a scene. `Player` starts, restarts and pauses it.
 - `src/live.rs`: a scene on a background layer surface, or in a window with `--window`.
-- `src/desktop.rs`: what Hyprland's socket and `/sys` say about windows, the lock and the battery.
+- `src/desktop.rs`: what Hyprland's socket says about windows and the lock. The battery is
+  `tess_shell::battery`'s.
 
 ## How it's built
 

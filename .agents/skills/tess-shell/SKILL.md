@@ -12,13 +12,15 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/lib.rs`: what widgets use: `Placement`, `placement`, `section`, `monitor`, `option`,
   `toggle_socket`, `listen_toggles`, `run` and `run_with`. The environment variables are the
   interface between the shell and a widget, whatever it is written in.
-- `src/lock.rs` handles `lock` and `suspend`. The shell package ships `files/hypridle.conf`,
+- `src/lock.rs` handles `lock`, `suspend` and `suspend-on-battery`. The shell package ships `files/hypridle.conf`,
   the fallback `files/hyprlock.conf` and the password-only PAM service in `files/tess-lock.pam`.
   Keep authentication in Hyprlock, block its signal unlock and require a positive lock status
   before menu suspend. See [locking](../../../docs/shell/index.md#locking-and-idle).
 - `src/idle.rs`: `tess-shell idle`, which becomes Hypridle in place of a running one, and `Times`,
   which the settings app reads from and writes to a Hypridle config. The commands in the shipped
   `files/hypridle.conf` are how `Times` recognizes its listeners; a test compares them.
+- `src/battery.rs`: the charge of the computer's own batteries, for `suspend-on-battery`,
+  `tess-notifications` and `tess-wallpaper`.
 - `src/dim.rs`: `dim`, `undim`, `standby` and `wake` for one [OLED monitor](../../../docs/oled/index.md#when-idle),
   which Hypridle runs. `idle::set_monitors` writes their listeners and `Times` leaves them alone.
 - `src/fill.rs`: `tess-shell fill-width`, which widens the active column in Hyprland's scrolling

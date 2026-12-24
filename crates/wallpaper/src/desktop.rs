@@ -2,7 +2,7 @@
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use g1::llm::DeJson;
@@ -99,22 +99,6 @@ pub(crate) fn locked() -> bool {
     request("j/locked").is_some_and(|reply| reply.contains("true"))
 }
 
-/// Whether a battery of the computer itself is being emptied.
-pub(crate) fn on_battery() -> bool {
-    drained(Path::new("/sys/class/power_supply"))
-}
-
-fn drained(folder: &Path) -> bool {
-    let supplies = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    supplies.map(|s| s.path()).any(|supply| {
-        let read = |name: &str| std::fs::read_to_string(supply.join(name)).unwrap_or_default();
-        // A mouse or headset has the scope "Device".
-        read("type").trim() == "Battery"
-            && read("scope").trim() != "Device"
-            && read("status").trim() == "Discharging"
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,23 +134,5 @@ mod tests {
     fn a_monitor_that_is_off_shows_nothing() {
         let off = MONITORS.replacen("\"dpmsStatus\":true", "\"dpmsStatus\":false", 1);
         assert_eq!(hidden(&off, "[]").expect("replies"), ["DP-1"]);
-    }
-
-    #[test]
-    fn only_the_computers_own_battery_counts() {
-        let root = std::env::temp_dir().join(format!("tess-wall-power-{}", std::process::id()));
-        let supply = |name: &str, scope: &str, status: &str| {
-            let dir = root.join(name);
-            std::fs::create_dir_all(&dir).expect("a folder");
-            for (file, text) in [("type", "Battery"), ("scope", scope), ("status", status)] {
-                std::fs::write(dir.join(file), format!("{text}\n")).expect("a file");
-            }
-        };
-        supply("mouse", "Device", "Discharging");
-        supply("BAT0", "System", "Charging");
-        assert!(!drained(&root));
-        supply("BAT0", "System", "Discharging");
-        assert!(drained(&root));
-        std::fs::remove_dir_all(&root).expect("clean");
     }
 }

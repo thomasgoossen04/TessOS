@@ -43,7 +43,7 @@ pub(crate) struct PowerPage {
     reading: Option<Receiver<Snapshot>>,
     job: Option<Receiver<Result<(), String>>>,
     error: String,
-    open: [bool; 3],
+    open: [bool; 4],
 }
 
 impl PowerPage {
@@ -53,7 +53,7 @@ impl PowerPage {
             reading: None,
             job: None,
             error: String::new(),
-            open: [false; 3],
+            open: [false; 4],
         }
     }
 
@@ -161,7 +161,7 @@ impl PowerPage {
 
     fn idle(&mut self, work: &Work, times: Times, busy: bool) -> Element {
         let mut new = times;
-        let [lock, displays, suspend] = &mut self.open;
+        let [lock, displays, battery, suspend] = &mut self.open;
         let rows = vec![
             settings_row(
                 "Lock the session",
@@ -174,8 +174,13 @@ impl PowerPage {
                 wait("idle-displays", &mut new.displays, displays, busy),
             ),
             settings_row(
+                "Suspend on battery",
+                "Only while the charger is not connected.",
+                wait("idle-battery", &mut new.battery, battery, busy),
+            ),
+            settings_row(
                 "Suspend",
-                "Locks the session first.",
+                "Also with the charger connected. Locks the session first.",
                 wait("idle-suspend", &mut new.suspend, suspend, busy),
             ),
         ];

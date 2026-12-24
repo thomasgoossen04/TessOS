@@ -156,7 +156,7 @@ mod tests {
         assert!(idle.contains("lock_cmd = tess-shell lock"));
         assert!(!idle.contains("unlock_cmd"));
         let listeners: Vec<_> = idle.split("listener {").skip(1).collect();
-        assert_eq!(listeners.len(), 2);
+        assert_eq!(listeners.len(), 3);
         assert!(listeners[0].contains("timeout = 300"));
         assert!(listeners[0].contains("on-timeout = tess-shell lock"));
         assert!(listeners[1].contains("timeout = 600"));
@@ -168,6 +168,8 @@ mod tests {
             listeners[1]
                 .contains(r#"on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'"#)
         );
+        assert!(listeners[2].contains("timeout = 900"));
+        assert!(listeners[2].contains("on-timeout = tess-shell suspend-on-battery"));
     }
 
     #[test]
