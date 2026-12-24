@@ -1,0 +1,22 @@
+[package]
+name = "tess-creator"
+description = "Makes the TessOS ISO from a release: a thin ISO and the Arch packages it was cut from."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["http"] }
+graviola-quic = { workspace = true }
+rustls = { workspace = true }
+rustls-graviola-quic = { workspace = true }
+rustls-pki-types = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+g1 = { workspace = true, features = ["dialog", "ui", "uic"] }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

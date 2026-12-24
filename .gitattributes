@@ -1,0 +1,4 @@
+# git on Windows changes line ends in what it takes for text, which breaks keys and signatures.
+*.gpg binary
+*.pem -text
+*.sig binary
