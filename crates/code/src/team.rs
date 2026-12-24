@@ -4,35 +4,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use g1::ipc::{Conn, Listener, Message};
+use g1::ipc::{Conn, Listener};
 use g1::ui::Waker;
 
 use crate::git;
+pub(crate) use tess_code_executor::AGENT;
+pub(crate) use tess_code_executor::protocol::{Ask, Question};
 
 /// How an agent's program finds the app and says which agent it is.
 pub(crate) const SOCKET: &str = "TESS_CODE_SOCKET";
-pub(crate) const AGENT: &str = "TESS_CODE_AGENT";
-
-#[derive(Debug, Clone, Message)]
-pub(crate) struct Ask {
-    pub token: String,
-    pub request: Request,
-}
-
-#[derive(Debug, Clone, Message)]
-pub(crate) enum Request {
-    /// What this agent is and how the team works.
-    Introduce,
-    Agents,
-    Send {
-        to: String,
-        text: String,
-    },
-    Inbox,
-    Merge {
-        agent: String,
-    },
-}
 
 /// A folder of the project as one agent has it.
 #[derive(Debug, Clone)]
@@ -280,10 +260,10 @@ impl Office {
         let at = team.members.iter().position(|m| m.token == ask.token);
         let at = at.ok_or("This agent isn't part of a project that is open.")?;
         let me = team.members[at].clone();
-        match ask.request {
-            Request::Introduce => Ok(team.introduction(&me)),
-            Request::Agents => Ok(team.list(&me)),
-            Request::Inbox => {
+        match ask.question {
+            Question::Introduce => Ok(team.introduction(&me)),
+            Question::Agents => Ok(team.list(&me)),
+            Question::Inbox => {
                 let letters = std::mem::take(&mut team.members[at].inbox);
                 Ok(if letters.is_empty() {
                     "No new messages.".into()
@@ -294,7 +274,7 @@ impl Office {
                         .collect()
                 })
             }
-            Request::Send { to, text } => {
+            Question::Send { to, text } => {
                 if to == me.name {
                     return Err("That is you.".into());
                 }
@@ -308,7 +288,10 @@ impl Office {
                     "Sent to {to}. An answer is announced in your prompt."
                 ))
             }
-            Request::Merge { agent } => {
+            Question::Devices | Question::Run { .. } => {
+                Err("This project may use no other device.".into())
+            }
+            Question::Merge { agent } => {
                 if team
                     .boss(&me.project)
                     .is_none_or(|boss| boss.token != me.token)
@@ -348,11 +331,11 @@ impl Office {
 }
 
 /// Asks the app at `socket`, for the agent `token` stands for.
-pub(crate) fn ask(socket: &Path, token: &str, request: Request) -> Result<String, String> {
+pub(crate) fn ask(socket: &Path, token: &str, question: Question) -> Result<String, String> {
     let gone = |e: g1::ipc::Error| format!("Can't reach the Code app: {e}");
     let ask = Ask {
         token: token.into(),
-        request,
+        question,
     };
     Conn::connect(socket)
         .map_err(gone)?
@@ -378,8 +361,8 @@ mod tests {
         }
     }
 
-    fn send(to: &str) -> Request {
-        Request::Send {
+    fn send(to: &str) -> Question {
+        Question::Send {
             to: to.into(),
             text: "hi".into(),
         }
@@ -401,13 +384,13 @@ mod tests {
         ask(&socket, "token-one", send("two")).expect("sent");
         assert!(ask(&socket, "token-one", send("three")).is_err());
         assert!(ask(&socket, "token-one", send("one")).is_err());
-        assert!(ask(&socket, "nobody", Request::Agents).is_err());
+        assert!(ask(&socket, "nobody", Question::Agents).is_err());
         assert_eq!(office.team().waiting("p", "two"), [(1, "one".into())]);
         office.team().join(member("two", Vec::new()));
-        let inbox = ask(&socket, "token-two", Request::Inbox).expect("inbox");
+        let inbox = ask(&socket, "token-two", Question::Inbox).expect("inbox");
         assert!(inbox.contains("From one:\nhi"), "kept over a restart");
         assert!(office.team().waiting("p", "two").is_empty());
-        let list = ask(&socket, "token-two", Request::Agents).expect("list");
+        let list = ask(&socket, "token-two", Question::Agents).expect("list");
         assert!(
             list.contains("one (Claude Code), the boss") && list.contains("two (Claude Code), you")
         );
@@ -448,7 +431,7 @@ mod tests {
         let merge = |token: &str, agent: &str| {
             office.answer(Ask {
                 token: token.into(),
-                request: Request::Merge {
+                question: Question::Merge {
                     agent: agent.into(),
                 },
             })

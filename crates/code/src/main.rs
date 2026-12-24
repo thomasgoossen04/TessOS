@@ -6,7 +6,6 @@ mod git;
 mod keys;
 mod kind;
 mod loaded;
-mod mcp;
 mod pane;
 mod project;
 mod sample;
@@ -23,7 +22,8 @@ use g1::cli::{Args, Commands};
 use g1::ui::{AppOptions, WindowOptions};
 use tess_ui::Appearance;
 
-use team::Request;
+use team::Question;
+use tess_code_executor::mcp;
 
 /// Run coding agents side by side. The commands are for the agents, which run them to reach each
 /// other.
@@ -58,23 +58,23 @@ enum Action {
 }
 
 fn command(action: Action) -> Result<(), String> {
-    let request = match action {
+    let question = match action {
         Action::Mcp { socket, agent } => {
-            return mcp::serve(&|request| team::ask(&socket, &agent, request));
+            return mcp::serve(&|question| team::ask(&socket, &agent, question), false);
         }
-        Action::Agents => Request::Agents,
-        Action::Inbox => Request::Inbox,
-        Action::Send { to, text } => Request::Send {
+        Action::Agents => Question::Agents,
+        Action::Inbox => Question::Inbox,
+        Action::Send { to, text } => Question::Send {
             to,
             text: text.join(" "),
         },
-        Action::Merge { agent } => Request::Merge { agent },
+        Action::Merge { agent } => Question::Merge { agent },
     };
     let (Some(socket), Ok(agent)) = (std::env::var_os(team::SOCKET), std::env::var(team::AGENT))
     else {
         return Err("This is for agents that run in the Code app.".into());
     };
-    let answer = team::ask(Path::new(&socket), &agent, request)?;
+    let answer = team::ask(Path::new(&socket), &agent, question)?;
     writeln!(std::io::stdout(), "{}", answer.trim_end()).map_err(|e| e.to_string())
 }
 

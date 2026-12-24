@@ -1,24 +1,40 @@
-//! `tess-code mcp`: the team as tools for an agent, over the Model Context Protocol (JSON-RPC, a
+//! The team as tools for an agent, over the Model Context Protocol (JSON-RPC, a
 //! message on each line of the standard streams).
 
 use std::io::{BufRead, Write};
 
 use g1::llm::JsonValue;
 
-use crate::team::Request;
+use crate::protocol::Question;
 
 /// The version that is offered to a client that names none.
 const VERSION: &str = "2025-06-18";
 
-type Ask<'a> = &'a dyn Fn(Request) -> Result<String, String>;
+type Ask<'a> = &'a dyn Fn(Question) -> Result<String, String>;
 
-fn tool(name: &str, description: &str, inputs: &[(&str, &str)]) -> JsonValue {
+/// The tools that only pass on messages and merge, which a program needs no permission for.
+pub const FREE: [&str; 5] = [
+    "list_agents",
+    "send_message",
+    "read_messages",
+    "merge_agent",
+    "list_devices",
+];
+/// The one that runs commands, for which the program asks as it does for its own.
+pub const RUN: &str = "run_on_device";
+/// The longest a command may take, and how long it may when the agent doesn't say.
+pub const MINUTES: std::ops::RangeInclusive<u64> = 1..=120;
+const USUAL_MINUTES: u64 = 15;
+
+/// `optional` inputs come after the others.
+fn tool(name: &str, description: &str, inputs: &[(&str, &str)], optional: usize) -> JsonValue {
     let properties = JsonValue::object(inputs.iter().map(|(name, about)| {
         let input =
             JsonValue::object([("type", "string".into()), ("description", (*about).into())]);
         (*name, input)
     }));
-    let required = inputs.iter().map(|(name, _)| (*name).into()).collect();
+    let required = &inputs[..inputs.len() - optional];
+    let required = required.iter().map(|(name, _)| (*name).into()).collect();
     JsonValue::object([
         ("name", name.into()),
         ("description", description.into()),
@@ -33,12 +49,14 @@ fn tool(name: &str, description: &str, inputs: &[(&str, &str)]) -> JsonValue {
     ])
 }
 
-fn tools() -> JsonValue {
-    JsonValue::Array(vec![
+/// With `devices`, also the ones for running commands elsewhere.
+fn tools(devices: bool) -> JsonValue {
+    let mut tools = vec![
         tool(
             "list_agents",
             "The agents working on this project, who the boss is and which one you are.",
             &[],
+            0,
         ),
         tool(
             "send_message",
@@ -51,18 +69,49 @@ fn tools() -> JsonValue {
                     "The message, with everything the reader needs to know",
                 ),
             ],
+            0,
         ),
         tool(
             "read_messages",
             "Read the messages other agents sent you. Each is returned once.",
             &[],
+            0,
         ),
         tool(
             "merge_agent",
             "For the boss: merge the committed work of an agent into the project's own folders.",
             &[("agent", "The agent's name")],
+            0,
         ),
-    ])
+    ];
+    if devices {
+        tools.push(tool(
+            "list_devices",
+            "The owner's other computers this project may use, such as one with Windows or macOS, \
+             and what they are.",
+            &[],
+            0,
+        ));
+        tools.push(tool(
+            RUN,
+            "Run a shell command on another computer of the owner, on a copy of your files as they \
+             are now, committed or not. Use it to build and test on another system. What git \
+             ignores isn't sent and stays there between runs, so builds are incremental. Changes the \
+             command makes to files don't come back. Returns the output and the exit code when it \
+             ends.",
+            &[
+                ("device", "Its name, as list_devices gives it"),
+                (
+                    "command",
+                    "For /bin/sh, or cmd on Windows. It runs at the top of the folder",
+                ),
+                ("folder", "The project's folder to run in; the first one if left out"),
+                ("minutes", "How long it may take; 15 if left out"),
+            ],
+            2,
+        ));
+    }
+    JsonValue::Array(tools)
 }
 
 fn call(params: &JsonValue, ask: Ask) -> Result<String, String> {
@@ -75,13 +124,27 @@ fn call(params: &JsonValue, ask: Ask) -> Result<String, String> {
             .ok_or_else(|| format!("`{name}` is missing."))
     };
     ask(match params.get("name").and_then(JsonValue::as_str) {
-        Some("list_agents") => Request::Agents,
-        Some("read_messages") => Request::Inbox,
-        Some("send_message") => Request::Send {
+        Some("list_devices") => Question::Devices,
+        Some(RUN) => {
+            let minutes = params.get("arguments").and_then(|a| a.get("minutes"));
+            let minutes = minutes.and_then(|minutes| {
+                let number = minutes.as_f64().map(|minutes| minutes.ceil() as u64);
+                number.or_else(|| minutes.as_str()?.trim().parse().ok())
+            });
+            Question::Run {
+                device: input("device")?,
+                command: input("command")?,
+                folder: input("folder").unwrap_or_default(),
+                minutes: minutes.unwrap_or(USUAL_MINUTES),
+            }
+        }
+        Some("list_agents") => Question::Agents,
+        Some("read_messages") => Question::Inbox,
+        Some("send_message") => Question::Send {
             to: input("to")?,
             text: input("text")?,
         },
-        Some("merge_agent") => Request::Merge {
+        Some("merge_agent") => Question::Merge {
             agent: input("agent")?,
         },
         _ => return Err("There is no such tool.".into()),
@@ -89,7 +152,7 @@ fn call(params: &JsonValue, ask: Ask) -> Result<String, String> {
 }
 
 /// The answer to one message; notifications have none.
-fn answer(line: &str, ask: Ask) -> Option<JsonValue> {
+fn answer(line: &str, ask: Ask, devices: bool) -> Option<JsonValue> {
     let reply = |id: JsonValue, key: &str, value: JsonValue| {
         JsonValue::object([("jsonrpc", "2.0".into()), ("id", id), (key, value)])
     };
@@ -120,12 +183,14 @@ fn answer(line: &str, ask: Ask) -> Option<JsonValue> {
                 ),
                 (
                     "instructions",
-                    ask(Request::Introduce).unwrap_or_else(|error| error).into(),
+                    ask(Question::Introduce)
+                        .unwrap_or_else(|error| error)
+                        .into(),
                 ),
             ])
         }
         "ping" => JsonValue::object([]),
-        "tools/list" => JsonValue::object([("tools", tools())]),
+        "tools/list" => JsonValue::object([("tools", tools(devices))]),
         "tools/call" => {
             let (text, failed) = match call(params, ask) {
                 Ok(text) => (text, false),
@@ -142,14 +207,15 @@ fn answer(line: &str, ask: Ask) -> Option<JsonValue> {
     Some(reply(id, "result", result))
 }
 
-pub(crate) fn serve(ask: Ask) -> Result<(), String> {
+/// Answers on the standard streams until they close.
+pub fn serve(ask: Ask, devices: bool) -> Result<(), String> {
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(message) = answer(&line, ask) {
+        if let Some(message) = answer(&line, ask, devices) {
             writeln!(out, "{message}")
                 .and_then(|()| out.flush())
                 .map_err(|e| e.to_string())?;
@@ -163,11 +229,18 @@ mod tests {
     use super::*;
 
     fn talk(line: &str) -> Option<JsonValue> {
-        answer(line, &|request| match request {
-            Request::Send { to, text } => Ok(format!("{to}: {text}")),
-            Request::Introduce => Ok("You are one.\nWelcome.".into()),
+        let ask = |question| match question {
+            Question::Send { to, text } => Ok(format!("{to}: {text}")),
+            Question::Run {
+                device,
+                command,
+                folder,
+                minutes,
+            } => Ok(format!("{device} {command} {folder} {minutes}")),
+            Question::Introduce => Ok("You are one.\nWelcome.".into()),
             _ => Err("no".into()),
-        })
+        };
+        answer(line, &ask, true)
     }
 
     #[test]
@@ -182,7 +255,7 @@ mod tests {
         assert!(talk(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
         let list = talk(r#"{"id":1,"method":"tools/list"}"#).expect("reply");
         let tools = list.get("result").and_then(|r| r.get("tools"));
-        assert_eq!(tools.expect("tools").items().len(), 4);
+        assert_eq!(tools.expect("tools").items().len(), FREE.len() + 1);
         let unknown = talk(r#"{"id":2,"method":"server/discover"}"#).expect("reply");
         assert!(unknown.get("error").is_some());
     }
@@ -206,6 +279,12 @@ mod tests {
             (Some("two: hi".into()), Some(false))
         );
         assert_eq!(call(r#"{"name":"send_message"}"#).1, Some(true));
+        for minutes in ["3", "\"3\"", "2.5"] {
+            let run = format!(
+                r#"{{"name":"run_on_device","arguments":{{"device":"mac","command":"ls","minutes":{minutes}}}}}"#
+            );
+            assert_eq!(call(&run), (Some("mac ls  3".into()), Some(false)));
+        }
         assert_eq!(
             call(r#"{"name":"list_agents"}"#),
             (Some("no".into()), Some(true))

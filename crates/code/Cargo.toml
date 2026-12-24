@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 g1 = { workspace = true, features = ["dialog", "doc", "fs", "ipc", "llm", "terminal", "ui", "uic"] }
+tess-code-executor = { workspace = true }
 tess-ui = { workspace = true }
 
 [lints]
