@@ -23,7 +23,6 @@ What it does and its keys: [the docs](../../../docs/snip/index.md).
 - The compositor's pixels, the view's and the picture's all differ. g1-uic zooms the interface, so a
   view is smaller than the monitor's logical size: `Shot::size` and `windows` are the compositor's,
   areas and marks are the view's, and `compose` turns them into the picture's.
-- `avoid_broken_vulkan` can start the program again, so it runs before the capture and the threads.
 - The screen is never held up: PNG, clipboard and files are the worker's, which ends after the
   surfaces are gone. It does its jobs in order, so the copy with drawings comes after the plain one.
 - `Shared::change` wakes every monitor. Don't call it while holding `Shared::state`'s lock.
