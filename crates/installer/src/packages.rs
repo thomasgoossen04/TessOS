@@ -49,6 +49,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "slurp",
     "snap-pac",
     "snapper",
+    "sof-firmware",
     "sudo",
     "systembus-notify",
     "tess-agent",

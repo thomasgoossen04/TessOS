@@ -10,6 +10,7 @@ the settings in `plumbing` of `crates/installer/src/plan.rs`.
 | Saved passwords and logins | `gnome-keyring` | `/etc/pam.d/greetd`, `/etc/pam.d/passwd` |
 | Sharing the screen | `xdg-desktop-portal-hyprland` | works as installed |
 | Sound of PulseAudio, ALSA and JACK programs | PipeWire with WirePlumber | works as installed |
+| Sound and microphones of laptops with a sound DSP | `sof-firmware` | works as installed |
 | Every language and emoji | Noto fonts | works as installed |
 | Swap | `zram-generator` | `/etc/systemd/zram-generator.conf`, `/etc/sysctl.d/90-tessos-swap.conf` |
 | Running out of memory | `earlyoom`, and `systembus-notify` for its notifications | `earlyoom.service.d/tessos.conf` of `tess-settings`, `/etc/xdg/hypr/hyprland.lua` |

@@ -804,7 +804,13 @@ mod tests {
         let agent = "/usr/lib/hyprpolkitagent/hyprpolkitagent";
         assert!(include_str!("../files/hyprland.lua").contains(agent));
         // Chosen by name, or pacman picks JACK's own server, which excludes PipeWire's.
-        for package in ["hyprpolkitagent", "gnome-keyring", "pipewire-jack"] {
+        // Laptops with a sound DSP are silent without its firmware.
+        for package in [
+            "hyprpolkitagent",
+            "gnome-keyring",
+            "pipewire-jack",
+            "sof-firmware",
+        ] {
             assert!(PACKAGES.contains(&package), "{package}");
         }
     }
