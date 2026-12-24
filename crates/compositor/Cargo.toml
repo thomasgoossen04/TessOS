@@ -1,6 +1,6 @@
 [package]
 name = "tess-compositor"
-version = "0.1.0"
+version = "0.1.1"
 description = "An experimental Wayland compositor that runs the TessOS desktop from Hyprland's config"
 edition.workspace = true
 rust-version.workspace = true
