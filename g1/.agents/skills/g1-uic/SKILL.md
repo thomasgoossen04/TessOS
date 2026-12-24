@@ -72,6 +72,8 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
   the maths, in `f64` so that dropping a value and lowering `from` gives the same pixels
   (`tests/charts.rs`). For the same reason nothing drawn may depend on a value that has left, such as
   the fade of an area on the highest one. `in_window` clips.
+- **Chart costs**: every value of a line is one or two quads, so `straighten` leaves out points on a
+  straight way, last in `runs`. `build` lays a chart out only when it is pointed at or focused.
 - **Bare charts** have `Layout::bare_area` for the plot, exact scale ends and no canvas focus; anything
   new that isn't a mark checks `Data::bare`.
 - **Data tables** (`table.rs`): `build` applies the previous frame's input to `TableState` before it
@@ -89,8 +91,9 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
   elements via `g1_ui::with_cx`.
 
 - **Round shapes** use `rounded(999.0)`; `g1-ui` fits the radius to the box.
-- **Time-driven looks** (skeleton pulse, caret blink, "Copied") ask for their next frame with
-  `Cx::request_redraw_after`.
+- **Time-driven looks** (skeleton pulse, "Copied", toasts) ask for their next frame with
+  `Cx::request_redraw_after`, at the time something changes and not in steps until then; carets use
+  `Cx::caret_shown`. `tests/idle.rs` counts the frames.
 - **Rows in scrolling or highlighted lines** that must keep their size set `shrink(0.0)`, or flex
   squeezes them into overlap.
 

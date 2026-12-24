@@ -2,7 +2,6 @@
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use g1_ui::{Element, ElementId, Font, Key, Overflow, Visual, div, label, with_cx};
 
@@ -215,21 +214,19 @@ pub fn text_area(area: &mut TextArea, height: f32) -> Element {
     area.cursor = clamp_boundary(&area.text, area.cursor);
     area.anchor = clamp_boundary(&area.text, area.anchor);
 
-    let (focused, just_pressed, mouse_down, mouse, rect, scroll, keys, texts, time) =
-        with_cx(|cx| {
-            (
-                cx.focused() == id,
-                cx.just_pressed() == id,
-                cx.mouse_down() && cx.is_pressed(id),
-                cx.mouse_position(),
-                cx.rect_of(id),
-                cx.scroll_offset(id),
-                cx.key_presses(),
-                cx.text_inputs(),
-                cx.time(),
-            )
-        })
-        .unwrap_or_default();
+    let (focused, just_pressed, mouse_down, mouse, rect, scroll, keys, texts) = with_cx(|cx| {
+        (
+            cx.focused() == id,
+            cx.just_pressed() == id,
+            cx.mouse_down() && cx.is_pressed(id),
+            cx.mouse_position(),
+            cx.rect_of(id),
+            cx.scroll_offset(id),
+            cx.key_presses(),
+            cx.text_inputs(),
+        )
+    })
+    .unwrap_or_default();
 
     let inner_w = rect.map_or(320.0, |r| (r.width - pad * 2.0).max(40.0));
     // Taken out so that edits can borrow the area, and put back at the end.
@@ -431,21 +428,15 @@ pub fn text_area(area: &mut TextArea, height: f32) -> Element {
         }
     }
 
-    if focused {
-        let blink_on = ((time * 2.0) as u64).is_multiple_of(2);
-        let next = Duration::from_secs_f64(0.5 - time % 0.5);
-        with_cx(|cx| cx.request_redraw_after(next));
-        if blink_on {
-            let wl = lines[caret_line];
-            let cx_pos =
-                font.measure_width(font_size, &area.text[wl.start..area.cursor.min(wl.end)]);
-            canvas = canvas.child(
-                div()
-                    .absolute(cx_pos, caret_line as f32 * line_h + 1.0)
-                    .size(1.5, line_h - 2.0)
-                    .background(p.accent),
-            );
-        }
+    if focused && with_cx(|cx| cx.caret_shown()).unwrap_or(false) {
+        let wl = lines[caret_line];
+        let cx_pos = font.measure_width(font_size, &area.text[wl.start..area.cursor.min(wl.end)]);
+        canvas = canvas.child(
+            div()
+                .absolute(cx_pos, caret_line as f32 * line_h + 1.0)
+                .size(1.5, line_h - 2.0)
+                .background(p.accent),
+        );
     }
 
     area.wrapped = wrapped;

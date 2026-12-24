@@ -29,6 +29,7 @@ pub(super) struct Ink {
     grid: Color,
     axis: Color,
     accent: Color,
+    /// The end of a heatmap below zero.
     below: Color,
     rise: Color,
     fall: Color,
@@ -40,10 +41,10 @@ pub(super) struct Ink {
 }
 
 impl Ink {
-    pub(super) fn new(t: &UicTheme, progress: f32, focus: Option<usize>) -> Ink {
+    pub(super) fn new(t: &UicTheme, kind: Kind, progress: f32, focus: Option<usize>) -> Ink {
         let p = &t.palette;
         let surface = scale::surface(t);
-        let pair = scale::colors(t, 8, false);
+        let accent = scale::colors(t, 1, false)[0];
         Ink {
             text: p.text,
             muted: p.muted,
@@ -56,8 +57,11 @@ impl Ink {
             surface,
             grid: surface.lerp(p.text, 0.1),
             axis: surface.lerp(p.text, 0.28),
-            accent: scale::colors(t, 1, false)[0],
-            below: pair[7],
+            accent,
+            below: match kind {
+                Kind::Heatmap => scale::colors(t, 8, false)[7],
+                _ => accent,
+            },
             rise: p.success,
             fall: p.danger,
             radius: t.style.radius.min(4.0),
@@ -1375,6 +1379,9 @@ impl<'a> Layout<'a> {
                 *top = smooth(top, self.px);
                 *bottom = smooth(bottom, self.px);
             }
+            if ordered {
+                straighten(top, bottom, self.px);
+            }
         }
         runs
     }
@@ -1764,6 +1771,44 @@ fn thinned(points: &[Point], px: f32) -> Vec<Point> {
     out
 }
 
+/// Leaves out the points of a line and of its area's edge that lie on the straight way between their
+/// neighbours, to a fraction of a pixel no eye or display tells apart. Idle stretches of a history
+/// are then one piece instead of one per value.
+fn straighten(top: &mut Vec<Point>, bottom: &mut Vec<Point>, px: f32) {
+    let off = 1.0 / (256.0 * px);
+    let open = [(f32::NEG_INFINITY, f32::INFINITY); 2];
+    let mut kept = 1;
+    // The slopes, from the latest point kept, that pass close enough to every one since.
+    let mut slopes = open;
+    for i in 1..top.len() {
+        let slope = |edge: &[Point], from: usize, by: f32| {
+            (edge[i].y + by - edge[from].y) / (edge[i].x - edge[from].x).max(1e-6)
+        };
+        let reached = [&top[..], &bottom[..]]
+            .iter()
+            .zip(slopes)
+            .all(|(edge, (low, high))| (low..=high).contains(&slope(edge, kept - 1, 0.0)));
+        if !reached {
+            // Points move down in place, so the one before `i` is still where it was.
+            top[kept] = top[i - 1];
+            bottom[kept] = bottom[i - 1];
+            kept += 1;
+            slopes = open;
+        }
+        for (edge, (low, high)) in [&top[..], &bottom[..]].iter().zip(&mut slopes) {
+            *low = low.max(slope(edge, kept - 1, -off));
+            *high = high.min(slope(edge, kept - 1, off));
+        }
+    }
+    if let Some(last) = top.len().checked_sub(1).filter(|&last| last >= kept) {
+        top[kept] = top[last];
+        bottom[kept] = bottom[last];
+        kept += 1;
+    }
+    top.truncate(kept);
+    bottom.truncate(kept);
+}
+
 /// A curve through `points` that never rises or falls where they don't (monotone cubic), as
 /// short straight pieces. Points at the same places give pieces at the same places.
 fn smooth(points: &[Point], px: f32) -> Vec<Point> {
@@ -1811,6 +1856,35 @@ mod tests {
     fn points(ys: &[f32]) -> Vec<Point> {
         let at = |(i, &y): (usize, &f32)| Point::new(i as f32 * 20.0, y);
         ys.iter().enumerate().map(at).collect()
+    }
+
+    #[test]
+    fn straight_stretches_become_one_piece() {
+        let ys = [5.0, 5.0, 5.0, 5.0, 9.0, 13.0, 17.0, 2.0, 5.0, 5.0];
+        let mut top = points(&ys);
+        let mut bottom = points(&[20.0; 10]);
+        straighten(&mut top, &mut bottom, 1.0);
+        let places: Vec<f32> = top.iter().map(|p| p.x / 20.0).collect();
+        assert_eq!(places, [0.0, 3.0, 6.0, 7.0, 8.0, 9.0]);
+        assert!(top.iter().zip(&bottom).all(|(a, b)| a.x == b.x));
+        // A gentle curve must not drift away one tiny step at a time.
+        let ys: Vec<f32> = (0..200).map(|i| (i * i) as f32 * 1e-4).collect();
+        let curve = points(&ys);
+        let mut top = curve.clone();
+        straighten(&mut top, &mut points(&[20.0; 200]), 1.0);
+        assert!(top.len() < 200);
+        for p in &curve {
+            let i = top.partition_point(|q| q.x < p.x).max(1);
+            let (a, b) = (top[i - 1], top[i]);
+            let y = a.y + (b.y - a.y) * (p.x - a.x) / (b.x - a.x);
+            assert!((y - p.y).abs() < 0.01, "{p:?} became {y}");
+        }
+        for few in 0..3 {
+            let mut top = points(&[1.0; 2][..few.min(2)]);
+            let mut bottom = top.clone();
+            straighten(&mut top, &mut bottom, 1.0);
+            assert_eq!(top.len(), few.min(2));
+        }
     }
 
     #[test]
