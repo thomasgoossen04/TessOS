@@ -621,7 +621,7 @@ fn app_icon(icons: &mut IconCache, app: &DesktopApp, size: f32, color: Color) ->
 
 fn launch(command: &str, simulate: bool) {
     if !simulate {
-        system::spawn_shell(command);
+        system::spawn_app(command);
     }
 }
 

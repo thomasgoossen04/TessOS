@@ -139,6 +139,8 @@ pub struct App {
     terminal: bool,
     shown: bool,
     mimes: Vec<String>,
+    /// Whether it starts on the dedicated graphics card (`tess_gpu::demanding`).
+    pub demanding: bool,
 }
 
 impl App {
@@ -152,6 +154,7 @@ impl App {
             terminal: false,
             shown: true,
             mimes: Vec::new(),
+            demanding: tess_gpu::demanding(text),
         };
         let mut kind = "";
         for (key, value) in settings(text) {
@@ -214,6 +217,11 @@ impl App {
             .collect()
     }
 
+    /// Whether it is among the programs that menus list.
+    pub fn listed(&self) -> bool {
+        self.shown
+    }
+
     pub fn open(&self, files: &[PathBuf]) -> Result<(), String> {
         self.start_in(files, files.first().and_then(|f| f.parent()))
     }
@@ -232,12 +240,16 @@ impl App {
 
     fn start_in(&self, files: &[PathBuf], dir: Option<&Path>) -> Result<(), String> {
         for command in self.commands(files) {
-            if self.terminal {
-                terminal(dir, &command)?;
+            let mut command = if self.terminal {
+                ghostty(dir, &command)
             } else {
                 let (program, args) = command.split_first().ok_or("It has no command.")?;
-                start(Command::new(program).args(args), dir)?;
-            }
+                let mut process = Command::new(program);
+                process.args(args);
+                process
+            };
+            tess_gpu::prepare(&mut command, &self.id, self.demanding);
+            start(&mut command, dir)?;
         }
         Ok(())
     }
@@ -376,6 +388,10 @@ fn start(command: &mut Command, dir: Option<&Path>) -> Result<(), String> {
 
 /// Opens Ghostty in `dir`, running `command` unless it is empty.
 pub fn terminal(dir: Option<&Path>, command: &[String]) -> Result<(), String> {
+    start(&mut ghostty(dir, command), dir)
+}
+
+fn ghostty(dir: Option<&Path>, command: &[String]) -> Command {
     let mut ghostty = Command::new("ghostty");
     if let Some(dir) = dir {
         let mut option = std::ffi::OsString::from("--working-directory=");
@@ -395,7 +411,7 @@ pub fn terminal(dir: Option<&Path>, command: &[String]) -> Result<(), String> {
     if virtio {
         ghostty.env("LIBGL_ALWAYS_SOFTWARE", "1");
     }
-    start(&mut ghostty, dir)
+    ghostty
 }
 
 /// Another window on `dir`.

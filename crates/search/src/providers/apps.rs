@@ -2,14 +2,19 @@
 
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
-use crate::providers::{spawn_detached, spawn_in_terminal};
+use crate::providers::{spawn, terminal_command};
 use g1::uic::UiIcon;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[derive(Debug, Clone)]
 struct DesktopApp {
+    /// The name of its file without the ending.
+    id: String,
+    /// Whether it starts on the dedicated graphics card (`tess_gpu::demanding`).
+    demanding: bool,
     name: String,
     comment: String,
     keywords: String,
@@ -95,11 +100,21 @@ impl Provider for AppsProvider {
         let Some((program, rest)) = args.split_first() else {
             return Err("empty Exec command".into());
         };
-        if is_term || secondary {
-            spawn_in_terminal(&self.terminal, None, &args)?;
+        let mut command = if is_term || secondary {
+            terminal_command(&self.terminal, None, &args)
         } else {
-            spawn_detached(program, rest)?;
+            let mut command = Command::new(program);
+            command.args(rest);
+            command
+        };
+        let app = self
+            .apps
+            .iter()
+            .find(|app| app.name == item.title && app.exec == exec_str);
+        if let Some(app) = app {
+            tess_gpu::prepare(&mut command, &app.id, app.demanding);
         }
+        spawn(command)?;
         Ok(Outcome::Close)
     }
 }
@@ -150,7 +165,10 @@ fn scan_desktop_dirs(dirs: &[PathBuf]) -> Vec<DesktopApp> {
 
 fn parse_desktop_file(path: &Path) -> Option<DesktopApp> {
     let text = fs::read_to_string(path).ok()?;
-    parse_desktop_text(&text)
+    let mut app = parse_desktop_text(&text)?;
+    let stem = path.file_stem().and_then(|s| s.to_str());
+    app.id = stem.unwrap_or_default().to_owned();
+    Some(app)
 }
 
 fn parse_desktop_text(text: &str) -> Option<DesktopApp> {
@@ -208,6 +226,8 @@ fn parse_desktop_text(text: &str) -> Option<DesktopApp> {
     let icon = guess_app_icon(&name, &icon_name, terminal);
     let icon_name = (!icon_name.is_empty()).then_some(icon_name);
     Some(DesktopApp {
+        id: String::new(),
+        demanding: tess_gpu::demanding(text),
         name,
         comment: subtitle,
         keywords,
@@ -284,6 +304,8 @@ pub(crate) fn split_exec(exec: &str) -> Vec<String> {
 fn sample_apps() -> Vec<DesktopApp> {
     vec![
         DesktopApp {
+            id: "com.mitchellh.ghostty".into(),
+            demanding: false,
             name: "Ghostty".into(),
             comment: "Fast GPU-accelerated terminal".into(),
             keywords: "terminal shell".into(),
@@ -293,6 +315,8 @@ fn sample_apps() -> Vec<DesktopApp> {
             icon_name: Some("com.mitchellh.ghostty".into()),
         },
         DesktopApp {
+            id: "firefox".into(),
+            demanding: false,
             name: "Firefox".into(),
             comment: "Web Browser".into(),
             keywords: "web internet browser".into(),

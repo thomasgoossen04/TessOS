@@ -62,6 +62,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   input block keeps, read back with `Input::read`. Sliders apply while dragged and save when let go.
   `set_computer` gives the login screen, console and initramfs the layout through `Admin`;
   `tess_ui::keyboard` holds the layouts and the line in the system's Hyprland configs.
+- `src/graphics.rs`: the Graphics page over [`tess_gpu`](../tess-gpu/SKILL.md): the cards, the
+  mode and each app's card in `graphics.conf`.
 - `src/power.rs`: the Power page: `tess_bar::profiles` and `tess_shell::idle::Times`. Saving the
   times has Hyprland run `tess-shell idle`, which restarts Hypridle.
 - `src/memory.rs`: the Memory page over `tess-memory report`, read every two seconds while shown, and

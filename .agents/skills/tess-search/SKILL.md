@@ -37,6 +37,8 @@ The config format, built-in providers, custom script providers and keyboard shor
   worker thread and wake the view with `Cx::waker()`.
 - Spawned apps, files, commands and terminals are detached (`Stdio::null()`) so closing Spotlight
   never kills what it launched.
+- Apps start through [`tess_gpu::prepare`](../tess-gpu/SKILL.md), which puts them on their graphics
+  card.
 - The search input stays focused while navigating results with `Up`/`Down`, `Ctrl+N`/`Ctrl+P`,
   `Tab`, `Enter`, `Shift+Enter` and `Escape`.
 - Moving the selection with the keyboard scrolls the list so the selected row stays in view

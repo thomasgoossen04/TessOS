@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 g1 = { workspace = true, features = ["dbus", "fs", "gpu", "ipc", "llm", "ui", "uic"] }
 tess-agent = { workspace = true }
+tess-gpu = { workspace = true }
 tess-shell = { workspace = true }
 tess-strata = { workspace = true }
 tess-ui = { workspace = true }

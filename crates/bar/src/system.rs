@@ -88,15 +88,28 @@ struct RawCustomJson {
     hidden: bool,
 }
 
+/// Starts an app by its command, on the graphics card the owner's choices give it.
+pub(crate) fn spawn_app(command: &str) {
+    let mut shell = shell(command);
+    if let Some(app) = tess_bar::icons::entry_for_command(command) {
+        tess_gpu::prepare(&mut shell, &app.id, app.demanding);
+    }
+    let _ = shell.spawn();
+}
+
 /// Runs a shell command detached in the background so clicks never block the bar.
 pub(crate) fn spawn_shell(command: &str) {
-    let expanded = expand_tilde(command);
-    let _ = Command::new("sh")
-        .args(["-c", &expanded])
+    let _ = shell(command).spawn();
+}
+
+fn shell(command: &str) -> Command {
+    let mut shell = Command::new("sh");
+    shell
+        .args(["-c", &expand_tilde(command)])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+        .stderr(Stdio::null());
+    shell
 }
 
 fn expand_tilde(text: &str) -> String {

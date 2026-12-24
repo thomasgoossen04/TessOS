@@ -989,7 +989,7 @@ impl BarView {
                     }
                     *cursor += 1;
                 } else {
-                    system::spawn_shell(&self.icons.launch_command(&group.key));
+                    system::spawn_app(&self.icons.launch_command(&group.key));
                 }
             } else if el.right_clicked() && !self.simulate {
                 let addresses: Vec<String> =

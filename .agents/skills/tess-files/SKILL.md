@@ -27,7 +27,8 @@ What it offers and why: `docs/files/index.md`.
   TessOS apps.
 - `src/apps.rs`: file types, `.desktop` files, default programs, the terminal, and shortcuts
   (`shortcut`, `trusted`, `installed_name`, `shortcut_icon`). `Programs` answers
-  many lookups from one reading.
+  many lookups from one reading. `App::start_in` puts an app on its graphics card
+  ([`tess_gpu`](../tess-gpu/SKILL.md)).
 - `src/drives.rs` (udisks through `tess_disks::udisks`), `src/shares.rs` (gvfs through `gio`).
 - `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`,
   and the icons of shortcuts, found by `tess_bar::icons`. A missing icon is looked for again.

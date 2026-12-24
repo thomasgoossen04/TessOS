@@ -38,6 +38,8 @@ The config format, built-in modules, custom script widgets and presets:
   rasterizes icons with ImageMagick on a worker thread (caching raw RGBA in
   `$XDG_CACHE_HOME/tessos/icons/` and batching wakes); `UiIcon` fallbacks, which Ghostty always has; pinned-name resolution
   (`resolve_pin`, where `settings` prefers `tess-settings`); tray pixmap conversion.
+  Apps start through `system::spawn_app`, which looks the command's entry up and calls
+  [`tess_gpu::prepare`](../tess-gpu/SKILL.md); `system::spawn_shell` is for everything else.
 - `src/tray.rs`: `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` over `g1::dbus`: items'
   icons, status and `dbusmenu` path, kept current from `New*` signals; activation.
 - `src/system.rs`: readers and actions for clock, audio (`wpctl` / `pactl`), network

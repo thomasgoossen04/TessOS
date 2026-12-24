@@ -22,12 +22,16 @@ pub enum AppIcon {
 /// What a `.desktop` entry says about an app.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopApp {
+    /// The name of its file without the ending.
+    pub id: String,
     pub name: String,
     pub icon: String,
     /// `Exec=` without its field codes (`%u`, `%F`, ...).
     pub exec: String,
     pub wm_class: Option<String>,
     pub categories: Vec<String>,
+    /// Whether it starts on the dedicated graphics card (`tess_gpu::demanding`).
+    pub demanding: bool,
 }
 
 enum Loaded {
@@ -252,6 +256,14 @@ fn icon_name_for(apps: &HashMap<String, DesktopApp>, key: &str) -> String {
         .unwrap_or_else(|| key.to_owned())
 }
 
+/// The entry whose `Exec` line is `command`.
+pub fn entry_for_command(command: &str) -> Option<DesktopApp> {
+    scan_desktop_files()
+        .into_values()
+        .filter(|app| app.exec == command)
+        .min_by(|a, b| a.id.cmp(&b.id))
+}
+
 fn scan_desktop_files() -> HashMap<String, DesktopApp> {
     let mut apps = HashMap::new();
     let mut dirs = Vec::new();
@@ -271,9 +283,11 @@ fn scan_desktop_files() -> HashMap<String, DesktopApp> {
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            let Some(app) = parse_desktop_entry(&text) else {
+            let Some(mut app) = parse_desktop_entry(&text) else {
                 continue;
             };
+            let stem = path.file_stem().and_then(|s| s.to_str());
+            app.id = stem.unwrap_or_default().to_owned();
             let mut keys = Vec::new();
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
                 keys.push(stem.to_ascii_lowercase());
@@ -294,7 +308,10 @@ fn scan_desktop_files() -> HashMap<String, DesktopApp> {
 
 fn parse_desktop_entry(text: &str) -> Option<DesktopApp> {
     let mut in_entry = false;
-    let mut app = DesktopApp::default();
+    let mut app = DesktopApp {
+        demanding: tess_gpu::demanding(text),
+        ..DesktopApp::default()
+    };
     let mut hidden = false;
     for line in text.lines() {
         let trimmed = line.trim();
@@ -632,6 +649,7 @@ Icon=ignored
                 exec: "ghostty --gtk-single-instance=true".into(),
                 wm_class: Some("com.mitchellh.ghostty".into()),
                 categories: Vec::new(),
+                ..DesktopApp::default()
             })
         );
         assert_eq!(
@@ -649,6 +667,7 @@ Icon=ignored
             exec: "firefox".into(),
             wm_class: None,
             categories: vec!["Network".into(), "WebBrowser".into()],
+            ..DesktopApp::default()
         };
         apps.insert("firefox".to_owned(), firefox.clone());
         assert_eq!(find_app(&apps, "org.mozilla.firefox"), Some(&firefox));

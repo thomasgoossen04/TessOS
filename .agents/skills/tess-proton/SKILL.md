@@ -16,7 +16,8 @@ What it offers, its files and why it works this way: `docs/proton/index.md`. It 
   file names say: the app's name, whether it is an installer, whether it is a game.
 - `src/icon.rs`: takes the icon out of a program with `wrestool` and `icotool`.
 - `src/run.rs`: the `umu-run` commands (`Task`), the Protons there are, the log, and the processes
-  of a prefix.
+  of a prefix. `run` puts a program on its graphics card ([`tess_gpu`](../tess-gpu/SKILL.md)),
+  under the id of its launcher.
 - `src/work.rs`: what the window does on a thread, made of the above.
 - `src/view.rs`: `Windows`, the window. Without a library it is a simulation.
 - `src/main.rs`: the options. `--launch`, or a file that is an app already, starts it without a

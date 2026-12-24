@@ -204,6 +204,11 @@ fn command(library: &Library, app: &App, task: &Task, beside: bool) -> Result<Co
 pub(crate) fn run(library: &Library, app: &App, task: &Task) -> Result<ExitStatus, String> {
     let beside = is_running(&library.prefix(app));
     let mut command = command(library, app, task, beside)?;
+    if *task == Task::Program {
+        // The id of its launcher, under which the owner chooses a graphics card.
+        let id = format!("tessos-windows-{}", app.id);
+        tess_gpu::prepare(&mut command, &id, app.game);
+    }
     let path = library.log(app);
     let open = || {
         let mut options = File::options();

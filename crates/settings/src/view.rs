@@ -18,6 +18,7 @@ use crate::bar::BarPage;
 use crate::bluetooth::BluetoothPage;
 use crate::default_apps::DefaultAppsPage;
 use crate::displays::DisplaysPage;
+use crate::graphics::GraphicsPage;
 use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
 use crate::memory::MemoryPage;
@@ -43,6 +44,7 @@ pub(crate) enum Page {
     Wallpaper,
     Bar,
     Displays,
+    Graphics,
     Sound,
     Network,
     Vpn,
@@ -89,6 +91,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
         "Hardware",
         &[
             Page::Displays,
+            Page::Graphics,
             Page::Sound,
             Page::Network,
             Page::Vpn,
@@ -115,12 +118,13 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 23] = [
+    pub(crate) const ALL: [Page; 24] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
         Page::Bar,
         Page::Displays,
+        Page::Graphics,
         Page::Sound,
         Page::Network,
         Page::Vpn,
@@ -148,6 +152,7 @@ impl Page {
             Page::Wallpaper => "Wallpaper",
             Page::Bar => "Bar & dock",
             Page::Displays => "Displays",
+            Page::Graphics => "Graphics",
             Page::Sound => "Sound",
             Page::Network => "Network",
             Page::Vpn => "VPN",
@@ -177,6 +182,7 @@ impl Page {
             Page::Wallpaper => "wallpaper",
             Page::Bar => "bar",
             Page::Displays => "displays",
+            Page::Graphics => "graphics",
             Page::Sound => "sound",
             Page::Network => "network",
             Page::Vpn => "vpn",
@@ -205,6 +211,7 @@ impl Page {
             Page::Wallpaper => UiIcon::Image,
             Page::Bar => UiIcon::Menu,
             Page::Displays => UiIcon::Monitor,
+            Page::Graphics => UiIcon::Cpu,
             Page::Sound => UiIcon::Volume,
             Page::Network => UiIcon::Wifi,
             Page::Vpn => UiIcon::Lock,
@@ -233,6 +240,7 @@ impl Page {
             Page::Wallpaper => "Pictures, live scenes and videos behind the windows, and icons.",
             Page::Bar => "The bar, the taskbar or dock, and where they are.",
             Page::Displays => "Resolution, scale, rotation and OLED protection of each monitor.",
+            Page::Graphics => "Which graphics card apps and games use.",
             Page::Sound => "Where sound plays and records, and how loud.",
             Page::Network => "Wired and Wi-Fi connections.",
             Page::Vpn => "WireGuard and OpenVPN connections.",
@@ -269,6 +277,9 @@ impl Page {
             }
             Page::Displays => {
                 "monitor screen resolution refresh rate scale zoom rotation hz oled burn-in protection auto-hide dim bar dock"
+            }
+            Page::Graphics => {
+                "gpu graphics card hybrid igpu dgpu nvidia amd intel dedicated integrated prime games battery performance"
             }
             Page::Sound => "audio volume mute speakers headphones microphone output input",
             Page::Network => "wifi wi-fi wireless ethernet internet connection",
@@ -354,6 +365,7 @@ pub(crate) struct Settings {
     wallpaper: WallpaperPage,
     bar: BarPage,
     pub(crate) displays: DisplaysPage,
+    pub(crate) graphics: GraphicsPage,
     sound: SoundPage,
     network: NetworkPage,
     bluetooth: BluetoothPage,
@@ -390,6 +402,7 @@ impl Settings {
             wallpaper: WallpaperPage::new(),
             bar: BarPage::new(),
             displays: DisplaysPage::new(),
+            graphics: GraphicsPage::new(),
             sound: SoundPage::new(),
             network: NetworkPage::new(),
             bluetooth: BluetoothPage::new(),
@@ -518,6 +531,7 @@ impl Settings {
             Page::Wallpaper => self.wallpaper.render(cx, &self.work, self.appearance.look),
             Page::Bar => self.bar.render(),
             Page::Displays => self.displays.render(&self.work),
+            Page::Graphics => self.graphics.render(&self.work),
             Page::Sound => self.sound.render(),
             Page::Network => self.network.render(cx, &self.work),
             Page::Bluetooth => self.bluetooth.render(cx, &self.work),
@@ -571,6 +585,7 @@ impl Settings {
             Page::Wallpaper => self.wallpaper.refresh(&self.work),
             Page::Bar => self.bar.refresh(&self.work),
             Page::Displays => self.displays.refresh(&self.work),
+            Page::Graphics => self.graphics.refresh(&self.work),
             Page::Sound => self.sound.refresh(&self.work),
             Page::Ai => self.ai.refresh(&self.work),
             Page::Network => self.network.refresh(&self.work),
@@ -604,6 +619,7 @@ impl View for Settings {
         self.wallpaper.poll(&self.work);
         self.bar.poll(&self.work);
         self.displays.poll(cx, &self.work);
+        self.graphics.poll();
         self.sound.poll(&self.work);
         self.ai.poll(&self.work);
         self.network.poll(&self.work);
@@ -1055,6 +1071,20 @@ mod tests {
         frames(&mut ui, &mut settings, 3);
         assert!(ui.rect_of(ElementId::new("power-profile")).is_some());
         assert!(ui.rect_of(ElementId::new("idle-lock").child(0)).is_some());
+    }
+
+    #[test]
+    fn a_graphics_mode_is_chosen() {
+        let mut settings = simulated(Page::Graphics);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        assert_eq!(settings.graphics.mode(), Some(tess_gpu::Choice::Auto));
+        // The mode is below the two cards.
+        ui.push_event(InputEvent::MouseMoved(Point::new(700.0, 400.0)));
+        ui.push_event(InputEvent::Scroll { x: 0.0, y: -8.0 });
+        frames(&mut ui, &mut settings, 60);
+        click_id(&mut ui, &mut settings, ElementId::new("gpu-mode").child(2));
+        assert_eq!(settings.graphics.mode(), Some(tess_gpu::Choice::Integrated));
     }
 
     #[test]

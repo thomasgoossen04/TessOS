@@ -11,6 +11,7 @@ publish.workspace = true
 g1 = { workspace = true, features = ["dbus", "fs", "ipc", "llm", "store", "ui", "uic"] }
 tess-bar = { workspace = true }
 tess-disks = { workspace = true }
+tess-gpu = { workspace = true }
 tess-shell = { workspace = true }
 tess-store = { workspace = true }
 tess-ui = { workspace = true }
