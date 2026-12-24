@@ -7,11 +7,11 @@
 //! - `skills`    only the check that every app has its skill
 //! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
 //! - `dev`       build packages into `out/repo` and serve them over HTTP for the VM
-//! - `iso`       build the live ISO into `out/` (needs no root); `--release` signs its packages with
-//!   the release key (for the human)
-//! - `key`       make the release key (for the human, once)
-//! - `release`   build that repository, sign it with the release key and upload it to GitHub
-//!   releases (for the human)
+//! - `iso`       build the live ISO into `out/` (needs no root); `--thin` also writes the thin ISO
+//!   for `tess-creator`, `--release` signs the packages with the release key (for the human)
+//! - `key`       make the release key, or with `--nightly` the nightly one (for the human, once)
+//! - `release`   build, sign and publish a release or with `--nightly` a nightly build on GitHub
+//!   (for the workflows and the human)
 //! - `vm`        boot the VM in QEMU (keeps disk by default; `--fresh` wipes it, `--gpu` passes
 //!   the card through, `--two-monitors` adds a monitor)
 
@@ -23,11 +23,14 @@ mod iso;
 mod release;
 mod repo;
 mod signing;
+mod thin;
 mod vm;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+use release::Channel;
 
 /// Crates that are never allowed, even when listed in `deps.allow`.
 const FORBIDDEN: [&str; 3] = ["syn", "quote", "proc-macro2"];
@@ -44,14 +47,16 @@ fn main() -> ExitCode {
         ["repo"] => succeeded(repo::build(&root)),
         ["repo", "--clean"] => succeeded(repo::build_clean(&root)),
         ["dev", extra @ ..] => succeeded(dev::run(&root, extra)),
-        ["iso"] => succeeded(iso::build(&root, false)),
-        ["iso", "--release"] => succeeded(iso::build(&root, true)),
-        ["key"] => succeeded(signing::create(&root)),
-        ["release"] => succeeded(release::publish(&root)),
+        ["iso"] => succeeded(iso::command(&root, Channel::Development, false)),
+        ["iso", "--thin"] => succeeded(iso::command(&root, Channel::Development, true)),
+        ["iso", "--release"] => succeeded(iso::command(&root, Channel::Stable, false)),
+        ["key"] => succeeded(signing::create(&root, Channel::Stable)),
+        ["key", "--nightly"] => succeeded(signing::create(&root, Channel::Nightly)),
+        ["release", options @ ..] => succeeded(release::publish(&root, options)),
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso [--release] | key | release | vm [--fresh] [--gpu | --two-monitors | qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso [--thin | --release] | key [--nightly] | release [--nightly] [--key-from-stdin] [--creators <folder>] | vm [--fresh] [--gpu | --two-monitors | qemu args]"
             );
             false
         }

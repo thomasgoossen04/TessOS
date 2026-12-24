@@ -23,7 +23,8 @@ trimmed to what installing TessOS needs:
 
 ## Building
 
-`cargo xtask iso` writes `out/tessos-<date>-x86_64.iso`, using `work/archiso/` while it runs. It
+`cargo xtask iso` writes `out/tessos-<date>-x86_64.iso`. `mkarchiso` builds the live system in
+`work/archiso/`, and `xorriso` then adds [Arch's packages](#offline-installation) to its ISO. It
 needs the `archiso` package and no root: `mkarchiso` runs in a user namespace, which takes a range of
 subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages the
 system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the build machine's
@@ -31,7 +32,11 @@ system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the 
 
 The packages of TessOS on it have a [signature](../packages/index.md#signatures) from the development
 key of the checkout, which the live and the installed system trust. An ISO for other people comes from
-`cargo xtask iso --release`, with the release key's.
+`cargo xtask iso --release`, with the release key's, and those on GitHub from
+[a workflow](../repo/releasing.md).
+
+`cargo xtask iso --thin` also writes the [thin ISO](../creator/index.md#thin-isos) to `out/thin/`, which
+`tess-creator` makes the same ISO from.
 
 ## Offline installation
 
@@ -42,7 +47,12 @@ The live system initializes the keyring with the local clock while network time 
 the background. Check the firmware clock before installing offline.
 
 The ISO holds the selected Arch archives, detached signatures and matching core, extra and multilib databases in
-`/usr/share/tessos/arch/`. The installer passes `/etc/tessos/install.conf` to pacstrap. It points
+`/tessos/arch/`, beside the image of the live system and not in it, so that they can be cut out of a thin
+ISO. The live system finds them in `/run/archiso/bootmnt/tessos/arch/`. Its boot entry has `copytoram=n`:
+otherwise archiso copies the live system to memory where there is enough, and lets go of the USB stick
+with the packages. A CD drive never does that, so test a change of this with the ISO as a disk.
+
+The installer passes `/etc/tessos/install.conf` to pacstrap. It points
 only to local files and requires a signature on every package. The installed system keeps
 the sync databases and uses the regular mirror list for Arch updates.
 

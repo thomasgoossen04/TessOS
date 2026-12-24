@@ -11,13 +11,17 @@ pub(crate) const MAPPING: &str = "root";
 /// The live system's copy of the TessOS repository, and where the installed system keeps its own.
 const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
-/// Where TessOS releases its packages (`cargo xtask release`).
+/// Where TessOS releases its packages (`cargo xtask release`), unless the repository on the live system
+/// names another place in its file `server`, as that of a nightly build does.
 const RELEASES: &str = "https://github.com/thomasgoossen04/TessOS/releases/download/repo";
-/// Puts the server `$1` ahead of the copy in `$2` in the pacman configuration `$3`. With `$4`, the
-/// public key of a development build, only if the server has the database: such a build may come
-/// before any release, and pacman fails on the copy as well after a server that answers with an error.
-const ADD_RELEASES: &str = r#"if [ ! -e "$4" ] || curl -sfL --max-time 20 -o /dev/null "$1/tessos.db"; then
-    sed -i "\|^Server = file://$2\$|i Server = $1" "$3"
+/// Puts the server `$1`, or the one named in the repository `$4`, ahead of the copy in `$2` in the
+/// pacman configuration `$3`. With the public key of a development build in `$4`, only if the server
+/// has the database: such a build may come before any release, and pacman fails on the copy as well
+/// after a server that answers with an error.
+const ADD_RELEASES: &str = r#"server=$1
+if [ -e "$4/server" ]; then server=$(cat "$4/server"); fi
+if [ ! -e "$4/tessos-dev.gpg" ] || curl -sfL --max-time 20 -o /dev/null "$server/tessos.db"; then
+    sed -i "\|^Server = file://$2\$|i Server = $server" "$3"
 fi"#;
 
 /// The part of the progress bar, in percent, that installing the packages takes.
@@ -311,7 +315,6 @@ fn repository(plan: &mut Plan) {
         format!("/^\\[core\\]$/i [tessos]\\nSigLevel = Required\\nServer = file://{REPO}\\n");
     let conf = format!("{TARGET}/etc/pacman.conf");
     plan.run(&["sed", "-i", &section, &conf]);
-    let development = format!("{LIVE_REPO}/tessos-dev.gpg");
     plan.run(&[
         "sh",
         "-c",
@@ -320,7 +323,7 @@ fn repository(plan: &mut Plan) {
         RELEASES,
         REPO,
         &conf,
-        &development,
+        LIVE_REPO,
     ]);
 }
 
@@ -732,34 +735,37 @@ mod tests {
     }
 
     #[test]
-    fn a_development_build_lists_the_releases_only_when_they_answer() {
+    fn an_installed_system_updates_from_where_its_build_came() {
         let dir = std::env::temp_dir().join(format!("tess-installer-repo-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("folder");
-        std::fs::write(dir.join("tessos.db"), "").expect("database");
-        let conf = dir.join("pacman.conf");
-        let listed = |server: String, key: &str| {
+        let listed = |server: &str, files: &[(&str, &str)]| {
+            let repo = dir.join("repo");
+            let _ = std::fs::remove_dir_all(&repo);
+            std::fs::create_dir_all(&repo).expect("folder");
+            for (name, contents) in files {
+                std::fs::write(repo.join(name), contents).expect("file");
+            }
+            let conf = dir.join("pacman.conf");
             std::fs::write(&conf, "[tessos]\nServer = file:///copy\n").expect("conf");
             let status = std::process::Command::new("sh")
-                .args(["-c", ADD_RELEASES, "sh", &server, "/copy"])
-                .args([&conf, &dir.join(key)])
+                .args(["-c", ADD_RELEASES, "sh", server, "/copy"])
+                .args([&conf, &repo])
                 .status()
                 .expect("sh");
             assert!(status.success());
             std::fs::read_to_string(&conf).expect("conf")
         };
+        let with = |server: &str| format!("[tessos]\nServer = {server}\nServer = file:///copy\n");
+        std::fs::create_dir_all(&dir).expect("folder");
+        std::fs::write(dir.join("tessos.db"), "").expect("database");
         let there = format!("file://{}", dir.display());
-        assert_eq!(
-            listed(there.clone(), "tessos.db"),
-            format!("[tessos]\nServer = {there}\nServer = file:///copy\n")
-        );
-        assert_eq!(
-            listed(format!("{there}/none"), "tessos.db"),
-            "[tessos]\nServer = file:///copy\n"
-        );
-        assert_eq!(
-            listed(format!("{there}/none"), "no-key"),
-            format!("[tessos]\nServer = {there}/none\nServer = file:///copy\n")
-        );
+        let gone = format!("{there}/none");
+        // A development build may come before any release.
+        let dev = ("tessos-dev.gpg", "");
+        assert_eq!(listed(&there, &[dev]), with(&there));
+        assert_eq!(listed(&gone, &[dev]), "[tessos]\nServer = file:///copy\n");
+        assert_eq!(listed(&gone, &[]), with(&gone));
+        let nightly = ("server", "https://x/nightly\n");
+        assert_eq!(listed(&there, &[nightly]), with("https://x/nightly"));
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
