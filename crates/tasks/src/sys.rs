@@ -296,7 +296,7 @@ fn read_scaling_freq_mhz() -> Option<f32> {
             count += 1;
         }
     }
-    (count > 0).then(|| (sum_khz / count as f64 / 1000.0) as f32)
+    (count > 0).then_some((sum_khz / count as f64 / 1000.0) as f32)
 }
 
 pub(crate) fn read_meminfo() -> RawMem {
