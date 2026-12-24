@@ -122,7 +122,10 @@ fn resolve_worker_config(opts: &Options) -> Result<WorkerConfig, String> {
         server.set_port(port);
     }
     let model = opts.model.clone().or_else(|| saved.map(|s| s.model));
-    let base_dir = std::env::current_dir().map_err(|e| e.to_string())?;
+    // The tools' relative paths start at the home folder, wherever the shell was started.
+    let base_dir = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or("HOME is not set")?;
     Ok(WorkerConfig {
         server,
         model,

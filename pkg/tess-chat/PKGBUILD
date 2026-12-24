@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Tess AI chat widget (Super+T) for TessOS"
 arch=('x86_64')
 license=('MIT')
-depends=('gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'snapper' 'sudo' 'tess-shell' 'vulkan-icd-loader' 'wayland')
+depends=('gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'snap-pac' 'sudo' 'tess-bar' 'tess-shell' 'tess-source' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
 
 build() {

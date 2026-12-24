@@ -2,7 +2,7 @@
 //! (`[bar]`, `[taskbar]`, or any custom section) and `~/.config/tessos/bar.conf` defines its
 //! geometry, modules and custom script widgets.
 
-#![allow(clippy::print_stderr)]
+#![allow(clippy::print_stderr, clippy::print_stdout)]
 
 mod desktop;
 mod hypr;
@@ -21,7 +21,8 @@ use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
 use view::{BarView, STRIP, Strip, Surface};
 
-const USAGE: &str = "usage: tess-bar [power-menu | start-menu | popup <kind> | refresh [module] | \
+const USAGE: &str = "usage: tess-bar [power-menu | start-menu | theme [<name>] [light|dark] | \
+     layout <floating|tiling|scrolling> | popup <kind> | refresh [module] | \
      --simulate [bar|taskbar|power|popup <kind>]]";
 pub(crate) const DEFAULT_DOCK_LENGTH: u32 = 640;
 
@@ -328,6 +329,8 @@ fn main() -> ExitCode {
         ["power-menu"] => power::run(false),
         ["popup", kind @ ..] => popup::run(kind, false),
         ["start-menu"] => popup::start_menu(),
+        ["theme", words @ ..] => desktop::set_theme(words),
+        ["layout", name] => hypr::set_layout(name),
         ["--simulate", "popup", kind @ ..] => popup::run(kind, true),
         ["apply-look"] => desktop::apply_look(),
         ["start-ai", how] => desktop::start_ai(how),

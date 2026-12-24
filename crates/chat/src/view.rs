@@ -527,7 +527,7 @@ impl View for ChatView {
 
             root = root.child(header).child(separator()).child(body);
 
-            // Inline action approval card when a tool or snapshot requests confirmation.
+            // Inline action approval card when a tool requests confirmation.
             if let Some((ref preview, needs_sudo)) = approval_info {
                 let mut approval_card = column()
                     .shrink(0.0)
@@ -742,7 +742,7 @@ mod tests {
         assert!(view.wants_expand());
         assert!(ui.close_requested());
 
-        // Reopen in expanded chat mode, approve the simulated snapshot, and verify streamed reply.
+        // Reopen in expanded chat mode, approve the simulated action, and verify streamed reply.
         let mut chat_view =
             ChatView::new(Default::default(), Arc::clone(&agent), true, toggle, true);
         let chat_size = Size::new(820.0, 620.0);

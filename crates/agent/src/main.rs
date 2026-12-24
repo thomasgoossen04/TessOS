@@ -1,4 +1,4 @@
-//! One TessOS request, a root snapshot and owner-reviewed tools.
+//! One TessOS request and owner-reviewed tools.
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 

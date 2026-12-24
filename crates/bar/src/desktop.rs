@@ -2,6 +2,7 @@
 //! another popup ends the one before it at once, so both run as a `tess-bar` of their own.
 
 use crate::system;
+use g1::uic::{Mode, ThemePreset};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use tess_bar::theme;
@@ -53,6 +54,48 @@ pub(crate) fn apply_look() -> Result<(), String> {
         notify("The theme was only partly applied", e);
     }
     done
+}
+
+/// `tess-bar theme [<name>] [light|dark]`: shows the desktop's theme, or gives it another.
+pub(crate) fn set_theme(words: &[&str]) -> Result<(), String> {
+    let now = Appearance::load();
+    if words.is_empty() {
+        let names: Vec<_> = ThemePreset::ALL.iter().map(|p| p.name()).collect();
+        println!(
+            "{}, {}\nThemes: {}",
+            now.preset.name(),
+            if now.mode == Mode::Light {
+                "light"
+            } else {
+                "dark"
+            },
+            names.join(", ")
+        );
+        return Ok(());
+    }
+    theme::save(&home()?, chosen(now, words)?)?;
+    apply_look()
+}
+
+/// `now` with what `words` name: a theme, which may be two words, light or dark, or both.
+fn chosen(now: Appearance, words: &[&str]) -> Result<Appearance, String> {
+    let mut look = now;
+    let mut name = Vec::new();
+    for word in words {
+        match word.to_ascii_lowercase().as_str() {
+            "light" => look.mode = Mode::Light,
+            "dark" => look.mode = Mode::Dark,
+            _ => name.push(*word),
+        }
+    }
+    let name = name.join(" ");
+    if !name.is_empty() {
+        look.preset = ThemePreset::ALL
+            .into_iter()
+            .find(|p| p.name().eq_ignore_ascii_case(&name))
+            .ok_or_else(|| format!("there is no theme `{name}`"))?;
+    }
+    Ok(look)
 }
 
 /// How the AI popup starts the model.

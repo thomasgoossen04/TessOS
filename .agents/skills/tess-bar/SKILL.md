@@ -8,6 +8,11 @@ description: Configurable bar and taskbar widget with modular built-in and custo
 The config format, built-in modules, custom script widgets and presets:
 [the docs](../../../docs/bar/index.md).
 
+## Commands
+
+`tess-bar theme [<name>] [light|dark]` and `tess-bar layout <floating|tiling|scrolling>` do what
+quick settings and the layout button do; `tess-agent` and scripts use them.
+
 ## Modules
 
 - `src/lib.rs`: shared configuration schema (`Config`, `BarConfig`, `ModuleConfig`, `Edge`,

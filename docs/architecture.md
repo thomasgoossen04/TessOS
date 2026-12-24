@@ -20,7 +20,7 @@ enough. Audience: the owner first, shareable later.
 | Topic | Decision |
 |-------|----------|
 | Base | Arch Linux, rolling. Chosen over NixOS: AI agents know Arch well, editing and rebuilding app source fits it naturally, and the AI CLIs run without workarounds. Rollback comes from snapshots instead of generations. |
-| Safety net | btrfs root with snapper. A snapshot before every pacman transaction and every AI session; snapshots are bootable from the boot menu. |
+| Safety net | btrfs root with snapper. A snapshot before and after every pacman transaction, which covers what the AI does as root; snapshots are bootable from the boot menu. |
 | Boot | UEFI, with GRUB or systemd-boot as the owner chooses in the installer. GRUB is the default and covers every kind of encryption. systemd-boot starts [signed images](setup/boot.md) for Secure Boot and unlocking the disk with the TPM, which GRUB can't be trusted with because it starts any initramfs. With GRUB, [partial encryption](installer/index.md#encryption) boots EFI copies of the kernel and initramfs for a live g1-uic unlock through g1-boot, with a text fallback. Full encryption keeps both inside LUKS2. Plain btrfs needs no unlock. Snapshots boot their own kernels through grub-btrfs, or are chosen in the initramfs of a signed image. |
 | Windows beside TessOS | The [installer](installer/index.md#windows) never erases a Windows, or the boot loader of one on another disk, unless told to. |
 | Desktop services | [Existing tools](desktop/index.md) for sound, password prompts, saved passwords, screen sharing and opening files, configured by the installer. Writing our own would add much code around passwords and media for little gain. |
@@ -102,8 +102,12 @@ with `Super+T` as a spotlight-like input and becomes a chat window after the fir
 `tess-agent` puts one interface in front of every provider. Claude Code and Antigravity bring their
 own tools; for a plain model endpoint (Strata or OpenAI-compatible) TessOS runs its own tool loop
 (shell, file edits, privileged actions). Privileged actions go through TessOS with the owner's
-confirmation, not through unrestricted sudo. Every session starts with a snapshot.
-The [package tool](agent/index.md) accepts one repository package name. TessOS builds the
+confirmation, not through unrestricted sudo, so only they ask for a password. Root changes are
+package installs and removals, which snap-pac snapshots; a session takes no snapshot of its own,
+since the home folder is outside the root snapshot anyway. What TessOS is and how to operate it is in
+the system prompt and in the shipped `docs/`, which the model reads without asking. A command that
+changes the owner's desktop or files runs once they approve it, unable to gain privileges.
+The [package tools](agent/index.md) accept one repository package name. TessOS builds the
 Snapper and pacman commands, asks on the controlling terminal and ends the session on refusal
 or a failed privileged command. Strata is the v0 provider. Each shell command, file read and
 complete file replacement needs separate approval. These actions run as the owner and send

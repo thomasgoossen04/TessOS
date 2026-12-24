@@ -31,16 +31,26 @@ Simulation sends the request to the model and reports each action as simulated. 
 and leaves the system alone. Use `--port` and `--model` to match the server. Use `--host` only
 on a trusted connection because the request and tool results travel over plain HTTP.
 
+## What it knows
+
+The system prompt, [`guides/tessos.md`](../../crates/agent/guides/tessos.md), says what TessOS is,
+how to do common things such as changing the theme, and where settings live. The `guide` tool reads
+a topic of TessOS's documentation from `/usr/share/tessos/source/docs`, which `tess-source` installs.
+
 ## Review actions
 
-Run the agent as the owner in a trusted working directory. Every action asks on the controlling
-terminal. Enter `y` or `yes` to approve. Any other answer ends the session. The agent sends the
-request and tool results to the model. Check for secrets before approving a read or command.
+Run the agent as the owner in a trusted working directory. Every action but `guide` asks first, on
+the controlling terminal or in [Tess](../chat/index.md). Enter `y` or `yes` to approve. Any other
+answer ends the turn. The agent sends the request and tool results to the model. Check for secrets
+before approving a read or command. Only the two package tools ask for a password.
 
 | Tool | What the owner reviews | What Strata receives |
 |------|------------------------|----------------------|
 | `install_package` | Fixed pacman command with one package name | Success status |
-| `shell` | Bash command run as the owner | Exit status and up to 16 KiB of combined stdout and stderr |
+| `remove_package` | Fixed pacman command with one package name | Success status |
+| `guide` | Nothing: it reads shipped documentation | Up to 32 KiB of one topic |
+| `shell` | Bash command that looks at the system | Exit status and up to 16 KiB of output |
+| `run_command` | Bash command that may change the owner's desktop and files | Exit status and up to 16 KiB of output |
 | `read_file` | Relative path | UTF-8 text up to 16 KiB |
 | `write_file` | Relative path and complete replacement text with escapes such as `\n` | Byte count |
 
@@ -48,9 +58,10 @@ File tools reject absolute paths, parent traversal and symlinks. Writes create m
 and replace the whole file atomically, up to 16 KiB. Work in a directory you control to avoid
 concurrent path changes. The root snapshot excludes the separate home subvolume.
 
-The shell starts with a clean environment, `PATH=/usr/bin`, closed input and a 30-second wait
-limit. Linux Landlock grants read and execute access across the filesystem and sets
-`no_new_privs`. Review the whole command. It can read beyond the working directory, use the
+`shell` starts with only `PATH=/usr/bin` and `HOME`, closed input and a 30-second wait limit.
+Linux Landlock grants read and execute access across the filesystem and sets `no_new_privs`.
+`run_command` has the session's environment, so it reaches Hyprland and the apps, can write what the
+owner can, and waits 60 seconds; `no_new_privs` keeps it from using sudo. Review the whole command. It can read beyond the working directory, use the
 network and perform operations outside Landlock's coverage, including changing file modes.
 Shell and file errors go back to the model so it can propose a correction.
 
@@ -66,11 +77,9 @@ pacman -Q htop
 sudo snapper -c root list
 ```
 
-Approve the root snapshot to begin the session. Look for its `tess-agent` description in the
-snapshot list, alongside snap-pac's transaction snapshots. Each package call needs a separate
-approval. Check the exact package and pacman's transaction summary before accepting.
-A failed snapshot or package command ends the session. A snapshot already created remains
-available. A session accepts at most eight tool calls.
+Look for the pair of snapshots snap-pac took around the install in the list. Check the exact
+package before approving. A failed package command ends the turn. A turn accepts at most 16 tool
+calls.
 
 Passwords and privileged command output stay on the terminal. Use pacman's query above to
 verify installation independently of the answer.
@@ -84,5 +93,5 @@ tess-agent --host 10.0.2.2 --model Qwen4 'Replace kernel.txt with the word chang
 cat kernel.txt
 ```
 
-Approve the first request's actions. For the second, approve the snapshot and any read, then
+Approve the first request's actions. For the second, approve any read, then
 decline the write. Both reads from `cat` should show `Linux`.

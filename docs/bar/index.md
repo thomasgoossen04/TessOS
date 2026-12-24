@@ -168,6 +168,14 @@ library code as the settings app.
 A theme takes a moment to reach the whole desktop, so `tess-bar apply-look` applies it apart from
 the popup, which may close meanwhile.
 
+The same from a terminal or a script:
+
+```sh
+tess-bar theme              # the current theme and the names of all
+tess-bar theme press dark   # a theme, light or dark, or both
+tess-bar layout floating    # floating, tiling or scrolling
+```
+
 ## Starting the AI
 
 While the AI isn't running, its button opens a popup that says what the model is doing: stopped,

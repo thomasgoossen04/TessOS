@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tess_agent::action::Action;
 use tess_agent::session::{Conversation, StreamEvent};
 use tess_agent::{Error, Strata};
 use tess_chat::history::{self, ChatEntry, SavedChat};
@@ -237,7 +238,7 @@ fn run_worker(
             }
             WorkerCmd::Load(chat) => {
                 let hist = chat.as_model_history();
-                conv = Conversation::from_history(&hist, false);
+                conv = Conversation::from_history(&hist);
                 continue;
             }
             WorkerCmd::Prompt(prompt) => {
@@ -325,6 +326,14 @@ fn run_worker(
                                 wake_ui(&waker_ev);
                             },
                             move |action| {
+                                // Documentation needs no approval.
+                                if matches!(action, Action::Guide(_)) {
+                                    return action.perform_with_password(
+                                        &base_dir,
+                                        false,
+                                        |_, _| Err(Error::Declined),
+                                    );
+                                }
                                 let preview = action.preview();
                                 let needs_sudo = action.needs_sudo();
                                 // In --simulate mode we still show the approval card so the UI can

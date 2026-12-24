@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Runs owner-confirmed TessOS AI sessions"
 arch=('x86_64')
 license=('MIT')
-depends=('bash' 'gcc-libs' 'glibc' 'pacman' 'snapper' 'sudo')
+depends=('bash' 'gcc-libs' 'glibc' 'pacman' 'snap-pac' 'sudo' 'tess-bar' 'tess-source')
 options=('!debug' '!lto')
 
 build() {

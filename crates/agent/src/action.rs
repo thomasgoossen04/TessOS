@@ -13,8 +13,12 @@ const SUDO_PROMPT: &str = "tess-agent-sudo-prompt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    Snapshot,
     Install(String),
+    Remove(String),
+    /// Reads TessOS's documentation on a topic.
+    Guide(String),
+    /// A command that may change the owner's files and desktop.
+    Run(String),
     Shell(String),
     Read(String),
     Write(String, String),
@@ -23,20 +27,13 @@ pub enum Action {
 impl Action {
     fn root_args(&self) -> Option<Vec<&str>> {
         match self {
-            Self::Snapshot => Some(vec![
-                "/usr/bin/snapper",
-                "-c",
-                "root",
-                "create",
-                "--cleanup-algorithm",
-                "number",
-                "--description",
-                "tess-agent",
-            ]),
             Self::Install(package) => {
                 Some(vec!["/usr/bin/pacman", "-S", "--needed", "--", package])
             }
-            Self::Shell(_) | Self::Read(_) | Self::Write(..) => None,
+            Self::Remove(package) => Some(vec!["/usr/bin/pacman", "-Rs", "--", package]),
+            Self::Guide(_) | Self::Run(_) | Self::Shell(_) | Self::Read(_) | Self::Write(..) => {
+                None
+            }
         }
     }
 
@@ -47,10 +44,12 @@ impl Action {
 
     pub fn preview(&self) -> String {
         match self {
-            Self::Snapshot | Self::Install(_) => format!(
+            Self::Install(_) | Self::Remove(_) => format!(
                 "Run as root: {}",
                 self.root_args().expect("system action").join(" ")
             ),
+            Self::Guide(topic) => format!("Read TessOS's documentation on {topic:?}"),
+            Self::Run(command) => format!("Run as you, may change your settings: {command:?}"),
             Self::Shell(command) => format!("Run as owner and send output to model: {command:?}"),
             Self::Read(path) => format!("Send file to model: {path:?}"),
             Self::Write(path, text) => format!(
@@ -74,6 +73,9 @@ impl Action {
                 eprintln!("Simulation: {preview}");
             }
             return Ok("Simulated only. No changes made or data read.".into());
+        }
+        if matches!(self, Self::Guide(_)) {
+            return self.perform_user_action(base);
         }
         if self.needs_sudo() {
             approve(&preview)?;
@@ -108,6 +110,9 @@ impl Action {
         if simulate {
             return Ok(format!("Simulated only: {preview}"));
         }
+        if matches!(self, Self::Guide(_)) {
+            return self.perform_user_action(base);
+        }
         let needs_sudo = self.needs_sudo();
         let shown = if needs_sudo {
             preview
@@ -115,7 +120,9 @@ impl Action {
             format!("Working directory {base:?}\n{preview}")
         };
         let password = approve(&shown, needs_sudo)?;
-        if let Some(args) = self.root_args() {
+        if let Some(mut args) = self.root_args() {
+            // The approval was the confirmation, and pacman has no terminal to ask on.
+            args.insert(1, "--noconfirm");
             let password = password.unwrap_or_default();
             run_sudo_piped(&args, &password)?;
             return Ok("Command succeeded.".into());
@@ -125,10 +132,12 @@ impl Action {
 
     fn perform_user_action(self, base: &Path) -> Result<String, Error> {
         let result = match self {
+            Self::Guide(topic) => guide(Path::new(crate::session::DOCS), &topic),
+            Self::Run(command) => run(base, &command),
             Self::Shell(command) => shell(base, &command),
             Self::Read(path) => read_file(base, &path),
             Self::Write(path, text) => write_file(base, &path, &text),
-            Self::Snapshot | Self::Install(_) => unreachable!("handled as system actions"),
+            Self::Install(_) | Self::Remove(_) => unreachable!("handled as system actions"),
         };
         Ok(result.unwrap_or_else(|error| format!("Tool failed: {error}")))
     }
@@ -224,23 +233,61 @@ fn write_file(base: &Path, name: &str, text: &str) -> Result<String, Error> {
     Ok(format!("Wrote {} bytes.", text.len()))
 }
 
+fn guide(docs: &Path, topic: &str) -> Result<String, Error> {
+    if topic.is_empty() || !topic.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+        return Err(Error::Invalid);
+    }
+    let mut text = fs::read_to_string(docs.join(topic).join("index.md"))?;
+    let mut end = text.len().min(2 * MAX_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    Ok(text)
+}
+
+/// Bash for looking around: it can change nothing and sees none of the session.
 fn shell(base: &Path, script: &str) -> Result<String, Error> {
-    let (reader, writer) = io::pipe()?;
+    let mut command = bash(base, script);
+    command.env_clear().env("PATH", "/usr/bin");
+    if let Some(home) = std::env::var_os("HOME") {
+        command.env("HOME", home);
+    }
+    capture(
+        command,
+        Access::ReadExecute("/".into()),
+        Duration::from_secs(30),
+    )
+}
+
+/// Bash in the owner's session, for a command they approved. The policy grants every file they can
+/// reach and only keeps it from gaining privileges, as through `sudo`.
+fn run(base: &Path, script: &str) -> Result<String, Error> {
+    capture(
+        bash(base, script),
+        Access::ReadWriteExecute("/".into()),
+        Duration::from_secs(60),
+    )
+}
+
+fn bash(base: &Path, script: &str) -> Command {
     let mut command = Command::new("/usr/bin/bash");
     command
         .current_dir(base)
-        .env_clear()
-        .env("PATH", "/usr/bin")
         .args(["--noprofile", "--norc", "-c", "--", script])
-        .stdin(Stdio::null())
-        .stdout(writer.try_clone()?)
-        .stderr(writer);
+        .stdin(Stdio::null());
+    command
+}
+
+fn capture(mut command: Command, access: Access, limit: Duration) -> Result<String, Error> {
+    let (reader, writer) = io::pipe()?;
+    command.stdout(writer.try_clone()?).stderr(writer);
     let mut child = proc::spawn(
         command,
         Options {
-            timeout: Some(Duration::from_secs(30)),
+            timeout: Some(limit),
             linux: Some(Linux {
-                filesystem: Some(vec![Access::ReadExecute("/".into())]),
+                filesystem: Some(vec![access]),
                 ..Default::default()
             }),
             ..Default::default()
@@ -298,13 +345,17 @@ mod tests {
 
     #[test]
     fn only_system_actions_reach_sudo() {
-        assert!(Action::Snapshot.needs_sudo());
+        assert_eq!(
+            Action::Remove("htop".into()).root_args(),
+            Some(vec!["/usr/bin/pacman", "-Rs", "--", "htop"])
+        );
         assert_eq!(
             Action::Install("htop".into()).root_args(),
             Some(vec!["/usr/bin/pacman", "-S", "--needed", "--", "htop"])
         );
         let dir = Scratch::new();
         for action in [
+            Action::Run("sudo id".into()),
             Action::Shell("sudo id".into()),
             Action::Read("notes".into()),
             Action::Write("notes".into(), "data".into()),
@@ -408,6 +459,32 @@ mod tests {
     }
 
     #[test]
+    fn an_approved_command_changes_files_and_cannot_gain_privileges() {
+        let dir = Scratch::new();
+        let done = run(
+            &dir.0,
+            "echo done > notes; grep NoNewPrivs /proc/self/status",
+        )
+        .expect("run");
+        assert!(done.contains("NoNewPrivs:\t1"), "{done}");
+        assert_eq!(
+            fs::read_to_string(dir.0.join("notes")).expect("notes"),
+            "done\n"
+        );
+    }
+
+    #[test]
+    fn a_guide_is_one_of_the_documented_topics() {
+        let dir = Scratch::new();
+        fs::create_dir(dir.0.join("bar")).expect("topic");
+        fs::write(dir.0.join("bar/index.md"), "# Bar").expect("doc");
+        assert_eq!(guide(&dir.0, "bar").expect("guide"), "# Bar");
+        for topic in ["", "..", "bar/..", "none"] {
+            assert!(guide(&dir.0, topic).is_err(), "{topic}");
+        }
+    }
+
+    #[test]
     fn tool_results_include_shell_output_and_file_contents() {
         use g1::llm::{Client, FakeReply, FakeServer, JsonValue};
 
@@ -424,9 +501,6 @@ mod tests {
             &Client::new(server.options()),
             "create a greeting".into(),
             |action| {
-                if action == Action::Snapshot {
-                    return Ok("snapshot".into());
-                }
                 action.perform(&dir.0, false, |preview| {
                     approvals.push(preview.to_owned());
                     Ok(())

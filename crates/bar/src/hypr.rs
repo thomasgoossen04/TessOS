@@ -465,6 +465,20 @@ pub(crate) fn apply_layout(layout: Layout, titlebars: bool) {
     }
 }
 
+/// `tess-bar layout <name>`, which does what the bar's layout button does.
+pub(crate) fn set_layout(name: &str) -> Result<(), String> {
+    let layout = tess_bar::Layout::ALL
+        .into_iter()
+        .find(|l| l.label().eq_ignore_ascii_case(name))
+        .ok_or_else(|| format!("there is no layout `{name}`"))?;
+    request("j/monitors")?;
+    apply_layout(
+        layout,
+        tess_ui::Appearance::load().titlebar != tess_ui::Titlebar::Off,
+    );
+    Ok(())
+}
+
 /// Sample state for `--simulate` mode when Hyprland is not running.
 pub(crate) fn simulated_state() -> HyprState {
     HyprState {
