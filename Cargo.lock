@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "tess-bar"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1164,7 +1164,7 @@ dependencies = [
 
 [[package]]
 name = "tess-files"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "g1",
  "tess-bar",
@@ -1177,7 +1177,7 @@ dependencies = [
 
 [[package]]
 name = "tess-gpu"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "g1",
 ]
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "tess-proton"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
  "tess-files",
@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "tess-search"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "g1",
  "tess-gpu",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "tess-shell"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "g1",
  "tess-ui",
