@@ -141,12 +141,14 @@ impl Keyboard {
     /// The text pressing key `scancode` (an evdev code) types now, without control characters.
     /// Dead keys and compose sequences type once they are complete.
     pub(super) fn text(&mut self, scancode: u32) -> Option<String> {
+        let mut before = String::new();
         if !self.shortcut_held() {
             // SAFETY: `state` is live.
             let keysym = unsafe { (self.fns.state_key_get_one_sym)(self.state, scancode + 8) };
             match self.compose.feed(keysym) {
                 Composed::Own => {}
                 Composed::Nothing => return None,
+                Composed::Before(text) => before = text,
                 Composed::Text(text) => return Some(text),
             }
         }
@@ -162,7 +164,7 @@ impl Keyboard {
         };
         let written = usize::try_from(written).ok()?.min(buffer.len() - 1);
         let text = std::str::from_utf8(&buffer[..written]).ok()?;
-        printable(text)
+        printable(text).map(|text| before + &text)
     }
 
     /// Whether Ctrl, Alt or Meta is held, which keeps a key out of compose sequences.

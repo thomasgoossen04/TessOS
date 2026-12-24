@@ -570,6 +570,16 @@ pub fn simulated_search(query: &str, installed: &HashMap<String, String>) -> Vec
     results
 }
 
+/// The packages among `names` that are neither installed nor in the package lists.
+pub(crate) fn unavailable<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    let known = |name: &&&str| {
+        ["-Qq", "-Si"]
+            .iter()
+            .any(|list| run_stdout("pacman", &[list, "--", name]).is_ok())
+    };
+    names.iter().filter(|name| !known(name)).copied().collect()
+}
+
 fn run_stdout(program: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(program)
         .args(args)

@@ -4,6 +4,8 @@ use std::path::Path;
 
 use tess_plugins::{Owner, Plugin};
 
+use crate::pacman;
+
 /// Runs a program with its arguments as root.
 pub type Root<'a> = &'a dyn Fn(&str, &[&str]) -> Result<(), String>;
 
@@ -34,11 +36,22 @@ fn run(root: Root, commands: Vec<Vec<String>>) -> Result<(), String> {
     Ok(())
 }
 
+fn not_available(missing: &[&str]) -> String {
+    format!(
+        "{} is not in the package lists of this computer. Install the updates, then try again.",
+        missing.join(", ")
+    )
+}
+
 /// Installs the plugin and turns it on. Returns what the owner does next.
 pub fn install(plugin: &Plugin, root: Root) -> Result<String, String> {
     let packages = plugin.packages();
+    let names: Vec<&str> = packages.iter().map(String::as_str).collect();
+    if let missing @ [_, ..] = pacman::unavailable(&names).as_slice() {
+        return Err(not_available(missing));
+    }
     let mut arguments = vec!["-S", "--needed", "--noconfirm", "--"];
-    arguments.extend(packages.iter().map(String::as_str));
+    arguments.extend(names);
     root("/usr/bin/pacman", &arguments)?;
     let user = std::env::var("USER").unwrap_or_default();
     run(root, plugin.after_install(&user)?)?;

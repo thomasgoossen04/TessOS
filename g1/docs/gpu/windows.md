@@ -38,7 +38,8 @@ it there are no `Text` events).
 A dead key, such as `~` on the US international layout, types nothing by itself: the key after it
 types the composed text, so `~` `a` gives `ã` and `~` `Space` gives `~`. On Linux the sequences come
 from the compose table of the user's locale, `~/.XCompose` included, and the Compose key works too.
-A key that has no sequence with the dead key before it cancels it, and neither types anything.
+A key that has no sequence with the dead key before it types after that key's own character, so `~`
+`/` gives `~/`.
 
 ## The app's name and icon
 

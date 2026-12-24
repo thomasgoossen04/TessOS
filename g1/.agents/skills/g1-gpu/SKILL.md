@@ -164,7 +164,8 @@ Invariants:
   to the next repeat and emits `KeyDown { repeat: true }` plus its text.
 - Dead keys: `compose.rs` feeds the keysym of each press to `libxkbcommon`'s compose state, on
   Wayland and X11 alike. It loads the locale's table (about 4 ms) at the first dead key or Compose
-  key. Keys pressed with Ctrl, Alt or Meta skip it, and losing focus drops the sequence.
+  key. Keys pressed with Ctrl, Alt or Meta skip it, and losing focus drops the sequence. A
+  key without a sequence gives `Composed::Before`: the dead key's own character, then the key's.
 - `Window::request_frame` sends `wl_surface.frame`, which the commit inside the driver's present
   carries; `Inner.frame_callback` is non-null until `frame_done`, and that is what `frame_ready`
   reads. A request while one is open does nothing. X11 and lock surfaces are always ready.

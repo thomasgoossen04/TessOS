@@ -38,7 +38,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `files/session.lua`, loaded by `stacking.lua`, so that updates reach installed systems whose
   `hyprland.lua` the installer wrote: [shortcuts, gestures and pointer defaults](../../../docs/shell/index.md#keys-touchpad-and-pointer)
   (new ones go here, not in `hyprland.lua`), the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
-  and `tess_fit`, which `tess-bar` calls when it switches to floating windows.
+  and `tess_fit`, which `tess-bar` calls when it switches to floating windows. It also makes
+  [dead keys work in GTK](../../../docs/desktop/index.md#dead-keys), with `files/gtk-compose`.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
   hidden, the default of `search`, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.

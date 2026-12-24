@@ -27,6 +27,16 @@ if ((${#names[@]} == 0)); then
     exit 1
 fi
 
+# Settings and the App Store install plugins with pacman, which only finds released ones.
+if (($# == 0)); then
+    for plugin in pkg/*/plugin.conf; do
+        name=$(basename "$(dirname "$plugin")")
+        if ! pacman -Qq "$name" &>/dev/null && ! pacman -Si "$name" &>/dev/null; then
+            echo "$name is a plugin without a release yet. To try it: ./install_local.sh $name"
+        fi
+    done
+fi
+
 cargo xtask local "${names[@]}"
 
 export PKGDEST="$PWD/out/local" SRCDEST="$PWD/work/makepkg" BUILDDIR="$PWD/work/makepkg"
