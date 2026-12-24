@@ -315,7 +315,7 @@ impl Run {
                 let b = px * cx + py * cy + inner * grow;
                 let c = px * px + py * py - inner * inner;
                 if a.abs() < 1e-9 {
-                    return (b != 0.0).then(|| c / (2.0 * b));
+                    return (b != 0.0).then_some(c / (2.0 * b));
                 }
                 let root = b * b - a * c;
                 if root < 0.0 {
