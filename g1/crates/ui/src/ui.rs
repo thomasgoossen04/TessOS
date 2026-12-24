@@ -24,6 +24,13 @@ pub trait View {
     fn on_action(&mut self, action: Action, cx: &mut Cx) {
         let _ = (action, cx);
     }
+
+    /// Whether the window closes when the desktop asks it to, with its close button or a shortcut.
+    /// After `false` it stays and draws a frame, in which the view can ask what to do and then call
+    /// `Cx::close`, which always closes. A logout or shutdown doesn't wait for an answer.
+    fn on_close(&mut self) -> bool {
+        true
+    }
 }
 
 /// Runs the frames of one view: input in, `DrawList` out.

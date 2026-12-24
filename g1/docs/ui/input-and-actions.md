@@ -137,6 +137,42 @@ elements win), and `Cx::dispatch` sends one from code. Actions reach `on_action`
 `Cx::mouse_just_pressed` says the left button went down, wherever it was, for controls that close
 on a press outside.
 
+## Closing the window
+
+`View::on_close` is asked when the desktop wants the window closed, with its close button or a shortcut.
+It returns `true` by default. A view with unsaved work returns `false`, shows a question in the next
+frame, and calls `Cx::close` once the user agrees:
+
+```rust
+use g1_ui::{Cx, Element, View, button, column, label};
+
+struct Editor {
+    unsaved: bool,
+    asking: bool,
+}
+
+impl View for Editor {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        if !self.asking {
+            return label("text");
+        }
+        let discard = button("Discard");
+        if discard.clicked() {
+            cx.close();
+        }
+        column().child(label("Close without saving?")).child(discard)
+    }
+
+    fn on_close(&mut self) -> bool {
+        self.asking = self.unsaved;
+        !self.asking
+    }
+}
+```
+
+A page in a browser and a layer surface whose monitor goes away can't refuse. Save what must not be lost
+as it changes, since a logout doesn't wait for an answer either.
+
 ## Animation and redraws
 
 `Cx::waker` returns a `Waker` for other threads: `wake` gets a new frame built by an app that is

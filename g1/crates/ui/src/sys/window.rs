@@ -24,6 +24,7 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         ..DeviceOptions::default()
     })?;
     let transparent = options.window.transparent;
+    let is_layer = options.window.linux.layer.is_some();
     let mut window = Window::open(options.window.clone())?;
     let surface = device.create_surface(
         &window,
@@ -80,7 +81,12 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         }
         for event in events.drain(..) {
             match event {
-                Event::CloseRequested => return finish(&device),
+                Event::CloseRequested => {
+                    if is_layer || view.on_close() {
+                        return finish(&device);
+                    }
+                    owed = true;
+                }
                 Event::Resized { width, height } => {
                     surface.resize(width, height)?;
                     size = (width, height);
