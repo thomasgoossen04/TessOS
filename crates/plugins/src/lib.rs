@@ -1,9 +1,11 @@
 //! Plugins: optional parts of TessOS. A plugin is a package with a manifest, `plugin.conf`, and
 //! hooks that turn it on and off for one owner. See `docs/plugins/index.md`.
 
+mod fresh;
 mod graphics;
 mod owner;
 
+pub use fresh::fresh;
 pub use owner::Owner;
 
 use g1::uic::UiIcon;

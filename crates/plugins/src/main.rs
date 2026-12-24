@@ -92,7 +92,10 @@ fn run(action: Action) -> Result<(), String> {
         }
         Action::Install { plugin } => {
             let plugin = find(&plugin)?;
-            sudo(&pacman(&["-S", "--needed"], &plugin.packages()))?;
+            let install = pacman(&["-S", "--needed"], &plugin.packages());
+            let install: Vec<&str> = install.iter().map(String::as_str).collect();
+            sudo(&tess_plugins::fresh(&install))
+                .map_err(|_| format!("could not install {}", plugin.package))?;
             for command in plugin.after_install(&std::env::var("USER").unwrap_or_default())? {
                 sudo(&command)?;
             }

@@ -281,16 +281,23 @@ pub fn parse_updates(text: &str, aur: bool) -> Vec<PendingUpdate> {
     out
 }
 
-/// Installs an official or TessOS package with `sudo pacman -S --needed --noconfirm <pkg>`.
+/// Installs an official or TessOS package with `sudo pacman -S --needed --noconfirm <pkg>`, after a
+/// refresh of the list of TessOS's packages.
 pub fn install_official_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     if !is_valid_pkg_name(pkg) {
         return Err(format!("invalid package name: {pkg}"));
     }
-    run_sudo(
-        password,
+    let install = [
         "/usr/bin/pacman",
-        &["-S", "--needed", "--noconfirm", "--", pkg],
-    )?;
+        "-S",
+        "--needed",
+        "--noconfirm",
+        "--",
+        pkg,
+    ];
+    let command = tess_plugins::fresh(&install);
+    let words: Vec<&str> = command.iter().map(String::as_str).collect();
+    run_sudo(password, words[0], &words[1..])?;
     Ok(format!("Installed {pkg}."))
 }
 

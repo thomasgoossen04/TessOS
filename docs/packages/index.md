@@ -122,4 +122,13 @@ and then removes the files of earlier versions. The command refuses a coding age
 and `cargo xtask iso --release` do.
 
 pacman updates a package only when its version rises, so a rebuilt package with the same version
-reaches only systems that install it anew.
+reaches only systems that install it anew. Their package list may be older than the rebuild, and then
+names a checksum that the download doesn't have, which pacman reports as a corrupted package. So:
+
+- Setup, the App Store, Settings and `tess-plugins` get the list of `tessos` again before they install
+  (`tess_plugins::fresh`). Arch's lists stay, since installing with new ones would mix new packages
+  into a system that has not been updated. Without a connection the list that is there is used, with
+  the ISO's copy of the packages.
+- The installer dates the list that comes from the ISO back to 2000. pacman keeps a list that is newer
+  than the server's but takes the server's signature, which then doesn't fit, and an ISO can be newer
+  than the last build of its channel.

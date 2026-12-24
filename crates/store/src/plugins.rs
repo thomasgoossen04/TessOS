@@ -50,9 +50,9 @@ pub fn install(plugin: &Plugin, root: Root) -> Result<String, String> {
     if let missing @ [_, ..] = pacman::unavailable(&names).as_slice() {
         return Err(not_available(missing));
     }
-    let mut arguments = vec!["-S", "--needed", "--noconfirm", "--"];
-    arguments.extend(names);
-    root("/usr/bin/pacman", &arguments)?;
+    let mut install = vec!["/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--"];
+    install.extend(names);
+    run(root, vec![tess_plugins::fresh(&install)])?;
     let user = std::env::var("USER").unwrap_or_default();
     run(root, plugin.after_install(&user)?)?;
     owner()?.enable(&plugin.id)?;

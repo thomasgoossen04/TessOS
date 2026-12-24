@@ -560,6 +560,8 @@ impl Home {
             progress("Installing packages and dependencies…", PACKAGES_FROM);
             let mut args = vec!["/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--"];
             args.extend(plan.repo.iter().map(String::as_str));
+            let install = tess_plugins::fresh(&args);
+            let args: Vec<&str> = install.iter().map(String::as_str).collect();
             privileged(
                 &args,
                 &password,

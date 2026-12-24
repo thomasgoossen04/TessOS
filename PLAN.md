@@ -37,6 +37,12 @@ In about 1 of 200 runs on a Mac, the test `large_messages_go_through_and_oversiz
 are involved. Two threads may shut the same socket down at once: `close`, and the reader that it wakes.
 - **Done when:** that test passes 2000 times in a row on a Mac.
 
+### Refresh the package list before `tess` and the agent install
+`tess`, when it puts back an app's own package, and `tess-agent` run `pacman -S` with the list that is
+there, so a TessOS package that was rebuilt under the same version fails its checksum.
+- **Done when:** both install through what `tess_plugins::fresh` does, and the agent still shows the
+  owner a command they can read.
+
 ### Count only the chosen Strata model in its download's progress
 `tess_strata::status` counts every file in Strata's folder, so with another Strata model on the disk the
 AI page starts part way, or says *Loading* during a download. Strata's builds of one family can share a

@@ -331,6 +331,10 @@ fn repository(plan: &mut Plan, channel: Channel) {
     if channel == Channel::Nightly {
         plan.chroot(&["/usr/lib/tessos/tess-channel", "trust"]);
     }
+    // pacman keeps a list that is newer than the server's but takes the server's signature, which
+    // then doesn't fit. An ISO can be newer than the last build of its channel.
+    let list = format!("{TARGET}/var/lib/pacman/sync/tessos.db");
+    plan.run(&["touch", "-c", "-d", "2000-01-01", &list]);
 }
 
 /// Arch's 32-bit repository, and yay going through the check of `tess-aur`.
@@ -746,6 +750,14 @@ mod tests {
         assert!(!release.contains("tess-channel"));
         assert!(nightly.contains(NIGHTLY) && !nightly.contains(RELEASES));
         assert!(nightly.contains("arch-chroot /mnt /usr/lib/tessos/tess-channel trust"));
+    }
+
+    #[test]
+    fn the_first_update_replaces_the_list_of_the_iso() {
+        let all = argvs(&steps(&example(), &ids()));
+        let at = |start: &str| all.iter().position(|argv| argv.starts_with(start));
+        let aged = at("touch -c -d 2000-01-01 /mnt/var/lib/pacman/sync/tessos.db");
+        assert!(aged.is_some() && aged > at("pacstrap"));
     }
 
     #[test]
