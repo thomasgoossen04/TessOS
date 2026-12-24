@@ -6,6 +6,11 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Release g1-fs file locks when they are dropped
+`FileLock` releases only by closing its file, so a child process that is being started can hold the lock
+a moment longer, and taking it again fails. `g1-store` had the same fault and unlocks in `Drop`.
+- **Done when:** a test takes the lock again while a duplicate of the dropped lock's file is open.
+
 ### Switch between Hyprland and Tess Compositor from Settings
 Build an experimental Rust compositor (`tess-compositor`) on Smithay so owners can try a more
 integrated desktop while keeping Hyprland as the stable default and recovery option.
