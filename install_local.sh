@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Replaces the TessOS packages of this system with builds of this checkout, without a release:
+#   ./install_local.sh                     every installed one that this checkout has changed
+#   ./install_local.sh tess-bar tess-disks only these, installed so far or not
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+if ((EUID == 0)); then
+    echo "Run this as yourself; it asks for your password to install." >&2
+    exit 1
+fi
+
+names=("$@")
+if ((${#names[@]} == 0)); then
+    # The programs of others (yay, mpvpaper, ...) are the same in a release.
+    while read -r name version; do
+        [[ $name == tess-* && -f pkg/$name/PKGBUILD ]] || continue
+        if [[ $version == *:* ]]; then
+            echo "$name stays: it is a fork made with \`tess fork\`. Name it to replace it."
+            continue
+        fi
+        names+=("$name")
+    done < <(pacman -Q)
+fi
+if ((${#names[@]} == 0)); then
+    echo "No TessOS packages are installed." >&2
+    exit 1
+fi
+
+cargo xtask local "${names[@]}"
+
+export PKGDEST="$PWD/out/local" SRCDEST="$PWD/work/makepkg" BUILDDIR="$PWD/work/makepkg"
+build_date() { { LC_ALL=C pacman "$@" 2>/dev/null || true; } | sed -n 's/^Build Date *: //p'; }
+
+archives=()
+updated=" "
+for name in "${names[@]}"; do
+    archive=$(cd "pkg/$name" && makepkg --packagelist)
+    # The version alone doesn't tell: it stays the same between two builds of a change.
+    if [[ $(build_date -Qi "$name") != "$(build_date -Qip "$archive")" ]]; then
+        archives+=("$archive")
+        updated+="$name "
+    fi
+done
+if ((${#archives[@]} == 0)); then
+    echo "This system already has the newest builds of this checkout."
+    exit
+fi
+
+sudo pacman -U "${archives[@]}"
+
+# tess-shell starts the bar again. Other apps take the new version when they are opened again.
+if [[ $updated == *" tess-bar "* ]]; then
+    pkill -u "$EUID" -x tess-bar || true
+fi
+if [[ $updated == *" tess-shell "* ]]; then
+    echo "Log out and in again to run the new tess-shell."
+fi

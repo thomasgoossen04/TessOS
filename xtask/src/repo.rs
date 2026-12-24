@@ -123,6 +123,35 @@ pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
     finish(root, &out)
 }
 
+/// Builds those of the named packages that are stale into `out/local/`, for `install_local.sh`. They
+/// stay unsigned: pacman refuses a file whose signature is from a key it doesn't trust.
+pub(crate) fn build_local(root: &Path, names: &[&str]) -> Result<(), String> {
+    let out = root.join("out").join("local");
+    let work = root.join("work").join("makepkg");
+    std::fs::create_dir_all(&out).map_err(|e| format!("can't create {}: {e}", out.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| format!("can't create {}: {e}", work.display()))?;
+    let g1_mtime = g1_newest_mtime(root);
+    for (at, name) in names.iter().enumerate() {
+        let pkg_dir = root.join("pkg").join(name);
+        if !pkg_dir.join("PKGBUILD").is_file() {
+            return Err(format!("no PKGBUILD found at {}", pkg_dir.display()));
+        }
+        let archives = expected_archives(&pkg_dir, &out, &work)?;
+        if is_stale(root, name, &pkg_dir, &archives, g1_mtime) {
+            println!("== {name} ({} of {})", at + 1, names.len());
+            clean_dir(&work.join(name))?;
+            run_makepkg(&pkg_dir, &out, &work)?;
+        }
+        for existing in packages(&out)? {
+            let file = existing.file_name().and_then(|n| n.to_str());
+            if file.and_then(archive_pkg_name) == Some(*name) && !archives.contains(&existing) {
+                let _ = std::fs::remove_file(&existing);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn run_makepkg(package: &Path, out: &Path, work: &Path) -> Result<(), String> {
     let status = Command::new("makepkg")
         // The dependencies belong to the system that installs the package.

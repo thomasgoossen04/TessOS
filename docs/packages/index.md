@@ -61,6 +61,12 @@ read from its crate's `Cargo.toml`, so the crate holds the only copy of the vers
 from empty. It needs `base-devel` on the build machine, installs nothing there (`makepkg --nodeps`,
 so build tools such as Rust must already be present) and needs no root.
 
+`./install_local.sh` puts the packages of a checkout on the system it runs on, for trying a change
+without a release. It builds the installed `tess-*` packages whose source is newer than their last
+build (`cargo xtask local`, into `out/local/`), and has pacman install those that differ from what the
+system has. Names as arguments choose the packages instead. It leaves forks alone unless they are named.
+The next update from the channel replaces such a build once it has a higher version.
+
 ## Where a system gets them
 
 `cargo xtask iso` builds the repository first and installs the ISO's own TessOS packages from it. The

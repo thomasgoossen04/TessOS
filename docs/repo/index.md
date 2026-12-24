@@ -19,6 +19,8 @@ How the TessOS repository is laid out and worked in.
 - `xtask/`: `cargo xtask check`, the check every commit passes (g1's too when it changed), and
   `repo`, `iso`, `key`, `release` and `vm`, which build the packages and the ISO, make the keys that
   sign, publish a release and boot the ISO.
+- `install_local.sh`: [installs this checkout's packages](../packages/index.md#building) on the system
+  it runs on.
 - `deps.allow`: external crates TessOS adds to its dependency tree.
 - `PLAN.md`: the rolling queue of work.
 - `AGENTS.md` and `.agents/`: instructions and skills for coding agents. `CLAUDE.md` and `.claude`
