@@ -168,9 +168,13 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
   fill is copied by rows. A backdrop blur is kept with the pixels it read and reused while they and
   its key are the same, so anything new that changes what a blur draws belongs in the key.
 - **Transparent windows**: `run` calls `Renderer::draw` with `see_through`, which clears to transparent and
-  sets `Instances::flat_blur`, so blurs become tinted rectangles. The UI and custom pipelines use
-  `Blend::OVER`, which keeps the target's alpha right; any new pipeline that draws into the frame
-  needs it too. `Cx::set_blur_behind` is kept in `State`; `run` hands it to the window right before
+  sets `Instances::see_through`. A blur then becomes a tinted rectangle unless `covers_detail` finds
+  something of the window behind it that blurring would change, so cards on a plain canvas cost no
+  blur pass. Glass that does blur has to replace the sharp pixels and still end translucent, which
+  one blend can't do: `cut` clears its shape and `pour` adds the premultiplied result
+  (`clear_glass`, made on first use). The blur passes keep alpha for it. The UI and custom pipelines
+  use `Blend::OVER`, which keeps the target's alpha right; any new pipeline that draws into the frame
+  has to do so too. `Cx::set_blur_behind` is kept in `State`; `run` hands it to the window right before
   presenting, so the blur changes with the frame that asked for it.
 - **Images** (`desktop/offscreen.rs`): draws with the window renderer into an `Rgba8Unorm`
   texture (the format windows prefer, so blending matches). A translucent background is drawn over

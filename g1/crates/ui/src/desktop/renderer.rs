@@ -5,9 +5,10 @@
 
 use g1_core::HashMap;
 use g1_gpu::{
-    Bind, Blend, BufferOptions, BufferUsage, ColorAttachment, ColorTarget, Device, Format, LoadOp,
-    MemoryLocation, Pipeline, RasterOptions, RenderPass, Sampler, SamplerOptions, Submission,
-    Texture, TextureOptions, TextureUsage, VertexAttribute, VertexBuffer, VertexFormat, VertexStep,
+    Bind, Blend, BlendFactor, BufferOptions, BufferUsage, ColorAttachment, ColorTarget, Device,
+    Format, LoadOp, MemoryLocation, Pipeline, RasterOptions, RenderPass, Sampler, SamplerOptions,
+    Submission, Texture, TextureOptions, TextureUsage, VertexAttribute, VertexBuffer, VertexFormat,
+    VertexStep,
 };
 
 use super::atlas::{Atlas, Full, GlyphKey};
@@ -268,6 +269,32 @@ g1_gpu::shader! {
         let tinted = mix(sat, g.tint.xyz, g.tint.w) + vec3(wash * g.rim.w);
         vec4(clamp(tinted, vec3(0.0), vec3(1.0)), cov)
     }
+
+    // In a transparent window the glass takes the place of what is behind it, as its own alpha
+    // would let the sharp picture through: `cut` clears the shape and `pour` adds the glass, both
+    // premultiplied.
+    #[fragment]
+    fn cut(v: GlassOut) -> vec4 {
+        let half = g.rect.zw * 0.5;
+        let d = glass_round(v.uv * g.rect.zw - half, half, g.radius);
+        vec4(vec3(0.0), clamp(0.5 - d, 0.0, 1.0))
+    }
+
+    #[fragment]
+    fn pour(v: GlassOut) -> vec4 {
+        let half = g.rect.zw * 0.5;
+        let d = glass_round(v.uv * g.rect.zw - half, half, g.radius);
+        let cov = clamp(0.5 - d, 0.0, 1.0);
+        let suv = (g.rect.xy + v.uv * g.rect.zw) / g.viewport;
+        let acc = sample(backdrop, gsmp, suv);
+        let lum = dot(acc.xyz, vec3(0.2126, 0.7152, 0.0722));
+        let sat = clamp(mix(vec3(lum), acc.xyz, 1.45), vec3(0.0), vec3(acc.w));
+        let sheen = clamp(1.0 - (v.uv.x * 0.45 + v.uv.y * 0.95), 0.0, 1.0);
+        let wash = sheen * sheen * 0.07 * g.rim.w * acc.w;
+        let alpha = mix(acc.w, 1.0, g.tint.w);
+        let tinted = mix(sat, g.tint.xyz, g.tint.w) + vec3(wash);
+        vec4(clamp(tinted, vec3(0.0), vec3(alpha)), alpha) * cov
+    }
 }
 
 // Filters the scaled-down frame before the glass shader stretches it back, which is much less work
@@ -302,20 +329,20 @@ g1_gpu::shader! {
     #[fragment]
     fn fs(v: BlurOut) -> vec4 {
         let step = b.reach;
-        let mut acc = sample(sharp, fsmp, v.uv).xyz * 0.20;
-        acc += sample(sharp, fsmp, v.uv + vec2(step.x, 0.0)).xyz * 0.08;
-        acc += sample(sharp, fsmp, v.uv + vec2(-step.x, 0.0)).xyz * 0.08;
-        acc += sample(sharp, fsmp, v.uv + vec2(0.0, step.y)).xyz * 0.08;
-        acc += sample(sharp, fsmp, v.uv + vec2(0.0, -step.y)).xyz * 0.08;
-        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 0.7, step.y * 0.7)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 0.7, step.y * 0.7)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 0.7, -step.y * 0.7)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 0.7, -step.y * 0.7)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 1.6, step.y * 0.6)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 1.6, -step.y * 0.6)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 0.6, step.y * 1.6)).xyz * 0.06;
-        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 0.6, -step.y * 1.6)).xyz * 0.06;
-        vec4(acc, 1.0)
+        let mut acc = sample(sharp, fsmp, v.uv) * 0.20;
+        acc += sample(sharp, fsmp, v.uv + vec2(step.x, 0.0)) * 0.08;
+        acc += sample(sharp, fsmp, v.uv + vec2(-step.x, 0.0)) * 0.08;
+        acc += sample(sharp, fsmp, v.uv + vec2(0.0, step.y)) * 0.08;
+        acc += sample(sharp, fsmp, v.uv + vec2(0.0, -step.y)) * 0.08;
+        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 0.7, step.y * 0.7)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 0.7, step.y * 0.7)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 0.7, -step.y * 0.7)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 0.7, -step.y * 0.7)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 1.6, step.y * 0.6)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 1.6, -step.y * 0.6)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(-step.x * 0.6, step.y * 1.6)) * 0.06;
+        acc += sample(sharp, fsmp, v.uv + vec2(step.x * 0.6, -step.y * 1.6)) * 0.06;
+        acc
     }
 }
 
@@ -401,8 +428,9 @@ pub(super) enum DrawStep {
 pub(super) struct Instances {
     /// The rounded clip of the quads being pushed: its rectangle and radius in target pixels.
     round: [f32; 8],
-    /// Draw backdrop blurs as their tint alone, for targets with nothing behind to blur.
-    pub(super) flat_blur: bool,
+    /// The target is a transparent window's. A backdrop blur with nothing of the window behind it
+    /// is then its tint alone, as the compositor blurs the desktop.
+    pub(super) see_through: bool,
     rounds: Vec<[f32; 8]>,
     pub(super) quads: Vec<Instance>,
     pub(super) steps: Vec<DrawStep>,
@@ -558,6 +586,102 @@ fn snapped_width(width: f32, s: f32) -> f32 {
     }
 }
 
+/// Whether something in `drawn` has an edge or a picture inside `area`, so that blurring it would
+/// show. Shadows are soft already, and an even fill looks the same blurred.
+fn covers_detail(drawn: &[DrawCommand], area: Rect) -> bool {
+    let encloses = |rect: Rect, clip: Rect, edge: f32| {
+        let inner = rect.inset(Edges::all(edge)).intersect(clip);
+        inner.x <= area.x
+            && inner.y <= area.y
+            && inner.right() >= area.right()
+            && inner.bottom() >= area.bottom()
+    };
+    let touches = |rect: Rect, clip: Rect| !rect.intersect(clip).intersect(area).is_empty();
+    // How far the corners of a rounded box reach into it.
+    let corner = |radius: f32| radius * 0.3;
+    for command in drawn.iter().rev() {
+        match command {
+            DrawCommand::Rect {
+                rect,
+                clip,
+                color,
+                corner_radius,
+                border_width,
+                border_color,
+            } => {
+                let border = if border_color.a > 0.0 {
+                    *border_width
+                } else {
+                    0.0
+                };
+                if color.a <= 0.0 && border <= 0.0 {
+                    continue;
+                }
+                if encloses(*rect, *clip, border + corner(*corner_radius)) {
+                    if color.a >= 1.0 {
+                        return false;
+                    }
+                } else if touches(*rect, *clip) {
+                    return true;
+                }
+            }
+            DrawCommand::BackdropBlur {
+                rect,
+                clip,
+                corner_radius,
+                ..
+            } => {
+                // What is under it is blurred.
+                if encloses(*rect, *clip, corner(*corner_radius)) {
+                    return false;
+                }
+                if touches(*rect, *clip) {
+                    return true;
+                }
+            }
+            DrawCommand::Glyph {
+                size, origin, clip, ..
+            } => {
+                let around = Rect::new(
+                    origin.x - size * 0.5,
+                    origin.y - size * 1.2,
+                    size * 2.0,
+                    size * 1.7,
+                );
+                if touches(around, *clip) {
+                    return true;
+                }
+            }
+            DrawCommand::Shape { clip, .. } => {
+                if touches(*clip, *clip) {
+                    return true;
+                }
+            }
+            DrawCommand::Image {
+                rect,
+                clip,
+                opacity,
+                ..
+            }
+            | DrawCommand::Shader {
+                rect,
+                clip,
+                opacity,
+                ..
+            } => {
+                if *opacity > 0.0 && touches(*rect, *clip) {
+                    return true;
+                }
+            }
+            DrawCommand::Shadow { .. }
+            | DrawCommand::InsetShadow { .. }
+            | DrawCommand::PushClip { .. }
+            | DrawCommand::PopClip => {}
+        }
+    }
+    false
+}
+
 /// Turns a draw list into instances in target pixels, rasterizing new glyphs into `atlas`.
 pub(super) fn build(
     list: &DrawList,
@@ -577,7 +701,7 @@ pub(super) fn build(
     // The whole pixels whose centers are inside, as edges through a center round either way on the
     // GPU.
     let clip_of = |c: Rect| bounds(scaled(c, s)).map(|edge| (edge - 0.5).ceil());
-    for command in &list.commands {
+    for (index, command) in list.commands.iter().enumerate() {
         match command {
             DrawCommand::PushClip {
                 rect,
@@ -750,20 +874,23 @@ pub(super) fn build(
                 rect,
                 clip,
                 corner_radius,
-                blur,
                 tint,
-                rim_color,
-            } if out.flat_blur => out.push(
-                Quad {
-                    rect: snapped(*rect, s),
-                    clip: clip_of(*clip),
-                    color: color(*tint),
-                    border_color: [0.0; 4],
-                    uv: [0.0; 4],
-                    shape: [corner_radius * s, 0.0, RECT, 0.0],
-                },
-                None,
-            ),
+                ..
+            } if out.see_through
+                && !covers_detail(&list.commands[..index], rect.intersect(*clip)) =>
+            {
+                out.push(
+                    Quad {
+                        rect: snapped(*rect, s),
+                        clip: clip_of(*clip),
+                        color: color(*tint),
+                        border_color: [0.0; 4],
+                        uv: [0.0; 4],
+                        shape: [corner_radius * s, 0.0, RECT, 0.0],
+                    },
+                    None,
+                )
+            }
             DrawCommand::BackdropBlur {
                 rect,
                 clip,
@@ -802,6 +929,8 @@ pub(crate) struct Renderer {
     format: Format,
     pipeline: Pipeline,
     glass_pipeline: Pipeline,
+    /// `cut` and `pour`, for glass in transparent windows.
+    clear_glass: Option<[Pipeline; 2]>,
     blur_pipeline: Pipeline,
     blit_pipeline: Pipeline,
     scene: Option<Texture>,
@@ -897,6 +1026,7 @@ impl Renderer {
             format,
             pipeline,
             glass_pipeline,
+            clear_glass: None,
             blur_pipeline,
             blit_pipeline,
             scene: None,
@@ -918,8 +1048,8 @@ impl Renderer {
     }
 
     /// Draws `list` into `target`, over the list's background. A `see_through` target is that of a
-    /// transparent window, with nothing behind it but the desktop: it starts clear, ends
-    /// premultiplied and leaves blurring to the compositor.
+    /// transparent window: it starts clear and ends premultiplied. Its glass blurs what the window
+    /// draws behind it and leaves the desktop to the compositor.
     pub(crate) fn draw(
         &mut self,
         list: &DrawList,
@@ -931,9 +1061,9 @@ impl Renderer {
         } else {
             list.background
         };
-        self.instances.flat_blur = see_through;
+        self.instances.see_through = see_through;
         let result = self.draw_over(list, background, target);
-        self.instances.flat_blur = false;
+        self.instances.see_through = false;
         result
     }
 
@@ -962,6 +1092,9 @@ impl Renderer {
         let through_scene = uses_blur && !target.options().usage.contains(TextureUsage::COPY_SRC);
         if uses_blur {
             self.ensure_blur_targets(tw, th, through_scene)?;
+            if self.instances.see_through && self.clear_glass.is_none() {
+                self.clear_glass = Some(clear_glass(&self.device, self.format)?);
+            }
         }
         let index = self.next_ring;
         self.next_ring = (index + 1) % self.rings.len();
@@ -1132,17 +1265,25 @@ impl Renderer {
                         width: (sx1 - sx0) as u32,
                         height: (sy1 - sy0) as u32,
                     });
-                    commands.set_pipeline(&self.glass_pipeline);
-                    commands.bind(&[Bind::texture(0, &blurred), Bind::sampler(1, &self.sampler)]);
-                    commands.push_constants(&GlassParams {
+                    let params = GlassParams {
                         viewport: [tw as f32, th as f32],
                         radius: draw.corner_radius,
                         pad: 0.0,
                         rect: [draw.rect.x, draw.rect.y, draw.rect.width, draw.rect.height],
                         tint: draw.tint,
                         rim: draw.rim,
-                    });
-                    commands.draw(6, 1);
+                    };
+                    let pipelines = match &self.clear_glass {
+                        Some(both) if self.instances.see_through => &both[..],
+                        _ => std::slice::from_ref(&self.glass_pipeline),
+                    };
+                    for pipeline in pipelines {
+                        commands.set_pipeline(pipeline);
+                        commands
+                            .bind(&[Bind::texture(0, &blurred), Bind::sampler(1, &self.sampler)]);
+                        commands.push_constants(&params);
+                        commands.draw(6, 1);
+                    }
                     commands.set_scissor(full_scissor);
                     ui_bound = false;
                 }
@@ -1254,6 +1395,29 @@ impl Renderer {
         )?);
         Ok(())
     }
+}
+
+/// The pipelines that draw glass into a transparent window, in their order.
+fn clear_glass(device: &Device, format: Format) -> Result<[Pipeline; 2], g1_gpu::Error> {
+    let make = |fragment: &str, blend: Blend| {
+        device.create_raster_pipeline(
+            &GLASS_SHADER,
+            "vs",
+            fragment,
+            RasterOptions {
+                color_targets: vec![ColorTarget {
+                    format,
+                    blend: Some(blend),
+                }],
+                ..Default::default()
+            },
+        )
+    };
+    let erase = Blend {
+        src: BlendFactor::Zero,
+        dst: BlendFactor::OneMinusSrcAlpha,
+    };
+    Ok([make("cut", erase)?, make("pour", Blend::ADD)?])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1750,6 +1914,100 @@ mod tests {
         assert_eq!(at(20, 10), [0, 0, 0, 255], "clipped by scissor");
         assert_eq!(at(1, 1), [0, 0, 0, 255], "outside shader rect");
         assert!(device.validation_messages().is_empty());
+    }
+
+    #[test]
+    fn glass_in_a_transparent_window_blurs_only_what_the_window_draws() {
+        let area = Rect::new(20.0, 20.0, 40.0, 40.0);
+        let full = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let fill = |rect: Rect, alpha: f32| DrawCommand::Rect {
+            rect,
+            clip: full,
+            color: Color::rgba(1.0, 1.0, 1.0, alpha),
+            corner_radius: 8.0,
+            border_width: 1.0,
+            border_color: Color::WHITE,
+        };
+        let detail = fill(Rect::new(30.0, 30.0, 4.0, 4.0), 1.0);
+        let window = fill(full, 0.8);
+        assert!(!covers_detail(&[], area));
+        assert!(!covers_detail(std::slice::from_ref(&window), area));
+        assert!(!covers_detail(
+            &[window.clone(), fill(Rect::new(0.0, 0.0, 10.0, 10.0), 1.0)],
+            area
+        ));
+        assert!(covers_detail(&[detail.clone(), window], area));
+        // Hidden by an opaque box.
+        assert!(!covers_detail(&[detail, fill(full, 1.0)], area));
+
+        let Some(device) = device() else { return };
+        let target = device
+            .create_texture(TextureOptions {
+                width: 64,
+                height: 64,
+                format: Format::Rgba8Unorm,
+                usage: TextureUsage::RENDER_TARGET | TextureUsage::COPY_SRC,
+                ..Default::default()
+            })
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut renderer =
+            Renderer::new(&device, Format::Rgba8Unorm).unwrap_or_else(|e| panic!("{e}"));
+        let clip = Rect::new(0.0, 0.0, 64.0, 64.0);
+        let solid = |rect: Rect, color: Color| DrawCommand::Rect {
+            rect,
+            clip,
+            color,
+            corner_radius: 0.0,
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+        };
+        let mut commands = vec![solid(clip, Color::rgba(0.0, 0.0, 1.0, 0.5))];
+        // Stripes much finer than the blur.
+        for i in 0..8 {
+            let x = i as f32 * 8.0;
+            commands.push(solid(
+                Rect::new(x, 0.0, 4.0, 64.0),
+                Color::rgb(1.0, 0.0, 0.0),
+            ));
+        }
+        commands.push(DrawCommand::BackdropBlur {
+            rect: Rect::new(8.0, 8.0, 48.0, 48.0),
+            clip,
+            corner_radius: 4.0,
+            blur: 24.0,
+            tint: Color::rgba(0.0, 0.0, 0.0, 0.2),
+            rim_color: Color::TRANSPARENT,
+        });
+        let list = DrawList {
+            size: Size::new(64.0, 64.0),
+            scale: 1.0,
+            time: 0.0,
+            background: Color::BLACK,
+            commands,
+        };
+        renderer
+            .draw(&list, &target, true)
+            .unwrap_or_else(|e| panic!("{e}"));
+        device.wait_idle().unwrap_or_else(|e| panic!("{e}"));
+        let mut pixels = vec![0u8; 64 * 64 * 4];
+        target
+            .read(0, &mut pixels)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let at = |x: usize| <[u8; 4]>::try_from(&pixels[(32 * 64 + x) * 4..][..4]).expect("four");
+        let (on, off) = (at(34), at(38));
+        for channel in 0..4 {
+            let apart = on[channel].abs_diff(off[channel]);
+            assert!(apart < 24, "stripes show through: {on:?} {off:?}");
+        }
+        // Half of it is opaque red and half see-through blue; the tint darkens and thickens it.
+        assert!((180..=215).contains(&on[3]), "alpha {on:?}");
+        assert!(on[..3].iter().all(|c| *c <= on[3]), "premultiplied {on:?}");
+        assert_eq!(at(2), [255, 0, 0, 255], "outside the glass");
+        assert!(
+            device.validation_messages().is_empty(),
+            "{:?}",
+            device.validation_messages()
+        );
     }
 
     #[test]

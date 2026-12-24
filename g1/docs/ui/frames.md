@@ -136,8 +136,10 @@ let options = AppOptions {
 g1_ui::run(&mut Clock, options).expect("runs");
 ```
 
-- `backdrop_blur` draws its tint without blurring: what is behind the window belongs to the
-  compositor. `WindowOptions::blur_behind` asks the compositor to blur it, over the whole window,
+- `backdrop_blur` blurs what the window itself draws behind the element, such as the page under a
+  menu, and stays as see-through as that and its tint are. Over nothing but the desktop or an even
+  fill it draws its tint alone and costs no more than a rectangle: what is behind the window belongs
+  to the compositor. `WindowOptions::blur_behind` asks the compositor to blur it, over the whole window,
   and `Cx::set_blur_behind` switches that from the view, such as when the theme changes. It works on
   [KDE Plasma's Wayland session](../gpu/windows.md#blur-behind-the-window); elsewhere use the
   compositor's own rules, such as Hyprland's `layerrule = blur`.
