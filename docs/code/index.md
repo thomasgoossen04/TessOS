@@ -71,8 +71,9 @@ stay, and the app says where. The boss closes last.
 
 Claude Code, Codex and OpenCode take the tools for one session, from `tess-code mcp`, a server for the
 [Model Context Protocol](https://modelcontextprotocol.io), which is JSON-RPC over the standard
-streams. It also tells them their part in the team. Antigravity and your own programs don't get them,
-so they use the commands, and get their part as a message.
+streams. It also tells them their part in the team. Antigravity receives its part in the team as a
+persistent rule through a per-agent plugin directory outside the repositories and uses the
+`tess-code` commands; your own programs use the commands too and get their part as a message.
 
 A message waits in the app, which announces it in the reader's prompt with a line of text and Enter.
 It presses Enter only after the line shows on the screen, because in a dialog Enter would allow

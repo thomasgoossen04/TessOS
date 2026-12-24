@@ -44,6 +44,27 @@ pub(crate) struct Launch<'a> {
     pub resume: bool,
     /// The command of the tools.
     pub tools: &'a [String],
+    /// Per-agent plugin directory outside the repositories, used by Antigravity.
+    pub config_dir: Option<&'a Path>,
+}
+
+/// Writes an Antigravity plugin with persistent team rules under `root`.
+pub(crate) fn write_antigravity_rules(root: &Path, rules: &str) -> Result<(), String> {
+    let plugin = root.join(".agents/plugins/tess-code");
+    let rules_dir = plugin.join("rules");
+    std::fs::create_dir_all(&rules_dir)
+        .map_err(|e| format!("can't create {}: {e}", rules_dir.display()))?;
+    let manifest = JsonValue::object([("name", "tess-code".into())]);
+    std::fs::write(plugin.join("plugin.json"), format!("{manifest}\n"))
+        .map_err(|e| format!("can't write plugin.json: {e}"))?;
+    let rules_file = rules_dir.join("AGENTS.md");
+    if rules.is_empty() {
+        drop(std::fs::remove_file(&rules_file));
+    } else {
+        std::fs::write(&rules_file, rules)
+            .map_err(|e| format!("can't write {}: {e}", rules_file.display()))?;
+    }
+    Ok(())
 }
 
 fn uuid() -> String {
@@ -199,6 +220,9 @@ impl Kind {
                 for folder in others {
                     command.arg("--add-dir").arg(folder);
                 }
+                if let Some(dir) = launch.config_dir {
+                    command.arg("--add-dir").arg(dir);
+                }
                 if launch.resume {
                     command.arg("--continue");
                 }
@@ -236,6 +260,7 @@ mod tests {
             session: "S",
             resume,
             tools: &["tess-code".into(), "mcp".into(), "a \"b\"".into()],
+            config_dir: Some(Path::new("/cfg")),
         };
         let command = kind.command(&launch);
         assert_eq!(command.get_current_dir(), Some(Path::new("/a")));
@@ -253,7 +278,31 @@ mod tests {
         assert_ne!(arguments(Kind::Codex, false)[0], "resume");
         assert!(arguments(Kind::Antigravity, true).contains(&"--continue".into()));
         assert!(!arguments(Kind::Antigravity, false).contains(&"--continue".into()));
+        assert!(
+            arguments(Kind::Antigravity, false)
+                .windows(2)
+                .any(|w| w == ["--add-dir", "/cfg"])
+        );
         assert_ne!(Kind::Claude.new_session(), Kind::Claude.new_session());
+    }
+
+    #[test]
+    fn antigravity_plugin_writes_valid_manifest_and_rules() {
+        let dir = std::env::temp_dir().join(format!("tess-code-agy-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&dir));
+        write_antigravity_rules(&dir, "You are agy.\n").expect("write plugin");
+        let plugin = dir.join(".agents/plugins/tess-code");
+        let manifest = std::fs::read_to_string(plugin.join("plugin.json")).expect("manifest");
+        assert_eq!(
+            JsonValue::parse(&manifest)
+                .expect("json")
+                .get("name")
+                .and_then(JsonValue::as_str),
+            Some("tess-code")
+        );
+        let rules = std::fs::read_to_string(plugin.join("rules/AGENTS.md")).expect("rules");
+        assert_eq!(rules, "You are agy.\n");
+        drop(std::fs::remove_dir_all(&dir));
     }
 
     #[test]

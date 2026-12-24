@@ -34,6 +34,9 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `Team` both go by the order of the agents.
 - Folders change only while there is at most one agent, and one job runs at a time.
 - OpenCode runs with `--standalone`: its shared server would give all agents one agent's tools.
+- Antigravity receives its persistent team rules through `--add-dir` pointing at a per-agent plugin
+  directory under `agents/<name>/.agents/plugins/tess-code/rules/AGENTS.md` (outside the
+  repositories), and uses the `tess-code` shell commands.
 - `Ask` and `Request` go between processes of the same build, so their fields can change.
 
 - An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in

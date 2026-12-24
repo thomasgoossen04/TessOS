@@ -412,13 +412,15 @@ mod tests {
             let name = format!("tess-code-try-{}-{}", kind.id(), std::process::id());
             let log = std::env::temp_dir().join(name);
             let script = format!("cat > '{}'", log.display());
+            let tools_cmd = ["sh".into(), "-c".into(), script];
             let command = kind.command(&crate::kind::Launch {
                 program: &program,
                 extra: &extra,
                 folders: std::slice::from_ref(folder),
                 session: &kind.new_session(),
                 resume: false,
-                tools: &["sh".into(), "-c".into(), script],
+                tools: &tools_cmd,
+                config_dir: None,
             });
             let terminal = terminal(command).expect("libghostty-vt");
             std::thread::sleep(Duration::from_secs(12));

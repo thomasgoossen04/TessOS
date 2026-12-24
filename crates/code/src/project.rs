@@ -272,7 +272,7 @@ impl Store {
         std::fs::remove_file(dir.join("project.conf"))
             .map_err(|e| format!("can't remove the project: {e}"))?;
         // Only empty folders go; work that was kept stays.
-        for inner in ["files", "worktrees", ""] {
+        for inner in ["files", "worktrees", "agents", ""] {
             drop(std::fs::remove_dir(dir.join(inner)));
         }
         Ok(())
@@ -288,6 +288,11 @@ impl Store {
                     .iter()
                     .any(|folder| git::has_branch(&folder.path, &branch(name)))
         })
+    }
+
+    /// Per-agent runtime configuration outside the project's repositories.
+    pub(crate) fn agent_dir(&self, project: &str, agent: &str) -> PathBuf {
+        self.dir(project).join("agents").join(agent)
     }
 
     /// Where an agent works, folder by folder. Folders that aren't repositories are shared.
@@ -344,6 +349,7 @@ impl Store {
         drop(std::fs::remove_dir(
             self.dir(&project.id).join("worktrees").join(agent),
         ));
+        drop(std::fs::remove_dir_all(self.agent_dir(&project.id, agent)));
         kept
     }
 }
