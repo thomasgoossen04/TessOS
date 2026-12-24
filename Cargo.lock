@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "tess-bar"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "g1",
  "tess-agent",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "tess-installer"
-version = "0.1.44"
+version = "0.1.45"
 dependencies = [
  "g1",
  "tess-agent",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "tess-search"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "g1",
  "tess-shell",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "tess-shell"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "g1",
  "tess-ui",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "tess-switch"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "g1",
  "tess-bar",
