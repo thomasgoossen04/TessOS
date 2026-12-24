@@ -131,7 +131,7 @@ so they use the commands, and get their part as a message.
 
 A message waits in the app, which announces it in the reader's prompt with a line of text and Enter.
 It presses Enter only after the line shows on the screen, because in a dialog Enter would allow
-something the owner was asked about. It also waits while the owner has typed something in that prompt;
+something the owner was asked about. It also waits while something you typed is still in that prompt;
 **Show message** announces it anyway.
 
 The tools and commands reach the app over a socket in `$XDG_RUNTIME_DIR`. A token names the agent

@@ -1315,7 +1315,7 @@ impl Code {
             let has_keyboard = cx.focused() == ElementId::new(&name);
             let view = terminal.view(cx, &name);
             if has_keyboard {
-                pane.follow(&cx.events(), &cx.key_presses());
+                pane.follow(&cx.events(), &cx.key_presses(), Instant::now());
             }
             column()
                 .grow(1.0)

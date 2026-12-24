@@ -29,6 +29,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
 
 ## Invariants
 
+- A draft holds announcements back until it is sent, erased or gone from the screen. When
+  `Pane::check_draft` can't tell, it stays a draft: Enter would send what the owner hasn't finished.
 - Enter is only sent after the announcement's mark shows on the screen. Anything else can answer a
   permission dialog for the owner.
 - Nothing that isn't merged is deleted: `git::remove_worktree` checks for changes and commits first.

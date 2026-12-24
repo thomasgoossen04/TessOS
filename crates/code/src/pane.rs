@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use g1::terminal::{Colors, Rgb, Terminal, TerminalOptions};
+use g1::terminal::{Colors, Rgb, Screen, Terminal, TerminalOptions};
 use g1::ui::{Color, InputEvent, Key, KeyPress};
 use g1::uic::Mode;
 use tess_ui::Appearance;
@@ -20,6 +20,11 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(8);
 /// A conversation that can't be resumed ends the program within this time.
 const QUICK: Duration = Duration::from_secs(10);
+
+/// How long a lone character counts towards a draft. Later it was the answer to a dialog.
+const ANSWERED: Duration = Duration::from_secs(2);
+/// How long a program gets to show what was typed.
+const ECHO: Duration = Duration::from_secs(1);
 
 /// A message on its way into the prompt.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,8 +62,9 @@ pub(crate) struct Pane {
     pub shell: Option<Shell>,
     /// It rang the bell while the owner was elsewhere.
     pub attention: bool,
-    /// Characters the owner typed since the last Enter.
-    typed: usize,
+    /// What the owner typed since the last Enter, and when.
+    draft: String,
+    typed: Instant,
     notice: Notice,
     /// The number of the last message that was announced.
     announced: u64,
@@ -137,7 +143,8 @@ impl Pane {
             started: Instant::now(),
             shell: None,
             attention: false,
-            typed: 0,
+            draft: String::new(),
+            typed: Instant::now(),
             notice: Notice::Idle,
             announced: 0,
         }
@@ -165,28 +172,68 @@ impl Pane {
 
     /// Follows what the owner types, so that a message doesn't end up in the middle of it. One
     /// character is an answer to a dialog and not a draft.
-    pub(crate) fn follow(&mut self, events: &[InputEvent], keys: &[KeyPress]) {
+    pub(crate) fn follow(&mut self, events: &[InputEvent], keys: &[KeyPress], now: Instant) {
         for event in events {
             if let InputEvent::Text(text) | InputEvent::Paste(text) = event {
-                self.typed += text.chars().count();
+                if !self.has_draft() && now.duration_since(self.typed) > ANSWERED {
+                    self.draft.clear();
+                }
+                self.draft += text;
+                self.typed = now;
             }
         }
         for press in keys {
             let held = press.modifiers;
-            let sent = press.key == Key::Enter && !held.shift && !held.alt;
-            if sent || held.ctrl && matches!(press.key, Key::C | Key::U) {
-                self.typed = 0;
+            match press.key {
+                Key::Enter if !held.shift && !held.alt => self.draft.clear(),
+                Key::C | Key::U if held.ctrl => self.draft.clear(),
+                Key::W if held.ctrl => self.erase_word(),
+                Key::Backspace if held.ctrl || held.alt => self.erase_word(),
+                Key::Backspace => drop(self.draft.pop()),
+                _ => {}
             }
         }
     }
 
+    fn erase_word(&mut self) {
+        let rest = self.draft.trim_end();
+        let end = rest.rfind(char::is_whitespace).map_or(0, |at| at + 1);
+        self.draft.truncate(end);
+    }
+
     pub(crate) fn has_draft(&self) -> bool {
-        self.typed > 1
+        self.draft.chars().nth(1).is_some()
+    }
+
+    /// Forgets a draft that left the prompt in a way `follow` doesn't see, such as Escape or the
+    /// answers of dialogs: none of its words are on the `screen`. What can't be told stays a draft.
+    fn check_draft(&mut self, screen: &Screen, now: Instant) {
+        let bar = &screen.scrollbar;
+        let is_scrolled_back = bar.offset + bar.visible < bar.total;
+        if !self.has_draft() || is_scrolled_back || now.duration_since(self.typed) < ECHO {
+            return;
+        }
+        fn words(text: &str) -> impl Iterator<Item = &str> {
+            text.split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|word| !word.is_empty())
+        }
+        // Long pastes show as a placeholder, long words wrap, and other scripts can have gaps.
+        let is_plain = self.draft.is_ascii()
+            && self.draft.len() < 200
+            && !self.draft.contains('\n')
+            && words(&self.draft).next().is_some()
+            && words(&self.draft).all(|word| word.len() < 20);
+        let shows = |word: &str| {
+            (0..screen.rows).any(|row| words(&screen.line(row)).any(|shown| shown == word))
+        };
+        if is_plain && !words(&self.draft).any(shows) {
+            self.draft.clear();
+        }
     }
 
     /// Lets messages through although something was typed.
     pub(crate) fn forget_draft(&mut self) {
-        self.typed = 0;
+        self.draft.clear();
         self.notice = Notice::Idle;
     }
 
@@ -251,6 +298,12 @@ impl Pane {
             return None;
         }
         let terminal = self.terminal.take()?;
+        if !waiting.is_empty()
+            && self.has_draft()
+            && let Ok(screen) = terminal.screen()
+        {
+            self.check_draft(&screen, Instant::now());
+        }
         let shows = |mark: &str| {
             terminal
                 .screen()
@@ -373,18 +426,70 @@ mod tests {
         let mut pane = pane();
         let later = pane.started + Duration::from_secs(60);
         let from = [(7, "two".to_owned())];
-        pane.follow(&typed("y"), &[]);
+        pane.follow(&typed("y"), &[], later);
         assert!(!pane.has_draft(), "an answer to a dialog");
-        pane.follow(&typed("es"), &[]);
+        pane.follow(&typed("es"), &[], later);
         assert_eq!(
             pane.announce(&from, &Kind::Codex, later, |_| false),
             Step::Nothing
         );
-        pane.follow(&[], &[ENTER]);
+        pane.follow(&[], &[ENTER], later);
         assert!(matches!(
             pane.announce(&from, &Kind::Antigravity, later, |_| false),
             Step::Paste(text) if text.contains("tess-code inbox")
         ));
+    }
+
+    #[test]
+    fn an_erased_draft_and_answers_to_dialogs_hold_nothing_back() {
+        let mut pane = pane();
+        let start = pane.started;
+        let press = |key, ctrl| KeyPress {
+            key,
+            modifiers: Modifiers {
+                ctrl,
+                ..ENTER.modifiers
+            },
+            ..ENTER
+        };
+        pane.follow(&typed("abc"), &[], start);
+        pane.follow(&[], &[press(Key::Backspace, false); 2], start);
+        assert!(!pane.has_draft());
+        pane.follow(&typed("bc some words"), &[], start);
+        pane.follow(&[], &[press(Key::W, true)], start);
+        assert_eq!(pane.draft, "abc some ");
+        pane.follow(&[], &[press(Key::Backspace, true); 2], start);
+        assert!(!pane.has_draft());
+        for minute in 1..5 {
+            pane.follow(&typed("1"), &[], start + Duration::from_secs(60 * minute));
+        }
+        assert!(!pane.has_draft(), "each answered a dialog");
+    }
+
+    #[test]
+    fn a_draft_that_left_the_screen_is_forgotten() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "stty -echo; printf 'fix the parser'; read -r line"]);
+        let Some(terminal) = terminal(command) else {
+            return;
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        let screen = terminal.screen().expect("screen");
+        let mut pane = pane();
+        let start = pane.started;
+        let mut holds = |text: &str, after: Duration| {
+            pane.forget_draft();
+            pane.follow(&typed(text), &[], start);
+            pane.check_draft(&screen, start + after);
+            pane.has_draft()
+        };
+        let later = Duration::from_secs(5);
+        assert!(holds("rewrite the lexer", later), "a word of it shows");
+        assert!(!holds("escaped", later));
+        assert!(holds("escaped", Duration::from_millis(100)), "no echo yet");
+        for unsure in ["één twee", "??", "two\nlines", &"x".repeat(40)] {
+            assert!(holds(unsure, later), "{unsure}");
+        }
     }
 
     #[test]
