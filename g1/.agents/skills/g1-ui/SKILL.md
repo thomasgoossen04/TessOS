@@ -176,8 +176,9 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
   texture (the format windows prefer, so blending matches). A translucent background is drawn over
   black and over white and `unblend` recovers straight alpha. `tests/images.rs` covers both
   backends, and `crates/uic/tests/images.rs` every theme's ornaments.
-- **Device**: both drivers (`run`, `run_lock`) open it with `DeviceOptions::present`, so it is on
-  the compositor's GPU. `ImageRenderer` draws to images and leaves it unset.
+- **Device**: both drivers (`run`, `run_lock`) open it with `DeviceOptions::present` and
+  `PowerPreference::LowPower`, so it is on the compositor's GPU (or an integrated GPU when nothing
+  names one). `ImageRenderer` draws to images and leaves them at default.
 - **Lock screen** (`desktop/locker.rs`): a `Ui` and `Renderer` per `SessionLock` surface, one view.
   After locking, an error that ends the program leaves the user locked out, so the device is opened
   before and a failing surface is made again. Surfaces don't wait for vsync.

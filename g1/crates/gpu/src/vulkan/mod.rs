@@ -123,19 +123,82 @@ pub(crate) fn take_validation_messages() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn create_instance(loaded: &Loaded, validation: bool) -> Result<InstanceInfo> {
+fn load_direct_drivers(node: DrmNode) -> Vec<(Library, PFN_vkGetInstanceProcAddrLUNARG)> {
+    let mut drivers = Vec::new();
+    for path in crate::sys::vulkan_icd_libraries(node) {
+        let Some(library) = Library::open(&[path.as_str()]) else {
+            continue;
+        };
+        // SAFETY: `vk_icdGetInstanceProcAddr` / `vkGetInstanceProcAddr` have this signature.
+        let get_proc: Option<PFN_vkGetInstanceProcAddrLUNARG> = unsafe {
+            library
+                .function(c"vk_icdGetInstanceProcAddr")
+                .or_else(|| library.function(c"vkGetInstanceProcAddr"))
+        };
+        if let Some(get_proc) = get_proc {
+            drivers.push((library, get_proc));
+        }
+    }
+    drivers
+}
+
+fn direct_instance_extensions(drivers: &[PFN_vkGetInstanceProcAddrLUNARG]) -> Vec<String> {
+    type EnumerateExts =
+        unsafe extern "system" fn(*const c_char, *mut u32, *mut VkExtensionProperties) -> i32;
+    let mut names = Vec::new();
+    for &get_proc in drivers {
+        // SAFETY: querying a global ICD entry point with a null instance is defined by the ICD spec.
+        let symbol = unsafe {
+            get_proc(
+                std::ptr::null_mut(),
+                c"vkEnumerateInstanceExtensionProperties".as_ptr(),
+            )
+        };
+        if symbol.is_null() {
+            continue;
+        }
+        // SAFETY: `symbol` is `vkEnumerateInstanceExtensionProperties` from the ICD.
+        let enumerate_exts: EnumerateExts = unsafe { std::mem::transmute(symbol) };
+        let Ok(list) = enumerate(
+            |count, data| unsafe { enumerate_exts(std::ptr::null(), count, data) },
+            VkExtensionProperties::zeroed(),
+            "vkEnumerateInstanceExtensionProperties",
+        ) else {
+            continue;
+        };
+        for name in extensions_of(&list) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+fn create_instance(
+    loaded: &Loaded,
+    validation: bool,
+    direct: &[PFN_vkGetInstanceProcAddrLUNARG],
+) -> Result<InstanceInfo> {
     let global = &loaded.global;
-    // SAFETY: the standard two-call enumerations with matching buffers.
-    let available = enumerate(
-        |count, data| unsafe {
-            global.enumerate_instance_extension_properties(std::ptr::null(), count, data)
-        },
-        VkExtensionProperties::zeroed(),
-        "vkEnumerateInstanceExtensionProperties",
-    )?;
-    let names = extensions_of(&available);
+    let names = if direct.is_empty() {
+        // SAFETY: the standard two-call enumerations with matching buffers.
+        let available = enumerate(
+            |count, data| unsafe {
+                global.enumerate_instance_extension_properties(std::ptr::null(), count, data)
+            },
+            VkExtensionProperties::zeroed(),
+            "vkEnumerateInstanceExtensionProperties",
+        )?;
+        extensions_of(&available)
+    } else {
+        direct_instance_extensions(direct)
+    };
     let has = |name: &str| names.iter().any(|n| n == name);
     let mut extensions: Vec<&CStr> = Vec::new();
+    if !direct.is_empty() {
+        extensions.push(c"VK_LUNARG_direct_driver_loading");
+    }
     let mut surfaces = SurfaceExtensions::default();
     if has("VK_KHR_surface") {
         extensions.push(c"VK_KHR_surface");
@@ -200,9 +263,25 @@ fn create_instance(loaded: &Loaded, validation: bool) -> Result<InstanceInfo> {
     let mut features = VkValidationFeaturesEXT::new();
     features.enabled_validation_feature_count = enabled_features.len() as u32;
     features.p_enabled_validation_features = enabled_features.as_ptr();
+    let direct_infos: Vec<VkDirectDriverLoadingInfoLUNARG> = direct
+        .iter()
+        .map(|&get_proc| {
+            let mut info = VkDirectDriverLoadingInfoLUNARG::new();
+            info.pfn_get_instance_proc_addr = Some(get_proc);
+            info
+        })
+        .collect();
+    let mut loading_list = VkDirectDriverLoadingListLUNARG::new();
+    loading_list.mode = VK_DIRECT_DRIVER_LOADING_MODE_EXCLUSIVE_LUNARG;
+    loading_list.driver_count = direct_infos.len() as u32;
+    loading_list.p_drivers = direct_infos.as_ptr();
     let mut info = VkInstanceCreateInfo::new();
     if sync_validation {
         info.p_next = (&features as *const VkValidationFeaturesEXT).cast();
+    }
+    if !direct_infos.is_empty() {
+        loading_list.p_next = info.p_next;
+        info.p_next = (&loading_list as *const VkDirectDriverLoadingListLUNARG).cast();
     }
     info.p_application_info = &app;
     info.enabled_layer_count = layer_ptrs.len() as u32;
@@ -253,7 +332,7 @@ fn physical_devices(ifns: &InstanceFns, instance: VkInstance) -> Result<Vec<VkPh
 
 pub(crate) fn adapters() -> Result<Vec<AdapterInfo>> {
     let loaded = load_library()?;
-    let info = create_instance(&loaded, false)?;
+    let info = create_instance(&loaded, false, &[])?;
     // SAFETY: the instance was just created.
     let ifns = unsafe { InstanceFns::load(instance_proc(&loaded), info.instance) };
     let result = physical_devices(&ifns, info.instance).map(|devices| {
@@ -364,12 +443,30 @@ impl FeatureChain {
 }
 
 pub(crate) fn open(options: &DeviceOptions, target: Option<Target>) -> Result<VulkanBackend> {
+    if let Some(target) = target {
+        let direct = load_direct_drivers(target.compositor);
+        if !direct.is_empty()
+            && let Ok(backend) = open_with_drivers(options, Some(target), direct)
+        {
+            return Ok(backend);
+        }
+    }
+    open_with_drivers(options, target, Vec::new())
+}
+
+fn open_with_drivers(
+    options: &DeviceOptions,
+    target: Option<Target>,
+    direct: Vec<(Library, PFN_vkGetInstanceProcAddrLUNARG)>,
+) -> Result<VulkanBackend> {
     let loaded = load_library()?;
+    let (drivers, get_procs): (Vec<Library>, Vec<PFN_vkGetInstanceProcAddrLUNARG>) =
+        direct.into_iter().unzip();
     let InstanceInfo {
         instance,
         surfaces,
         debug_utils,
-    } = instances::create(|| create_instance(&loaded, options.validation))?;
+    } = instances::create(|| create_instance(&loaded, options.validation, &get_procs))?;
     // SAFETY: the instance was just created.
     let ifns = unsafe { InstanceFns::load(instance_proc(&loaded), instance) };
     let destroy_instance = ifns_destroy(&loaded, instance);
@@ -389,6 +486,7 @@ pub(crate) fn open(options: &DeviceOptions, target: Option<Target>) -> Result<Vu
     );
     match opened {
         Ok(mut parts) => {
+            parts.drivers = drivers;
             parts.library = Some(loaded.library);
             parts.messenger = messenger;
             Ok(VulkanBackend {
@@ -396,7 +494,7 @@ pub(crate) fn open(options: &DeviceOptions, target: Option<Target>) -> Result<Vu
             })
         }
         Err(error) => {
-            instances::retire(destroy_instance, instance);
+            instances::retire(destroy_instance, instance, drivers);
             Err(error)
         }
     }
@@ -654,6 +752,7 @@ fn create_device(
         has_swapchain: swapchain,
         surface_extensions: surfaces,
         destroy_instance_fn,
+        drivers: Vec::new(),
         library: None,
         messenger: 0,
     })

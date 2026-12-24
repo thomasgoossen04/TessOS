@@ -5,7 +5,8 @@
 use std::time::{Duration, Instant};
 
 use g1_gpu::{
-    Device, DeviceOptions, Event, LockEvent, LockId, SessionLock, Surface, SurfaceOptions,
+    Device, DeviceOptions, Event, LockEvent, LockId, PowerPreference, SessionLock, Surface,
+    SurfaceOptions,
 };
 
 use super::renderer::Renderer;
@@ -114,6 +115,7 @@ pub fn run_lock(view: &mut dyn View, options: LockOptions) -> Result<(), Error> 
     crate::store::set_app_id(options.storage_id.as_deref().unwrap_or("g1-lock"));
     // Everything that can fail for want of a GPU fails before the session is locked.
     let device = Device::open(DeviceOptions {
+        power: PowerPreference::LowPower,
         present: true,
         ..DeviceOptions::default()
     })?;

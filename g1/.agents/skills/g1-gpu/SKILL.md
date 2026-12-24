@@ -36,9 +36,14 @@ User-facing docs live in `docs/gpu/index.md`; this skill is for changing the blo
   `VK_ERROR_INITIALIZATION_FAILED`.
 - `DeviceOptions::present` (set it on anything that draws to a window) asks
   `window::compositor_device` for the compositor's `DrmNode`; `vulkan/select.rs` ranks devices by
-  it and holds the tests of that policy. `Auto` first asks Vulkan strictly, then OpenGL, then
-  Vulkan on any GPU. To see the fallback on a machine with two GPUs, run the compositor on one
-  (`WLR_RENDER_DRM_DEVICE`) and point `VK_DRIVER_FILES` at the other's driver alone.
+  it and holds the tests of that policy. On Linux, `sys/icd.rs` resolves the DRM node's kernel
+  driver to its Vulkan ICD manifests (unless `VK_DRIVER_FILES`, `VK_ICD_FILENAMES`,
+  `VK_LOADER_DRIVERS_SELECT` or `VK_LOADER_DRIVERS_DISABLE` is set) and `vulkan::open` loads only
+  those ICDs via `VK_LUNARG_direct_driver_loading` in exclusive mode before falling back to loader
+  discovery, so other GPUs' drivers are never loaded or opened. `Auto` first asks Vulkan strictly,
+  then OpenGL, then Vulkan on any GPU. To see the fallback on a machine with two GPUs, run the
+  compositor on one (`WLR_RENDER_DRM_DEVICE`) and point `VK_DRIVER_FILES` at the other's driver
+  alone.
 - Platform code lives only in `window/sys/` and in the backends' loaders; everything else is plain Rust.
 
 ## Transparent windows

@@ -16,6 +16,16 @@ mod gl_egl;
 #[cfg(target_os = "linux")]
 pub(crate) use gl_egl::GlContext;
 
+#[cfg(target_os = "linux")]
+mod icd;
+#[cfg(target_os = "linux")]
+pub(crate) use icd::vulkan_icd_libraries;
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn vulkan_icd_libraries(_node: crate::window::DrmNode) -> Vec<String> {
+    Vec::new()
+}
+
 #[cfg(target_os = "windows")]
 mod gl_wgl;
 #[cfg(target_os = "windows")]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use g1_gpu::{Device, DeviceOptions, Event, SurfaceOptions, Window};
+use g1_gpu::{Device, DeviceOptions, Event, PowerPreference, SurfaceOptions, Window};
 
 use crate::Error;
 use crate::desktop::renderer::Renderer;
@@ -20,6 +20,7 @@ const HIDDEN_FRAME: Duration = Duration::from_millis(100);
 
 pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error> {
     let device = Device::open(DeviceOptions {
+        power: PowerPreference::LowPower,
         present: true,
         ..DeviceOptions::default()
     })?;
