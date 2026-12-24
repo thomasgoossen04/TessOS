@@ -101,8 +101,8 @@ impl View for Panel {
 
 `cursor(Cursor::..)` sets what the mouse pointer looks like over an element and over what is in it
 without a cursor of its own. A held element keeps its cursor while the mouse is elsewhere. Text
-inputs have `Cursor::Text`, and disabled elements the default. `Ui::cursor` tells a driver which one
-to show.
+inputs have `Cursor::Text`, and disabled elements the default. `Cursor::Hidden` shows no pointer, for
+a video or a presentation. `Ui::cursor` tells a driver which one to show.
 
 ## Focus and keyboard
 

@@ -330,5 +330,6 @@ fn css_cursor(cursor: Cursor) -> &'static str {
         Cursor::NotAllowed => "not-allowed",
         Cursor::ResizeColumn => "col-resize",
         Cursor::ResizeRow => "row-resize",
+        Cursor::Hidden => "none",
     }
 }

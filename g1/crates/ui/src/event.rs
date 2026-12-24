@@ -301,6 +301,8 @@ pub enum Cursor {
     ResizeColumn,
     /// Over an edge that moves up and down.
     ResizeRow,
+    /// No pointer, such as over a video or a presentation.
+    Hidden,
 }
 
 /// The left mouse button held on an element, from `Cx::drag`.

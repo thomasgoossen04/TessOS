@@ -365,9 +365,10 @@ fn interfaces() -> Interfaces {
     }
 }
 
-/// The number of a cursor in `wp_cursor_shape_device_v1`.
-fn cursor_shape(cursor: Cursor) -> u32 {
-    match cursor {
+/// The number of a cursor in `wp_cursor_shape_device_v1`; `None` is no pointer.
+fn cursor_shape(cursor: Cursor) -> Option<u32> {
+    Some(match cursor {
+        Cursor::Hidden => return None,
         Cursor::Default => 1,
         Cursor::Pointer => 4,
         Cursor::Crosshair => 8,
@@ -378,7 +379,7 @@ fn cursor_shape(cursor: Cursor) -> u32 {
         Cursor::Grabbing => 17,
         Cursor::ResizeColumn => 30,
         Cursor::ResizeRow => 31,
-    }
+    })
 }
 
 /// The denominator of the scale `wp_fractional_scale_v1` sends.
@@ -557,12 +558,30 @@ impl Inner {
 
     /// The compositor forgets the shape whenever the pointer enters, so each entry sends it again.
     fn show_cursor(&self) {
-        let Some(serial) = self
-            .pointer_serial
-            .filter(|_| !self.cursor_device.is_null())
-        else {
+        let Some(serial) = self.pointer_serial.filter(|_| !self.pointer.is_null()) else {
             return;
         };
+        let Some(shape) = cursor_shape(self.cursor) else {
+            // SAFETY: the lib outlives the connection; `set_cursor` is request 0 of wl_pointer with
+            // a serial, a surface, of which none hides the pointer, and the hotspot.
+            unsafe {
+                ((*self.lib).marshal_flags)(
+                    self.pointer,
+                    0,
+                    std::ptr::null(),
+                    1,
+                    0,
+                    serial,
+                    std::ptr::null::<c_void>(),
+                    0i32,
+                    0i32,
+                );
+            }
+            return;
+        };
+        if self.cursor_device.is_null() {
+            return;
+        }
         // SAFETY: the lib outlives the connection; `set_shape` is request 1 of
         // wp_cursor_shape_device_v1 with two uints.
         unsafe {
@@ -573,7 +592,7 @@ impl Inner {
                 1,
                 0,
                 serial,
-                cursor_shape(self.cursor),
+                shape,
             );
         }
     }

@@ -280,6 +280,30 @@ struct Lib {
     resource_manager_string: unsafe extern "C" fn(*mut c_void) -> *const c_char,
     create_font_cursor: unsafe extern "C" fn(*mut c_void, c_uint) -> c_ulong,
     define_cursor: unsafe extern "C" fn(*mut c_void, c_ulong, c_ulong) -> c_int,
+    create_bitmap_from_data:
+        unsafe extern "C" fn(*mut c_void, c_ulong, *const c_char, c_uint, c_uint) -> c_ulong,
+    create_pixmap_cursor: unsafe extern "C" fn(
+        *mut c_void,
+        c_ulong,
+        c_ulong,
+        *mut XColor,
+        *mut XColor,
+        c_uint,
+        c_uint,
+    ) -> c_ulong,
+    free_pixmap: unsafe extern "C" fn(*mut c_void, c_ulong) -> c_int,
+}
+
+/// Xlib's `XColor`.
+#[repr(C)]
+#[derive(Default)]
+struct XColor {
+    pixel: c_ulong,
+    red: u16,
+    green: u16,
+    blue: u16,
+    flags: c_char,
+    pad: c_char,
 }
 
 struct Shared {
@@ -317,9 +341,11 @@ pub(crate) struct Window {
     compose: Compose,
 }
 
-/// The shape in the X cursor font, which Xlib replaces by that of the user's cursor theme.
-fn cursor_shape(cursor: Cursor) -> c_uint {
-    match cursor {
+/// The shape in the X cursor font, which Xlib replaces by that of the user's cursor theme. `None`
+/// is no pointer.
+fn cursor_shape(cursor: Cursor) -> Option<c_uint> {
+    Some(match cursor {
+        Cursor::Hidden => return None,
         Cursor::Default => 68,
         Cursor::Pointer => 60,
         Cursor::Text => 152,
@@ -329,6 +355,22 @@ fn cursor_shape(cursor: Cursor) -> c_uint {
         Cursor::NotAllowed => 24,
         Cursor::ResizeColumn => 108,
         Cursor::ResizeRow => 116,
+    })
+}
+
+/// A cursor of one pixel that its own mask leaves out.
+///
+/// # Safety
+/// `display` is open and `window` is on it.
+unsafe fn blank_cursor(lib: &Lib, display: *mut c_void, window: c_ulong) -> c_ulong {
+    let mut black = XColor::default();
+    let color = &raw mut black;
+    // SAFETY: the caller's promise; the bitmap reads one byte, and the cursor keeps its own copy.
+    unsafe {
+        let bits = (lib.create_bitmap_from_data)(display, window, c"".as_ptr(), 1, 1);
+        let cursor = (lib.create_pixmap_cursor)(display, bits, bits, color, color, 0, 0);
+        (lib.free_pixmap)(display, bits);
+        cursor
     }
 }
 
@@ -401,6 +443,9 @@ impl Window {
             resource_manager_string: function!(c"XResourceManagerString"),
             create_font_cursor: function!(c"XCreateFontCursor"),
             define_cursor: function!(c"XDefineCursor"),
+            create_bitmap_from_data: function!(c"XCreateBitmapFromData"),
+            create_pixmap_cursor: function!(c"XCreatePixmapCursor"),
+            free_pixmap: function!(c"XFreePixmap"),
             _library: library,
         };
         // SAFETY: a null name opens `$DISPLAY`.
@@ -835,8 +880,13 @@ impl Window {
         } = &*self.shared;
         let made = self.cursors.iter().find(|(c, _)| *c == cursor);
         let id = made.map(|&(_, id)| id).unwrap_or_else(|| {
-            // SAFETY: the display is open.
-            let id = unsafe { (lib.create_font_cursor)(*display, cursor_shape(cursor)) };
+            // SAFETY: the display and window are open.
+            let id = unsafe {
+                match cursor_shape(cursor) {
+                    Some(shape) => (lib.create_font_cursor)(*display, shape),
+                    None => blank_cursor(lib, *display, *window),
+                }
+            };
             self.cursors.push((cursor, id));
             id
         });

@@ -195,6 +195,7 @@ fn cursor_of(cursor: Cursor) -> g1_gpu::Cursor {
         Cursor::NotAllowed => g1_gpu::Cursor::NotAllowed,
         Cursor::ResizeColumn => g1_gpu::Cursor::ResizeColumn,
         Cursor::ResizeRow => g1_gpu::Cursor::ResizeRow,
+        Cursor::Hidden => g1_gpu::Cursor::Hidden,
     }
 }
 

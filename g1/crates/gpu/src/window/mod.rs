@@ -258,6 +258,8 @@ pub enum Cursor {
     ResizeColumn,
     /// Over an edge that moves up and down.
     ResizeRow,
+    /// No pointer, such as over a video or a presentation.
+    Hidden,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -386,7 +388,7 @@ impl Window {
     }
 
     /// Changes the mouse pointer over the window. On Wayland it takes a compositor with
-    /// `wp_cursor_shape_manager_v1`; others keep the pointer they show.
+    /// `wp_cursor_shape_manager_v1`, except for `Cursor::Hidden`; others keep the pointer they show.
     pub fn set_cursor(&mut self, cursor: Cursor) {
         self.sys.set_cursor(cursor);
     }

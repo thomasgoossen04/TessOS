@@ -80,7 +80,7 @@ also wakes when work in the background has something to show.
 `set_cursor` picks what the pointer looks like over the window, by meaning (`Cursor::Text`,
 `Cursor::ResizeColumn`, ...): the system draws it from the user's cursor theme. On Wayland this goes
 through `wp_cursor_shape_manager_v1`; a compositor without it keeps the pointer it shows. On X11 the
-shapes are those of the X cursor font.
+shapes are those of the X cursor font. `Cursor::Hidden` shows no pointer, on any compositor.
 
 ## Blur behind the window
 
