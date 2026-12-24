@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "g1"
-version = "0.1.34"
+version = "0.1.35"
 dependencies = [
  "g1-app",
  "g1-boot",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "g1-doc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "g1-core",
  "g1-ui",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "g1-uic"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "g1-core",
  "g1-gpu",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "tess-code"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "g1",
  "tess-ui",

@@ -1,7 +1,7 @@
 [package]
 name = "g1"
 description = "goosestack-1: dependency-light building blocks for Rust. Core by default, every other block a feature."
-version = "0.1.34"
+version = "0.1.35"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

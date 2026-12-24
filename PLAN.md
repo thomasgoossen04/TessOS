@@ -6,6 +6,25 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Changes view in Code
+Owners follow what each agent does without leaving Code. A project gets two views, Agents and
+Changes, and Changes has a tab for each checkout: the project's folders and every agent's worktrees.
+- **Done when:** `cargo run -p tess-code` shows the changed files of each agent, uncommitted or all
+  since its branch began, as an inline or side-by-side diff, as the file before and after, and as a
+  preview of HTML, Markdown, SVG and pictures; long files scroll smoothly.
+
+### Git operations in Code
+- **Done when:** in the Changes view the owner can commit chosen files, discard changes, switch,
+  create and delete branches, merge any branch into the checkout, and bring an agent up to date with
+  the project's branch. Nothing uncommitted is lost without a question first. Tests cover each on
+  temporary repositories.
+- **Needs:** Changes view in Code.
+
+### History, remotes and conflicts in Code
+- **Done when:** the Changes view lists commits with their files, fetches, pulls and pushes, and shows
+  the files in conflict with a way to abort the merge or ask the boss to resolve them.
+- **Needs:** Git operations in Code.
+
 ### Switch between Hyprland and Tess Compositor from Settings
 Build an experimental Rust compositor (`tess-compositor`) on Smithay so owners can try a more
 integrated desktop while keeping Hyprland as the stable default and recovery option.
