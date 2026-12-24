@@ -1,6 +1,6 @@
 ---
 name: g1-doc
-description: Working with g1-doc - shows documents in a g1-ui view with its own HTML and CSS engine (parser, cascade, layout, painting), image decoders, links, selection and a reader look - Document, DocumentView, Look, Resource, decode_image. Use when using g1::doc or changing anything in crates/doc.
+description: Working with g1-doc - shows documents in a g1-ui view with its own HTML and CSS engine (parser, cascade, layout, painting), image decoders, links, selection and a reader look - Document, DocumentView, Look, Resource, markdown, decode_image. Use when using g1::doc or changing anything in crates/doc.
 ---
 
 # g1-doc
@@ -13,6 +13,7 @@ User-facing docs: `docs/doc/index.md`. Example: `examples/doc` (an HTML viewer).
 |---|---|---|
 | `Document` | a page read into its tree, sheets and pictures | `src/document.rs` |
 | `Resource`, `ResourceKind` | an image or style sheet the page refers to | `src/document.rs` |
+| `markdown` | Markdown into the HTML of a page | `src/markdown.rs` |
 | `DocumentView`, `Look` | the widget: scrolling, links, selection, zoom | `src/view.rs` |
 | `decode_image` | PNG, JPEG, GIF, BMP and SVG bytes into an `Image` | `src/image/` |
 | (private) SVG | drawings from elements, paths and strokes, the rasterizer | `src/svg/` |
@@ -25,7 +26,7 @@ User-facing docs: `docs/doc/index.md`. Example: `examples/doc` (an HTML viewer).
 
 ## When to use what
 
-- Files on disk: `Document::open`. Mail, archives, anything with parts of its own:
+- Files on disk, HTML or Markdown: `Document::open`. Mail, archives, anything with parts of its own:
   `Document::html_with`. Text you wrote yourself: `Document::html`.
 - Help or article text that should look like the app: `Look::Reader`. A preview: `Look::Page`.
 - For markup your own program makes, elements of `g1-ui` are simpler than HTML.
@@ -60,6 +61,10 @@ layout until the size does. Only painting runs every frame.
   Every path that skips content has to pass them on, a line without text included (`place_unseen`).
 - **Limits against hostile pages:** the depth of the tree, spans, picture sizes and file sizes are
   bounded, and so are the elements a drawing makes and the pixels it may touch. Layout recurses, and has to fit the one megabyte stack of a Windows main thread.
+
+- **Markdown** is read line by line. Quotes and list items call `Writer::blocks` again on their lines
+  without the prefix, up to `DEEPEST`. `Inline` goes through a paragraph once and changes the piece where
+  emphasis or a link began when it finds the end, so long hostile lines stay quick.
 
 ## Changing it
 

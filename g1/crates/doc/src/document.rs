@@ -12,7 +12,7 @@ use crate::html::{Dom, Kind, NodeId, parse};
 use crate::image::{Picture, Pictures};
 use crate::style::Sheets;
 use crate::svg::image_address;
-use crate::{Error, style};
+use crate::{Error, markdown, style};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResourceKind {
@@ -68,14 +68,20 @@ impl Document {
         }
     }
 
-    /// Reads an HTML file, with the images and style sheets next to it: those the page gives a
-    /// relative address. Nothing is loaded from the network or from an absolute path.
+    /// Reads an HTML file, or Markdown when its name ends in `.md` or `.markdown`, with the images
+    /// and style sheets next to it: those the page gives a relative address. Nothing is loaded from the network or from an absolute path.
     pub fn open(path: impl AsRef<Path>) -> Result<Document, Error> {
         Document::open_inner(path.as_ref())
     }
 
     fn open_inner(path: &Path) -> Result<Document, Error> {
-        let source = decode_text(&std::fs::read(path)?);
+        let mut source = decode_text(&std::fs::read(path)?);
+        let is_markdown = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        if is_markdown {
+            source = markdown(&source);
+        }
         let folder = path.parent().unwrap_or(Path::new("")).to_owned();
         Ok(Document::html_with(&source, &mut |resource| {
             let path = local_path(&folder, &resource.url)?;

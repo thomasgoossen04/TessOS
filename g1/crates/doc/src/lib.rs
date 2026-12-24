@@ -9,6 +9,7 @@ mod fonts;
 mod html;
 mod image;
 mod layout;
+mod markdown;
 mod paint;
 mod style;
 mod svg;
@@ -17,6 +18,7 @@ mod view;
 
 pub use document::{Document, Resource, ResourceKind};
 pub use image::decode_image;
+pub use markdown::markdown;
 pub use view::{DocumentView, Look};
 
 g1_core::error! {

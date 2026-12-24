@@ -58,6 +58,23 @@ assert_eq!(document.title(), "Report");
 assert_eq!(document.missing()[0].url, "b.png");
 ```
 
+### Markdown
+
+`markdown(text)` turns Markdown into HTML for `Document::html_with`; `Document::open` does it for files
+that end in `.md` or `.markdown`. It reads CommonMark's format with GitHub's tables, task lists,
+strikethrough and bare links, gives headings the `id` GitHub does so that links to them work, and shows
+settings between `---` lines above the text as code. HTML in the text is kept, which is safe because a
+document runs no scripts. The page has no style of its own: `Look::Reader` shows it in the app's theme.
+
+```rust
+use g1_doc::{Document, markdown};
+
+let page = markdown("# Notes\n\n- [x] **done**\n");
+assert!(page.starts_with("<h1 id=\"notes\">Notes</h1>"));
+let document = Document::html(&page);
+assert!(document.missing().is_empty());
+```
+
 ## Showing it
 
 Keep one `DocumentView` for as long as the document is open, and call `view(cx, id)` in every frame

@@ -1,4 +1,4 @@
-//! An HTML viewer: the file given as an argument, or a built-in page, in its own look or the app's.
+//! A viewer for HTML and Markdown: the file given as an argument, or a built-in page, in its own look or the app's.
 
 #![allow(clippy::print_stderr)]
 
@@ -70,9 +70,11 @@ impl App {
     fn follow(&mut self, link: &str) {
         let name = link.split(['#', '?']).next().unwrap_or(link);
         let path = self.folder.join(name);
-        let is_page = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        let is_page = path.extension().is_some_and(|e| {
+            ["html", "htm", "md"]
+                .iter()
+                .any(|page| e.eq_ignore_ascii_case(page))
+        });
         if link.contains(':') || !is_page {
             self.status = format!("Clicked {link}");
             return;
