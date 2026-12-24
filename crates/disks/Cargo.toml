@@ -1,7 +1,7 @@
 [package]
 name = "tess-disks"
 description = "The TessOS disk manager."
-version = "0.1.3"
+version = "0.1.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
