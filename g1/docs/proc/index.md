@@ -24,6 +24,8 @@ For interactive or unbounded output, configure `Stdio::piped()` on the command a
 
 The timeout starts after launch. Only `wait` and `capture` enforce it. A blocked caller reading a pipe has to arrange its own deadline. On timeout the library kills the tree, reaps the leader and returns `Error::Timeout`, discarding captured bytes. OS failures return `Error::Io`. Capture buffers output in the parent, outside child memory limits.
 
+`try_wait` gives the status of a child that ended without blocking, for a caller that watches something else beside it.
+
 Call `kill_tree` before `wait` to terminate a running group explicitly. Dropping an unwaited child also attempts termination and reaps it. A successful wait releases control of the group. Descendants can outlive a normally exiting leader. Windows launches suspended in a Job Object and reserves the command's creation flags. Unix uses a process group. Descendants that change groups or sessions can escape group signals and keep pipes open. A delegated Linux cgroup adds termination through `cgroup.kill` for all processes remaining in that group.
 
 ## Pseudoterminals

@@ -12,7 +12,7 @@ mod message;
 mod peer;
 mod sys;
 
-pub use conn::{Call, Conn, Listener, pair};
+pub use conn::{Call, Conn, Listener, pair, relay};
 pub use error::Error;
 pub use fd::Fd;
 pub use frame::{MAX_FDS, MAX_MESSAGE_BYTES};

@@ -142,6 +142,15 @@ compatible as long as old peers never receive it. Any other change to a message 
 protocol. A message that doesn't decode gives `Error::Decode` for that `recv` only; the call and
 the connection go on.
 
+## Over another stream
+
+`relay(path, input, output)` carries a connection to the server at `path` over any byte stream. A
+program that runs it with its standard streams makes the server reachable for whoever started the
+program, for example over SSH. The far side turns its end of the stream into the `Conn`; with one end
+of a `pair()` as the standard streams of `ssh`, that is `Conn::from_fd` with the other end.
+
+Descriptors don't pass, and the server's `peer()` is the program that relays.
+
 ## Peer credentials
 
 `conn.peer()` returns the `Peer` the operating system recorded when the connection was made: on

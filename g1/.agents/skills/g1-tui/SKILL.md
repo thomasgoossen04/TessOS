@@ -14,6 +14,7 @@ User-facing docs live in `docs/tui/`. The developer API mirrors ratatui's names;
 |---|---|
 | `src/lib.rs` | exports and `Error` |
 | `src/terminal.rs` | `Terminal`, `Frame`, the cell diff, panic restore |
+| `src/raw.rs` | `RawTerminal`, the terminal without a screen on it |
 | `src/event.rs` | `Event` types and the byte decoder |
 | `src/buffer.rs` | `Cell`, `Buffer`, wide characters |
 | `src/text.rs` | `Span`, `Line`, `Text`, `char_width`, word wrap |

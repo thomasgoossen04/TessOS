@@ -124,6 +124,13 @@ impl Child {
         Ok(())
     }
 
+    /// The exit status, or `None` while the child runs. It doesn't look at the timeout.
+    pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
+        let status = self.inner.try_wait()?;
+        self.finished |= status.is_some();
+        Ok(status)
+    }
+
     /// Closes untaken stdin. Drain piped streams concurrently to avoid blocking.
     pub fn wait(&mut self) -> Result<ExitStatus, Error> {
         self.take_stdin();
@@ -240,6 +247,7 @@ mod tests {
         let mut command = fixture("copy");
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = spawn(command, Options::default()).expect("spawn");
+        assert!(child.try_wait().expect("try").is_none());
         child
             .take_stdin()
             .expect("stdin")
@@ -252,6 +260,7 @@ mod tests {
             .read_to_string(&mut result)
             .expect("reply");
         assert!(child.wait().expect("wait").success());
+        assert!(child.try_wait().expect("try").is_some());
         assert!(result.contains("request"));
     }
 

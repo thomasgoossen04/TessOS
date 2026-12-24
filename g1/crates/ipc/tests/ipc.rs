@@ -226,6 +226,46 @@ fn a_cancelled_stream_stops_the_producer() {
     assert!(producer.join().expect("producer") >= 10);
 }
 
+#[test]
+fn a_relayed_connection_works_both_ways_and_ends_with_either_side() {
+    let path = temp_path("relay");
+    let listener = Listener::bind(&path).expect("bind");
+    let server = std::thread::spawn(move || {
+        let conn = listener.accept().expect("accept");
+        echo::<Vec<u8>>(&conn.next_call().expect("a call")).expect("echo");
+        let asked: String = conn.request(&"who".to_owned()).expect("asks back");
+        assert_eq!(asked, "me");
+        assert!(conn.next_call().is_none(), "the far end closed");
+    });
+    let (near, far) = pair().expect("pair");
+    let far = std::fs::File::from(far);
+    let input = far.try_clone().expect("clone");
+    let relay = std::thread::spawn(move || g1_ipc::relay(path, input, far));
+    let conn = Conn::from_fd(near).expect("conn");
+    let big = vec![3u8; 1 << 20];
+    let back: Vec<u8> = conn.request(&big).expect("request");
+    assert_eq!(back, big);
+    let call = conn.next_call().expect("a call from the server");
+    assert_eq!(call.recv::<String>().expect("recv").as_deref(), Some("who"));
+    call.reply(&"me".to_owned()).expect("reply");
+    drop(call);
+    conn.close();
+    relay.join().expect("relay thread").expect("relay");
+    server.join().expect("server thread");
+}
+
+#[test]
+fn a_call_counts_as_cancelled_when_the_connection_is_gone() {
+    let (client, server) = connected();
+    let call = client.open();
+    call.send(&1u8).expect("send");
+    let incoming = server.next_call().expect("a call");
+    assert!(!incoming.is_cancelled());
+    client.close();
+    assert!(server.next_call().is_none());
+    assert!(incoming.is_cancelled());
+}
+
 fn serve_echo<M: Message>(conn: &Conn) {
     while let Some(call) = conn.next_call() {
         echo::<M>(&call).expect("echo");

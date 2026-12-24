@@ -17,6 +17,7 @@ format: `docs/ipc/wire-format.md`.
 | `Conn` | `connect`, `from_fd`, `open`, `request`, `next_call`, `peer`, `close` | `ipc/src/conn.rs` | `index.md` |
 | `Call` | `send`, `send_with_fds`, `reply`, `finish`, `recv`, `recv_with_fds`, `cancel` | `ipc/src/conn.rs` | `index.md` |
 | `pair()` | two connected `Fd`s, to hand a connection to another process | `ipc/src/conn.rs` | `index.md` |
+| `relay` | a connection to a server over other streams, such as those of `ssh` | `ipc/src/conn.rs` | `index.md` |
 | `Message`, `Decoder`, `#[derive(Message)]` | binary codec; derive for structs and enums | `ipc/src/message.rs`, `ipc-macros/src/lib.rs` | `wire-format.md` |
 | `Peer` | pid, uid/gid (Unix), sid (Windows) from the OS | `ipc/src/peer.rs` | `index.md` |
 | `Fd` | owned descriptor/handle; `From<File>`, `OwnedFd`/`OwnedHandle` | `ipc/src/fd.rs`, `sys/*.rs` | `index.md` |

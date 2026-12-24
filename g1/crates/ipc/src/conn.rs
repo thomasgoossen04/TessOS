@@ -7,7 +7,7 @@
 //! it writes.
 
 use std::collections::VecDeque;
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, MutexGuard, PoisonError};
@@ -55,6 +55,56 @@ impl Listener {
 pub fn pair() -> Result<(Fd, Fd), Error> {
     let (a, b) = sys::pair()?;
     Ok((Fd(a), Fd(b)))
+}
+
+/// Carries a connection to the server at `path` over a byte stream, such as the standard streams of
+/// a program that was started over SSH: the far end of the stream has the `Conn`. Returns when
+/// either side closes. Descriptors don't pass.
+pub fn relay(
+    path: impl AsRef<Path>,
+    mut input: impl Read + Send + 'static,
+    mut output: impl Write,
+) -> Result<(), Error> {
+    let socket = Arc::new(sys::Socket::connect(path.as_ref())?);
+    let sending = Arc::clone(&socket);
+    std::thread::Builder::new()
+        .name("g1-ipc-relay".into())
+        .spawn(move || {
+            let mut bytes = vec![0; 64 << 10];
+            loop {
+                match input.read(&mut bytes) {
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => {
+                        if sending
+                            .write_frame(&mut bytes[..read], 0, Vec::new())
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            sending.shutdown();
+        })?;
+    let mut bytes = vec![0; 64 << 10];
+    let relayed = loop {
+        match socket.read(&mut bytes) {
+            Ok(0) => break Ok(()),
+            Ok(read) => {
+                if let Err(err) = output
+                    .write_all(&bytes[..read])
+                    .and_then(|()| output.flush())
+                {
+                    break Err(err.into());
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) => break Err(err.into()),
+        }
+    };
+    socket.shutdown();
+    relayed
 }
 
 /// One connection to a peer process. Cloning gives another handle to the same connection; it
@@ -271,13 +321,11 @@ impl Call {
         self.conn.shared().changed.notify_all();
     }
 
+    /// Whether either side cancelled the call or the connection is gone.
     pub fn is_cancelled(&self) -> bool {
-        self.conn
-            .shared()
-            .lock()
-            .calls
-            .get(&self.key)
-            .is_some_and(|call| call.cancelled)
+        let state = self.conn.shared().lock();
+        let call = state.calls.get(&self.key);
+        state.closed || call.is_some_and(|call| call.cancelled)
     }
 
     pub fn peer(&self) -> &Peer {
