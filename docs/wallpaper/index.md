@@ -13,7 +13,8 @@ the catalog downloads something.
 - **Live scenes**: Aurora, Waves, Drift, Stars and Rain, drawn by the graphics card in the colors of
   the owner's theme. A change of theme recolors them at once.
 
-`tess-wallpaper --live aurora --window` shows a scene in a window on any Linux desktop.
+`tess-wallpaper --live aurora --window` shows a scene in a window on any Linux desktop. The program
+also draws the [screen saver](../oled/index.md#screen-saver) of OLED monitors.
 
 ## Settings
 

@@ -1,5 +1,6 @@
-//! A live scene on a monitor's background layer. The service writes `pause` and `play` to its
-//! input, and the end of that input means the service is gone.
+//! A live scene on a monitor's background layer, or the screen saver over all of it. Whoever starts
+//! it holds its input: the service writes `pause` and `play` to its
+//! input, and the end of that input ends it.
 
 use std::io::BufRead;
 use std::sync::Arc;
@@ -7,17 +8,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use g1::ui::{
-    Anchor, AppOptions, Cx, Element, Layer, LayerOptions, LinuxOptions, View, Waker, WindowOptions,
+    Anchor, AppOptions, Cursor, Cx, Element, Layer, LayerOptions, LinuxOptions, View, Waker,
+    WindowOptions,
 };
 use tess_shell::ThemeWatch;
 use tess_ui::Appearance;
-use tess_wallpaper::scenes::Scene;
+use tess_wallpaper::scenes::{self, Scene};
 
 /// Where a scene starts over, before its clock gets too coarse for smooth steps.
 const ROUND: f32 = 36_000.0;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Picture {
+    Wallpaper(Scene),
+    /// The screen saver of an OLED monitor.
+    Saver,
+}
+
 struct Live {
-    scene: Scene,
+    picture: Picture,
     look: Appearance,
     theme: ThemeWatch,
     frame: Duration,
@@ -29,9 +38,9 @@ struct Live {
 }
 
 impl Live {
-    fn new(scene: Scene, fps: u32) -> Live {
+    fn new(picture: Picture, fps: u32) -> Live {
         Live {
-            scene,
+            picture,
             look: Appearance::default(),
             theme: ThemeWatch::default(),
             frame: Duration::from_secs(1) / fps.clamp(5, 240),
@@ -75,23 +84,32 @@ impl View for Live {
         if !self.paused.load(Ordering::Relaxed) {
             cx.request_redraw_after(self.frame);
         }
-        self.scene
-            .draw(&self.look.theme().colors(), self.seconds)
-            .full_size()
+        let colors = self.look.theme().colors();
+        match self.picture {
+            Picture::Wallpaper(scene) => scene.draw(&colors, self.seconds).full_size(),
+            Picture::Saver => scenes::saver(&colors, self.seconds)
+                .id("saver")
+                .full_size()
+                .cursor(Cursor::Hidden),
+        }
     }
 }
 
 pub(crate) fn show(
-    scene: Scene,
+    picture: Picture,
     monitor: Option<String>,
     fps: u32,
     window: bool,
 ) -> Result<(), String> {
-    let mut live = Live::new(scene, fps);
+    let mut live = Live::new(picture, fps);
     live.look = Appearance::load();
     live.listening = !window;
+    let (title, name, layer) = match picture {
+        Picture::Wallpaper(scene) => (scene.title(), "tess-wallpaper", Layer::Background),
+        Picture::Saver => ("Screen saver", "tess-saver", Layer::Overlay),
+    };
     let layer = LayerOptions {
-        layer: Layer::Background,
+        layer,
         anchor: Anchor {
             top: true,
             bottom: true,
@@ -99,13 +117,13 @@ pub(crate) fn show(
             right: true,
         },
         exclusive_zone: -1,
-        namespace: "tess-wallpaper".into(),
+        namespace: name.into(),
         monitor,
         ..Default::default()
     };
     let options = AppOptions {
         window: WindowOptions {
-            title: format!("{} · Wallpaper", scene.title()),
+            title: format!("{title} · Wallpaper"),
             size: if window { (1280, 720) } else { (0, 0) },
             linux: LinuxOptions {
                 layer: (!window).then_some(layer),
@@ -115,7 +133,7 @@ pub(crate) fn show(
         },
         ..Default::default()
     };
-    g1::ui::run(&mut live, options).map_err(|e| format!("can't show {}: {e}", scene.slug()))
+    g1::ui::run(&mut live, options).map_err(|e| format!("can't show {title}: {e}"))
 }
 
 #[cfg(test)]
@@ -124,7 +142,7 @@ mod tests {
 
     #[test]
     fn a_paused_scene_goes_on_where_it_stopped() {
-        let mut live = Live::new(Scene::Waves, 30);
+        let mut live = Live::new(Picture::Wallpaper(Scene::Waves), 30);
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         live.step(at(0));

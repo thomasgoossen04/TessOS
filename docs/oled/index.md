@@ -17,7 +17,8 @@ monitor under **Bars** in [desktop setup](../setup/index.md).
 | Turns off when idle | After 10 minutes | After 5 minutes | After 3 minutes |
 
 All three soften text, darken inactive windows and shift the contents of the panels. A preset only
-fills in the settings below, and each can be changed after it; Settings then lights no preset.
+fills in the settings below, and each can be changed after it; Settings then lights no preset. None of
+them turns on the [screen saver](#screen-saver).
 
 ## The file
 
@@ -37,6 +38,7 @@ soft-text = true
 dim-windows = true
 wallpaper = rotate
 idle-dim = 120
+saver = 180
 standby = 300
 ```
 
@@ -52,6 +54,7 @@ standby = 300
 | `dim-windows` | Dark borders and title bars for windows without focus | `false` |
 | `wallpaper` | `keep`, `rotate` or `black` | `keep` |
 | `idle-dim` | Seconds without input before the monitor darkens; `0` is never | `0` |
+| `saver` | Seconds without input before the monitor shows the [screen saver](#screen-saver); `0` is never | `0` |
 | `standby` | Seconds without input before the monitor turns off; `0` leaves it to the [Power page](../settings/index.md#power) | `0` |
 
 `dock` is the `[taskbar]` of [`bar.conf`](../bar/index.md) and `bar` every other panel. A panel
@@ -90,7 +93,26 @@ when it ends.
 
 - `tess-shell dim <monitor>` lays black over the monitor that leaves a quarter of its light,
   above everything but the lock screen. `tess-shell undim <monitor>` takes it away.
+- `tess-shell saver <monitor>` shows the [screen saver](#screen-saver) on the monitor and
+  `tess-shell unsaver <monitor>` ends it.
 - `tess-shell standby <monitor>` turns the monitor off and `tess-shell wake <monitor>` on again.
+
+The wait is for the mouse and keyboard as a whole: working on one monitor keeps all of them awake.
+
+### Screen saver
+
+Thin lines in the theme's accent and secondary colors wander over black. Most pixels are off, and no
+line stays in one place, so nothing wears. Colors too dark to see on black are made brighter, and a
+change of theme recolors the lines at once. The mouse pointer is hidden.
+
+Only the monitor it is set for shows it. The others stay as they are, and nothing locks: any input
+brings the desktop back. The [lock](../shell/index.md#locking-and-idle) keeps its own time. When the
+session locks, the screen saver stays over the lock screen of its monitor until there is input, which
+goes to the lock screen. That is a layer rule in `session.lua`.
+
+It has to start before the monitor turns off to be seen. With a `saver` that isn't shorter than
+`standby` it never starts, and the displays' time on the Power page also turns the monitor off.
+`tess-wallpaper --saver --window` shows it in a window.
 
 ## What follows from the file
 

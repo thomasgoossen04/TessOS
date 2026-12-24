@@ -157,7 +157,8 @@ impl OledRows {
         ));
         let backdrop = |backdrop: Backdrop| backdrop.label().to_owned();
         let wait = |seconds: u32| wait_name(seconds);
-        let (dim, standby) = (with(&IDLE, new.idle_dim), with(&IDLE, new.standby));
+        let [dim, saver, standby] =
+            [new.idle_dim, new.saver, new.standby].map(|value| with(&IDLE, value));
         rows.extend([
             settings_row(
                 "Black panels",
@@ -183,6 +184,11 @@ impl OledRows {
                 "Darken when idle",
                 "Playing video holds it off.",
                 self.choice(id("idle"), &dim, wait, &mut new.idle_dim),
+            ),
+            settings_row(
+                "Screen saver when idle",
+                "Lines in your theme's colors that keep moving over black.",
+                self.choice(id("saver"), &saver, wait, &mut new.saver),
             ),
             settings_row(
                 "Turn off when idle",

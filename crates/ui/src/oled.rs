@@ -181,7 +181,7 @@ impl Preset {
     }
 }
 
-/// The longest wait for idle dimming and standby, in seconds.
+/// The longest wait for idle dimming, the screen saver and standby, in seconds.
 pub const IDLE_MAX: u32 = 86_400;
 /// The longest delay before a panel shows or hides, in milliseconds.
 pub const DELAY_MAX: u32 = 10_000;
@@ -211,6 +211,8 @@ pub struct Protection {
     pub backdrop: Backdrop,
     /// Seconds without input before the monitor darkens; 0 is never.
     pub idle_dim: u32,
+    /// Seconds without input before the monitor shows the screen saver; 0 is never.
+    pub saver: u32,
     /// Seconds without input before the monitor turns off; 0 leaves it to the Power page's time.
     pub standby: u32,
 }
@@ -229,6 +231,7 @@ impl Default for Protection {
             dim_windows: false,
             backdrop: Backdrop::Keep,
             idle_dim: 0,
+            saver: 0,
             standby: 0,
         }
     }
@@ -269,6 +272,7 @@ impl Protection {
             "dim-windows" => self.dim_windows = flag(self.dim_windows),
             "wallpaper" => self.backdrop = Backdrop::parse(value).unwrap_or(self.backdrop),
             "idle-dim" => self.idle_dim = wait(self.idle_dim),
+            "saver" => self.saver = wait(self.saver),
             "standby" => self.standby = wait(self.standby),
             _ => {}
         }
@@ -278,7 +282,7 @@ impl Protection {
         format!(
             "bar = {}\ndock = {}\nreveal-delay = {}\nhide-delay = {}\ndim-level = {}\nshift = {}\n\
              dark-panels = {}\nsoft-text = {}\ndim-windows = {}\nwallpaper = {}\n\
-             idle-dim = {}\nstandby = {}\n",
+             idle-dim = {}\nsaver = {}\nstandby = {}\n",
             self.bar.name(),
             self.dock.name(),
             self.reveal_delay,
@@ -290,6 +294,7 @@ impl Protection {
             self.dim_windows,
             self.backdrop.name(),
             self.idle_dim,
+            self.saver,
             self.standby,
         )
     }
@@ -342,7 +347,7 @@ impl Oled {
             "# Protection of OLED monitors, read again whenever this file is saved.\n\
              # A [section] is a monitor, such as [DP-1].\n\
              # bar, dock: always, dim, auto-hide or overlap. Delays are in milliseconds.\n\
-             # wallpaper: keep, rotate or black. idle-dim and standby are in seconds, 0 is never.\n",
+             # wallpaper: keep, rotate or black. idle-dim, saver and standby are in seconds, 0 is never.\n",
         );
         for (name, protection) in &self.monitors {
             text += &format!("\n[{name}]\n{}", protection.text());
@@ -388,6 +393,7 @@ mod tests {
                 dim_windows: true,
                 backdrop: Backdrop::Rotate,
                 idle_dim: 90,
+                saver: 150,
                 standby: 240,
             };
             oled.monitors.insert(name.into(), protection);

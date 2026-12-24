@@ -50,21 +50,43 @@ impl Scene {
     /// The scene `seconds` in, filling the size it is given. It draws one still frame, so whoever
     /// shows it decides how often it moves.
     pub fn draw(self, colors: &ThemeColors, seconds: f32) -> Element {
-        let pack = |color: Color| {
-            let part = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round();
-            part(color.r) + part(color.g) * 256.0 + part(color.b) * 65536.0
-        };
-        shader_static(
-            Shader::register(&SCENES, "vs", self.slug()),
-            [seconds, pack(colors.canvas), 0.0, 0.0],
-            [
-                pack(colors.accent),
-                pack(colors.secondary),
-                pack(colors.text),
-                0.0,
-            ],
-        )
+        let tints = [colors.accent, colors.secondary, colors.text];
+        frame(self.slug(), seconds, colors.canvas, tints)
     }
+}
+
+/// The OLED screen saver `seconds` in: lines of light that wander over black, so most pixels are off
+/// and none stays lit. Like [`Scene::draw`], one still frame.
+pub fn saver(colors: &ThemeColors, seconds: f32) -> Element {
+    let tints = [lit(colors.accent), lit(colors.secondary), Color::BLACK];
+    frame("saver", seconds, Color::BLACK, tints)
+}
+
+/// `color` bright enough to be seen on black, which the accent of a light theme may not be.
+fn lit(color: Color) -> Color {
+    const LEAST: f32 = 0.7;
+    let top = color.r.max(color.g).max(color.b);
+    if top >= LEAST {
+        color
+    } else if top < 0.05 {
+        Color::rgb(LEAST, LEAST, LEAST)
+    } else {
+        let by = LEAST / top;
+        Color::rgb(color.r * by, color.g * by, color.b * by)
+    }
+}
+
+fn frame(fragment: &'static str, seconds: f32, canvas: Color, tints: [Color; 3]) -> Element {
+    let pack = |color: Color| {
+        let part = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round();
+        part(color.r) + part(color.g) * 256.0 + part(color.b) * 65536.0
+    };
+    let [a, b, c] = tints.map(pack);
+    shader_static(
+        Shader::register(&SCENES, "vs", fragment),
+        [seconds, pack(canvas), 0.0, 0.0],
+        [a, b, c, 0.0],
+    )
 }
 
 g1::gpu::shader! {
@@ -253,6 +275,29 @@ g1::gpu::shader! {
         }
         finish(color, v.uv)
     }
+
+    #[fragment]
+    fn saver(v: Varyings) -> vec4 {
+        let t = u.p0.x;
+        let aspect = u.size.x / max(u.size.y, 1.0);
+        let x = v.uv.x * aspect;
+        let mut color = unpack(u.p0.y);
+        // All lines wander over the whole height together.
+        let home = 0.5 + 0.34 * sin(t * 0.041);
+        for i in 0..6 {
+            let n = i as f32;
+            let line = home
+                + sin(x * (1.2 + n * 0.09) + t * (0.13 + n * 0.011) + n * 0.45) * (0.1 + n * 0.018)
+                + sin(x * 2.6 - t * 0.09 + n * 0.3) * 0.045;
+            let d = abs(v.uv.y - line);
+            let light = exp(-d * d * 250000.0) * 0.75 + exp(-d * 48.0) * 0.16;
+            // Dark gaps travel along each line.
+            let gap = smoothstep(0.25, 0.75, noise(vec2(x * 1.3 - t * 0.12 + n * 7.0, n * 11.0 + t * 0.04)));
+            let tint = mix(unpack(u.p1.x), unpack(u.p1.y), 0.5 + 0.5 * sin(x * 0.9 + t * 0.07 + n * 0.7));
+            color = color + tint * (light * gap);
+        }
+        finish(color, v.uv)
+    }
 }
 
 #[cfg(test)]
@@ -269,5 +314,16 @@ mod tests {
             );
         }
         assert_eq!(Scene::parse("vs"), None);
+        assert!(SCENES.entries.iter().any(|e| e.name == "saver"));
+    }
+
+    #[test]
+    fn the_saver_keeps_the_hue_of_a_dark_accent_and_shows_it_on_black() {
+        let bright = Color::rgb(0.2, 0.9, 0.4);
+        assert_eq!(lit(bright), bright);
+        let navy = lit(Color::rgb(0.0, 0.1, 0.35));
+        assert!((navy.b - 0.7).abs() < 0.001 && (navy.g - 0.2).abs() < 0.001 && navy.r == 0.0);
+        let gray = lit(Color::BLACK);
+        assert!(gray.r == gray.g && gray.g == gray.b && gray.r > 0.6);
     }
 }

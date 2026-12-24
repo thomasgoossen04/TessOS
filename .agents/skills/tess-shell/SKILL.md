@@ -21,8 +21,9 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   `files/hypridle.conf` are how `Times` recognizes its listeners; a test compares them.
 - `src/battery.rs`: the charge of the computer's own batteries, for `suspend-on-battery`,
   `tess-notifications` and `tess-wallpaper`.
-- `src/dim.rs`: `dim`, `undim`, `standby` and `wake` for one [OLED monitor](../../../docs/oled/index.md#when-idle),
-  which Hypridle runs. `idle::set_monitors` writes their listeners and `Times` leaves them alone.
+- `src/dim.rs`: `dim`, `undim`, `saver`, `unsaver`, `standby` and `wake` for one [OLED monitor](../../../docs/oled/index.md#when-idle),
+  which Hypridle runs. `saver` holds the input of `tess-wallpaper --saver`, which ends with it, so
+  ending the `tess-shell` process is enough. `idle::set_monitors` writes their listeners and `Times` leaves them alone.
 - `src/fill.rs`: `tess-shell fill-width`, which widens the active column in Hyprland's scrolling
   layout to fill the remaining space on screen without pushing other fully visible columns off
   screen, and toggles back to the previous width on a second press.
@@ -37,7 +38,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   title bar plugin. Test it in the VM with overlapping, maximized and new windows.
 - `files/session.lua`, loaded by `stacking.lua`, so that updates reach installed systems whose
   `hyprland.lua` the installer wrote: [shortcuts, gestures and pointer defaults](../../../docs/shell/index.md#keys-touchpad-and-pointer)
-  (new ones go here, not in `hyprland.lua`), the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
+  (new ones go here, not in `hyprland.lua`), the layer rule that keeps the screen saver above the
+  lock screen, the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
   and `tess_fit`, which `tess-bar` calls when it switches to floating windows. It also makes
   [dead keys work in GTK](../../../docs/desktop/index.md#dead-keys), with `files/gtk-compose`.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when

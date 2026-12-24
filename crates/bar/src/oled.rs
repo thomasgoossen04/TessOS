@@ -88,7 +88,7 @@ pub fn save(home: &Path, oled: &Oled) -> Result<Changed, String> {
     changed.hyprland |= update(&path, read(&path)?.as_deref(), &names)?;
 
     let path = tess_shell::idle::user_file(home);
-    let timed = |p: &tess_ui::oled::Protection| p.idle_dim > 0 || p.standby > 0;
+    let timed = |p: &tess_ui::oled::Protection| p.idle_dim > 0 || p.saver > 0 || p.standby > 0;
     if path.is_file() || oled.monitors.values().any(timed) {
         let old = tess_shell::idle::read(home)?;
         let new = tess_shell::idle::set_monitors(&old, oled);
@@ -134,7 +134,16 @@ mod tests {
         // Desktop setup writes the file again and keeps the rules.
         assert!(crate::keep_settings_blocks(&read("desktop.lua"), lua).contains("m[DP-1]"));
 
+        // A screen saver alone reaches Hypridle too.
+        let saver = tess_ui::oled::Protection {
+            saver: 240,
+            ..Default::default()
+        };
         assert_eq!(save(&home, &Oled::default()), Ok(all));
+        oled.monitors = [("DP-1".to_owned(), saver)].into();
+        assert!(save(&home, &oled).is_ok_and(|changed| changed.idle && !changed.hyprland));
+        assert!(read("hypridle.conf").contains("tess-shell saver DP-1"));
+        assert!(save(&home, &Oled::default()).is_ok_and(|changed| changed.idle));
         assert_eq!(
             (read("desktop.lua"), read("hypridle.conf")),
             (lua.into(), idle.into())

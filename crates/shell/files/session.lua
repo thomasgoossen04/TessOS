@@ -47,6 +47,9 @@ for _, media in ipairs({
     hl.bind(key, hl.dsp.exec_cmd("tess-notifications " .. action), { locked = true, repeating = held })
 end
 
+-- The screen saver of an OLED monitor also covers the lock screen there. Input goes to the lock screen.
+hl.layer_rule({ match = { namespace = "^tess-saver$" }, above_lock = true })
+
 hl.bind("Print", hl.dsp.exec_cmd("tess-snip"))
 hl.bind("ALT + F4", hl.dsp.window.close())
 for _, direction in ipairs({ "left", "right", "up", "down" }) do

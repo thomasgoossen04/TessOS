@@ -130,6 +130,7 @@ impl Times {
 }
 
 const DIM: &str = "tess-shell dim ";
+const SAVER: &str = "tess-shell saver ";
 const STANDBY: &str = "tess-shell standby ";
 
 /// The config in use: the owner's, or the one the package ships.
@@ -145,13 +146,18 @@ pub fn set_monitors(text: &str, oled: &Oled) -> String {
     let mut parts = vec![rest.trim_end().to_owned()];
     parts.extend(listeners.iter().filter_map(|listener| {
         let command = value(listener, "on-timeout").unwrap_or_default();
-        let ours = command.starts_with(DIM) || command.starts_with(STANDBY);
+        let ours = [DIM, SAVER, STANDBY].iter().any(|c| command.starts_with(c));
         (!ours).then(|| listener.trim_end().to_owned())
     }));
     for (monitor, protection) in &oled.monitors {
+        let standby = protection.standby;
+        // A monitor that is off by then has nothing to show.
+        let seen = standby == 0 || protection.saver < standby;
+        let saver = if seen { protection.saver } else { 0 };
         for (seconds, command, resume) in [
             (protection.idle_dim, DIM, "undim"),
-            (protection.standby, STANDBY, "wake"),
+            (saver, SAVER, "unsaver"),
+            (standby, STANDBY, "wake"),
         ] {
             if seconds > 0 && is_connector(monitor) {
                 parts.push(format!(
@@ -220,6 +226,25 @@ mod tests {
         };
         assert!(later.set_in(&set).contains("tess-shell dim DP-1"));
         assert_eq!(set_monitors(&set, &Oled::default()), SHIPPED);
+    }
+
+    #[test]
+    fn the_screen_saver_starts_only_before_the_monitor_turns_off() {
+        let config = |saver, standby| {
+            let mut oled = Oled::default();
+            let protection = tess_ui::oled::Protection {
+                saver,
+                standby,
+                ..Default::default()
+            };
+            oled.monitors.insert("DP-1".into(), protection);
+            set_monitors(SHIPPED, &oled)
+        };
+        let listener = "    timeout = 240\n    on-timeout = tess-shell saver DP-1\n    on-resume = tess-shell unsaver DP-1\n";
+        assert!(config(240, 0).contains(listener));
+        assert!(config(240, 600).contains(listener));
+        assert!(!config(600, 600).contains("saver"));
+        assert_eq!(set_monitors(&config(240, 0), &Oled::default()), SHIPPED);
     }
 
     #[test]

@@ -15,7 +15,9 @@ The library is what `tess-setup` and `tess-settings` share with the service:
 - `src/config.rs`: `Config` (`wallpaper.conf`) and `Source`, what a monitor shows. `Config::load`
   falls back to the picture in setup's `completed.json`.
 - `src/scenes.rs`: `Scene` and its shaders in one `g1::gpu::shader!` module. `Scene::draw` gives an
-  element with one still frame, so whoever shows it sets the pace.
+  element with one still frame, so whoever shows it sets the pace. `saver` draws the
+  [OLED screen saver](../../../docs/oled/index.md#screen-saver) the same way. It is no `Scene`, so it
+  isn't offered as a wallpaper.
 - `src/catalog.rs`: `Item`, `parse`, `Item::download` (curl, then `sha256sum` or `sha1sum`), `tidy`.
 
 The program:
@@ -24,7 +26,8 @@ The program:
   puts the [OLED protection](../../../docs/oled/index.md#wallpaper) before the config.
 - `src/player.rs`: `spec` gives the program for a source: `swaybg` for a picture, `mpvpaper` for a
   video, `tess-wallpaper --live` for a scene. `Player` starts, restarts and pauses it.
-- `src/live.rs`: a scene on a background layer surface, or in a window with `--window`.
+- `src/live.rs`: a scene on a background layer surface, the screen saver on an overlay one (namespace
+  `tess-saver`, which a rule in `session.lua` names), or either in a window with `--window`.
 - `src/desktop.rs`: what Hyprland's socket says about windows and the lock. The battery is
   `tess_shell::battery`'s.
 
@@ -50,4 +53,6 @@ The program:
 - Wikimedia turns away clients that ask too much with status 429 and a long wait, which
   `--retry-max-time` keeps short.
 - `cargo test -p tess-wallpaper` checks the config, the catalog, pausing and the players without a
-  display. `cargo run -p tess-wallpaper -- --live rain --window` shows a scene.
+  display. `cargo run -p tess-wallpaper -- --live rain --window` shows a scene,
+  and `-- --saver --window` the screen saver. The saver's canvas is black in every theme, and
+  everything in it has to keep moving.

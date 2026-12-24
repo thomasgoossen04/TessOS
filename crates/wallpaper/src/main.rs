@@ -1,6 +1,7 @@
 //! `tess-wallpaper`, the wallpaper of every monitor. It keeps one player per monitor, follows
 //! `wallpaper.conf` and the monitors, and pauses what moves while nobody can see it. With `--live`
-//! it is the player of a live scene itself. See `docs/wallpaper/index.md`.
+//! it is the player of a live scene itself, and with `--saver` the screen saver of an OLED monitor.
+//! See `docs/wallpaper/index.md`.
 
 #![allow(clippy::print_stderr)]
 
@@ -18,6 +19,7 @@ use tess_ui::oled::{Backdrop, Oled};
 use tess_wallpaper::scenes::Scene;
 use tess_wallpaper::{Config, Source};
 
+use live::Picture;
 use player::Player;
 
 const TICK: Duration = Duration::from_millis(250);
@@ -45,21 +47,26 @@ fn source(config: &Config, oled: &Oled, monitor: &str) -> Option<Source> {
 struct Cli {
     /// Show this live scene on one monitor: aurora, waves, drift, stars or rain.
     live: Option<String>,
-    /// The monitor of the live scene.
+    /// Show the screen saver over one monitor until the end of the input.
+    saver: bool,
+    /// The monitor of the live scene or screen saver.
     monitor: Option<String>,
-    /// Frames a second of the live scene.
+    /// Frames a second of either.
     fps: Option<u32>,
-    /// Show the live scene in a window instead.
+    /// Show it in a window instead.
     window: bool,
 }
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
-    if let Some(name) = &cli.live {
-        let scene = Scene::parse(name).ok_or_else(|| format!("there is no scene `{name}`"))?;
-        return live::show(scene, cli.monitor, cli.fps.unwrap_or(30), cli.window);
-    }
-    serve()
+    let picture = match &cli.live {
+        _ if cli.saver => Picture::Saver,
+        Some(name) => Picture::Wallpaper(
+            Scene::parse(name).ok_or_else(|| format!("there is no scene `{name}`"))?,
+        ),
+        None => return serve(),
+    };
+    live::show(picture, cli.monitor, cli.fps.unwrap_or(30), cli.window)
 }
 
 fn serve() -> Result<(), String> {
