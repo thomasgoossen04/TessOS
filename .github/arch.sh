@@ -12,9 +12,10 @@ engine=${ENGINE:-docker}
 name=tessos-build
 
 start() {
-    # Privileged, because mkarchiso mounts file systems in a user namespace.
+    # Privileged, because mkarchiso mounts file systems in a user namespace. The first process has to
+    # be one that waits for orphans, such as a shell: pacman leaves many gpg processes behind.
     "$engine" run --detach --privileged --name "$name" --volume "$PWD:/src" --workdir /src \
-        docker.io/library/archlinux:base-devel sleep infinity
+        docker.io/library/archlinux:base-devel bash -c "while sleep 60; do :; done"
     "$engine" exec "$name" bash -euo pipefail -c '
         pacman-key --init
         pacman-key --populate archlinux
@@ -30,6 +31,11 @@ start() {
         pacman -Syu --noconfirm --needed archiso git github-cli rust $needs
         useradd --uid "$(stat -c %u /src)" --create-home builder
         echo builder:100000:65536 | tee /etc/subuid >/etc/subgid
+        # The image comes without the capabilities of files, and mkarchiso needs these.
+        setcap cap_setuid=ep /usr/bin/newuidmap
+        setcap cap_setgid=ep /usr/bin/newgidmap
+        # Or makepkg makes a package of debug symbols beside each one.
+        echo "OPTIONS+=(!debug)" >/etc/makepkg.conf.d/tessos.conf
     '
 }
 
