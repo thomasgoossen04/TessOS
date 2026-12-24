@@ -364,11 +364,15 @@ impl Code {
             // session. The owner's programs have no option for the project's other folders.
             let folders = matches!(agent.kind, Kind::Own(_)) && project.folders.len() > 1;
             let concerns = !boss || project.agents.len() > 1 || folders;
-            if !resume && concerns && !agent.kind.has_tools() {
+            if !resume && concerns && !agent.kind.has_tools() && agent.kind != Kind::Antigravity {
                 introduce(&self.office, &agent.name);
             }
             let first = &project.agents[0];
-            if index == 1 && !agent.started && !first.kind.has_tools() {
+            if index == 1
+                && !agent.started
+                && !first.kind.has_tools()
+                && first.kind != Kind::Antigravity
+            {
                 introduce(&self.office, &first.name);
             }
         }
@@ -404,6 +408,7 @@ impl Code {
             name: agent.name.clone(),
             program: self.settings.name(&agent.kind),
             branch: project::branch(&agent.name),
+            has_tools: agent.kind.has_tools(),
             places: project
                 .folders
                 .iter()
@@ -425,6 +430,19 @@ impl Code {
             "--agent".into(),
             token.clone(),
         ];
+        let config_dir = if agent.kind == Kind::Antigravity {
+            let dir = system.store.agent_dir(&project.id, &agent.name);
+            let rules = {
+                let team = self.office.team();
+                team.member(&project.id, &agent.name)
+                    .map(|member| team.introduction(&member))
+                    .unwrap_or_default()
+            };
+            crate::kind::write_antigravity_rules(&dir, &rules)?;
+            Some(dir)
+        } else {
+            None
+        };
         let mut command = agent.kind.command(&Launch {
             program: &program,
             extra: &extra,
@@ -432,6 +450,7 @@ impl Code {
             session: &agent.session,
             resume,
             tools: &tools,
+            config_dir: config_dir.as_deref(),
         });
         command
             .env(team::SOCKET, &system.socket)

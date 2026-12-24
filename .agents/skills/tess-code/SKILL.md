@@ -49,6 +49,9 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - Only a click on **Push** pushes. No test does: `work::push` is tested for its arguments.
 - `on_close` answers `false` while it looks for unsaved work, and the window closes with `Cx::close`. A
   second request while git doesn't answer closes at once.
+- Antigravity receives its persistent team rules through `--add-dir` pointing at a per-agent plugin
+  directory under `agents/<name>/.agents/plugins/tess-code/rules/AGENTS.md` (outside the
+  repositories), and uses the `tess-code` shell commands.
 - `Ask` and `Request` go between processes of the same build, so their fields can change.
 
 - An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in
