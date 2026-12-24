@@ -35,7 +35,8 @@ build_date() { { LC_ALL=C pacman "$@" 2>/dev/null || true; } | sed -n 's/^Build 
 archives=()
 updated=" "
 for name in "${names[@]}"; do
-    archive=$(cd "pkg/$name" && makepkg --packagelist)
+    # makepkg may also list a debug package, which it only makes when there is something for it.
+    archive=$(cd "pkg/$name" && makepkg --packagelist | grep -v "/$name-debug-")
     # The version alone doesn't tell: it stays the same between two builds of a change.
     if [[ $(build_date -Qi "$name") != "$(build_date -Qip "$archive")" ]]; then
         archives+=("$archive")

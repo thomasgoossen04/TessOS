@@ -189,6 +189,13 @@ fn expected_archives(package: &Path, out: &Path, work: &Path) -> Result<Vec<Path
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(PathBuf::from)
+        // Listed where makepkg.conf asks for debug packages, even when there is nothing for one.
+        .filter(|path| {
+            let file = path.file_name().and_then(|n| n.to_str());
+            !file
+                .and_then(archive_pkg_name)
+                .is_some_and(|name| name.ends_with("-debug"))
+        })
         .collect();
     if paths.is_empty() {
         return Err(format!(
