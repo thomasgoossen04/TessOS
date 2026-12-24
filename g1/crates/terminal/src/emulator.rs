@@ -231,7 +231,8 @@ impl Emulator {
         code == ffi::SUCCESS
     }
 
-    /// Replaces the colors programs start from.
+    /// Replaces the colors programs start from, for what is on the screen too. Colors a program set
+    /// itself stay.
     pub fn set_colors(&mut self, colors: &Colors) -> Result<(), Error> {
         let palette = colors.palette().map(color);
         self.set(ffi::terminal_option::COLOR_PALETTE, palette.as_ptr().cast())?;
@@ -518,6 +519,19 @@ impl Emulator {
             b"\x1b[I".to_vec()
         } else {
             b"\x1b[O".to_vec()
+        }
+    }
+
+    /// The bytes that tell the program whether the colors are dark or light, if it asked to hear of
+    /// changes.
+    pub fn color_scheme(&self, colors: &Colors) -> Vec<u8> {
+        if !self.mode(ffi::mode::COLOR_SCHEME_REPORT) {
+            return Vec::new();
+        }
+        if colors.is_dark() {
+            b"\x1b[?997;1n".to_vec()
+        } else {
+            b"\x1b[?997;2n".to_vec()
         }
     }
 

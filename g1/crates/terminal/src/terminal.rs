@@ -310,6 +310,22 @@ impl Terminal {
         self.fonts.size = size.clamp(6.0, 72.0);
     }
 
+    /// Replaces the colors, also of what the terminal already shows, and tells a program that asked
+    /// for it whether they are dark or light. Colors the program set itself stay. The next frame
+    /// shows them; setting the colors it has does nothing.
+    pub fn set_colors(&mut self, colors: Colors) -> Result<(), Error> {
+        if colors == self.options.colors {
+            return Ok(());
+        }
+        let mut shared = self.shared.lock();
+        shared.emulator.set_colors(&colors)?;
+        let report = shared.emulator.color_scheme(&colors);
+        drop(shared);
+        self.options.colors = colors;
+        self.send(report);
+        Ok(())
+    }
+
     /// The element showing the terminal, which takes the space its parent gives it. While it is
     /// focused it gets the keyboard; it takes the focus when nothing has it. Call it in every
     /// frame the terminal is visible, with the same `id`.

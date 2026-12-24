@@ -63,6 +63,12 @@ impl Default for Colors {
 }
 
 impl Colors {
+    /// Whether the background is darker than the text.
+    pub fn is_dark(&self) -> bool {
+        let light = |c: Rgb| 299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b);
+        light(self.background) < light(self.foreground)
+    }
+
     /// All 256 palette entries.
     pub(crate) fn palette(&self) -> [Rgb; 256] {
         let mut palette = [Rgb::default(); 256];

@@ -39,6 +39,7 @@ pub(crate) mod mode {
     pub(crate) const CURSOR_KEYS: u16 = 1;
     pub(crate) const BRACKETED_PASTE: u16 = 2004;
     pub(crate) const SYNCHRONIZED_OUTPUT: u16 = 2026;
+    pub(crate) const COLOR_SCHEME_REPORT: u16 = 2031;
 }
 
 pub(crate) mod render_data {
