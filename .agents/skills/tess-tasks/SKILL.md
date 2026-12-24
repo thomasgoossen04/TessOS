@@ -23,6 +23,9 @@ What it offers and why: `docs/tasks/index.md`.
   `Arc<Snapshot>`, caches sorted/filtered index lists and virtualizes the Processes, Details and
   Services tables inside dedicated `scroll_y` containers so rendering never blocks on I/O or scales
   with total process count.
+- `process_row`, `details_row` and the Services rows carry the id that takes clicks. `divided` puts the
+  line above a row and has no id, so check `clicked()` on the row before wrapping it: on an element
+  without an id it is always false. The buttons that signal a process only show once a row is selected.
 - The outer `app_shell` uses `look.window_fill()` while inner panels use `panel_frame`,
   `surface_fill()` and `surface_blur()` inside `g1::uic::ornate` so Glass and Classic do not draw
   window controls on inner cards.

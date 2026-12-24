@@ -843,6 +843,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn signals_end_a_process() {
+        use std::os::unix::process::ExitStatusExt;
+        for (signal, number) in [(Signal::Term, 15), (Signal::Kill, 9)] {
+            let mut child = Command::new("sleep").arg("30").spawn().expect("sleep");
+            let sent = send_signal(child.id(), signal);
+            if sent.is_err() {
+                let _ = child.kill();
+            }
+            let status = child.wait().expect("wait");
+            assert_eq!(sent, Ok(()));
+            assert_eq!(status.signal(), Some(number));
+        }
+    }
+
+    #[test]
     fn parses_proc_stat_and_computes_cpu_percent() {
         let t1 = "cpu  100 0 50 850 0 0 0 0 0 0\ncpu0 50 0 25 425 0 0 0 0\ncpu1 50 0 25 425 0 0 0 0\nctxt 12345\nprocs_running 2\n";
         let t2 = "cpu  150 0 75 975 0 0 0 0 0 0\ncpu0 80 0 45 475 0 0 0 0\ncpu1 70 0 30 500 0 0 0 0\nctxt 13000\nprocs_running 3\n";

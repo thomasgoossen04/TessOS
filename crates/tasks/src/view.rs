@@ -692,7 +692,7 @@ impl TaskManager {
                 if row_el.clicked() {
                     self.selected_pid = Some(pr.pid);
                 }
-                list = list.child(row_el);
+                list = list.child(divided(row_el));
             }
             if end < total_matches {
                 list = list.child(
@@ -886,7 +886,6 @@ impl TaskManager {
     fn process_row(&self, pr: &ProcessRow, striped: bool, selected: bool) -> Element {
         let t = current_theme();
         let p = &t.palette;
-        let bw = t.style.border_width.max(1.0);
         let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.18));
         let base_bg = if selected {
             sel_bg
@@ -899,7 +898,7 @@ impl TaskManager {
         let cpu_bg = heat_color(&t, pr.cpu_pct, 8.0, 30.0);
         let mem_bg = heat_color(&t, pr.mem_pct, 6.0, 20.0);
 
-        let r = row()
+        row()
             .id(ElementId::new("proc-row").child(pr.pid as u64))
             .height(t.dense(32.0))
             .padding_xy(8.0, 0.0)
@@ -978,17 +977,7 @@ impl TaskManager {
                     .text_size(12.0)
                     .text_color(p.muted)
                     .nowrap(),
-            );
-
-        column()
-            .shrink(0.0)
-            .child(
-                div()
-                    .full_width()
-                    .height(bw)
-                    .background(p.line.with_alpha(0.5)),
             )
-            .child(r)
     }
 
     fn details_header(&mut self) -> Element {
@@ -1022,7 +1011,6 @@ impl TaskManager {
     fn details_row(&self, pr: &ProcessRow, striped: bool, selected: bool) -> Element {
         let t = current_theme();
         let p = &t.palette;
-        let bw = t.style.border_width.max(1.0);
         let sel_bg = p.selection.unwrap_or_else(|| p.accent.with_alpha(0.18));
         let base_bg = if selected {
             sel_bg
@@ -1042,7 +1030,7 @@ impl TaskManager {
                 .truncate()
         };
 
-        let r = row()
+        row()
             .id(ElementId::new("det-row").child(pr.pid as u64))
             .height(t.dense(30.0))
             .padding_xy(8.0, 0.0)
@@ -1071,17 +1059,7 @@ impl TaskManager {
             .child(cell(&pr.threads_text, 64.0, p.muted))
             .child(cell(&pr.cpu_text, 64.0, p.text))
             .child(cell(&pr.mem_text, 88.0, p.text))
-            .child(cell(&pr.vsize_text, 88.0, p.muted));
-
-        column()
-            .shrink(0.0)
-            .child(
-                div()
-                    .full_width()
-                    .height(bw)
-                    .background(p.line.with_alpha(0.5)),
-            )
-            .child(r)
+            .child(cell(&pr.vsize_text, 88.0, p.muted))
     }
 
     fn render_performance(&mut self, snap: &Snapshot) -> Element {
@@ -2318,17 +2296,7 @@ impl TaskManager {
                 if row_el.clicked() {
                     self.selected_service = Some((s.unit.clone(), s.scope));
                 }
-                list = list.child(
-                    column()
-                        .shrink(0.0)
-                        .child(
-                            div()
-                                .full_width()
-                                .height(bw)
-                                .background(p.line.with_alpha(0.5)),
-                        )
-                        .child(row_el),
-                );
+                list = list.child(divided(row_el));
             }
             if end < total {
                 list = list.child(div().height((total - end) as f32 * row_h).shrink(0.0));
@@ -2610,6 +2578,20 @@ fn round_up(v: f64) -> f64 {
         .unwrap_or(v)
 }
 
+/// A table row under a dividing line. The result has no id, so ask `row` itself for clicks.
+fn divided(row: Element) -> Element {
+    let t = current_theme();
+    column()
+        .shrink(0.0)
+        .child(
+            div()
+                .full_width()
+                .height(t.style.border_width.max(1.0))
+                .background(t.palette.line.with_alpha(0.5)),
+        )
+        .child(row)
+}
+
 fn heat_color(t: &UicTheme, value: f32, warn: f32, high: f32) -> Color {
     if value >= high {
         tone_surface(t, Tone::Danger)
@@ -2715,7 +2697,7 @@ mod tests {
         panic!("worker did not deliver initial snapshot");
     }
 
-    fn click(ui: &mut Ui, app: &mut TaskManager, id: &str) {
+    fn click(ui: &mut Ui, app: &mut TaskManager, id: impl Into<ElementId>) {
         struct Probe<'a>(&'a mut TaskManager, f32);
         impl View for Probe<'_> {
             fn render(&mut self, cx: &mut Cx) -> Element {
@@ -2727,7 +2709,7 @@ mod tests {
         let mut probe = Probe(app, 1.0);
         ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
         let zoom = probe.1;
-        let rect = ui.rect_of(ElementId::new(id)).expect("element present");
+        let rect = ui.rect_of(id).expect("element present");
         let pt = Point::new(
             (rect.x + rect.width * 0.5) * zoom,
             (rect.y + rect.height * 0.5) * zoom,
@@ -2756,6 +2738,67 @@ mod tests {
             }
             assert_eq!(ui.blur_behind(), Some(preset == ThemePreset::Glass));
         }
+    }
+
+    /// The `nth` button named `text` in a frame, counted from 1; a dialog comes after the page.
+    fn button(text: &str, nth: u64) -> ElementId {
+        ElementId::new(text).child(nth)
+    }
+
+    fn wait_toast(ui: &mut Ui, app: &mut TaskManager) {
+        for _ in 0..100 {
+            ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+            if !app.toasts.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the worker did not report the signal");
+    }
+
+    /// Opens `page` on simulated processes in a fixed order and clicks one of the user's.
+    fn select_process(page: Page, row_id: &str) -> (Ui, TaskManager) {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = TaskManager::new(true, Appearance::default(), false, page);
+        app.sort_col = SortCol::Pid;
+        wait_snapshot(&mut ui, &mut app);
+        ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+        let snap = app.snapshot.clone().expect("snapshot");
+        let pid = app
+            .proc_indices
+            .iter()
+            .map(|&i| &snap.processes[i])
+            .find(|pr| pr.user != "root")
+            .expect("a process of the user")
+            .pid;
+        click(&mut ui, &mut app, ElementId::new(row_id).child(pid as u64));
+        assert_eq!(app.selected_pid, Some(pid));
+        (ui, app)
+    }
+
+    #[test]
+    fn clicking_a_process_selects_it_and_ends_it() {
+        for (page, row_id) in [(Page::Processes, "proc-row"), (Page::Details, "det-row")] {
+            let (mut ui, mut app) = select_process(page, row_id);
+            assert!(app.toasts.is_empty());
+            click(&mut ui, &mut app, button("End task", 1));
+            assert!(!app.confirm_open);
+            wait_toast(&mut ui, &mut app);
+        }
+    }
+
+    #[test]
+    fn force_kill_asks_first() {
+        let (mut ui, mut app) = select_process(Page::Processes, "proc-row");
+        click(&mut ui, &mut app, button("Force kill", 1));
+        assert!(app.confirm_open);
+        for _ in 0..60 {
+            ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+        }
+        assert!(app.toasts.is_empty());
+        click(&mut ui, &mut app, button("Force kill", 2));
+        assert!(!app.confirm_open);
+        wait_toast(&mut ui, &mut app);
     }
 
     #[test]
