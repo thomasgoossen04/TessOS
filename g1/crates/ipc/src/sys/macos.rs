@@ -8,6 +8,7 @@ use std::io;
 use super::unix::IoVec;
 use crate::peer::Peer;
 
+pub(super) const RELEASES_FDS: bool = true;
 pub(super) const SOL_SOCKET: c_int = 0xffff;
 pub(super) const MSG_CTRUNC: c_int = 0x20;
 pub(super) const SEND_FLAGS: c_int = 0;

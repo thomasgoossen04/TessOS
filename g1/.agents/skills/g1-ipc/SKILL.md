@@ -47,7 +47,7 @@ format: `docs/ipc/wire-format.md`.
 - **State.** All call state is in one `State` (`calls: HashMap<(opened_here, id), CallState>`,
   `incoming`, `buffered`, `closed`) behind one `g1_core::Mutex`, with one `Condvar` that is
   `notify_all`ed on every change. Lock order: `Shared::writer`, then `Shared::state`. The reader
-  never holds `state` while writing (it writes only release frames, holding just `writer`).
+  never writes, or two peers that both send could wait for each other forever.
 - **Sending.** `Shared::send_frame` takes `writer`, then decides the frame flags under `state`
   (so the `OPEN` flag goes on the first frame actually written for a call even with concurrent
   senders), then encodes the message straight into the shared write buffer and writes it whole.
@@ -73,10 +73,15 @@ format: `docs/ipc/wire-format.md`.
   on Linux; `SO_NOSIGPIPE` and per-fd `FD_CLOEXEC` on macOS) and peer credentials. Received
   descriptors go into a FIFO; each frame takes `header.fds` from the front (`import_fds`). The
   frame's fd slots are zero on Unix. Control buffers are `u64` arrays for alignment.
+- **Releases.** Where `RELEASES_FDS` is set (macOS and Windows), the sender keeps descriptors in
+  `pending`, put there before the frame is written, until the receiver's `RELEASE_FDS` frame. On
+  macOS a socket that no process has open while it is on its way can arrive broken. The receiver
+  counts what it owes in `State::releases`, and the `g1-ipc-release` thread, started with the first
+  one, sends them.
 - **Windows (`sys/windows.rs`).** Byte-mode named pipes with `FILE_FLAG_OVERLAPPED` (synchronous
   handles would serialize the reader's pending read with writes). Each read/write waits on its own
   event via `GetOverlappedResult`. Descriptors: sender writes its handle values into the slots and
-  keeps the handles in `pending` until a `RELEASE_FDS` frame; receiver `DuplicateHandle`s from the
+  keeps the handles in `pending`; receiver `DuplicateHandle`s from the
   peer process opened at connect. Shutdown: set `closing`, `CancelIoEx`; the reader re-checks
   `closing` after starting each read.
 - **Platform contract.** `sys/mod.rs` lists the items every backend provides; `#[cfg]` appears

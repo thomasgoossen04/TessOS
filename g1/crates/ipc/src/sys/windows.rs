@@ -264,6 +264,18 @@ impl Socket {
             let value = fd.as_raw_handle() as usize as u64;
             frame[at..at + 8].copy_from_slice(&value.to_le_bytes());
         }
+        if fds.is_empty() {
+            return self.write_all(frame);
+        }
+        self.pending.lock().push_back(fds);
+        let result = self.write_all(frame);
+        if result.is_err() {
+            self.pending.lock().pop_back();
+        }
+        result
+    }
+
+    fn write_all(&self, frame: &[u8]) -> io::Result<()> {
         let event = self.write_event.lock();
         let mut sent = 0;
         while sent < frame.len() {
@@ -288,9 +300,6 @@ impl Socket {
                 Err(err) if is_disconnect(&err) => return Err(io::ErrorKind::BrokenPipe.into()),
                 Err(err) => return Err(err),
             }
-        }
-        if !fds.is_empty() {
-            self.pending.lock().push_back(fds);
         }
         Ok(())
     }

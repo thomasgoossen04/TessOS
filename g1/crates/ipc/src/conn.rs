@@ -3,8 +3,9 @@
 //! call; user threads send frames themselves under a writer lock. All per-call state lives in one
 //! `State` behind one mutex, and one condition variable wakes every waiter when it changes.
 //!
-//! Lock order: `Shared::writer`, then `Shared::state`. The reader thread never holds `state` while
-//! it writes.
+//! Lock order: `Shared::writer`, then `Shared::state`. The reader thread never writes: when both
+//! sides wait for the other to read, only the readers can end it. The releases of received
+//! descriptors go out from a thread of their own, which starts with the first one.
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
@@ -141,6 +142,9 @@ struct State {
     calls: HashMap<Key, CallState>,
     incoming: VecDeque<u64>,
     buffered: usize,
+    /// `RELEASE_FDS` frames to send.
+    releases: usize,
+    release_thread: bool,
 }
 
 #[derive(Default)]
@@ -508,6 +512,37 @@ impl Shared {
         Error::Io { source: err }
     }
 
+    fn queue_release(self: &Arc<Self>) -> Result<(), Error> {
+        let mut state = self.lock();
+        state.releases += 1;
+        if !state.release_thread {
+            let shared = Arc::clone(self);
+            std::thread::Builder::new()
+                .name("g1-ipc-release".into())
+                .spawn(move || shared.send_releases())?;
+            state.release_thread = true;
+        }
+        self.changed.notify_all();
+        Ok(())
+    }
+
+    fn send_releases(&self) {
+        loop {
+            let mut state = self.lock();
+            while state.releases == 0 && !state.closed {
+                state = self.wait(state);
+            }
+            if state.closed {
+                return;
+            }
+            state.releases -= 1;
+            drop(state);
+            if self.send_release().is_err() {
+                return;
+            }
+        }
+    }
+
     fn send_release(&self) -> Result<(), Error> {
         let mut out = self.writer.lock();
         let header = Header {
@@ -524,7 +559,7 @@ impl Shared {
             .map_err(|err| self.write_error(err))
     }
 
-    fn read_until_closed(&self) {
+    fn read_until_closed(self: &Arc<Self>) {
         let _ = self.read_frames();
         self.socket.shutdown();
         let mut state = self.lock();
@@ -532,7 +567,7 @@ impl Shared {
         self.changed.notify_all();
     }
 
-    fn read_frames(&self) -> Result<(), Error> {
+    fn read_frames(self: &Arc<Self>) -> Result<(), Error> {
         let mut input = Input::default();
         loop {
             if !input.fill(&self.socket, HEADER_LEN)? {
@@ -562,13 +597,13 @@ impl Shared {
         }
     }
 
-    fn import_fds(&self, values: &[u64]) -> Result<Vec<Fd>, Error> {
+    fn import_fds(self: &Arc<Self>, values: &[u64]) -> Result<Vec<Fd>, Error> {
         if values.is_empty() {
             return Ok(Vec::new());
         }
         let fds = self.socket.import_fds(values);
         if sys::RELEASES_FDS {
-            self.send_release()?;
+            self.queue_release()?;
         }
         Ok(fds?.into_iter().map(Fd).collect())
     }

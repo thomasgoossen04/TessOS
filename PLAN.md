@@ -16,10 +16,11 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
   a restart loop, including after automatic login. Compare idle memory (PSS) and frame times
   under the same workload on both compositors.
 
-### Hand over connections on macOS
-The test `a_connection_can_be_handed_over_a_connection` of `g1-ipc` fails there: a descriptor that was sent
-over a socket is closed when it arrives. The sender may have to keep it until then.
-- **Done when:** the tests of `g1-ipc` pass on a Mac, which `run_on_device` can check.
+### Notice every closed connection on macOS
+In about 1 of 200 runs on a Mac, the test `large_messages_go_through_and_oversized_ones_are_refused` of
+`g1-ipc` hangs: one side called `close`, and the reader of the other side stays in `recvmsg`. No descriptors
+are involved. Two threads may shut the same socket down at once: `close`, and the reader that it wakes.
+- **Done when:** that test passes 2000 times in a row on a Mac.
 
 ### Try the executor on Windows
 `tess-code-executor` compiles for Windows and was never run there: its setup through `cmd`, the key of an

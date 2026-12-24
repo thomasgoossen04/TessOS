@@ -27,8 +27,8 @@ numberings never collide, so neither side has a special role. That is what lets 
   its whole body is a single frame with `open | message | end`, and so is a `reply`.
 - **Cancel** frames end a call in both directions. Frames for a call the receiver no longer has
   (dropped or cancelled) are discarded.
-- **Release descriptors** frames tell a Windows sender that the receiver has taken the handles of
-  its oldest frame that carried any, so the sender can close its copies.
+- **Release descriptors** frames tell a macOS or Windows sender that the receiver has taken the
+  descriptors of its oldest frame that carried any, so the sender can close its copies.
 
 A header with an unknown kind or flag, a size over the limits, or a second `open` for a live call
 is a protocol error: the receiving side closes the connection.
@@ -40,6 +40,9 @@ the frame's first byte, and the 8-byte slots in the frame are zero. The receiver
 descriptor it receives in order, and each frame takes as many from the front of the queue as its
 header names. A descriptor arrives no later than the byte it was sent with, so this holds however
 the kernel splits the stream into reads.
+
+On macOS a socket can arrive broken when no process has it open while it is on its way. The sender
+therefore keeps its descriptors open until the receiver sends a release frame.
 
 On Windows the slots hold the sender's handle values. The receiver duplicates each one out of the
 sender's process with `DuplicateHandle`, then sends a release frame. A value that isn't a handle

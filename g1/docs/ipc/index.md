@@ -210,7 +210,9 @@ assert_eq!((name.as_str(), text.as_str()), ("log", "handed over"));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-On Linux and macOS descriptors travel as `SCM_RIGHTS`. On Windows the receiver duplicates each
+On Linux and macOS descriptors travel as `SCM_RIGHTS`. On macOS and Windows the sender's copies stay
+open until the receiver has taken its own, so keep the connection open until then; a reply from the
+receiver shows that it has. On Windows the receiver duplicates each
 handle out of the sender's process. That needs `PROCESS_DUP_HANDLE` access to the sender, which a
 process has for others running as the same user but not for a more privileged one. On Windows,
 handles also work only on connections whose peer is the process that sends them, which isn't the

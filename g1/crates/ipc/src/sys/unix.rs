@@ -3,6 +3,9 @@
 //! queues every descriptor it gets in arrival order, and the frame parser takes as many as each
 //! header names. That needs no assumption about how the kernel splits a stream into reads: a
 //! descriptor always arrives no later than the byte it was sent with.
+//!
+//! macOS can break a socket that is on its way while no process has it open, so there the sender
+//! keeps what it sent in `pending` until the receiver answers with `RELEASE_FDS`.
 
 use std::collections::VecDeque;
 use std::ffi::{c_int, c_void};
@@ -20,7 +23,7 @@ use crate::peer::Peer;
 
 pub(crate) type OwnedRaw = OwnedFd;
 
-pub(crate) const RELEASES_FDS: bool = false;
+pub(crate) const RELEASES_FDS: bool = os::RELEASES_FDS;
 
 const SCM_RIGHTS: c_int = 1;
 const MAX_RECEIVED_FDS: usize = 253;
@@ -40,6 +43,7 @@ unsafe extern "C" {
 pub(crate) struct Socket {
     stream: UnixStream,
     received: Mutex<VecDeque<OwnedFd>>,
+    pending: Mutex<VecDeque<Vec<OwnedFd>>>,
 }
 
 impl Socket {
@@ -56,6 +60,7 @@ impl Socket {
         Ok(Socket {
             stream,
             received: Mutex::new(VecDeque::new()),
+            pending: Mutex::new(VecDeque::new()),
         })
     }
 
@@ -99,12 +104,24 @@ impl Socket {
         fds: Vec<OwnedFd>,
     ) -> io::Result<()> {
         let raw: Vec<RawFd> = fds.iter().map(AsRawFd::as_raw_fd).collect();
+        if !RELEASES_FDS || fds.is_empty() {
+            return self.write_with_fds(frame, &raw);
+        }
+        self.pending.lock().push_back(fds);
+        let result = self.write_with_fds(frame, &raw);
+        if result.is_err() {
+            self.pending.lock().pop_back();
+        }
+        result
+    }
+
+    fn write_with_fds(&self, frame: &mut [u8], raw: &[RawFd]) -> io::Result<()> {
         let mut control = Vec::new();
         if !raw.is_empty() {
-            control = vec![0u64; os::cmsg_space(size_of_val(raw.as_slice())).div_ceil(8)];
-            write_rights(&mut control, &raw);
+            control = vec![0u64; os::cmsg_space(size_of_val(raw)).div_ceil(8)];
+            write_rights(&mut control, raw);
         }
-        let control_len = os::cmsg_space(size_of_val(raw.as_slice()));
+        let control_len = os::cmsg_space(size_of_val(raw));
         let mut sent = 0;
         while sent < frame.len() {
             let control = if sent == 0 && !raw.is_empty() {
@@ -148,7 +165,9 @@ impl Socket {
         Ok(received.drain(..values.len()).collect())
     }
 
-    pub(crate) fn release_fds(&self) {}
+    pub(crate) fn release_fds(&self) {
+        self.pending.lock().pop_front();
+    }
 
     pub(crate) fn shutdown(&self) {
         let _ = self.stream.shutdown(Shutdown::Both);

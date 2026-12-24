@@ -169,6 +169,52 @@ fn a_connection_can_be_handed_over_a_connection() {
 }
 
 #[test]
+fn a_sent_descriptor_closes_with_the_receivers_copy() {
+    let (sender, receiver) = connected();
+    let (mine, theirs) = pair().expect("pair");
+    let direct = Conn::from_fd(mine).expect("direct conn");
+    let call = sender.open();
+    call.send_with_fds(&(), vec![theirs]).expect("send");
+
+    let incoming = receiver.next_call().expect("a call");
+    let ((), fds) = incoming
+        .recv_with_fds::<()>()
+        .expect("recv")
+        .expect("a message");
+    drop(fds);
+    assert!(direct.next_call().is_none());
+}
+
+#[test]
+fn descriptors_and_large_messages_cross_both_ways() {
+    let (a, b) = connected();
+    std::thread::scope(|scope| {
+        for conn in [&a, &b] {
+            scope.spawn(move || {
+                let call = conn.open();
+                for _ in 0..100 {
+                    let fd =
+                        Fd::from(File::open(std::env::current_exe().expect("exe")).expect("open"));
+                    call.send_with_fds(&vec![0u8; 200_000], vec![fd])
+                        .expect("send");
+                }
+                call.finish().expect("finish");
+                assert_eq!(call.recv::<()>().expect("ack"), Some(()));
+            });
+            scope.spawn(move || {
+                let call = conn.next_call().expect("a call");
+                let mut seen = 0;
+                while let Some((_, fds)) = call.recv_with_fds::<Vec<u8>>().expect("recv") {
+                    seen += fds.len();
+                }
+                assert_eq!(seen, 100);
+                call.reply(&()).expect("reply");
+            });
+        }
+    });
+}
+
+#[test]
 fn many_threads_share_one_connection() {
     let (client, server) = connected();
     let server_thread = std::thread::spawn(move || serve_echo::<u32>(&server));

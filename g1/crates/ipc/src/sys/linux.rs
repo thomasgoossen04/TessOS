@@ -6,6 +6,7 @@ use std::io;
 use super::unix::IoVec;
 use crate::peer::Peer;
 
+pub(super) const RELEASES_FDS: bool = false;
 pub(super) const SOL_SOCKET: c_int = 1;
 pub(super) const MSG_CTRUNC: c_int = 0x8;
 pub(super) const SEND_FLAGS: c_int = 0x4000;
