@@ -15,6 +15,9 @@ mod packages;
 /// Where `mkarchiso` writes the ISO of the live system alone.
 const LIVE: &str = "work/live";
 
+/// How many days' ISOs stay in `out`.
+const KEPT: usize = 2;
+
 /// A program and its arguments.
 type Step = Vec<String>;
 
@@ -38,6 +41,35 @@ pub(crate) fn command(root: &Path, channel: Channel, thin: bool) -> Result<(), S
     let (iso, repos) = build(root, channel, &key, &name)?;
     if thin {
         thin::cut(root, &iso, &repos, &name, &format!("v{date}"), &key)?;
+    }
+    for dir in ["out", "out/thin"] {
+        remove_old(&root.join(dir))?;
+    }
+    Ok(())
+}
+
+/// Leaves the ISOs of the last `KEPT` days they were built on, with the files that belong to them.
+fn remove_old(dir: &Path) -> Result<(), String> {
+    let mut dated: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let (date, _) = name.strip_prefix("tessos-")?.split_once("-x86_64.")?;
+            let is_date =
+                date.starts_with("20") && date.chars().all(|c| c.is_ascii_digit() || c == '.');
+            is_date.then(|| (date.to_owned(), entry.path()))
+        })
+        .collect();
+    let mut dates: Vec<String> = dated.iter().map(|(date, _)| date.clone()).collect();
+    dates.sort();
+    dates.dedup();
+    let kept = dates.split_off(dates.len().saturating_sub(KEPT));
+    dated.retain(|(date, _)| !kept.contains(date));
+    for (_, path) in dated {
+        std::fs::remove_file(&path).map_err(|e| format!("can't remove {}: {e}", path.display()))?;
+        println!("Removed the older {}", path.display());
     }
     Ok(())
 }
@@ -340,6 +372,28 @@ fn plan(root: &Path) -> [Step; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_older_isos_are_removed() {
+        let dir = std::env::temp_dir().join(format!("xtask-isos-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("repo")).expect("folder");
+        let names = [
+            "notes-2025.01.01.iso",
+            "tessos-2026.12.09-x86_64.iso",
+            "tessos-2026.12.10-x86_64.iso",
+            "tessos-2026.12.11-x86_64.iso",
+            "tessos-2026.12.11-x86_64.iso.sig",
+            "tessos-nightly-x86_64.iso",
+        ];
+        for name in names {
+            std::fs::write(dir.join(name), "").expect("file");
+        }
+        remove_old(&dir).expect("removed");
+        let left = names.map(|name| dir.join(name).exists());
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+        assert_eq!(left, [true, false, true, true, true, true]);
+        assert_eq!(remove_old(&dir), Ok(()), "there may be no folder");
+    }
 
     #[test]
     fn the_repository_comes_before_core() {

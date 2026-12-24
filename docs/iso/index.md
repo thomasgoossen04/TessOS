@@ -28,7 +28,7 @@ trimmed to what installing TessOS needs:
 needs the `archiso` package and no root: `mkarchiso` runs in a user namespace, which takes a range of
 subordinate ids for the user in `/etc/subuid` and `/etc/subgid`. Packages the
 system's cache lacks are kept in `work/pkg/`. They come from the mirrors in the build machine's
-`/etc/pacman.d/mirrorlist`.
+`/etc/pacman.d/mirrorlist`. The ISOs of the last two dates stay, and the build removes older ones.
 
 The packages of TessOS on it have a [signature](../packages/index.md#signatures) from the development
 key of the checkout, which the live and the installed system trust. An ISO for other people comes from

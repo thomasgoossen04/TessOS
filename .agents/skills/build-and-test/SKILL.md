@@ -17,7 +17,7 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 
 | `cargo xtask repo [--clean]` | Builds stale packages in `pkg/` into `out/repo/`, signed with the checkout's development key (`--clean` rebuilds all; see `docs/packages/index.md`) |
 | `cargo xtask dev [--pkg <name>...] [--clean] [--port <port>] [--no-build]` | Rebuilds stale (or named) packages into `out/repo/` and serves them over HTTP for the VM to update with `sudo pacman -Syu` |
-| `cargo xtask iso` | Builds that repository and the ISO into `out/`; no root needed |
+| `cargo xtask iso` | Builds that repository and the ISO into `out/` and removes all but the last two dates' ISOs there; no root needed |
 | `cargo xtask iso --thin` | The same, and the thin ISO in `out/thin/` for `tess-creator` (see `docs/creator/index.md`) |
 | `cargo xtask iso --release` | The ISO for other people, signed with the release key; only the human runs it |
 | `cargo xtask key [--nightly]` | Makes the release or nightly key, once; only the human runs it (see `docs/repo/releasing.md`) |
