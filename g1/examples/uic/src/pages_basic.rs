@@ -4,7 +4,7 @@ use g1::ui::{
     Align, Color, Element, ElementId, Justify, column, div, label, row, scroll_y, with_cx,
 };
 use g1::uic::{
-    Density, LucideIcon, Mode, Seed, Size, ThemePreset, ToastPosition, Tone, UiIcon, Variant,
+    Density, LucideIcon, Mode, SCHEMES, Size, ThemePreset, ToastPosition, Tone, UiIcon, Variant,
     avatar, avatar_group, badge, banner, blockquote, body_text, btn, btn_danger, btn_ghost,
     btn_outline, btn_primary, btn_secondary, callout, card, card_header, current_theme, heading,
     icon_button, inline_code, kbd, lead, link_text, muted, overline, search_input, segmented,
@@ -21,7 +21,7 @@ pub(crate) fn introduction() -> Element {
         .child(page(
             "Getting Started",
             "Introduction",
-            "Themeable, pure-Rust UI components built on g1-ui with 18 peer house styles and OKLCH seed colors.",
+            "Themeable, pure-Rust UI components built on g1-ui with 18 peer house styles, 25 color schemes and OKLCH seed colors.",
         ))
         .child(
             row()
@@ -83,13 +83,65 @@ pub(crate) fn theming(d: &mut Demo) -> Element {
         preset_rows = preset_rows.child(r);
     }
 
-    let mut seed_rows = column().gap(6.0);
-    for chunk in (0..Seed::ALL.len()).collect::<Vec<_>>().chunks(6) {
+    let own = d.own_palette();
+    let mut scheme_rows = column().gap(6.0);
+    for chunk in (0..=SCHEMES.len()).collect::<Vec<usize>>().chunks(4) {
         let mut r = row().gap(6.0);
         for &idx in chunk {
-            let seed = Seed::ALL[idx];
-            let active = d.seed_idx == idx;
-            let swatch = seed.color().unwrap_or(t.palette.accent);
+            let scheme = idx.checked_sub(1).map(|i| &SCHEMES[i]);
+            let active = d.scheme_idx == idx;
+            let b = row()
+                .id(format!("scheme-btn-{idx}").as_str())
+                .height(32.0)
+                .padding_xy(8.0, 0.0)
+                .gap(8.0)
+                .align_center()
+                .rounded(t.style.radius)
+                .background(if active {
+                    t.palette.accent
+                } else {
+                    t.palette.field
+                })
+                .border(
+                    1.0,
+                    if active {
+                        t.palette.accent
+                    } else {
+                        t.palette.border
+                    },
+                )
+                .focusable()
+                .width(0.0)
+                .grow(1.0)
+                .child(crate::scheme_strip(&own, scheme, d.mode))
+                .child(
+                    label(scheme.map_or("Theme's own", |s| s.name))
+                        .text_size(11.5)
+                        .text_color(if active {
+                            t.palette.on_accent
+                        } else {
+                            t.palette.text
+                        })
+                        .truncate(),
+                );
+            if b.clicked() {
+                d.choose_scheme(idx);
+            }
+            r = r.child(b);
+        }
+        for _ in chunk.len()..4 {
+            r = r.child(div().width(0.0).grow(1.0));
+        }
+        scheme_rows = scheme_rows.child(r);
+    }
+
+    let accents = d.accents(t.palette.accent);
+    let mut seed_rows = column().gap(6.0);
+    for chunk in (0..accents.len()).collect::<Vec<_>>().chunks(6) {
+        let mut r = row().gap(6.0);
+        for &idx in chunk {
+            let (name, swatch) = accents[idx];
+            let active = d.accent_idx() == idx;
             let b = row()
                 .id(format!("seed-btn-{idx}").as_str())
                 .height(26.0)
@@ -121,7 +173,7 @@ pub(crate) fn theming(d: &mut Demo) -> Element {
                         .shrink(0.0),
                 )
                 .child(
-                    label(seed.name())
+                    label(name)
                         .text_size(11.5)
                         .text_color(if active {
                             t.palette.on_accent
@@ -131,7 +183,7 @@ pub(crate) fn theming(d: &mut Demo) -> Element {
                         .truncate(),
                 );
             if b.clicked() {
-                d.seed_idx = idx;
+                d.choose_accent(idx);
             }
             r = r.child(b);
         }
@@ -225,9 +277,20 @@ pub(crate) fn theming(d: &mut Demo) -> Element {
         ))
         .child(preset_rows)
         .child(sub(
-            "Seed colors (OKLCH)",
-            "Shifts hues while matching source luminance and preserving 4.5:1 text contrast.",
+            &format!("Color schemes ({})", SCHEMES.len()),
+            "Hand-picked palettes, in light and dark, that every theme can wear.",
         ))
+        .child(scheme_rows)
+        .child(match d.scheme() {
+            Some(scheme) => sub(
+                &format!("{} accents", scheme.name),
+                "The scheme's own colors, as its makers publish them.",
+            ),
+            None => sub(
+                "Seed colors (OKLCH)",
+                "Shifts hues while matching source luminance and preserving 4.5:1 text contrast.",
+            ),
+        })
         .child(seed_rows)
         .child(
             row()

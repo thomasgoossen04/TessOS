@@ -48,6 +48,24 @@ luminance, reduces chroma to stay within sRGB, rotates hue-offset secondary/synt
 status colors fixed outside `Material::Terminal`, and enforces at least 4.5:1 contrast on paired
 foreground and background roles.
 
+## Color schemes
+
+A `Scheme` is a hand-picked palette, such as Nord or Gruvbox, that replaces a theme's colors and leaves
+its shapes. `SCHEMES` holds 25, each for light and dark; [schemes.md](schemes.md) lists them.
+`UicTheme::with_scheme` applies one, with any `Hue` of the scheme as the accent or `None` for its own:
+
+```rust
+use g1_uic::{Hue, Mode, Scheme, Seed, ThemePreset, UicTheme};
+
+let nord = Scheme::from_name("Nord").expect("a built-in scheme");
+let theme = UicTheme::preset(ThemePreset::Office, Mode::Dark, Seed::Original)
+    .with_scheme(nord, Some(Hue::Orange));
+# assert_eq!(theme.palette.accent, nord.dark.orange);
+```
+
+`Scheme::hues` lists the accents worth offering. `Seed::Original` is the seed to start from: a scheme takes
+the place of a seed color.
+
 ## Theme colors as data
 
 To theme something that isn't drawn by g1, such as a window manager, GTK, Qt or a terminal, take a

@@ -2,7 +2,8 @@
 
 use g1::ui::{Action, Color, TextField, store};
 use g1::uic::{
-    Density, IconSet, Mode, Motion, Seed, TableState, TextArea, ThemePreset, Toasts, UicTheme,
+    Density, Hue, IconSet, Mode, Motion, Palette, SCHEMES, Scheme, Seed, TableState, TextArea,
+    ThemePreset, Toasts, UicTheme,
 };
 
 pub(crate) const ACT_OPEN_PALETTE: Action = Action::new(1);
@@ -72,11 +73,29 @@ pub(crate) const SWATCHES: [Color; 8] = [
     Color::hex(0xe73535),
 ];
 
+/// What the saved theme was made of, to notice a change.
+type ThemeSig = (
+    usize,
+    bool,
+    usize,
+    bool,
+    u32,
+    u8,
+    usize,
+    usize,
+    usize,
+    Option<Hue>,
+);
+
 pub(crate) struct Demo {
     pub(crate) page: usize,
     pub(crate) preset_idx: usize,
     pub(crate) mode: Mode,
     pub(crate) seed_idx: usize,
+    /// The color scheme in `SCHEMES`, from 1; 0 keeps the theme's own colors.
+    pub(crate) scheme_idx: usize,
+    /// The scheme's accent, or its own choice.
+    pub(crate) hue: Option<Hue>,
     pub(crate) custom_radius: bool,
     pub(crate) radius: f32,
     pub(crate) density: Density,
@@ -88,6 +107,7 @@ pub(crate) struct Demo {
     pub(crate) tabs: [usize; 80],
     pub(crate) palette_open: bool,
     pub(crate) theme_menu_open: bool,
+    pub(crate) scheme_menu_open: bool,
     pub(crate) seed_menu_open: bool,
     pub(crate) palette_query: TextField,
     pub(crate) modal_open: bool,
@@ -146,7 +166,7 @@ pub(crate) struct Demo {
     pub(crate) storage_loaded: bool,
     pub(crate) visits: i64,
     pub(crate) opens: i64,
-    pub(crate) saved_sig: (usize, bool, usize, bool, u32, u8, usize, usize),
+    pub(crate) saved_sig: ThemeSig,
 }
 
 impl Default for Demo {
@@ -156,6 +176,8 @@ impl Default for Demo {
             preset_idx: 1, // Office
             mode: Mode::Dark,
             seed_idx: 0, // Original
+            scheme_idx: 0,
+            hue: None,
             custom_radius: false,
             radius: 6.0,
             density: Density::Default,
@@ -167,6 +189,7 @@ impl Default for Demo {
             tabs: [0; 80],
             palette_open: false,
             theme_menu_open: false,
+            scheme_menu_open: false,
             seed_menu_open: false,
             palette_query: TextField::new("").with_placeholder("Jump to page or action..."),
             modal_open: false,
@@ -229,7 +252,7 @@ impl Default for Demo {
             storage_loaded: false,
             visits: 0,
             opens: 0,
-            saved_sig: (1, true, 0, false, 6, 1, 2, 1),
+            saved_sig: (1, true, 0, false, 6, 1, 2, 1, 0, None),
         }
     }
 }
@@ -243,12 +266,72 @@ impl Demo {
         Seed::ALL[self.seed_idx % Seed::ALL.len()]
     }
 
+    pub(crate) fn scheme(&self) -> Option<&'static Scheme> {
+        SCHEMES.get(self.scheme_idx.checked_sub(1)?)
+    }
+
+    /// The colors of the theme without a scheme.
+    pub(crate) fn own_palette(&self) -> Palette {
+        UicTheme::preset(self.preset(), self.mode, self.seed()).palette
+    }
+
+    /// Wears the scheme at `idx`, with the accent it comes with.
+    pub(crate) fn choose_scheme(&mut self, idx: usize) {
+        self.scheme_idx = idx;
+        self.hue = None;
+    }
+
+    pub(crate) fn close_menus(&mut self) {
+        self.theme_menu_open = false;
+        self.scheme_menu_open = false;
+        self.seed_menu_open = false;
+    }
+
+    /// The accents to choose from, each with its name and color: the scheme's hues, or the seed
+    /// colors without a scheme.
+    pub(crate) fn accents(&self, own: Color) -> Vec<(&'static str, Color)> {
+        match self.scheme() {
+            Some(scheme) => {
+                let colors = scheme.colors(self.mode);
+                let hues = scheme.hues().into_iter();
+                hues.map(|hue| (hue.name(), colors.hue(hue))).collect()
+            }
+            None => Seed::ALL
+                .iter()
+                .map(|seed| (seed.name(), seed.color().unwrap_or(own)))
+                .collect(),
+        }
+    }
+
+    /// Which of [`Demo::accents`] is in use.
+    pub(crate) fn accent_idx(&self) -> usize {
+        match self.scheme() {
+            Some(scheme) => {
+                let hue = self.hue.unwrap_or(scheme.accent);
+                scheme.hues().iter().position(|&h| h == hue).unwrap_or(0)
+            }
+            None => self.seed_idx,
+        }
+    }
+
+    pub(crate) fn choose_accent(&mut self, idx: usize) {
+        match self.scheme() {
+            Some(scheme) => self.hue = scheme.hues().get(idx).copied(),
+            None => self.seed_idx = idx,
+        }
+    }
+
     pub(crate) fn scale(&self) -> f32 {
         SCALES[self.scale_idx.min(SCALES.len() - 1)]
     }
 
     pub(crate) fn build_theme(&self) -> UicTheme {
-        let mut t = UicTheme::preset(self.preset(), self.mode, self.seed())
+        let mut t = match self.scheme() {
+            Some(scheme) => UicTheme::preset(self.preset(), self.mode, Seed::Original)
+                .with_scheme(scheme, self.hue),
+            None => UicTheme::preset(self.preset(), self.mode, self.seed()),
+        };
+        t = t
             .with_density(self.density)
             .with_scale(self.scale())
             .with_motion(MOTIONS[self.motion_idx.min(2)]);
@@ -272,7 +355,7 @@ impl Demo {
         t
     }
 
-    fn theme_sig(&self) -> (usize, bool, usize, bool, u32, u8, usize, usize) {
+    fn theme_sig(&self) -> ThemeSig {
         let dens = match self.density {
             Density::Compact => 0,
             Density::Default => 1,
@@ -287,6 +370,8 @@ impl Demo {
             dens,
             self.scale_idx,
             self.motion_idx,
+            self.scheme_idx,
+            self.hue,
         )
     }
 
@@ -313,6 +398,12 @@ impl Demo {
             && let Some(pos) = Seed::ALL.iter().position(|s| s.name() == name)
         {
             self.seed_idx = pos;
+        }
+        if let Some(name) = local.get("docs.scheme")
+            && let Some(pos) = SCHEMES.iter().position(|s| s.name == name)
+        {
+            self.scheme_idx = pos + 1;
+            self.hue = local.get("docs.hue").and_then(|name| Hue::from_name(&name));
         }
         if local.has("docs.radius") {
             self.custom_radius = true;
@@ -345,6 +436,14 @@ impl Demo {
         local.set("docs.theme", self.preset().name());
         local.set_bool("docs.dark", self.mode.is_dark());
         local.set("docs.seed", self.seed().name());
+        match self.scheme() {
+            Some(scheme) => local.set("docs.scheme", scheme.name),
+            None => local.remove("docs.scheme"),
+        };
+        match self.hue {
+            Some(hue) => local.set("docs.hue", hue.name()),
+            None => local.remove("docs.hue"),
+        };
         if self.custom_radius {
             local.set_f64("docs.radius", f64::from(self.radius));
         } else {

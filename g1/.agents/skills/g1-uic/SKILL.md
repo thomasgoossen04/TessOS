@@ -1,6 +1,6 @@
 ---
 name: g1-uic
-description: Themeable UI components on g1-ui - 18 peer themes from themes.json, 16 OKLCH seed colors, Lucide 1.89.0 vector icons, buttons, inputs, TextArea, navigation, overlays, data displays, data tables, charts, layout shells, widgets, rich text, and the desktop docs app in examples/uic. Use when using g1::uic, changing crates/uic, or editing examples/uic.
+description: Themeable UI components on g1-ui - 18 peer themes from themes.json, 25 hand-picked color schemes, 16 OKLCH seed colors, Lucide 1.89.0 vector icons, buttons, inputs, TextArea, navigation, overlays, data displays, data tables, charts, layout shells, widgets, rich text, and the desktop docs app in examples/uic. Use when using g1::uic, changing crates/uic, or editing examples/uic.
 ---
 
 # g1-uic
@@ -15,6 +15,7 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
 | Themes | `ThemePreset` (18), `Mode`, `Material`, `Density`, `UicTheme`, `Palette`, `ThemeStyle`, `ThemeDef`, `apply_theme`, `current_theme`, `theme_backdrop`, `ornate`, `presence`, `persistent`, `Motion` | `src/theme.rs`, `src/backdrop.rs` |
 | Theme export | `UicTheme::colors`, `ThemeColors` (`named`, resolved roles) | `src/colors.rs` |
 | Seed colors | `Seed` (`Original`, 16 named, `Custom`), `apply_seed` | `src/seed.rs` |
+| Color schemes | `Scheme` (`from_name`, `colors`, `hues`), `SCHEMES` (25), `SchemeColors`, `Hue`, `apply_scheme`, `UicTheme::with_scheme` | `src/scheme.rs` |
 | Tokens | `Variant`, `Tone`, `Size`, `tone_color`, `tone_surface`, `tone_text`, `tone_border`, `size_*` | `src/tokens.rs` |
 | Icons | `LucideIcon` (2,507), `UiIcon` (432, `ALL`/`name`), `IconSet` (`Lucide`, `Thin`, `Bold`, `Filled`, `Pixel`, `Phosphor`, `Heroicons`, `Bootstrap`, `Octicons`), `icon`, `icon_muted`, `icon_styled`, `ui_icon`, `ui_icon_muted`, `ui_icon_styled`, `icon_in_set`, `prewarm_icons` | `src/icons.rs`, `src/icon_sets.rs`, `src/pixelarticons.rs`, `src/tabler_filled.rs`, `src/phosphor_fill.rs`, `src/heroicons_solid.rs`, `src/bootstrap_icons.rs`, `src/octicons.rs`, `src/svg_path.rs`, `src/lucide_data.rs`, `assets/*.bin` |
 | Typography | `heading`, `lead`, `body_text`, `muted`, `overline`, `inline_code`, `blockquote`, `link_text` | `src/typography.rs` |
@@ -46,6 +47,11 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
 - **Seed colors.** `apply_seed` mirrors `examples/uic/gallery.html`'s OKLCH algorithm: match source
   luminance, reduce chroma into sRGB, rotate secondary/syntax hues, keep status colors fixed
   outside `Material::Terminal`, and enforce >= 4.5:1 contrast on 6 fg/bg pairs.
+- **Color schemes** (`scheme.rs`): `SCHEMES` holds published colors only; what is too faint as text is
+  moved by `readable` when applied, never in the table. `apply_scheme` reads a theme's character from
+  its own palette (ink borders, a loud or inverted second color, a colored canvas) and not from its
+  name, so it works for custom themes. A new scheme needs both modes, a row in
+  `docs/uic/schemes.md` and its source; the tests put it on every theme with every hue.
 - **Export** (`colors.rs`): `ThemeColors` repeats the fallbacks components use for unset palette
   roles; a component that changes one, or a new `Palette` role, changes it too.
 - **Lucide & theme-aware icons.** `assets/lucide_strokes.bin` holds 8-byte little-endian `i16` stroke

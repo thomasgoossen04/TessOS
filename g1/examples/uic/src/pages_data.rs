@@ -213,7 +213,10 @@ pub(crate) fn timeline_page(d: &mut Demo) -> Element {
         .width(340.0)
         .gap(8.0)
         .child(kv_text("Preset", d.preset().name()))
-        .child(kv_text("Seed", d.seed().name()))
+        .child(kv_text(
+            "Accent",
+            d.accents(current_theme().palette.accent)[d.accent_idx()].0,
+        ))
         .child(kv_row("Status", badge("Ready", Tone::Success)));
     column()
         .gap(16.0)
