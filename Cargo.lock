@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "tess-bar"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "g1",
  "tess-agent",
