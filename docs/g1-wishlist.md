@@ -117,3 +117,17 @@ The Wayland driver takes `Key` from the evdev code of a key. A virtual keyboard 
 codes of its own with a keymap that gives them meaning, so typed text arrives as Escape and other
 wrong keys. Taking `Key` from the keymap's symbol where the code and the symbol disagree would let
 `tess-vault` type logins into TessOS's apps.
+
+## Other systems
+
+### Windows on Windows and macOS
+
+`g1-gpu` opens windows only on Linux and in web pages, so [`tess-creator`](creator/index.md) has no
+interface but the terminal on Windows and macOS. It needs windows with mouse, keyboard, clipboard and
+scaling there, and the file dialogs of `g1-ui`.
+
+### HTTPS over TCP in `g1-http`
+
+The client speaks TLS only for HTTP/3, so `tess-creator` brings a `Connector` of its own with rustls. A
+connector in `g1-http` that takes a `TlsClientConfig`, and ships root certificates or reads those of
+the system, would serve every program that downloads something.

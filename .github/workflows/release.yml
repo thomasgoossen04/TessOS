@@ -1,0 +1,100 @@
+# The button for a release: Actions > Release > Run workflow. See docs/repo/releasing.md.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+
+jobs:
+  creator:
+    if: github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner
+    strategy:
+      matrix:
+        include:
+          # An old Ubuntu, because the program needs at least the glibc it was built with.
+          - system: linux-x86_64
+            runner: ubuntu-22.04
+            targets: x86_64-unknown-linux-gnu
+          - system: windows-x86_64.exe
+            runner: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - system: macos
+            runner: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Windows then needs no runtime of Visual C++.
+      RUSTFLAGS: ${{ matrix.runner == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+      TARGETS: ${{ matrix.targets }}
+      PROGRAM: tessos-iso-creator-${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add $TARGETS
+      - name: Test
+        run: cargo test --locked --package tess-creator
+      - name: Build
+        run: |
+          mkdir program
+          for target in $TARGETS; do
+              cargo build --release --locked --package tess-creator --target "$target"
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+              lipo -create -output "program/$PROGRAM" target/*/release/tess-creator
+          elif [ "$RUNNER_OS" = Windows ]; then
+              cp "target/$TARGETS/release/tess-creator.exe" "program/$PROGRAM"
+          else
+              cp "target/$TARGETS/release/tess-creator" "program/$PROGRAM"
+          fi
+          "program/$PROGRAM" --list
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PROGRAM }}
+          path: program
+          retention-days: 1
+
+  release:
+    needs: creator
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The version of tess-source counts the commits.
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out/creators
+          merge-multiple: true
+      - name: Prepare the runner
+        run: |
+          sudo rm -rf /opt/ghc /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          .github/arch.sh start
+      - name: Build the packages
+        run: |
+          .github/arch.sh run cargo xtask repo
+          .github/arch.sh run cargo build --release --locked --package tess-creator
+      - name: Sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.SIGNING_KEY }}
+          PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          printf '%s\n%s\n' "$PASSPHRASE" "$KEY" |
+              .github/arch.sh run cargo xtask release --key-from-stdin --creators out/creators

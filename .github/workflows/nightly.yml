@@ -1,0 +1,73 @@
+# The nightly build: each night that main has changed, and Actions > Nightly > Run workflow at any
+# time. It replaces the one before. See docs/repo/releasing.md.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+
+jobs:
+  changed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.compare.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              # The signature comes last and the tag moves after it, but the first build makes the tag.
+              last=$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" --jq .sha || true)
+              complete=$(gh release view nightly --repo "$GITHUB_REPOSITORY" --json assets \
+                  --jq 'any(.assets[].name; endswith(".parts.sig"))' || true)
+              if [ "$last" = "$GITHUB_SHA" ] && [ "$complete" = true ]; then
+                  echo "main has not changed since the last nightly build"
+                  build=false
+              elif [ ! -s assets/keys/tessos-nightly.gpg ]; then
+                  echo "there is no nightly key: see docs/repo/releasing.md"
+                  build=false
+              fi
+          fi
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+
+  nightly:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    environment: nightly
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The version of tess-source counts the commits.
+          persist-credentials: false
+      - name: Prepare the runner
+        run: |
+          sudo rm -rf /opt/ghc /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          .github/arch.sh start
+      - name: Build the packages
+        run: |
+          .github/arch.sh run cargo xtask repo
+          .github/arch.sh run cargo build --release --locked --package tess-creator
+      - name: Sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          printf '\n%s\n' "$KEY" |
+              .github/arch.sh run cargo xtask release --nightly --key-from-stdin
