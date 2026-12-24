@@ -85,10 +85,18 @@ pub(crate) enum Wish {
 /// What the view needs to know of the app.
 pub(crate) struct Scene<'a> {
     pub checkouts: &'a [Checkout],
+    /// The agents on other devices. Their worktrees here are copies, so nothing changes in them.
+    pub away: &'a [String],
     /// The agents whose program runs.
     pub running: &'a [String],
     /// Something is being done, so nothing else can start.
     pub busy: bool,
+}
+
+impl Scene<'_> {
+    fn is_copy(&self, checkout: &Checkout) -> bool {
+        self.away.contains(&checkout.agent)
+    }
 }
 
 /// The file that is open: where, from which list, and what tells that it changed since.
@@ -610,7 +618,7 @@ impl Changes {
         bar.child(ui_icon_muted(UiIcon::GitBranch, 14.0))
             .child(label(state.place()).text_size(12.5).truncate())
             .child(deliver)
-            .child(update)
+            .children((!scene.is_copy(checkout)).then_some(update))
             .child(spacer())
             .child(muted(&waiting))
     }
@@ -821,6 +829,9 @@ impl Changes {
         match self.list {
             List::All => side.child(self.files(&state.all, None)),
             List::Uncommitted => {
+                if scene.is_copy(checkout) {
+                    return side.child(self.files(&state.uncommitted, None));
+                }
                 let files = self.files(&state.uncommitted, Some((scene, checkout)));
                 side.child(files)
                     .children(self.message(scene, checkout, state))
@@ -1244,6 +1255,9 @@ impl Changes {
         checkout: &Checkout,
         change: &Change,
     ) -> Option<Element> {
+        if scene.is_copy(checkout) {
+            return None;
+        }
         if change.how == How::Conflict {
             let done = btn("Mark as resolved", Variant::Outline, Size::Sm)
                 .id("resolved")

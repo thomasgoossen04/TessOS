@@ -1,6 +1,8 @@
 //! `tess-code`, coding agents side by side. See `docs/code/index.md`.
 
+mod away;
 mod changes;
+mod devices;
 mod files;
 mod git;
 mod keys;
@@ -9,6 +11,7 @@ mod loaded;
 mod pane;
 mod project;
 mod sample;
+mod setup;
 mod strip;
 mod team;
 mod view;
@@ -53,15 +56,94 @@ enum Action {
         #[arg(positional)]
         agent: String,
     },
+    /// Show the owner's other devices this project may use.
+    Devices,
+    /// Run a command on another device, on a copy of this agent's files.
+    Run {
+        #[arg(positional)]
+        device: String,
+        /// The project's folder to run in, instead of the first.
+        folder: Option<String>,
+        /// How long it may take.
+        minutes: Option<u64>,
+        #[arg(positional)]
+        command: Vec<String>,
+    },
     /// Serve the same as tools over the Model Context Protocol.
-    Mcp { socket: PathBuf, agent: String },
+    Mcp {
+        socket: PathBuf,
+        agent: String,
+        /// Include the tools for other devices.
+        devices: bool,
+    },
+    /// For the owner: set up another device for agents and their commands, through ssh.
+    AddDevice {
+        #[arg(positional)]
+        name: String,
+        /// What ssh calls it, such as me@10.0.0.2.
+        #[arg(positional)]
+        address: String,
+    },
+    /// For the owner: install this version of the executor on a device.
+    UpdateDevice {
+        #[arg(positional)]
+        name: String,
+    },
+    /// For the owner: remove the executor and its key from a device.
+    RemoveDevice {
+        #[arg(positional)]
+        name: String,
+        /// Forget it on this computer without asking the device.
+        only_here: bool,
+    },
+}
+
+fn home() -> Result<PathBuf, String> {
+    Ok(PathBuf::from(
+        std::env::var_os("HOME").ok_or("HOME is unset")?,
+    ))
+}
+
+fn store() -> Result<project::Store, String> {
+    Ok(project::Store {
+        root: home()?.join(".local/share/tessos/code"),
+    })
 }
 
 fn command(action: Action) -> Result<(), String> {
     let question = match action {
-        Action::Mcp { socket, agent } => {
-            return mcp::serve(&|question| team::ask(&socket, &agent, question), false);
+        Action::Mcp {
+            socket,
+            agent,
+            devices,
+        } => {
+            return mcp::serve(
+                &|question, opened| team::ask(&socket, &agent, question, opened),
+                devices,
+            );
         }
+        Action::AddDevice { name, address } => {
+            return setup::add(&store()?.devices(), &name, &address);
+        }
+        Action::UpdateDevice { name } => {
+            let root = store()?.devices();
+            return setup::add(&root, &name, &setup::address(&root, &name)?);
+        }
+        Action::RemoveDevice { name, only_here } => {
+            return setup::remove(&store()?.devices(), &name, only_here);
+        }
+        Action::Devices => Question::Devices,
+        Action::Run {
+            device,
+            folder,
+            minutes,
+            command,
+        } => Question::Run {
+            device,
+            command: command.join(" "),
+            folder: folder.unwrap_or_default(),
+            minutes: minutes.unwrap_or(mcp::USUAL_MINUTES),
+        },
         Action::Agents => Question::Agents,
         Action::Inbox => Question::Inbox,
         Action::Send { to, text } => Question::Send {
@@ -74,18 +156,16 @@ fn command(action: Action) -> Result<(), String> {
     else {
         return Err("This is for agents that run in the Code app.".into());
     };
-    let answer = team::ask(Path::new(&socket), &agent, question)?;
+    let answer = team::ask(Path::new(&socket), &agent, question, &mut |_| {})?;
     writeln!(std::io::stdout(), "{}", answer.trim_end()).map_err(|e| e.to_string())
 }
 
 fn window(simulate: bool) -> Result<(), String> {
-    tess_ui::avoid_broken_vulkan()?;
     // Held until the window closes: two windows would write over each other's projects.
     let mut _lock = None;
     let mut app = if simulate {
         view::Code::new(None, Appearance::default())
     } else {
-        let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME is unset")?);
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is unset")?;
         let runtime = PathBuf::from(runtime);
         _lock = Some(
@@ -94,10 +174,8 @@ fn window(simulate: bool) -> Result<(), String> {
                 .ok_or("The Code app is open already.")?,
         );
         let system = view::System {
-            store: project::Store {
-                root: home.join(".local/share/tessos/code"),
-            },
-            settings: home.join(".config/tessos/code.conf"),
+            store: store()?,
+            settings: home()?.join(".config/tessos/code.conf"),
             socket: runtime.join("tess-code.sock"),
             own_theme: !tess_ui::has_theme(),
             program: std::env::current_exe().map_err(|e| e.to_string())?,

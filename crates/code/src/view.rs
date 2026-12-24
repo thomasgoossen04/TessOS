@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-use g1::terminal::Terminal;
+use g1::terminal::{Terminal, TerminalOptions};
 use g1::ui::{
     Action, Align, Cursor, Cx, DialogError, Element, ElementId, FileDialog, FileDialogHandle,
     FileDialogKind, Key, TextField, View, Visual, column, div, label, row, scroll_y, spacer,
@@ -21,16 +21,19 @@ use g1::uic::{
 };
 use tess_ui::{Appearance, section_header};
 
+use crate::away::{self, Failure, Session, What};
 use crate::changes::{self, Changes, Scene, Wish, counts, dismissed, menu_below, tip};
+use crate::devices::{Devices, State, ask, is_address};
 use crate::files;
 use crate::git;
 use crate::keys::{Shortcuts, is_modifier};
 use crate::kind::{Kind, Launch, Own, token};
 use crate::pane::{self, Pane, Shell, short};
-use crate::project::{self, Agent, Folder, Project, Settings, Store, WIDTHS};
+use crate::project::{self, Agent, Away, Folder, Project, Settings, Store, WIDTHS};
 use crate::strip;
 use crate::team::{self, Member, Office, Place};
 use crate::work::{self, Checkout, Op, Unsaved};
+use tess_code_executor::protocol::{Info, Program, Request};
 
 const NEXT: Action = Action::new(1);
 const PREVIOUS: Action = Action::new(2);
@@ -90,6 +93,7 @@ enum Done {
         project: String,
         name: String,
         kind: Kind,
+        away: Option<Away>,
     },
     /// A closed agent's worktrees are gone, except these.
     Removed { kept: Vec<String> },
@@ -116,6 +120,14 @@ struct Goodbye {
     open: Vec<String>,
 }
 
+/// A device that is being added, updated or removed, by `tess-code` in a terminal.
+struct Setup {
+    title: String,
+    terminal: Terminal,
+    /// Whether it worked, once it ended.
+    ended: Option<bool>,
+}
+
 /// The unsaved work in some checkouts, by the name of their project.
 type Found = Result<Vec<(String, Unsaved)>, String>;
 
@@ -128,6 +140,9 @@ pub(crate) struct Code {
     own: Vec<[TextField; 2]>,
     /// The name, command and arguments for resuming of one to add.
     adding: [TextField; 3],
+    /// The name and address of a device to add.
+    new_device: [TextField; 2],
+    setup: Option<Setup>,
     /// Which of the lists for the theme is open.
     list: Option<usize>,
     /// The shortcut whose new keys are waited for.
@@ -196,6 +211,11 @@ fn samples() -> Vec<Project> {
         session: "sample".into(),
         started: false,
         width: 0.5,
+        away: None,
+    };
+    let away = Away {
+        device: "mac".into(),
+        id: "sample".into(),
     };
     vec![
         Project {
@@ -205,16 +225,76 @@ fn samples() -> Vec<Project> {
             agents: vec![
                 agent("claude", Kind::Claude),
                 agent("codex", Kind::Codex),
-                agent("claude-2", Kind::Claude),
+                Agent {
+                    away: Some(away),
+                    ..agent("claude-2", Kind::Claude)
+                },
             ],
+            devices: vec!["mac".into()],
         },
         Project {
             id: "website".into(),
             name: "website".into(),
             folders: vec![folder("website")],
             agents: Vec::new(),
+            devices: Vec::new(),
         },
     ]
+}
+
+/// Who the commits of the repository in `dir` are by, for an agent on a device that doesn't know.
+fn author(dir: &Path) -> Vec<(String, String)> {
+    let mut variables = Vec::new();
+    for (key, end) in [("user.name", "NAME"), ("user.email", "EMAIL")] {
+        if let Ok(value) = git::git(dir, &["config", key]) {
+            for who in ["AUTHOR", "COMMITTER"] {
+                variables.push((format!("GIT_{who}_{end}"), value.clone()));
+            }
+        }
+    }
+    variables
+}
+
+/// `command` as a device gets it.
+fn sent(command: &std::process::Command, environment: &[(String, String)]) -> Program {
+    let text = |text: &std::ffi::OsStr| text.to_string_lossy().into_owned();
+    let own = command.get_envs();
+    let own = own.filter_map(|(name, value)| Some((text(name), text(value?))));
+    Program {
+        name: text(command.get_program()),
+        arguments: command.get_args().map(text).collect(),
+        environment: environment.iter().cloned().chain(own).collect(),
+    }
+}
+
+fn away_agents(project: &Project) -> Vec<String> {
+    let away = project.agents.iter().filter(|agent| agent.away.is_some());
+    away.map(|agent| agent.name.clone()).collect()
+}
+
+/// Removes the folders where commands of an agent ran, on the devices that are connected.
+fn forget_runs(devices: &Devices, project: &Project, agent: &str) {
+    for device in &project.devices {
+        if devices.is_ready(device)
+            && let Ok((conn, _)) = devices.connect(device)
+        {
+            let close = Request::Close {
+                project: project.id.clone(),
+                agent: agent.into(),
+                seen: Vec::new(),
+            };
+            drop(ask::<()>(&conn, &close));
+        }
+    }
+}
+
+fn state_line(state: &State) -> String {
+    match state {
+        State::Idle => "Not used yet".into(),
+        State::Connecting => "Connecting…".into(),
+        State::Ready(info) => format!("Connected: {}", info.system()),
+        State::Failed(error) => format!("Not connected: {error}"),
+    }
 }
 
 impl Code {
@@ -240,6 +320,13 @@ impl Code {
                 _ => look,
             },
             changes: Changes::new(system.is_none()),
+            new_device: ["mac", "me@10.0.0.2"]
+                .map(|example| TextField::default().with_placeholder(example)),
+            setup: None,
+            office: Office::new(match &system {
+                Some(_) => Devices::default(),
+                None => Devices::sample(),
+            }),
             system,
             list: None,
             recording: None,
@@ -251,7 +338,6 @@ impl Code {
             focus: HashMap::new(),
             refocus: true,
             collapsed: false,
-            office: Office::default(),
             job: None,
             busy: String::new(),
             error: String::new(),
@@ -273,11 +359,20 @@ impl Code {
     pub(crate) fn open(&mut self) -> Result<(), String> {
         if let Some(system) = &self.system {
             self.office.open(&system.socket)?;
+            self.office.open_devices(system.store.devices());
+        }
+        self.look_for_programs();
+        for project in &self.projects {
+            self.office.team().allow(&project.id, &project.devices);
         }
         if !self.projects.is_empty() {
             self.choose(0);
         }
         Ok(())
+    }
+
+    fn look_for_programs(&self) {
+        self.office.devices.look_for(self.settings.program_names());
     }
 
     fn clear(&mut self) {
@@ -316,7 +411,9 @@ impl Code {
         }
         self.panes.insert(project.id.clone(), Vec::new());
         if self.system.is_some() && !self.settings.keep_conversations {
-            for agent in &mut self.projects[at].agents {
+            // Those on other devices never stopped.
+            let agents = self.projects[at].agents.iter_mut();
+            for agent in agents.filter(|agent| agent.away.is_none()) {
                 agent.session = agent.kind.new_session();
                 agent.started = false;
             }
@@ -349,8 +446,13 @@ impl Code {
         let agent = project.agents[index].clone();
         let boss = index == 0;
         let resume = agent.started && self.settings.resumes(&agent.kind);
-        let started = self.spawn(project, &agent, resume);
+        let (started, failure) = match self.spawn(project, &agent, resume) {
+            Ok(Some((terminal, failure))) => (Ok(Some(terminal)), failure),
+            Ok(None) => (Ok(None), None),
+            Err(error) => (Err(error), None),
+        };
         let mut pane = Pane::new(resume, started);
+        pane.failure = failure;
         pane.background = self.look.theme().colors().canvas.with_alpha(1.0);
         let introduce = |office: &Office, name: &str| {
             let mut team = office.team();
@@ -364,7 +466,9 @@ impl Code {
             // session. The owner's programs have no option for the project's other folders.
             let folders = matches!(agent.kind, Kind::Own(_)) && project.folders.len() > 1;
             let concerns = !boss || project.agents.len() > 1 || folders;
-            if !resume && concerns && !agent.kind.has_tools() && agent.kind != Kind::Antigravity {
+            // On a device it gets no plugin.
+            let has_rules = agent.kind == Kind::Antigravity && agent.away.is_none();
+            if !resume && concerns && !agent.kind.has_tools() && !has_rules {
                 introduce(&self.office, &agent.name);
             }
             let first = &project.agents[0];
@@ -396,19 +500,20 @@ impl Code {
         project: &Project,
         agent: &Agent,
         resume: bool,
-    ) -> Result<Option<Terminal>, String> {
+    ) -> Result<Option<(Terminal, Option<Failure>)>, String> {
         let Some(system) = &self.system else {
             return Ok(None);
         };
         let places = system.store.places(project, &agent.name);
         let token = token();
-        self.office.team().join(Member {
+        let member = Member {
             token: token.clone(),
             project: project.id.clone(),
             name: agent.name.clone(),
             program: self.settings.name(&agent.kind),
             branch: project::branch(&agent.name),
             has_tools: agent.kind.has_tools(),
+            away: agent.away.clone(),
             places: project
                 .folders
                 .iter()
@@ -420,9 +525,15 @@ impl Code {
                 })
                 .collect(),
             inbox: Vec::new(),
-        });
+        };
+        self.office.team().join(member.clone());
+        if let Some(away) = &agent.away {
+            let session = self.session_on(system, project, agent, member, away, resume)?;
+            let (terminal, failure) = session.show(self.options())?;
+            return Ok(Some((terminal, Some(failure))));
+        }
         let (program, extra) = self.settings.program(&agent.kind, resume)?;
-        let tools = [
+        let mut tools = vec![
             system.program.to_string_lossy().into_owned(),
             "mcp".into(),
             "--socket".into(),
@@ -430,6 +541,9 @@ impl Code {
             "--agent".into(),
             token.clone(),
         ];
+        if !project.devices.is_empty() {
+            tools.push("--devices".into());
+        }
         let config_dir = if agent.kind == Kind::Antigravity {
             let dir = system.store.agent_dir(&project.id, &agent.name);
             let rules = {
@@ -462,9 +576,78 @@ impl Code {
         if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).chain(own)) {
             command.env("PATH", path);
         }
-        Terminal::spawn(command, pane::options(self.look, self.settings.font_size))
-            .map(Some)
+        Terminal::spawn(command, self.options())
+            .map(|terminal| Some((terminal, None)))
             .map_err(|e| format!("{} doesn't start: {e}", self.settings.name(&agent.kind)))
+    }
+
+    fn options(&self) -> TerminalOptions {
+        pane::options(self.look, self.settings.font_size)
+    }
+
+    /// What starts an agent on its device, or finds it running there.
+    fn session_on(
+        &self,
+        system: &System,
+        project: &Project,
+        agent: &Agent,
+        member: Member,
+        away: &Away,
+        resume: bool,
+    ) -> Result<Session, String> {
+        let name = self.settings.name(&agent.kind);
+        let (program, extra) = self
+            .settings
+            .program_elsewhere(&agent.kind, resume)
+            .ok_or_else(|| format!("{name} isn't one of the programs."))?;
+        let mut files = Vec::new();
+        let repositories = away::repositories(&member);
+        for (folder, _) in &repositories {
+            if let Some(folder) = project.folders.iter().find(|f| f.name == *folder) {
+                let store = system.store.files(&project.id, folder);
+                files.extend(files::copies(&store, &folder.name)?);
+            }
+        }
+        let environment = repositories.first().map(|(_, dir)| author(dir));
+        let environment = environment.unwrap_or_default();
+        let (kind, session, device) = (
+            agent.kind.clone(),
+            agent.session.clone(),
+            away.device.clone(),
+        );
+        let make = move |info: &Info, folders: &[PathBuf], token: &str| {
+            // An absolute path is looked for when it starts.
+            if !program.contains(['/', '\\']) && !info.programs.contains(&program) {
+                return Err(format!(
+                    "{name} isn't installed on {device}. Install it there and sign in once."
+                ));
+            }
+            let command = kind.command(&Launch {
+                program: Path::new(&program),
+                extra: &extra,
+                folders,
+                session: &session,
+                resume,
+                tools: &[
+                    info.executor.clone(),
+                    "mcp".into(),
+                    "--agent".into(),
+                    token.into(),
+                ],
+                config_dir: None,
+            });
+            Ok(sent(&command, &environment))
+        };
+        Ok(Session {
+            office: self.office.clone(),
+            away: away.clone(),
+            member,
+            what: What::Agent {
+                conversation: agent.session.clone(),
+                files,
+                make: Box::new(make),
+            },
+        })
     }
 
     /// Runs `task` on a thread; git takes a while in a large repository.
@@ -475,25 +658,35 @@ impl Code {
         std::thread::spawn(move || drop(send.send(task())));
     }
 
-    fn new_agent(&mut self, kind: Kind) {
+    /// Starts another agent, on this computer or on a device.
+    fn new_agent(&mut self, kind: Kind, device: Option<String>) {
         self.clear();
         let project = self.projects[self.chosen].clone();
         let id = project.id.clone();
         let store = self.system.as_ref().map(|system| system.store.clone());
         let Some(store) = store else {
             let name = format!("{}-{}", kind.id(), project.agents.len() + 1);
-            self.add(&id, name, kind);
+            let away = device.map(|device| Away {
+                device,
+                id: name.clone(),
+            });
+            self.add(&id, name, kind, away);
             return;
         };
         if project.agents.is_empty() {
             let name = store.agent_name(&project, &kind);
-            self.add(&id, name, kind);
+            self.add(&id, name, kind, None);
             return;
         }
         self.run("Making worktrees…".into(), move || {
             let name = store.agent_name(&project, &kind);
             store.make_worktrees(&project, &name)?;
+            let away = device.map(|device| Away {
+                device,
+                id: format!("{name}-{}", token().split('-').next().unwrap_or_default()),
+            });
             Ok(Done::Made {
+                away,
                 project: id,
                 name,
                 kind,
@@ -501,7 +694,7 @@ impl Code {
         });
     }
 
-    fn add(&mut self, project: &str, name: String, kind: Kind) {
+    fn add(&mut self, project: &str, name: String, kind: Kind, away: Option<Away>) {
         let Some(at) = self.projects.iter().position(|p| p.id == project) else {
             return;
         };
@@ -512,6 +705,7 @@ impl Code {
             kind,
             started: false,
             width: self.settings.width as f32 / 100.0,
+            away,
         });
         let index = agents.len() - 1;
         self.focus.insert(project.into(), index);
@@ -532,6 +726,7 @@ impl Code {
         if let Some(panes) = self.panes.get_mut(&id).filter(|panes| index < panes.len()) {
             panes.remove(index);
         }
+        let member = self.office.team().member(&id, name);
         self.office.team().leave(&id, name);
         self.save(at);
         let focus = self.focus.entry(id).or_default();
@@ -540,10 +735,18 @@ impl Code {
         let store = self.system.as_ref().map(|system| system.store.clone());
         if let Some(store) = store.filter(|_| index > 0) {
             let name = name.to_owned();
+            let office = self.office.clone();
             self.run("Removing worktrees…".into(), move || {
-                Ok(Done::Removed {
-                    kept: store.remove_worktrees(&project, &name),
-                })
+                let left = member.and_then(|member| match member.away {
+                    Some(_) => away::close(&office, &member).err(),
+                    None => {
+                        forget_runs(&office.devices, &project, &name);
+                        None
+                    }
+                });
+                let mut kept = store.remove_worktrees(&project, &name);
+                kept.extend(left);
+                Ok(Done::Removed { kept })
             });
         }
     }
@@ -574,7 +777,8 @@ impl Code {
                             project,
                             name,
                             kind,
-                        })) => self.add(&project, name, kind),
+                            away,
+                        })) => self.add(&project, name, kind, away),
                         Ok(Ok(Done::Removed { kept })) => self.note = kept.join("\n"),
                         Ok(Ok(Done::Git { project, op, told })) => {
                             if matches!(op, Op::Commit { .. }) {
@@ -661,11 +865,24 @@ impl Code {
             if let Leaving::Agent(name) = &leaving {
                 checkouts.retain(|checkout| checkout.agent == *name);
             }
+            // Agents on devices go on without the app.
+            if leaving == Leaving::App {
+                let away = away_agents(project);
+                checkouts.retain(|checkout| !away.contains(&checkout.agent));
+            }
             all.push((project.name.clone(), checkouts));
         }
+        let member = match &leaving {
+            Leaving::Agent(name) => self.office.team().member(&self.id(), name),
+            Leaving::App => None,
+        };
+        let office = self.office.clone();
         let (send, receive) = mpsc::channel();
         self.looking = Some((leaving, receive));
         let look = move || {
+            if let Some(member) = member {
+                away::bring(&office, &member)?;
+            }
             let mut found = Vec::new();
             for (project, checkouts) in all {
                 let unsaved = work::unsaved(&checkouts)?;
@@ -769,7 +986,11 @@ impl Code {
             Wish::Do(checkout, op) => {
                 let project = self.id();
                 let office = self.office.clone();
+                let member = office.team().member(&project, &checkout.agent);
                 self.run(op.busy().into(), move || {
+                    if let Some(member) = member {
+                        away::bring(&office, &member)?;
+                    }
                     let told = office.alone(|| {
                         let state = work::read(&checkout)?;
                         work::apply(&checkout, &state, &op)
@@ -929,7 +1150,7 @@ impl Code {
                 .id(ElementId::new(&format!("start {}", kind.id())))
                 .disabled(self.job.is_some());
             if start.clicked() {
-                self.new_agent(kind);
+                self.new_agent(kind, None);
             }
             buttons = buttons.child(start);
         }
@@ -949,6 +1170,9 @@ impl Code {
             .child(ui_icon(UiIcon::ChevronDown, 12.0));
         if button.clicked() {
             self.starting = !self.starting;
+            if self.starting {
+                self.reach(&self.projects[self.chosen].devices);
+            }
         } else if self.starting && dismissed(cx, BUTTON, MENU) {
             self.starting = false;
         }
@@ -958,6 +1182,11 @@ impl Code {
         }
         let programs = self.programs();
         let mut items = Vec::new();
+        let devices = self.projects[self.chosen].devices.clone();
+        let mut chosen = None;
+        if !devices.is_empty() {
+            items.push(overline("ON THIS COMPUTER").padding(6.0));
+        }
         if programs.is_empty() {
             items.push(muted(NO_PROGRAMS).padding(8.0));
         }
@@ -966,14 +1195,65 @@ impl Code {
             let item =
                 menu_item(&id, &self.settings.name(&kind), "", false).id(ElementId::new(&id));
             if item.clicked() {
-                self.starting = false;
-                self.page = Page::Agents;
-                self.new_agent(kind);
+                chosen = Some((kind, None));
             }
             items.push(item);
         }
-        parts.push(menu_below(BUTTON, MENU, 220.0, items));
+        for device in devices {
+            items.push(overline(&format!("ON {}", device.to_uppercase())).padding(6.0));
+            match self.programs_on(&device) {
+                Ok(programs) if programs.is_empty() => {
+                    items.push(muted("No program for agents is installed there.").padding(8.0));
+                }
+                Ok(programs) => {
+                    for kind in programs {
+                        let id = format!("start {} on {device}", kind.id());
+                        let item = menu_item(&id, &self.settings.name(&kind), "", false)
+                            .id(ElementId::new(&id));
+                        if item.clicked() {
+                            chosen = Some((kind, Some(device.clone())));
+                        }
+                        items.push(item);
+                    }
+                }
+                Err(why) => items.push(muted(&why).padding(8.0)),
+            }
+        }
+        if let Some((kind, device)) = chosen {
+            self.starting = false;
+            self.page = Page::Agents;
+            self.new_agent(kind, device);
+        }
+        parts.push(menu_below(BUTTON, MENU, 240.0, items));
         parts
+    }
+
+    /// The programs that are installed on a device, or why that isn't known.
+    fn programs_on(&self, device: &str) -> Result<Vec<Kind>, String> {
+        let info = match self.office.devices.state(device) {
+            State::Ready(info) => info,
+            State::Idle | State::Connecting => return Err("Connecting…".into()),
+            State::Failed(_) => return Err("It can't be reached now.".into()),
+        };
+        let own = self.settings.own.iter();
+        let own = own.map(|own| Kind::Own(own.id.clone()));
+        let is_there = |kind: &Kind| {
+            let program = self.settings.program_elsewhere(kind, false);
+            program.is_some_and(|(name, _)| name.contains('/') || info.programs.contains(&name))
+        };
+        let all = Kind::KNOWN.into_iter().chain(own);
+        Ok(all.filter(is_there).collect())
+    }
+
+    /// Connects to `devices` that aren't, without waiting for them.
+    fn reach(&self, devices: &[String]) {
+        for name in devices {
+            if self.system.is_some() && !matches!(self.office.devices.state(name), State::Ready(_))
+            {
+                let (office, name) = (self.office.clone(), name.clone());
+                std::thread::spawn(move || drop(office.devices.connect(&name)));
+            }
+        }
     }
 
     /// What is above both views of a project.
@@ -1028,8 +1308,10 @@ impl Code {
             .filter(|(_, pane)| pane.ended.is_none())
             .map(|(agent, _)| agent.name.clone())
             .collect();
+        let away = away_agents(project);
         let scene = Scene {
             checkouts: &checkouts,
+            away: &away,
             running: &running,
             busy: self.job.is_some(),
         };
@@ -1197,6 +1479,26 @@ impl Code {
         match &mut pane.shell {
             Some(shell) => shell.shown = !shell.shown,
             None if self.system.is_none() => pane.shell = Some(Shell::sample(folder, look)),
+            None if agent.away.is_some() => {
+                let member = self.office.team().member(&id, &name);
+                let session = member
+                    .zip(agent.away.clone())
+                    .map(|(member, away)| Session {
+                        office: self.office.clone(),
+                        away,
+                        member,
+                        what: What::Shell,
+                    });
+                let options = pane::options(look, size);
+                match session.map(|session| session.show(options)) {
+                    Some(Ok((terminal, _))) => {
+                        let device = agent.away.as_ref().map_or("", |away| &away.device);
+                        pane.shell = Some(Shell::with(terminal, Path::new(device), look));
+                    }
+                    Some(Err(error)) => self.error = error,
+                    None => {}
+                }
+            }
             None => match Shell::open(folder, look, size) {
                 Ok(shell) => pane.shell = Some(shell),
                 Err(error) => self.error = error,
@@ -1284,7 +1586,28 @@ impl Code {
         if index == 0 && several {
             head = head.child(badge("Boss", Tone::Accent));
         }
-        head = head.child(muted(&title).truncate().grow(1.0));
+        if let Some(away) = &agent.away {
+            let (tone, text) = match self.office.devices.state(&away.device) {
+                State::Ready(_) => (Tone::Success, away.device.clone()),
+                State::Idle | State::Connecting => {
+                    (Tone::Neutral, format!("{}, connecting", away.device))
+                }
+                State::Failed(_) => (Tone::Warning, format!("{}, not connected", away.device)),
+            };
+            head = head.child(badge(&text, tone));
+        }
+        let running = self.office.devices.running();
+        let running = running
+            .iter()
+            .find(|running| running.project == id && running.agent == agent.name);
+        head = match running {
+            Some(running) => {
+                let text = format!("On {}: {}", running.device, running.command);
+                head.child(ui_icon(UiIcon::Terminal, 13.0))
+                    .child(muted(&text).truncate().grow(1.0))
+            }
+            None => head.child(muted(&title).truncate().grow(1.0)),
+        };
         if waiting > 0 && pane.has_draft() {
             let held = btn("Show message", Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("deliver {}", agent.name)));
@@ -1466,6 +1789,7 @@ impl Code {
                         path: folder,
                     }],
                     agents: Vec::new(),
+                    devices: Vec::new(),
                 }),
             };
             match made {
@@ -1652,7 +1976,8 @@ impl Code {
         if remove.clicked() {
             self.removing = true;
         }
-        page.child(
+        let devices = self.devices_card();
+        page.children(devices).child(
             card()
                 .full_width()
                 .shrink(0.0)
@@ -1676,6 +2001,198 @@ impl Code {
                 ))
                 .child(row().child(remove)),
         )
+    }
+
+    /// Which devices the project may use.
+    fn devices_card(&mut self) -> Option<Element> {
+        let known = self.office.devices.all();
+        if known.is_empty() {
+            return None;
+        }
+        let at = self.chosen;
+        let mut rows = card()
+            .full_width()
+            .shrink(0.0)
+            .gap(12.0)
+            .child(section_header(
+                "Devices",
+                "Agents can run commands on the ones that are on, and be started there. The \
+                 project's files are sent to them.",
+            ));
+        let mut changed = false;
+        for device in known {
+            let devices = &mut self.projects[at].devices;
+            let before = devices.contains(&device.name);
+            let mut on = before;
+            let toggle =
+                switch_toggle("", &mut on).id(ElementId::new(&format!("allow {}", device.name)));
+            if toggle.clicked() {
+                devices.retain(|name| *name != device.name);
+                if !before {
+                    devices.push(device.name.clone());
+                }
+                changed = true;
+            }
+            rows = rows.child(settings_row(
+                &device.name,
+                &state_line(&device.state()),
+                toggle,
+            ));
+        }
+        if changed {
+            let project = &self.projects[at];
+            self.office.team().allow(&project.id, &project.devices);
+            self.reach(&project.devices);
+            self.note = "Agents see the change after they start again.".into();
+            self.save(at);
+        }
+        Some(rows)
+    }
+
+    /// Runs `tess-code` with `arguments` in a terminal on the settings page.
+    fn set_up(&mut self, title: String, arguments: &[&str]) {
+        let Some(system) = &self.system else {
+            self.note = "These are sample devices, so nothing changes.".into();
+            return;
+        };
+        let mut command = std::process::Command::new(&system.program);
+        command.args(arguments);
+        match Terminal::spawn(command, self.options()) {
+            Ok(terminal) => {
+                self.setup = Some(Setup {
+                    title,
+                    terminal,
+                    ended: None,
+                });
+            }
+            Err(e) => self.error = format!("The terminal doesn't start: {e}"),
+        }
+    }
+
+    /// The devices, one to add, and the terminal of what is being done with them.
+    fn device_rows(&mut self, cx: &mut Cx) -> Vec<Element> {
+        let busy = self
+            .setup
+            .as_ref()
+            .is_some_and(|setup| setup.ended.is_none());
+        let mut rows = Vec::new();
+        for device in self.office.devices.all() {
+            let name = device.name.as_str();
+            let button = |text: &str, id: &str| {
+                btn(text, Variant::Outline, Size::Sm)
+                    .id(ElementId::new(&format!("{id} device {name}")))
+                    .disabled(busy)
+            };
+            let (update, remove) = (button("Update", "update"), button("Remove", "remove"));
+            let used = |agent: &Agent| agent.away.as_ref().is_some_and(|a| a.device == name);
+            let agents = self.projects.iter().flat_map(|project| &project.agents);
+            if update.clicked() {
+                self.set_up(format!("Updating {name}"), &["update-device", name]);
+            } else if remove.clicked() {
+                if agents.clone().any(used) {
+                    self.error = format!("Agents run on {name}. Close them first.");
+                } else {
+                    self.set_up(format!("Removing {name}"), &["remove-device", name]);
+                }
+            }
+            let about = format!("{}. {}", device.address, state_line(&device.state()));
+            let buttons = row().gap(8.0).child(update).child(remove);
+            rows.push(settings_row(name, &about, buttons));
+        }
+        let [name, address] = &mut self.new_device;
+        let is_known = self
+            .office
+            .devices
+            .all()
+            .iter()
+            .any(|d| d.name == name.text.trim());
+        let add = btn_outline("Add device").disabled(
+            busy || is_known || name.text.trim().is_empty() || !is_address(address.text.trim()),
+        );
+        let given = (name.text.trim().to_owned(), address.text.trim().to_owned());
+        rows.push(
+            row()
+                .padding(16.0)
+                .gap(8.0)
+                .align(Align::End)
+                .child(field("Name", "", text_field(name)).grow(1.0))
+                .child(field("Address for ssh", "", text_field(address)).grow(2.0))
+                .child(add.clone().shrink(0.0)),
+        );
+        if add.clicked() {
+            let (name, address) = given;
+            self.set_up(format!("Adding {name}"), &["add-device", &name, &address]);
+        }
+        rows.extend(self.setup_view(cx));
+        rows
+    }
+
+    fn setup_view(&mut self, cx: &mut Cx) -> Option<Element> {
+        let setup = self.setup.as_mut()?;
+        if setup.ended.is_none()
+            && let Some(status) = setup.terminal.exit_status()
+        {
+            setup.ended = Some(status.success());
+            self.office.devices.reload();
+            if status.success() {
+                for field in &mut self.new_device {
+                    field.set_text("");
+                }
+            }
+            let names: Vec<String> = self
+                .office
+                .devices
+                .all()
+                .iter()
+                .map(|d| d.name.clone())
+                .collect();
+            // A device that was removed is no longer allowed either.
+            for project in &mut self.projects {
+                project.devices.retain(|name| names.contains(name));
+                self.office.team().allow(&project.id, &project.devices);
+            }
+            (0..self.projects.len()).for_each(|at| self.save(at));
+            self.reach(&names);
+        }
+        let setup = self.setup.as_mut()?;
+        let title = match setup.ended {
+            None => format!("{}…", setup.title),
+            Some(true) => format!("{}: done", setup.title),
+            Some(false) => format!("{}: that didn't work", setup.title),
+        };
+        let shut = btn(
+            if setup.ended.is_some() {
+                "Close"
+            } else {
+                "Cancel"
+            },
+            Variant::Outline,
+            Size::Sm,
+        )
+        .id("close setup");
+        let view = setup.terminal.view(cx, "device setup");
+        let page = column()
+            .full_width()
+            .padding(16.0)
+            .gap(8.0)
+            .child(
+                row()
+                    .align_center()
+                    .child(label(&title).medium().grow(1.0))
+                    .child(shut.clone()),
+            )
+            .child(
+                column()
+                    .full_width()
+                    .height(260.0)
+                    .padding(6.0)
+                    .background(self.look.theme().colors().canvas.with_alpha(1.0))
+                    .child(view),
+            );
+        if shut.clicked() {
+            self.setup = None;
+        }
+        Some(page)
     }
 
     /// The rows for the theme, where the desktop doesn't give one.
@@ -1862,9 +2379,11 @@ impl Code {
             self.settings.arguments[index].clone_from(&self.arguments[index].text);
         }
         let own = self.own_programs();
+        let devices = self.device_rows(cx);
         let shortcuts = self.shortcut_rows(cx);
         if self.settings != before {
             self.clear();
+            self.look_for_programs();
             if let Some(system) = &self.system {
                 let dir = system.settings.parent().unwrap_or(Path::new("/"));
                 let saved = std::fs::create_dir_all(dir)
@@ -1893,7 +2412,8 @@ impl Code {
             ))
             .child(settings_section(
                 "Closing the app",
-                "Agents stop when the app closes, and start again with their project.",
+                "Agents stop when the app closes, and start again with their project. Those on other \
+                 devices go on.",
                 vec![settings_row(
                     "Keep conversations",
                     "Off, each agent starts a new conversation. Its worktrees and work stay.",
@@ -1910,6 +2430,14 @@ impl Code {
                 "Any other agent that runs in a terminal: its command, and the arguments that go on \
                  with the last conversation, if it has any.",
                 own,
+            ))
+            .child(settings_section(
+                "Devices",
+                "Other computers with Linux, macOS or Windows that you reach with ssh. Adding one \
+                 installs a small program there and a key that can only start it. An agent can do \
+                 there what the user of the address can, so a user without administrator rights is \
+                 best. Each project chooses its devices under Folders and files.",
+                devices,
             ))
             .child(settings_section(
                 "Shortcuts",
@@ -1971,7 +2499,7 @@ impl Code {
             ),
             (Leaving::App, _) => (
                 "Close with work left open?".to_owned(),
-                "The agents stop. Changes stay on disk where they are; programs in terminals end.",
+                "The agents on this computer stop. Changes stay on disk where they are; programs in terminals end.",
             ),
         };
         let mut lines = column().gap(4.0).full_width();
@@ -2162,9 +2690,11 @@ impl View for Code {
 mod tests {
     use super::*;
     use crate::git::tests::{Scratch, commit};
+    use std::io::Write;
+
     use g1::ui::{InputEvent, Key, MouseButton, Point, Size as Area, Theme, Ui};
 
-    const WINDOW: Area = Area::new(1200.0, 1600.0);
+    const WINDOW: Area = Area::new(1200.0, 2200.0);
 
     struct Zoomed<'a>(&'a mut Code, f32);
 
@@ -2367,6 +2897,34 @@ mod tests {
         press(&mut ui, &mut app, Key::Ctrl, Key::Backquote);
         click(&mut ui, &mut app, "end shell codex");
         assert_eq!(shell(&app), None);
+    }
+
+    #[test]
+    fn a_project_chooses_its_devices_and_agents_start_on_them() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "New agent");
+        assert!(place(&ui, "start codex on mac").is_none(), "it isn't there");
+        click(&mut ui, &mut app, "start claude on mac");
+        let agents = &app.projects[0].agents;
+        let away = agents[3].away.as_ref().expect("on a device");
+        assert_eq!(
+            (away.device.as_str(), agents[0].away.is_none()),
+            ("mac", true)
+        );
+
+        app.page = Page::Changes;
+        click(&mut ui, &mut app, "tab claude-2");
+        let scene = away_agents(&app.projects[0]);
+        assert_eq!(scene, ["claude-2", "claude-4"]);
+        click(&mut ui, &mut app, "Folders and files");
+        click(&mut ui, &mut app, "allow mac");
+        click(&mut ui, &mut app, "allow windows-pc");
+        assert_eq!(app.projects[0].devices, ["windows-pc"]);
+        click(&mut ui, &mut app, "Settings");
+        click(&mut ui, &mut app, "remove device mac");
+        assert!(app.error.contains("Close them first"));
+        click(&mut ui, &mut app, "update device windows-pc");
+        assert!(app.note.contains("sample") && app.setup.is_none());
     }
 
     #[test]
@@ -2620,6 +3178,7 @@ mod tests {
                 session: "s".into(),
                 started: true,
                 width: 0.5,
+                away: None,
             });
         }
         system
@@ -2627,6 +3186,47 @@ mod tests {
             .make_worktrees(&project, "two")
             .expect("worktrees");
         (scratch, app)
+    }
+
+    /// Starts Claude Code on the device in the folder `TESS_CODE_DEVICE`, shows its screen and closes it.
+    #[test]
+    #[ignore = "needs a device"]
+    fn a_real_agent_on_a_device() {
+        let device = PathBuf::from(std::env::var_os("TESS_CODE_DEVICE").expect("a device"));
+        let name = device
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("a name");
+        let (scratch, mut app) = two_agents("real-device");
+        app.look_for_programs();
+        app.office
+            .open_devices(device.parent().expect("a folder").into());
+        let agent = &mut app.projects[0].agents[1];
+        agent.started = false;
+        agent.session = agent.kind.new_session();
+        agent.away = Some(Away {
+            device: name.into(),
+            id: format!("try-{}", std::process::id()),
+        });
+        let show = |app: &mut Code, seconds| {
+            app.panes
+                .insert("app".into(), vec![Pane::new(false, Ok(None))]);
+            app.start(0, 1);
+            std::thread::sleep(Duration::from_secs(seconds));
+            let pane = &mut app.panes.get_mut("app").expect("panes")[1];
+            assert!(!pane.check() && pane.ended.is_none(), "{:?}", pane.ended);
+            let screen = pane.terminal.as_ref().expect("a terminal").screen();
+            let screen = screen.expect("a screen");
+            let lines: Vec<String> = (0..screen.rows).map(|row| screen.line(row)).collect();
+            drop(writeln!(std::io::stdout(), "{}", lines.join("\n")));
+            lines.concat()
+        };
+        assert!(show(&mut app, 12).contains("Claude"));
+        assert!(show(&mut app, 5).contains("Claude"), "it is found again");
+        let member = app.office.team().member("app", "two").expect("member");
+        app.panes.clear();
+        assert_eq!(away::close(&app.office, &member), Ok(()));
+        drop(scratch);
     }
 
     #[test]

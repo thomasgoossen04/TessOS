@@ -20,6 +20,14 @@ pub(crate) struct Folder {
     pub path: PathBuf,
 }
 
+/// Where an agent runs that isn't on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Away {
+    pub device: String,
+    /// Its name there, which no other agent ever had, so that it never finds the work of another.
+    pub id: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Agent {
     pub name: String,
@@ -29,6 +37,7 @@ pub(crate) struct Agent {
     pub started: bool,
     /// Its share of the strip's width.
     pub width: f32,
+    pub away: Option<Away>,
 }
 
 /// The first agent works in the project's folders and is the boss of the others, which have worktrees.
@@ -39,10 +48,12 @@ pub(crate) struct Project {
     pub name: String,
     pub folders: Vec<Folder>,
     pub agents: Vec<Agent>,
+    /// The devices its agents may use.
+    pub devices: Vec<String>,
 }
 
 /// `text` as a name for a file, a branch and a line in `project.conf`.
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let text: String = text
         .chars()
         .map(|c| {
@@ -84,6 +95,18 @@ impl Project {
             };
             if key == "name" {
                 project.name = value.into();
+            } else if key == "devices" {
+                project.devices = value.split_whitespace().map(str::to_owned).collect();
+            } else if let Some(name) = key.strip_prefix("agent-device.") {
+                // It follows the line of its agent.
+                if let Some((device, id)) = value.split_once(' ')
+                    && let Some(agent) = project.agents.iter_mut().find(|a| a.name == name)
+                {
+                    agent.away = Some(Away {
+                        device: device.into(),
+                        id: id.into(),
+                    });
+                }
             } else if let Some(name) = key.strip_prefix("folder.") {
                 project.folders.push(Folder {
                     name: name.into(),
@@ -101,6 +124,7 @@ impl Project {
                             .parse()
                             .unwrap_or(0.5_f32)
                             .clamp(*WIDTHS.start(), *WIDTHS.end()),
+                        away: None,
                     });
                 }
             }
@@ -122,6 +146,15 @@ impl Project {
                 if agent.started { "started" } else { "new" },
                 agent.width
             );
+            if let Some(away) = &agent.away {
+                text += &format!(
+                    "agent-device.{} = {} {}\n",
+                    agent.name, away.device, away.id
+                );
+            }
+        }
+        if !self.devices.is_empty() {
+            text += &format!("devices = {}\n", self.devices.join(" "));
         }
         text
     }
@@ -143,6 +176,11 @@ pub(crate) struct Store {
 }
 
 impl Store {
+    /// The folder of the owner's other devices.
+    pub(crate) fn devices(&self) -> PathBuf {
+        self.root.join("devices")
+    }
+
     fn dir(&self, project: &str) -> PathBuf {
         self.root.join("projects").join(project)
     }
@@ -479,6 +517,35 @@ impl Settings {
         }
     }
 
+    /// The name of a program on another device, and the owner's arguments for it.
+    pub(crate) fn program_elsewhere(
+        &self,
+        kind: &Kind,
+        resume: bool,
+    ) -> Option<(String, Vec<String>)> {
+        if let Kind::Own(id) = kind {
+            return self.own(id)?.words(resume);
+        }
+        Some((kind.id().to_owned(), self.arguments(kind)))
+    }
+
+    /// The names of all programs, for looking which of them a device has.
+    pub(crate) fn program_names(&self) -> Vec<String> {
+        let own = self.own.iter().map(|own| Kind::Own(own.id.clone()));
+        let all = Kind::KNOWN.into_iter().chain(own);
+        all.filter_map(|kind| Some(self.program_elsewhere(&kind, false)?.0))
+            .collect()
+    }
+
+    fn arguments(&self, kind: &Kind) -> Vec<String> {
+        let given = Kind::KNOWN.iter().zip(&self.arguments);
+        given
+            .filter(|(known, _)| *known == kind)
+            .flat_map(|(_, arguments)| arguments.split_whitespace())
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The path of a program and the owner's arguments for it.
     pub(crate) fn program(
         &self,
@@ -492,13 +559,7 @@ impl Settings {
             })?;
             return own.start(resume).ok_or_else(missing);
         }
-        let given = Kind::KNOWN.iter().zip(&self.arguments);
-        let arguments = given
-            .filter(|(known, _)| *known == kind)
-            .flat_map(|(_, arguments)| arguments.split_whitespace())
-            .map(str::to_owned)
-            .collect();
-        Ok((kind.find().ok_or_else(missing)?, arguments))
+        Ok((kind.find().ok_or_else(missing)?, self.arguments(kind)))
     }
 }
 
@@ -514,6 +575,7 @@ mod tests {
             session: "s".into(),
             started: true,
             width: 0.5,
+            away: None,
         }
     }
 
@@ -532,7 +594,15 @@ mod tests {
                     kind: Kind::Own("gone".into()),
                     ..agent("gone")
                 },
+                Agent {
+                    away: Some(Away {
+                        device: "mac".into(),
+                        id: "claude-2-ab12".into(),
+                    }),
+                    ..agent("claude-2")
+                },
             ],
+            devices: vec!["mac".into(), "pc".into()],
         };
         assert_eq!(Project::parse("p", &project.file()), project);
         let mut settings = Settings {

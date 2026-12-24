@@ -1,6 +1,6 @@
 ---
 name: tess-code
-description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, and messages and merges between them. Use when using or changing anything in crates/code or pkg/tess-code.
+description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, messages and merges between them, and commands and agents on other devices. Use when using or changing anything in crates/code or pkg/tess-code.
 ---
 
 # tess-code
@@ -14,14 +14,17 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `Kind::Own` is a program the owner added; `Own` in `Settings` has its command.
 - `src/project.rs`: `Project`, `Store` (everything under `~/.local/share/tessos/code`) and `Settings`.
 - `src/files.rs`: linking the files for agents into checkouts, moving them out and back.
-- `src/git.rs`: how git is run, worktrees and merges.
+- `src/git.rs`: worktrees and merges.
 - `src/work.rs`: what the Changes view shows and does, without a window: `read` a checkout into a
   `State`, `open` a file of a `Span`, `apply` an `Op`, and `unsaved` work.
 - `src/changes.rs`: `Changes`, that view. It reads through `src/loaded.rs` on threads and changes
   nothing itself: `view.rs` takes its `Wish`es and runs them as jobs.
 - `src/sample.rs`: what it shows in a simulation.
 - `src/team.rs`: `Team`, who there is and their messages, and `Office`, which answers on the socket.
-- `src/mcp.rs`: `tess-code mcp`, the same requests as tools.
+- `src/devices.rs`: `Devices`, the connections to other devices through ssh, sending and getting work, and
+  running a command. `src/away.rs`: an agent on one, its terminal and the copy of its work here.
+  `src/setup.rs`: adding and removing one. The program there is [`tess-code-executor`](../tess-code-executor/SKILL.md),
+  whose crate also has the messages, `mcp` (the team as tools) and how git is run.
 - `src/pane.rs`: one open agent with the owner's `Shell` below it, and announcing messages in its prompt.
 - `src/strip.rs`: where the columns are.
 - `src/keys.rs`: `Shortcuts`, the keys the owner can change; `ACTIONS` in `view.rs` has the same order.
@@ -52,7 +55,12 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - Antigravity receives its persistent team rules through `--add-dir` pointing at a per-agent plugin
   directory under `agents/<name>/.agents/plugins/tess-code/rules/AGENTS.md` (outside the
   repositories), and uses the `tess-code` shell commands.
-- `Ask` and `Request` go between processes of the same build, so their fields can change.
+- `Office::answer` finds an agent by its token and its device together, so that a device speaks only for the
+  agents on it. Merging and using devices are refused to those.
+- `run_on_device` is never allowed ahead in `Kind::command`: the program asks the owner.
+- The worktrees here of an agent on a device are copies that `transfer::mirror` overwrites. Get its latest
+  work with `away::bring` before a merge or closing it, and outside `Office::alone`, since it can take long.
+- `Question` also goes between this program and the executor: see `PROTOCOL` in its skill.
 
 - An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in
   the project with an error, since dropping it would lose track of its worktrees.

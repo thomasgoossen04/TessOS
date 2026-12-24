@@ -9,6 +9,8 @@ use g1::ui::{Color, InputEvent, Key, KeyPress};
 use g1::uic::Mode;
 use tess_ui::Appearance;
 
+use crate::away::Failure;
+use crate::devices::lock;
 use crate::kind::{Kind, token};
 
 /// How long a program gets to draw its prompt before anything is typed into it.
@@ -58,6 +60,8 @@ pub(crate) struct Pane {
     pub ended: Option<String>,
     pub resumed: bool,
     pub started: Instant,
+    /// Why its device can't run it.
+    pub failure: Option<Failure>,
     /// The owner's own terminal below the agent.
     pub shell: Option<Shell>,
     /// It rang the bell while the owner was elsewhere.
@@ -98,10 +102,14 @@ impl Shell {
         command.current_dir(folder).env_remove("CLAUDECODE");
         let terminal = Terminal::spawn(command, options(look, font_size))
             .map_err(|e| format!("The terminal doesn't start: {e}"))?;
-        Ok(Shell {
+        Ok(Shell::with(terminal, folder, look))
+    }
+
+    pub(crate) fn with(terminal: Terminal, folder: &Path, look: Appearance) -> Shell {
+        Shell {
             terminal: Some(terminal),
             ..Shell::sample(folder, look)
-        })
+        }
     }
 
     pub(crate) fn sample(folder: &Path, look: Appearance) -> Shell {
@@ -122,9 +130,10 @@ impl Shell {
     /// Whether the shell runs a program, which ends with it.
     pub(crate) fn is_busy(&self) -> bool {
         self.terminal.as_ref().is_some_and(|terminal| {
-            let id = terminal.id();
-            std::fs::read_to_string(format!("/proc/{id}/task/{id}/children"))
-                .is_ok_and(|children| !children.trim().is_empty())
+            terminal.id().is_some_and(|id| {
+                std::fs::read_to_string(format!("/proc/{id}/task/{id}/children"))
+                    .is_ok_and(|children| !children.trim().is_empty())
+            })
         })
     }
 }
@@ -141,6 +150,7 @@ impl Pane {
             ended,
             resumed,
             started: Instant::now(),
+            failure: None,
             shell: None,
             attention: false,
             draft: String::new(),
@@ -162,6 +172,11 @@ impl Pane {
         let Some(status) = terminal.exit_status().filter(|_| self.ended.is_none()) else {
             return false;
         };
+        let failure = self.failure.as_ref().map(|failure| lock(failure).clone());
+        if let Some(why) = failure.filter(|why| !why.is_empty()) {
+            self.ended = Some(why);
+            return false;
+        }
         self.ended = Some(if status.success() {
             "It ended.".into()
         } else {

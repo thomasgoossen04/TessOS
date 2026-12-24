@@ -28,7 +28,7 @@ Many desktops use some of these themselves, and then they never reach the app. E
 under **Settings**, **Shortcuts**: press **Change** and then the new keys, with Ctrl, Alt or Super, or a
 function key. When nothing happens, the desktop has those too.
 
-The programs don't get these keys. Closing the window stops the agents. Opening the project again
+The programs don't get these keys. Closing the window stops the agents on this computer. Opening the project again
 brings back the columns and goes on with each conversation, using the program's own way to resume.
 Codex and Antigravity resume the last conversation of the folder they run in. With
 [Keep conversations](#settings) off, each agent starts a new one instead.
@@ -115,6 +115,42 @@ them, mark them as resolved yourself, or abort the merge.
 
 Git never asks for a password here, so a server needs an SSH agent or a credential helper.
 
+## Other devices
+
+Agents can use your other computers with Linux, macOS or Windows, such as a Mac to test on. A device is
+added under **Settings**, **Devices**, with a name and the address you give to `ssh`. It asks for your
+password if ssh does, and then installs a [small program](../code-executor/index.md) there and a key that can
+only start that program. A device with the same system gets the program itself; others build it, which
+needs Rust there. All of them need git.
+
+ssh has to know the device already, so connect to it once yourself. On Windows its SSH server has to
+be turned on, and someone has to be logged in, because the program runs on their desktop.
+
+Each project chooses its devices under **Folders and files**; at first it may use none. An agent can do on
+a device what the user of the address can, so a user without administrator rights is best.
+
+**Run something there.** With `run_on_device` any agent on this computer runs a command, such as
+`cargo test`, on a copy of its files as they are, committed or not. It needs no program for agents there.
+What git ignores isn't sent and stays between runs, so builds are quick after the first. The agent
+gets the exit code and the output. Its program asks you before each command, as it does for its own.
+
+**Work there.** **New agent** also lists the programs on the project's devices. Such an agent runs on
+the device, with your sign-in there, and otherwise is like any other: its terminal, messages and
+changes are here, and the boss merges its branch.
+
+- Its worktree here is a copy, brought up to date every few seconds, so the Changes view shows its work
+  and offers only to merge it.
+- When the connection breaks it goes on, and its column connects again. It also goes on when the app
+  closes. Closing the agent ends it and removes its folders there, once all of its work is here.
+- It gets the files for agents when it starts, and what it changes in them stays there.
+- It can't merge or use devices itself. The first agent of a project is always on this computer.
+
+Large files of git LFS and the contents of submodules aren't sent.
+
+`tess-code add-device NAME ADDRESS`, `update-device NAME` and `remove-device NAME` do the same as the
+buttons. Update a device after the app was updated; its agents stop for it and are started again from
+their columns.
+
 ## How agents reach each other
 
 | Tool | Command | What it does |
@@ -123,6 +159,8 @@ Git never asks for a password here, so a server needs an SSH agent or a credenti
 | `send_message` | `tess-code send NAME TEXT` | Leaves a message for another agent |
 | `read_messages` | `tess-code inbox` | Reads the messages that came in, each once |
 | `merge_agent` | `tess-code merge NAME` | Merges an agent's work; only the boss can |
+| `list_devices` | `tess-code devices` | Shows the [devices](#other-devices) the project may use |
+| `run_on_device` | `tess-code run DEVICE COMMAND` | Runs a command on one of them |
 
 Claude Code, Codex and OpenCode take the tools for one session, from `tess-code mcp`, a server for the
 [Model Context Protocol](https://modelcontextprotocol.io), which is JSON-RPC over the standard

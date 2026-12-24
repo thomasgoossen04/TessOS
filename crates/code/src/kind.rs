@@ -5,9 +5,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use g1::llm::JsonValue;
+use tess_code_executor::mcp::{FREE, MINUTES, RUN};
 
 /// The name the agents see the tools under.
 const SERVER: &str = "team";
+/// How long a tool may take, in seconds: a little more than a command on a device.
+const PATIENCE: u64 = (*MINUTES.end() + 5) * 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -101,8 +104,14 @@ pub(crate) fn find(program: &str) -> Option<PathBuf> {
 impl Own {
     /// The path of its program and the arguments after it, or none when it isn't installed.
     pub(crate) fn start(&self, resume: bool) -> Option<(PathBuf, Vec<String>)> {
+        let (program, arguments) = self.words(resume)?;
+        Some((find(&program)?, arguments))
+    }
+
+    /// Its program as the owner wrote it, and the arguments after it.
+    pub(crate) fn words(&self, resume: bool) -> Option<(String, Vec<String>)> {
         let mut words = self.command.split_whitespace();
-        let program = find(words.next()?)?;
+        let program = words.next()?.to_owned();
         let resume = if resume { self.resume.as_str() } else { "" };
         let arguments = words.chain(resume.split_whitespace());
         Some((program, arguments.map(str::to_owned).collect()))
@@ -193,7 +202,9 @@ impl Kind {
                 command
                     .arg("--mcp-config")
                     .arg(config.to_string())
-                    .args(["--allowedTools", &format!("mcp__{SERVER}")])
+                    // All but the one that runs commands, for which it asks.
+                    .arg("--allowedTools")
+                    .arg(FREE.map(|tool| format!("mcp__{SERVER}__{tool}")).join(","))
                     .arg(if launch.resume {
                         "--resume"
                     } else {
@@ -212,6 +223,8 @@ impl Kind {
                 set("command", program.into());
                 set("args", list(arguments));
                 set("default_tools_approval_mode", "approve".into());
+                set(&format!("tools.{RUN}.approval_mode"), "prompt".into());
+                set("tool_timeout_sec", (PATIENCE as f64).into());
                 for folder in others {
                     command.arg("--add-dir").arg(folder);
                 }
@@ -232,8 +245,13 @@ impl Kind {
                     ("type", "local".into()),
                     ("command", list(launch.tools)),
                     ("enabled", true.into()),
+                    ("timeout", (PATIENCE as f64 * 1000.0).into()),
                 ]);
-                let config = JsonValue::object([("mcp", JsonValue::object([(SERVER, server)]))]);
+                let asks = JsonValue::object([(format!("{SERVER}_{RUN}").as_str(), "ask".into())]);
+                let config = JsonValue::object([
+                    ("mcp", JsonValue::object([(SERVER, server)])),
+                    ("permission", asks),
+                ]);
                 // Its shared background server would give every agent the same tools.
                 command
                     .args(["--standalone", "--session", launch.session])

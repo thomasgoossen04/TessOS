@@ -58,6 +58,7 @@ pub struct File {
     /// With `/` between its parts.
     pub path: String,
     pub bytes: Vec<u8>,
+    pub executable: bool,
 }
 
 /// A program for a session.
@@ -134,6 +135,8 @@ pub enum Request {
         columns: u16,
         rows: u16,
     },
+    /// Ends a session: `Result<(), String>`.
+    End { session: String },
     /// Ends the sessions of an agent and removes its worktrees if they are as `seen`:
     /// `Result<(), String>`.
     Close {

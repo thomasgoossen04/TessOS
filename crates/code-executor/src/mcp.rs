@@ -1,8 +1,11 @@
 //! The team as tools for an agent, over the Model Context Protocol (JSON-RPC, a
 //! message on each line of the standard streams).
 
+use std::collections::HashMap;
 use std::io::{BufRead, Write};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use g1::ipc::Conn;
 use g1::llm::JsonValue;
 
 use crate::protocol::Question;
@@ -10,7 +13,9 @@ use crate::protocol::Question;
 /// The version that is offered to a client that names none.
 const VERSION: &str = "2025-06-18";
 
-type Ask<'a> = &'a dyn Fn(Question) -> Result<String, String>;
+/// Asks a question, and hands over the connection it goes through, which is closed to give up on it.
+type Ask<'a> = &'a (dyn Fn(Question, Opened) -> Result<String, String> + Sync);
+pub type Opened<'a> = &'a mut dyn FnMut(&Conn);
 
 /// The tools that only pass on messages and merge, which a program needs no permission for.
 pub const FREE: [&str; 5] = [
@@ -24,7 +29,7 @@ pub const FREE: [&str; 5] = [
 pub const RUN: &str = "run_on_device";
 /// The longest a command may take, and how long it may when the agent doesn't say.
 pub const MINUTES: std::ops::RangeInclusive<u64> = 1..=120;
-const USUAL_MINUTES: u64 = 15;
+pub const USUAL_MINUTES: u64 = 15;
 
 /// `optional` inputs come after the others.
 fn tool(name: &str, description: &str, inputs: &[(&str, &str)], optional: usize) -> JsonValue {
@@ -114,7 +119,7 @@ fn tools(devices: bool) -> JsonValue {
     JsonValue::Array(tools)
 }
 
-fn call(params: &JsonValue, ask: Ask) -> Result<String, String> {
+fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> {
     let input = |name: &str| {
         params
             .get("arguments")
@@ -123,7 +128,7 @@ fn call(params: &JsonValue, ask: Ask) -> Result<String, String> {
             .map(str::to_owned)
             .ok_or_else(|| format!("`{name}` is missing."))
     };
-    ask(match params.get("name").and_then(JsonValue::as_str) {
+    let question = match params.get("name").and_then(JsonValue::as_str) {
         Some("list_devices") => Question::Devices,
         Some(RUN) => {
             let minutes = params.get("arguments").and_then(|a| a.get("minutes"));
@@ -148,11 +153,12 @@ fn call(params: &JsonValue, ask: Ask) -> Result<String, String> {
             agent: input("agent")?,
         },
         _ => return Err("There is no such tool.".into()),
-    })
+    };
+    ask(question, opened)
 }
 
 /// The answer to one message; notifications have none.
-fn answer(line: &str, ask: Ask, devices: bool) -> Option<JsonValue> {
+fn answer(line: &str, ask: Ask, opened: Opened, devices: bool) -> Option<JsonValue> {
     let reply = |id: JsonValue, key: &str, value: JsonValue| {
         JsonValue::object([("jsonrpc", "2.0".into()), ("id", id), (key, value)])
     };
@@ -183,7 +189,7 @@ fn answer(line: &str, ask: Ask, devices: bool) -> Option<JsonValue> {
                 ),
                 (
                     "instructions",
-                    ask(Question::Introduce)
+                    ask(Question::Introduce, opened)
                         .unwrap_or_else(|error| error)
                         .into(),
                 ),
@@ -192,7 +198,7 @@ fn answer(line: &str, ask: Ask, devices: bool) -> Option<JsonValue> {
         "ping" => JsonValue::object([]),
         "tools/list" => JsonValue::object([("tools", tools(devices))]),
         "tools/call" => {
-            let (text, failed) = match call(params, ask) {
+            let (text, failed) = match call(params, ask, opened) {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
@@ -207,20 +213,61 @@ fn answer(line: &str, ask: Ask, devices: bool) -> Option<JsonValue> {
     Some(reply(id, "result", result))
 }
 
-/// Answers on the standard streams until they close.
-pub fn serve(ask: Ask, devices: bool) -> Result<(), String> {
-    let mut out = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(message) = answer(&line, ask, devices) {
-            writeln!(out, "{message}")
-                .and_then(|()| out.flush())
-                .map_err(|e| e.to_string())?;
+/// The connections of the calls that are being answered, by the id of their request. A call that was
+/// cancelled is gone.
+#[derive(Default)]
+struct Open(Mutex<HashMap<String, Option<Conn>>>);
+
+impl Open {
+    fn calls(&self) -> MutexGuard<'_, HashMap<String, Option<Conn>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn opened(&self, id: &str, conn: &Conn) {
+        match self.calls().get_mut(id) {
+            Some(call) => *call = Some(conn.clone()),
+            None => conn.close(),
         }
     }
+
+    fn cancel(&self, id: &str) {
+        if let Some(Some(conn)) = self.calls().remove(id) {
+            conn.close();
+        }
+    }
+}
+
+/// Answers on the standard streams until they close. Each request has a thread of its own, because a
+/// command on a device can take long.
+pub fn serve(ask: Ask, devices: bool) -> Result<(), String> {
+    let open = Open::default();
+    let out = Mutex::new(std::io::stdout());
+    std::thread::scope(|scope| {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            let message = JsonValue::parse(&line).ok();
+            let part = |name: &str| message.as_ref().and_then(|message| message.get(name));
+            if part("method").and_then(JsonValue::as_str) == Some("notifications/cancelled") {
+                if let Some(id) = part("params").and_then(|params| params.get("requestId")) {
+                    open.cancel(&id.to_string());
+                }
+                continue;
+            }
+            let id = part("id").map(JsonValue::to_string).unwrap_or_default();
+            open.calls().insert(id.clone(), None);
+            let (open, out) = (&open, &out);
+            scope.spawn(move || {
+                let answer = answer(&line, ask, &mut |conn| open.opened(&id, conn), devices);
+                let was_open = open.calls().remove(&id).is_some();
+                if let Some(message) = answer.filter(|_| was_open) {
+                    let mut out = out.lock().unwrap_or_else(PoisonError::into_inner);
+                    drop(writeln!(out, "{message}").and_then(|()| out.flush()));
+                }
+            });
+        }
+        let ids: Vec<String> = open.calls().keys().cloned().collect();
+        ids.iter().for_each(|id| open.cancel(id));
+    });
     Ok(())
 }
 
@@ -229,7 +276,7 @@ mod tests {
     use super::*;
 
     fn talk(line: &str) -> Option<JsonValue> {
-        let ask = |question| match question {
+        let ask = |question, _: Opened| match question {
             Question::Send { to, text } => Ok(format!("{to}: {text}")),
             Question::Run {
                 device,
@@ -240,7 +287,7 @@ mod tests {
             Question::Introduce => Ok("You are one.\nWelcome.".into()),
             _ => Err("no".into()),
         };
-        answer(line, &ask, true)
+        answer(line, &ask, &mut |_| {}, true)
     }
 
     #[test]

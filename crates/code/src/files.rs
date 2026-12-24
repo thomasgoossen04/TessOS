@@ -2,9 +2,11 @@
 //! at the top of the repository; each checkout gets links to them that git doesn't see.
 
 use std::io::ErrorKind;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use tess_code_executor::protocol::File as Sent;
 
 use crate::git::git;
 
@@ -209,6 +211,42 @@ pub(crate) fn link(
     Ok(first.unwrap_or_default())
 }
 
+/// The files in `store` as a checkout on another device gets them, for the project's folder `folder`.
+pub(crate) fn copies(store: &Path, folder: &str) -> Result<Vec<Sent>, String> {
+    /// A message to a device holds no more, with the rest that is in it.
+    const MOST: usize = 12 << 20;
+    let mut files = Vec::new();
+    let mut size = 0;
+    let mut left = wanted(store);
+    while let Some((name, path)) = left.pop() {
+        let failed = |e: std::io::Error| format!("can't read {}: {e}", path.display());
+        let found = path.metadata().map_err(failed)?;
+        if found.is_dir() {
+            // Links in there could lead round in circles.
+            let inner = names(&path).into_iter().map(|inner| path.join(inner));
+            let inner = inner.filter(|path| !path.is_symlink() || path.is_file());
+            left.extend(inner.filter_map(|path| {
+                let last = path.file_name()?.to_str()?;
+                Some((format!("{name}/{last}"), path.clone()))
+            }));
+            continue;
+        }
+        size += found.len() as usize;
+        if size > MOST {
+            return Err(format!(
+                "The files for agents of {folder} are too large to send."
+            ));
+        }
+        files.push(Sent {
+            folder: folder.into(),
+            path: name,
+            bytes: std::fs::read(&path).map_err(failed)?,
+            executable: found.permissions().mode() & 0o100 != 0,
+        });
+    }
+    Ok(files)
+}
+
 /// The files for agents that are in the checkout itself.
 pub(crate) fn found(checkout: &Path, store: &Path) -> Vec<String> {
     KNOWN
@@ -370,5 +408,29 @@ mod tests {
         assert!(two.contains("/x\\ y\n"));
         assert_eq!(excluding(&two, "b", &[]), one);
         assert_eq!(excluding(&one, "a", &[]), "*.log\n");
+    }
+
+    #[test]
+    fn copies_have_every_file_under_all_its_names() {
+        let scratch = Scratch::new("copies");
+        let store = scratch.0.join("store");
+        std::fs::create_dir_all(store.join(".agents/skills")).expect("store");
+        std::fs::write(store.join("AGENTS.md"), "rules").expect("write");
+        std::fs::write(store.join(".agents/skills/x"), "skill").expect("write");
+        symlink("..", store.join(".agents/skills/round")).expect("link");
+        let mut paths: Vec<String> = copies(&store, "app")
+            .expect("copies")
+            .into_iter()
+            .map(|file| file.path)
+            .collect();
+        paths.sort();
+        let names = [
+            ".agents/skills/x",
+            ".claude/skills/x",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+        ];
+        assert_eq!(paths, names);
     }
 }

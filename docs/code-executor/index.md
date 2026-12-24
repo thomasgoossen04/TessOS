@@ -63,5 +63,5 @@ from the last one. The way back is the same.
 
 ## Commands
 
-The app and `tess-code device` use `install`, `uninstall`, `serve` and `connect`. Agents on the device
+`tess-code add-device` and the app use `install`, `uninstall`, `serve` and `connect`. Agents on the device
 use `agents`, `inbox`, `send` and `mcp`, which ask the app over its connection.

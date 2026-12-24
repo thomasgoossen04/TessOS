@@ -6,19 +6,21 @@ pkgrel=1
 pkgdesc="Coding agents side by side, with their files kept out of the repositories"
 arch=('x86_64')
 license=('MIT')
-depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'vulkan-icd-loader'
-    'wayland' 'xdg-utils')
+depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'openssh'
+    'vulkan-icd-loader' 'wayland' 'xdg-utils')
 optdepends=('openai-codex: Codex' 'opencode: OpenCode'
     'xdg-desktop-portal: choosing folders in a dialog')
 options=('!debug' '!lto')
 
 build() {
-    cargo build --release --locked --package tess-code \
+    cargo build --release --locked --package tess-code --package tess-code-executor \
         --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
 }
 
 package() {
-    install -Dm755 "$_root/target/release/tess-code" -t "$pkgdir/usr/bin"
+    # The app sends the executor to devices with the same system.
+    install -Dm755 "$_root/target/release/tess-code" "$_root/target/release/tess-code-executor" \
+        -t "$pkgdir/usr/bin"
     install -Dm644 "$_root/crates/code/files/tess-code.desktop" \
         -t "$pkgdir/usr/share/applications"
 }

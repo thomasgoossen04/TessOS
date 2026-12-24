@@ -38,13 +38,13 @@ enum Action {
         text: Vec<String>,
     },
     /// Serve the same as tools over the Model Context Protocol.
-    Mcp,
+    Mcp { agent: String },
 }
 
-fn ask(question: Question) -> Result<String, String> {
-    let token = std::env::var(AGENT).map_err(|_| "This is for agents of the Code app.")?;
+fn ask(token: String, question: Question, opened: mcp::Opened) -> Result<String, String> {
     let gone = |e: g1::ipc::Error| format!("Can't reach the executor: {e}");
     let conn = Conn::connect(daemon::socket(&daemon::root()?)).map_err(gone)?;
+    opened(&conn);
     conn.request::<Request, Result<String, String>>(&Request::Ask(Ask { token, question }))
         .map_err(gone)?
 }
@@ -55,7 +55,12 @@ fn run(action: Action) -> Result<(), String> {
         Action::Uninstall { client } => return install::uninstall(&client),
         Action::Serve => return daemon::serve(&daemon::root()?),
         Action::Connect => return install::connect(),
-        Action::Mcp => return mcp::serve(&ask, false),
+        Action::Mcp { agent } => {
+            return mcp::serve(
+                &|question, opened| ask(agent.clone(), question, opened),
+                false,
+            );
+        }
         Action::Agents => Question::Agents,
         Action::Inbox => Question::Inbox,
         Action::Send { to, text } => Question::Send {
@@ -63,7 +68,8 @@ fn run(action: Action) -> Result<(), String> {
             text: text.join(" "),
         },
     };
-    let answer = ask(question)?;
+    let token = std::env::var(AGENT).map_err(|_| "This is for agents of the Code app.")?;
+    let answer = ask(token, question, &mut |_| {})?;
     writeln!(std::io::stdout(), "{}", answer.trim_end()).map_err(|e| e.to_string())
 }
 

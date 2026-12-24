@@ -364,6 +364,13 @@ impl Daemon {
                     None => drop(call.reply(&Output::Missing)),
                 }
             }
+            Request::End { session } => {
+                let ended = lock(&self.sessions).remove(&format!("{client}/{session}"));
+                if let Some(session) = ended {
+                    session.end();
+                }
+                reply(&call, Ok(()));
+            }
             Request::Close {
                 project,
                 agent,
@@ -801,6 +808,14 @@ fn place_files(dir: &Path, files: &[&File]) -> Answer<()> {
         std::fs::create_dir_all(to.parent().unwrap_or(dir))
             .and_then(|()| std::fs::write(&to, &file.bytes))
             .map_err(|e| format!("can't write {}: {e}", to.display()))?;
+        #[cfg(unix)]
+        if file.executable {
+            use std::os::unix::fs::PermissionsExt;
+            drop(std::fs::set_permissions(
+                &to,
+                std::fs::Permissions::from_mode(0o755),
+            ));
+        }
         hidden.push(format!("/{}", file.path));
     }
     let exclude = dir.join(git(dir, &["rev-parse", "--git-path", "info/exclude"])?);
@@ -990,6 +1005,7 @@ mod tests {
             folder: "app".into(),
             path: path.into(),
             bytes: b"rules".to_vec(),
+            executable: false,
         };
         let open = |files| Request::Open {
             project: "p".into(),

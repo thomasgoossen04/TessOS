@@ -218,6 +218,9 @@ fn mirrored(agent: &str) -> String {
 /// Makes the checkout in `dir`, on `branch`, the same as `tree`: its commit, and what isn't committed
 /// as changes. What was changed here since is overwritten.
 pub fn mirror(dir: &Path, agent: &str, branch: &str, tree: &Tree) -> Result<(), String> {
+    if !is_id(&tree.head) || !is_id(&tree.snapshot) {
+        return Err("The other device sent something that is no commit.".into());
+    }
     let last = mirrored(agent);
     let old = git(dir, &["rev-parse", "--verify", "--quiet", &last]);
     let old = old.or_else(|_| git(dir, &["rev-parse", "HEAD"]))?;

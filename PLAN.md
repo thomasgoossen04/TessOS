@@ -26,6 +26,17 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
   a restart loop, including after automatic login. Compare idle memory (PSS) and frame times
   under the same workload on both compositors.
 
+### Hand over connections on macOS
+The test `a_connection_can_be_handed_over_a_connection` of `g1-ipc` fails there: a descriptor that was sent
+over a socket is closed when it arrives. The sender may have to keep it until then.
+- **Done when:** the tests of `g1-ipc` pass on a Mac, which `run_on_device` can check.
+
+### Try the executor on Windows
+`tess-code-executor` compiles for Windows and was never run there: its setup through `cmd`, the key of an
+administrator, `command=` in `authorized_keys`, and starting in the desktop session.
+- **Done when:** `tess-code add-device` sets up a Windows computer, a command runs there and in its desktop
+  session, and an agent works there.
+
 ## Blocked
 
 ### Publish the first release from GitHub
