@@ -1,7 +1,7 @@
 [package]
 name = "tess-creator"
 description = "Makes the TessOS ISO from a release: a thin ISO and the Arch packages it was cut from."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
