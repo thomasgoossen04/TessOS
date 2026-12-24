@@ -88,7 +88,7 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
     }));
     tell(SAY_TITLE, &options.window.title);
     let mut ui = Ui::new(options.theme);
-    ui.set_waker(crate::Waker::new(|| wake()));
+    ui.set_waker(crate::Waker::new(wake));
     // SAFETY: `start` leaves this function and its callers by a JavaScript exception. That unwinds
     // no Rust frame and doesn't move the stack pointer back, so what `view` borrows is neither
     // dropped nor overwritten for as long as the page lives.
