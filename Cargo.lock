@@ -1218,7 +1218,7 @@ dependencies = [
 
 [[package]]
 name = "tess-plugins"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
 ]
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "tess-settings"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1264,7 +1264,7 @@ dependencies = [
 
 [[package]]
 name = "tess-setup"
-version = "0.1.40"
+version = "0.1.41"
 dependencies = [
  "g1",
  "tess-bar",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "tess-store"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "g1",
  "tess-plugins",
@@ -1327,7 +1327,7 @@ dependencies = [
 
 [[package]]
 name = "tess-ui"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "g1",
 ]
