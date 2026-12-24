@@ -5,6 +5,7 @@
 
 mod config;
 mod dim;
+mod fill;
 mod lock;
 mod supervisor;
 
@@ -21,7 +22,7 @@ use tess_ui::Appearance;
 /// How long a change of the config or a widget's end may wait to be seen.
 const TICK: Duration = Duration::from_millis(200);
 
-const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | idle |\n     \
+const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | idle | fill-width |\n     \
      dim <monitor> | undim <monitor> | standby <monitor> | wake <monitor>]";
 
 /// A request to the running shell, and the call its answer goes to.
@@ -156,6 +157,7 @@ fn main() -> ExitCode {
         ["lock"] => lock::lock(),
         ["suspend"] => lock::suspend(),
         ["idle"] => idle(),
+        ["fill-width"] => fill::run(),
         ["dim", monitor] => dim::dim(monitor),
         ["undim", monitor] => dim::undim(monitor),
         ["standby", monitor] => dim::switch(monitor, false),

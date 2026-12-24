@@ -21,6 +21,9 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   `files/hypridle.conf` are how `Times` recognizes its listeners; a test compares them.
 - `src/dim.rs`: `dim`, `undim`, `standby` and `wake` for one [OLED monitor](../../../docs/oled/index.md#when-idle),
   which Hypridle runs. `idle::set_monitors` writes their listeners and `Times` leaves them alone.
+- `src/fill.rs`: `tess-shell fill-width`, which widens the active column in Hyprland's scrolling
+  layout to fill the remaining space on screen without pushing other fully visible columns off
+  screen, and toggles back to the previous width on a second press.
 - `src/theme.rs`: `ThemeWatch` wakes an open view when the owner changes the theme. Keep widgets
   that reload in place out of the theme restart rule in `supervisor::wanted`.
 - `src/windows.rs` provides the bar and Spotlight with the original workspace number and the
