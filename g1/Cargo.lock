@@ -152,7 +152,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "g1"
-version = "0.1.42"
+version = "0.1.43"
 dependencies = [
  "g1-app",
  "g1-boot",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "g1-uic"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "g1-core",
  "g1-gpu",
