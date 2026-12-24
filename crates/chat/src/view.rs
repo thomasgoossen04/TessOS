@@ -212,12 +212,7 @@ impl View for ChatView {
             let btn_r = t.button_radius();
             let box_r = t.style.radius;
 
-            let fill = t.surface_fill();
-            let overlay_fill = if fill.a < 0.86 {
-                fill.with_alpha(0.86)
-            } else {
-                fill
-            };
+            let overlay_fill = tess_ui::panel_fill(&t);
             let mut root = card()
                 .full_size()
                 .background(overlay_fill)

@@ -174,11 +174,10 @@ impl View for Switcher<'_> {
             }
             tiles = tiles.child(line);
         }
-        let fill = theme.surface_fill();
         let panel = ornate(|| {
             card()
                 .padding(12.0)
-                .background(fill.with_alpha(fill.a.max(0.86)))
+                .background(tess_ui::panel_fill(&theme))
                 .shadows(Shadows::default())
                 .child(tiles)
         });

@@ -253,11 +253,10 @@ impl View for Panel {
         }
         footer = footer.child(clear);
 
-        let fill = theme.surface_fill();
         ornate(|| {
             card()
                 .full_size()
-                .background(fill.with_alpha(fill.a.max(0.86)))
+                .background(tess_ui::panel_fill(&theme))
                 .shadows(Shadows::default())
                 .gap(8.0)
                 .child(search)

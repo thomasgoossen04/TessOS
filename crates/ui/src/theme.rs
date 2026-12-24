@@ -38,6 +38,16 @@ pub const ICON_SETS: [(IconSet, &str); 9] = [
     (IconSet::Octicons, "octicons"),
 ];
 
+/// The least opaque a panel over the desktop is, so that text reads on any wallpaper.
+const PANEL_OPACITY: f32 = 0.72;
+
+/// The background of a panel that floats over the desktop, such as a popup of the bar. Hyprland
+/// blurs what shows through it.
+pub fn panel_fill(theme: &UicTheme) -> Color {
+    let fill = theme.surface_fill();
+    fill.with_alpha(fill.a.max(PANEL_OPACITY))
+}
+
 /// The title bars of floating windows.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Titlebar {

@@ -647,12 +647,7 @@ impl View for SpotlightView {
                 );
             }
 
-            let fill = t.surface_fill();
-            let overlay_fill = if fill.a < 0.86 {
-                fill.with_alpha(0.86)
-            } else {
-                fill
-            };
+            let overlay_fill = tess_ui::panel_fill(&t);
 
             card()
                 .full_size()
