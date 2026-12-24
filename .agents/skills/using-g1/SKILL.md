@@ -40,6 +40,9 @@ controls and do nothing:
 - **The outermost panel of a full-screen app**, such as the installer, setup or the login screen,
   stands for a window and gets `card_header`.
 
+Call `app_shell` outside `ornate`, with its parts drawn inside: within it, Glass paints a backdrop over
+the desktop that shows through the window.
+
 Give panels of your own `surface_fill` and `surface_blur`, so a theme's material reaches them.
 Draw icons as `UiIcon` with `ui_icon`, `ui_icon_muted`, `ui_icon_styled`, `ui_icon_button` or
 `sidebar_item_ui_icon`, never `LucideIcon`, so they follow the owner's icon set, and set the theme each frame with `tess_ui::use_theme`.

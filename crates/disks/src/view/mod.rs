@@ -349,19 +349,18 @@ impl View for Disks {
         self.poll(cx);
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
-        ornate(|| {
-            let sidebar = self.sidebar();
-            let content = self.content(cx);
+        let sidebar = ornate(|| self.sidebar());
+        let content = ornate(|| self.content(cx));
+        let overlay = ornate(|| {
             let dialog = self.dialogs(cx);
             let toasts = (!self.toasts.is_empty()).then(|| toast_layer(&mut self.toasts));
-            let overlay = match (dialog, toasts) {
+            match (dialog, toasts) {
                 (None, None) => None,
                 (Some(one), None) | (None, Some(one)) => Some(one),
                 (Some(dialog), Some(toasts)) => Some(div().child(dialog).child(toasts)),
-            };
-            app_shell(Some(sidebar), None, content, None, overlay)
-        })
-        .background(self.look.window_fill())
+            }
+        });
+        app_shell(Some(sidebar), None, content, None, overlay).background(self.look.window_fill())
     }
 }
 
