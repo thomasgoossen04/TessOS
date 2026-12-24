@@ -15,11 +15,23 @@ The version is a date because every app has [a version of its own](../../.agents
 A version's release holds the [thin ISO](../creator/index.md#thin-isos) with its parts list, and the ISO
 creator for each system. The packages that installed systems update from are in the release `repo`, which
 stays the same one, because the address is in their `pacman.conf`. `nightly` holds its thin ISO and its
-packages together. A system installed from a nightly ISO updates from `nightly` and trusts both keys;
-one from a release never trusts the nightly key.
+packages together. The installer asks which channel the new system updates from and suggests the one of
+its ISO. A system trusts the nightly key only while its owner has chosen nightly builds, or if it was
+installed from a nightly ISO.
 
 The channels have keys of their own because the nightly one is used without anyone watching. If it
 leaks, systems that run releases are not affected.
+
+## Changing the channel
+
+**Settings > Updates > Channel** changes it on an installed system, with
+`/usr/lib/tessos/tess-channel release|nightly`, which `tess-settings` brings with the public half of the
+nightly key. It puts the server of the channel in `/etc/pacman.conf`, trusts the nightly key or stops
+trusting it, and removes pacman's list of the other channel. It changes nothing if the channel can't be
+reached.
+
+pacman never goes back to an older version by itself. After a change from nightly to release, packages
+that are newer than the release stay until a release catches up.
 
 ## What a workflow does
 

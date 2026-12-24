@@ -1,0 +1,76 @@
+#!/bin/sh
+# Chooses which builds of TessOS this system gets with its updates:
+#   tess-channel release|nightly   changes the server and which key pacman trusts, as root
+#   tess-channel trust             only trusts the key of nightly builds, for the installer
+#   tess-channel release|nightly <file>   only changes the server in that pacman configuration
+set -eu
+
+releases=https://github.com/thomasgoossen04/TessOS/releases/download
+keys=/usr/share/tessos/keys
+sync=/var/lib/pacman/sync
+
+fail() {
+    echo "$1" >&2
+    exit 1
+}
+
+nightly_key() {
+    cut -d: -f1 "$keys/tessos-nightly-trusted"
+}
+
+trust() {
+    pacman-key --add "$keys/tessos-nightly.gpg"
+    pacman-key --lsign-key "$(nightly_key)"
+    # gpg's agent would keep the disk that is being installed on busy.
+    gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
+}
+
+distrust() {
+    if pacman-key --list-keys "$(nightly_key)" >/dev/null 2>&1; then
+        pacman-key --delete "$(nightly_key)"
+    fi
+}
+
+# Puts the server $1 first in the section [tessos] of $2, in place of the other channel's.
+set_server() {
+    grep -qx '\[tessos\]' "$2" || fail "$2 has no [tessos] repository."
+    new=$(awk -v server="$1" -v releases="$releases/" '
+        function add() { if (inside && !added) { print "Server = " server; added = 1 } }
+        /^\[/ { add(); inside = $0 == "[tessos]" }
+        inside && /^Server *=/ {
+            add()
+            address = $0
+            sub(/^Server *= */, "", address)
+            if (index(address, releases) == 1) next
+        }
+        inside && /^$/ { add() }
+        { print }
+        END { add() }
+    ' "$2")
+    printf '%s\n' "$new" >"$2"
+}
+
+case ${1-} in
+    release) server=$releases/repo ;;
+    nightly) server=$releases/nightly ;;
+    trust)
+        trust
+        exit
+        ;;
+    *) fail "usage: tess-channel release|nightly|trust" ;;
+esac
+
+if [ $# -gt 1 ]; then
+    set_server "$server" "$2"
+    exit
+fi
+
+[ "$(id -u)" = 0 ] || fail "tess-channel has to run as root."
+[ ! -e /var/lib/pacman/db.lck ] || fail "Another program is installing packages. Try again when it is done."
+curl -sfL --max-time 20 -o /dev/null "$server/tessos.db" ||
+    fail "Could not reach the $1 packages, so nothing was changed."
+[ "$1" != nightly ] || trust
+set_server "$server" /etc/pacman.conf
+[ "$1" != release ] || distrust
+# pacman keeps a list that is newer than the server's, which that of the other channel may be.
+rm -f "$sync/tessos.db" "$sync/tessos.db.sig"

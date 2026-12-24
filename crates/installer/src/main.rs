@@ -19,7 +19,7 @@ use std::process::{Command, ExitCode};
 
 use g1::cli::Args;
 
-use config::{Config, Encryption, Loader};
+use config::{Channel, Config, Encryption, Loader};
 use machine::{Machine, Windows, check_system, output};
 
 /// Install TessOS. Everything on the disk is erased. The disk passphrase and the user's password
@@ -58,6 +58,8 @@ struct Cli {
     tpm: bool,
     /// Erase a Windows on the disk, or the boot loader of one on another disk.
     erase_windows: bool,
+    /// Builds that updates come from: release or nightly. Those of the live system by default.
+    channel: Option<String>,
     /// Extra kernel parameters for the installed system.
     kernel_params: Option<String>,
     /// Use the disk passphrase as the user's password and log the user in at startup.
@@ -124,6 +126,12 @@ fn command_line(cli: Cli) -> Result<(), String> {
         keymap: cli.keymap,
         appearance: Default::default(),
         gpus: machine::gpus(),
+        channel: match cli.channel.as_deref() {
+            None => machine::channel(),
+            Some("release") => Channel::Release,
+            Some("nightly") => Channel::Nightly,
+            Some(_) => return Err("--channel must be release or nightly".into()),
+        },
         ai: None,
         local: None,
         autologin: cli.one_password,

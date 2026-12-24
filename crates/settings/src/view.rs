@@ -306,7 +306,9 @@ impl Page {
             Page::Tailscale => {
                 "vpn wireguard mesh remote devices exit node private network ssh headscale"
             }
-            Page::Updates => "update upgrade packages pacman aur software store",
+            Page::Updates => {
+                "update upgrade packages pacman aur software store nightly release channel version"
+            }
             Page::Snapshots => {
                 "rollback roll back restore undo update backup snapper btrfs recovery"
             }
@@ -1036,6 +1038,22 @@ mod tests {
         scroll(&mut ui, &mut settings);
         assert!(ui.rect_of(ElementId::new("account-delete")).is_some());
         click(&mut ui, &mut settings, "account-admin");
+        assert!(settings.admin.asking());
+    }
+
+    #[test]
+    fn another_update_channel_needs_the_password() {
+        let mut settings = simulated(Page::Updates);
+        let mut ui = Ui::new(Theme::dark());
+        let nightly = ElementId::new("update-channel").child(2);
+        for _ in 0..200 {
+            frames(&mut ui, &mut settings, 1);
+            if settings.updates.ready() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        click_id(&mut ui, &mut settings, nightly);
         assert!(settings.admin.asking());
     }
 

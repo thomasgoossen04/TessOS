@@ -16,7 +16,7 @@ use g1::ui::{
 use g1::uic::ornate;
 
 use crate::config::{
-    Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, valid_hostname, valid_user,
+    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, valid_hostname, valid_user,
 };
 use crate::install::Progress;
 use crate::machine::{Disk, Firmware, Machine, Security, Wifi, Windows};
@@ -59,6 +59,7 @@ pub(crate) enum Page {
     Encryption,
     Account,
     Drivers,
+    Updates,
     Review,
     Installing,
     Done,
@@ -66,7 +67,7 @@ pub(crate) enum Page {
 }
 
 /// The pages the owner walks through.
-const STEPS: [Page; 10] = [
+const STEPS: [Page; 11] = [
     Page::Keyboard,
     Page::Appearance,
     Page::Region,
@@ -76,6 +77,7 @@ const STEPS: [Page; 10] = [
     Page::Encryption,
     Page::Account,
     Page::Drivers,
+    Page::Updates,
     Page::Review,
 ];
 
@@ -134,6 +136,7 @@ pub(crate) struct Wizard {
     show_secrets: bool,
     one_password: bool,
     gpus: [bool; 5],
+    channel: Channel,
     confirming: bool,
     menu_open: bool,
     /// What the last choice in the menu came to, shown on the page it was made on.
@@ -207,6 +210,7 @@ impl Wizard {
             show_secrets: false,
             one_password: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
+            channel: machine.channel(),
             confirming: false,
             menu_open: false,
             notice: String::new(),
@@ -418,6 +422,7 @@ impl Wizard {
             locale: LOCALES.get(self.locale).unwrap_or(&LOCALES[0]).1.into(),
             keymap: self.keyboard().keymap.into(),
             gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
+            channel: self.channel,
             appearance: self.appearance,
             ai: None,
             local: None,

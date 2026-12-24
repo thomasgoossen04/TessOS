@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use crate::config::{Config, Esp, Gpu, KEYBOARDS, Keyboard};
+use crate::config::{Channel, Config, Esp, Gpu, KEYBOARDS, Keyboard};
 use crate::install::{self, Progress};
-use crate::plan::{self, Ids, Step};
+use crate::plan::{self, Ids, LIVE_REPO, Step};
 
 /// The smallest disk offered.
 pub(crate) const MIN_DISK: u64 = 16 << 30;
@@ -194,6 +194,14 @@ impl Machine {
         match self {
             Machine::Real => gpus(),
             Machine::Simulated(_) => vec![Gpu::Amd],
+        }
+    }
+
+    /// The channel the live system was built for, by the server its repository names.
+    pub(crate) fn channel(&self) -> Channel {
+        match self {
+            Machine::Real => channel(),
+            Machine::Simulated(_) => Channel::Release,
         }
     }
 
@@ -449,6 +457,16 @@ fn windows_loader(partition: &Partition) -> Option<u64> {
     drop(output(&["umount", &at]));
     drop(std::fs::remove_dir(&folder));
     there.then_some(free)
+}
+
+/// `cargo xtask release --nightly` writes the file.
+pub(crate) fn channel() -> Channel {
+    let server = std::fs::read_to_string(format!("{LIVE_REPO}/server")).unwrap_or_default();
+    if server.trim().ends_with("/nightly") {
+        Channel::Nightly
+    } else {
+        Channel::Release
+    }
 }
 
 /// Runs a command and returns what it printed.

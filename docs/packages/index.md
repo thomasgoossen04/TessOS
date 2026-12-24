@@ -77,8 +77,9 @@ Server = file:///var/lib/tessos/repo
 ```
 
 An ISO with development packages lists the release only if it answers during installation, because
-pacman, after a server that answers with an error such as 404, fails on the next one too. The
-repository of a nightly build has a file `server`, which names the release `nightly` instead.
+pacman, after a server that answers with an error such as 404, fails on the next one too. A system
+on the nightly channel lists the release `nightly` instead. The repository on a nightly ISO has a file
+`server` that names it, which has the installer suggest that channel.
 
 ## Signatures
 
@@ -88,7 +89,7 @@ nobody who can change files on GitHub or on the way there can change a system. T
 | Key | Signs | Where its secret half is | Who trusts it |
 |-----|-------|--------------------------|---------------|
 | Release | [Releases](../repo/releasing.md) and `cargo xtask iso --release` | The human's GnuPG keyring, behind a passphrase, and a secret of the release workflow | Every system with `tessos-keyring` that was built with the key |
-| Nightly | Nightly builds | The human's GnuPG keyring, and a secret of the nightly workflow | Systems installed from a nightly ISO |
+| Nightly | Nightly builds | The human's GnuPG keyring, and a secret of the nightly workflow | Systems installed from a nightly ISO, and those [set to nightly builds](../repo/releasing.md#changing-the-channel) |
 | Development | `cargo xtask repo`, `dev` and `iso` | `work/signing/` of the checkout, without a passphrase | Systems installed from an ISO of that checkout |
 
 `cargo xtask key` makes the release key, once, and writes its public half to `pkg/tessos-keyring/`,

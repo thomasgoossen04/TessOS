@@ -13,7 +13,7 @@ use g1::uic::{
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
-use crate::config::{Encryption, Gpu, KEYBOARDS, Loader};
+use crate::config::{Channel, Encryption, Gpu, KEYBOARDS, Loader};
 use crate::machine::{Security, Windows};
 use tess_ui::Appearance;
 
@@ -43,6 +43,7 @@ impl Wizard {
             Page::Encryption => self.encryption_page(),
             Page::Account => self.account(),
             Page::Drivers => self.drivers(),
+            Page::Updates => self.updates(),
             Page::Review => self.review(),
             Page::Installing => self.installing(),
             Page::Done => self.done(),
@@ -125,7 +126,12 @@ impl Wizard {
         let phase = match self.page {
             Page::Appearance | Page::Keyboard | Page::Region => 0,
             Page::Network => 1,
-            Page::Disk | Page::Loader | Page::Encryption | Page::Account | Page::Drivers => 2,
+            Page::Disk
+            | Page::Loader
+            | Page::Encryption
+            | Page::Account
+            | Page::Drivers
+            | Page::Updates => 2,
             Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
         };
         let mut phases = row().gap(22.0);
@@ -229,6 +235,11 @@ impl Wizard {
                 UiIcon::Monitor,
                 "Graphics",
                 "The drivers for your graphics hardware. What was found is already ticked.",
+            ),
+            Page::Updates => (
+                UiIcon::Download,
+                "Updates",
+                "Which versions of TessOS this computer gets. Settings can change it later.",
             ),
             Page::Review => (
                 UiIcon::ClipboardCheck,
@@ -794,6 +805,23 @@ impl Wizard {
         body
     }
 
+    fn updates(&mut self) -> Element {
+        let mut body = page().gap(8.0);
+        for channel in Channel::ALL {
+            let detail = match channel {
+                Channel::Release => "Tested versions, published now and then.",
+                Channel::Nightly => "The latest changes each night, less tested.",
+            };
+            let chosen = channel == self.channel;
+            let item = choice(channel.name(), channel.name(), detail, chosen, true);
+            if item.clicked() {
+                self.channel = channel;
+            }
+            body = body.child(item);
+        }
+        body
+    }
+
     fn review(&mut self) -> Element {
         let config = self.config();
         let disk = self.chosen_disk().map_or_else(
@@ -843,7 +871,8 @@ impl Wizard {
                 },
             ))
             .child(kv_text("Computer name", &config.hostname))
-            .child(kv_text("Graphics", &drivers));
+            .child(kv_text("Graphics", &drivers))
+            .child(kv_text("Updates", self.channel.name()));
         page().child(summary).child(callout(
             "The disk will be erased",
             &if config.esp.is_some() {

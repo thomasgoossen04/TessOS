@@ -41,8 +41,8 @@ Installation works offline. Keep `pacstrap -C /etc/tessos/install.conf` pointed 
 and leave Arch updates to the installed system. Keep pacstrap without `-K`: the installed system gets
 its trust in the [package signatures](../../../docs/packages/index.md#signatures) from the live keyring. See [the ISO](../../../docs/iso/index.md).
 
-It reads the live system's `/etc/os-release`, `/etc/systemd/network/`, `/var/lib/iwd/` the TessOS repository in `/usr/share/tessos/repo/` (whose file `server`, if there is one, says where
-updates come from) and Arch's packages on the ISO, in `/run/archiso/bootmnt/tessos/arch/`. It
+It reads the live system's `/etc/os-release`, `/etc/systemd/network/`, `/var/lib/iwd/` the TessOS repository in `/usr/share/tessos/repo/` (whose file `server`, if there is one, says which
+channel the wizard suggests) and Arch's packages on the ISO, in `/run/archiso/bootmnt/tessos/arch/`. It
 is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it runs another program.
 
 ## Invariants

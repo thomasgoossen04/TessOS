@@ -69,7 +69,7 @@ fn fill_in(ui: &mut Ui, w: &mut Wizard) {
     w.user.set_text("alex");
     w.password.set_text("user secret");
     w.password_again.set_text("user secret");
-    for expected in [Page::Drivers, Page::Review] {
+    for expected in [Page::Drivers, Page::Updates, Page::Review] {
         w.next();
         assert_eq!(w.page, expected);
         frame(ui, w);
@@ -101,7 +101,7 @@ fn a_failure_leads_back_to_the_review_with_the_choices_kept() {
     w.back();
     assert_eq!(w.page, Page::Review);
     w.back();
-    assert_eq!(w.page, Page::Drivers);
+    assert_eq!(w.page, Page::Updates);
     assert_eq!(w.user.text, "alex");
     assert_eq!(w.disk.as_deref(), Some("/dev/nvme0n1"));
 }

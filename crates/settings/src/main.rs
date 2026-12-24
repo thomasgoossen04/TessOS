@@ -8,6 +8,7 @@ mod ai;
 mod appearance;
 mod bar;
 mod bluetooth;
+mod channel;
 mod default_apps;
 mod displays;
 mod graphics;

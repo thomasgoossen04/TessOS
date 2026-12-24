@@ -118,6 +118,25 @@ impl Loader {
     }
 }
 
+/// The builds of TessOS that the system gets with its updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Channel {
+    #[default]
+    Release,
+    Nightly,
+}
+
+impl Channel {
+    pub(crate) const ALL: [Channel; 2] = [Channel::Release, Channel::Nightly];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Release => "Release",
+            Self::Nightly => "Nightly",
+        }
+    }
+}
+
 /// An EFI partition with the boot loader of a Windows on another disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Esp {
@@ -149,6 +168,7 @@ pub(crate) struct Config {
     pub appearance: Appearance,
     /// Graphics drivers to install.
     pub gpus: Vec<Gpu>,
+    pub channel: Channel,
     pub ai: Option<tess_agent::Strata>,
     /// The model Strata on the new system serves; `ai` then points there.
     pub local: Option<tess_strata::Choice>,
@@ -274,6 +294,7 @@ pub(crate) fn example() -> Config {
         keymap: "us".into(),
         appearance: Appearance::default(),
         gpus: Vec::new(),
+        channel: Channel::default(),
         ai: None,
         local: None,
         autologin: false,

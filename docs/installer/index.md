@@ -11,7 +11,7 @@ its heading and a description underneath. The choices fill the right column, wit
 outer margins on both sides, in line with the setup phase above and Back and Next below.
 The panel uses the theme's window title style. Its pages are
 keyboard, appearance, language and time zone, network, disk, boot loader, encryption, account,
-graphics drivers and a review. Back preserves choices. Changing keyboard layout or encryption clears the disk passphrase and its reuse for login. Erasing the disk is confirmed in a dialog that names its model, size and path.
+graphics drivers, updates and a review. Back preserves choices. Changing keyboard layout or encryption clears the disk passphrase and its reuse for login. Erasing the disk is confirmed in a dialog that names its model, size and path.
 Then the wizard shows progress and the log, and offers to restart. After a failure it goes back to the
 review with the choices kept.
 
@@ -28,6 +28,8 @@ review with the choices kept.
   on gets NVIDIA's driver (`nvidia-open-dkms` with `nvidia-utils`, rebuilt for each new kernel),
   and nouveau stays out of the initramfs. Arch ships no NVIDIA driver for older cards, which use
   nouveau.
+- Updates offers [releases or nightly builds](../repo/releasing.md#channels), starting with those of the ISO
+  (`--channel release|nightly` on the command line).
 - The three dots at the top right open a menu with "Open terminal"; `SUPER+Return` does the same. The
   terminal (Ghostty) floats over the wizard, moves by its title bar and resizes at its edges, or with
   `SUPER` and the left or right mouse button.

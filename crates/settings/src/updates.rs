@@ -4,11 +4,12 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 
 use g1::ui::{Element, column, row, spacer};
-use g1::uic::{Size, Tone, Variant, badge, btn, muted};
+use g1::uic::{Size, Tone, Variant, badge, btn, muted, segmented, settings_row, settings_section};
 use tess_store::pacman::{self, PkgSource, UpdateReport};
 use tess_store::updates_ui::render_update_report;
 
 use crate::admin::{Admin, Outcome};
+use crate::channel::Channel;
 use crate::work::{Job, Work};
 
 pub(crate) struct UpdatesPage {
@@ -16,6 +17,9 @@ pub(crate) struct UpdatesPage {
     checking: Option<Receiver<UpdateReport>>,
     applying: Option<Receiver<Outcome>>,
     status: Option<(bool, String)>,
+    channel: Option<Channel>,
+    /// The channel being switched to, while `applying` is that.
+    switching: Option<Channel>,
 }
 
 impl UpdatesPage {
@@ -25,6 +29,8 @@ impl UpdatesPage {
             checking: None,
             applying: None,
             status: None,
+            channel: None,
+            switching: None,
         }
     }
 
@@ -33,6 +39,11 @@ impl UpdatesPage {
             return;
         }
         let simulated = work.simulated();
+        self.channel = if simulated {
+            self.channel.or(Some(Channel::Release))
+        } else {
+            Channel::current()
+        };
         self.checking = Some(work.spawn(move || {
             if simulated {
                 pacman::simulated_updates()
@@ -42,6 +53,11 @@ impl UpdatesPage {
         }));
     }
 
+    #[cfg(test)]
+    pub(crate) fn ready(&self) -> bool {
+        self.checking.is_none() && self.channel.is_some()
+    }
+
     pub(crate) fn poll(&mut self, work: &Work) {
         if let Some(report) = self.checking.poll() {
             self.report = report;
@@ -49,6 +65,9 @@ impl UpdatesPage {
         if let Some(outcome) = self.applying.poll() {
             match outcome {
                 Ok(msg) => {
+                    if work.simulated() {
+                        self.channel = self.switching.or(self.channel);
+                    }
                     self.status = Some((true, msg));
                     if !work.simulated() {
                         self.refresh(work);
@@ -58,6 +77,9 @@ impl UpdatesPage {
                     self.status = Some((false, err));
                 }
             }
+        }
+        if self.applying.is_none() {
+            self.switching = None;
         }
     }
 
@@ -105,17 +127,51 @@ impl UpdatesPage {
                     .gap(8.0)
                     .align_center()
                     .child(badge(
-                        if *ok { "Updated" } else { "Failed" },
+                        if *ok { "Done" } else { "Failed" },
                         if *ok { Tone::Success } else { Tone::Danger },
                     ))
                     .child(muted(msg)),
             );
         }
-        page.child(render_update_report(
-            &self.report,
-            checking,
-            busy.then_some("Installing package updates..."),
-        ))
+        page.child(self.channel_section(admin, checking || busy))
+            .child(render_update_report(
+                &self.report,
+                checking,
+                (busy && self.switching.is_none()).then_some("Installing package updates..."),
+            ))
+    }
+
+    fn channel_section(&mut self, admin: &mut Admin, busy: bool) -> Element {
+        let active = Channel::ALL
+            .iter()
+            .position(|channel| Some(*channel) == self.channel)
+            .unwrap_or(Channel::ALL.len());
+        let control = segmented("update-channel", &Channel::NAMES, active);
+        if let Some(picked) = control.selected()
+            && picked != active
+            && !busy
+        {
+            let channel = Channel::ALL[picked];
+            self.status = None;
+            self.switching = Some(channel);
+            self.applying = Some(admin.ask(
+                format!("Get TessOS updates from the {} channel.", channel.name()),
+                move |sudo| channel.switch(sudo),
+            ));
+        }
+        let hint = match self.channel {
+            Some(Channel::Release) => "Tested versions, published now and then.",
+            Some(Channel::Nightly) => {
+                "The latest changes, less tested. After going back to Release, newer packages stay \
+                 until a release catches up."
+            }
+            None => "TessOS packages come from a server of your own.",
+        };
+        settings_section(
+            "TessOS version",
+            "",
+            vec![settings_row("Channel", hint, control)],
+        )
     }
 
     fn start_update(&mut self, work: &Work, admin: &mut Admin, include_aur: bool) {

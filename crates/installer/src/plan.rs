@@ -1,7 +1,7 @@
 //! The installation as a list of steps, built without touching the system.
 
 use crate::boot;
-use crate::config::{Config, Encryption, Esp, Loader};
+use crate::config::{Channel, Config, Encryption, Esp, Loader};
 use crate::packages::{PACKAGES, SERVER, SIGNED};
 
 /// Where the new system is mounted while it is installed.
@@ -9,19 +9,17 @@ pub(crate) const TARGET: &str = "/mnt";
 /// The name of the opened LUKS volume.
 pub(crate) const MAPPING: &str = "root";
 /// The live system's copy of the TessOS repository, and where the installed system keeps its own.
-const LIVE_REPO: &str = "/usr/share/tessos/repo";
+pub(crate) const LIVE_REPO: &str = "/usr/share/tessos/repo";
 const REPO: &str = "/var/lib/tessos/repo";
-/// Where TessOS releases its packages (`cargo xtask release`), unless the repository on the live system
-/// names another place in its file `server`, as that of a nightly build does.
+/// Where TessOS releases its packages (`cargo xtask release`).
 const RELEASES: &str = "https://github.com/thomasgoossen04/TessOS/releases/download/repo";
-/// Puts the server `$1`, or the one named in the repository `$4`, ahead of the copy in `$2` in the
+const NIGHTLY: &str = "https://github.com/thomasgoossen04/TessOS/releases/download/nightly";
+/// Puts the server `$1` ahead of the copy in `$2` in the
 /// pacman configuration `$3`. With the public key of a development build in `$4`, only if the server
 /// has the database: such a build may come before any release, and pacman fails on the copy as well
 /// after a server that answers with an error.
-const ADD_RELEASES: &str = r#"server=$1
-if [ -e "$4/server" ]; then server=$(cat "$4/server"); fi
-if [ ! -e "$4/tessos-dev.gpg" ] || curl -sfL --max-time 20 -o /dev/null "$server/tessos.db"; then
-    sed -i "\|^Server = file://$2\$|i Server = $server" "$3"
+const ADD_RELEASES: &str = r#"if [ ! -e "$4/tessos-dev.gpg" ] || curl -sfL --max-time 20 -o /dev/null "$1/tessos.db"; then
+    sed -i "\|^Server = file://$2\$|i Server = $1" "$3"
 fi"#;
 
 /// The part of the progress bar, in percent, that installing the packages takes.
@@ -156,7 +154,7 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
         .concat(),
     );
     plan.stage("Setting up the system", PACKAGES_TO);
-    repository(&mut plan);
+    repository(&mut plan, config.channel);
     extra_software(&mut plan);
     settings(&mut plan, config, ids);
     accounts(&mut plan, config);
@@ -307,8 +305,12 @@ fn fstab(ids: &Ids) -> String {
 }
 
 /// Gives the installed system the TessOS repository: the copy its packages came from, and ahead of it
-/// the releases that updates come from.
-fn repository(plan: &mut Plan) {
+/// the server of the channel that updates come from.
+fn repository(plan: &mut Plan, channel: Channel) {
+    let server = match channel {
+        Channel::Release => RELEASES,
+        Channel::Nightly => NIGHTLY,
+    };
     let to = format!("{TARGET}{REPO}");
     plan.run(&["mkdir", "-p", &to]);
     plan.run(&["cp", "-a", &format!("{LIVE_REPO}/."), &to]);
@@ -321,11 +323,14 @@ fn repository(plan: &mut Plan) {
         "-c",
         ADD_RELEASES,
         "sh",
-        RELEASES,
+        server,
         REPO,
         &conf,
         LIVE_REPO,
     ]);
+    if channel == Channel::Nightly {
+        plan.chroot(&["/usr/lib/tessos/tess-channel", "trust"]);
+    }
 }
 
 /// Arch's 32-bit repository, and yay going through the check of `tess-aur`.
@@ -730,7 +735,21 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_system_updates_from_where_its_build_came() {
+    fn only_a_nightly_system_trusts_the_nightly_key() {
+        let mut config = example();
+        let mut of = |channel| {
+            config.channel = channel;
+            argvs(&steps(&config, &ids())).join("\n")
+        };
+        let (release, nightly) = (of(Channel::Release), of(Channel::Nightly));
+        assert!(release.contains(RELEASES) && !release.contains(NIGHTLY));
+        assert!(!release.contains("tess-channel"));
+        assert!(nightly.contains(NIGHTLY) && !nightly.contains(RELEASES));
+        assert!(nightly.contains("arch-chroot /mnt /usr/lib/tessos/tess-channel trust"));
+    }
+
+    #[test]
+    fn a_server_that_may_be_missing_is_asked_first() {
         let dir = std::env::temp_dir().join(format!("tess-installer-repo-{}", std::process::id()));
         let listed = |server: &str, files: &[(&str, &str)]| {
             let repo = dir.join("repo");
@@ -759,8 +778,6 @@ mod tests {
         assert_eq!(listed(&there, &[dev]), with(&there));
         assert_eq!(listed(&gone, &[dev]), "[tessos]\nServer = file:///copy\n");
         assert_eq!(listed(&gone, &[]), with(&gone));
-        let nightly = ("server", "https://x/nightly\n");
-        assert_eq!(listed(&there, &[nightly]), with("https://x/nightly"));
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
