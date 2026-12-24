@@ -36,7 +36,7 @@ computer. On an installed system, run `tess-settings`.
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | VPN | [WireGuard and OpenVPN connections](#vpn): adding, connecting, connecting at startup and removing them |
-| Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices |
+| Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices, and which adapter is used |
 | Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
 | Memory | How full the memory is, [swap in compressed memory and in a page file](memory.md), and closing the largest program before the memory runs out |
@@ -200,6 +200,18 @@ BlueZ (`bluetooth.service`, `tess_bar::bluetooth`) over D-Bus, which anyone logg
 **Remove**. No pairing agent is registered, so BlueZ pairs the way a device without a screen or keys
 does: headphones, speakers, mice and most keyboards pair, a device that insists on a typed code
 doesn't.
+
+With more than one adapter, the page shows one that is on, and **Advanced** chooses whether all are used
+or only one. An adapter on the Wi-Fi card shares its antennas, so Bluetooth there can slow the internet
+down; a USB dongle has its own. The page marks the adapter on the Wi-Fi card, whose address follows the
+Wi-Fi's. The others are blocked with rfkill, which switches their radio off without a password. systemd
+restores that at each start, for the USB port or slot the adapter is in. Turning Bluetooth on while the
+chosen adapter is unplugged frees the other one. Devices are paired with one adapter, so they have to be
+paired again after switching.
+
+`90-tess-bluetooth.rules` turns USB power saving off for dongles with Realtek's RTL8761B (`0bda:a728`).
+They don't wake up from it: the next command times out and the kernel resets the dongle, which ends its
+connections.
 
 ### Keyboard & mouse
 

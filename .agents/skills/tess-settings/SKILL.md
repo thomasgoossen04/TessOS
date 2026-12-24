@@ -61,6 +61,10 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   runs, loads, reads or writes a file. `files/tess-vpn.rules` is the polkit rule.
 - `src/bluetooth.rs`: the Bluetooth page: `tess_bar::bluetooth`, read every three seconds while
   shown; a search holds its own thread for `SEARCH`, since BlueZ ends it with the connection.
+  **Advanced** calls `use_only`, with an adapter's address, since `hciN` changes whenever it is reset.
+  `files/tess-bluetooth.rules` keeps dongles awake that fail after USB power saving; it runs when the
+  adapter is added, because `btusb` turns power saving on just before. Add another dongle's USB id
+  there once its log shows `tx timeout` after idling.
 - `src/input.rs`: the Keyboard & mouse page: `Input`, one line of Lua that `eval` applies and the
   input block keeps, read back with `Input::read`. Sliders apply while dragged and save when let go.
   `set_computer` gives the login screen, console and initramfs the layout through `Admin`;

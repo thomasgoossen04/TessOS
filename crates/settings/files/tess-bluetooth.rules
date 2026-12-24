@@ -1,0 +1,4 @@
+# Realtek's RTL8761B dongles stop answering when USB power saving puts them to sleep: the next command
+# times out and the kernel resets them, which ends every connection. btusb turns power saving on
+# before it registers the adapter, so this turns it off again after that.
+ACTION=="add", SUBSYSTEM=="bluetooth", ENV{DEVTYPE}=="host", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="a728", RUN+="/bin/sh -c 'echo on >/sys$devpath/../../../power/control'"

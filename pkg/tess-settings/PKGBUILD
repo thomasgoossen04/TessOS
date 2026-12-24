@@ -27,6 +27,8 @@ package() {
         "$pkgdir/usr/lib/systemd/system/earlyoom.service.d/tessos.conf"
     install -Dm644 "$_root/crates/settings/files/tess-vpn.rules" \
         "$pkgdir/usr/share/polkit-1/rules.d/50-tess-vpn.rules"
+    install -Dm644 "$_root/crates/settings/files/tess-bluetooth.rules" \
+        "$pkgdir/usr/lib/udev/rules.d/90-tess-bluetooth.rules"
     install -Dm644 "$_root/crates/settings/files/tess-settings.svg" \
         -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
 }

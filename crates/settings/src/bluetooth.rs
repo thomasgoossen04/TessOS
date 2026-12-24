@@ -1,16 +1,18 @@
 //! The Bluetooth page: the adapter, searching for devices, pairing, connecting and removing them,
 //! through BlueZ (`tess_bar::bluetooth`). It reads them again every three seconds while it is
 //! shown; a search runs for `SEARCH` on a thread of its own, since BlueZ ends a search when the
-//! connection that asked for it closes.
+//! connection that asked for it closes. With more than one adapter, **Advanced** chooses the one to
+//! use.
 
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use g1::ui::{Cx, Element, column, row};
 use g1::uic::{
-    Size, Tone, Variant, btn, callout, muted, settings_row, settings_section, switch_toggle,
+    Size, Tone, Variant, accordion, btn, callout, muted, radio_group, settings_row,
+    settings_section, switch_toggle,
 };
-use tess_bar::bluetooth::{self, Bluetooth, Device};
+use tess_bar::bluetooth::{self, Adapter, Bluetooth, Device};
 
 use crate::work::{Job, Work};
 
@@ -25,6 +27,17 @@ pub(crate) struct BluetoothPage {
     doing: String,
     search: Option<Receiver<Result<(), String>>>,
     notice: Option<(Tone, String)>,
+    /// **Advanced** is folded open.
+    advanced: bool,
+}
+
+/// An adapter in a list: its name, and what tells it from the others.
+fn adapter_name(adapter: &Adapter) -> String {
+    if adapter.with_wifi {
+        format!("{} (on the Wi-Fi card)", adapter.product)
+    } else {
+        adapter.product.clone()
+    }
 }
 
 /// What a device is, in words, from BlueZ's icon name.
@@ -56,6 +69,7 @@ impl BluetoothPage {
             doing: String::new(),
             search: None,
             notice: None,
+            advanced: false,
         }
     }
 
@@ -126,8 +140,55 @@ impl BluetoothPage {
                 "This computer has no Bluetooth adapter.",
                 Vec::new(),
             )),
-            Some(Ok(Some(bt))) => page.child(self.adapter(work, &bt)),
+            Some(Ok(Some(bt))) => {
+                page = page.child(self.adapter(work, &bt));
+                if bt.adapters.len() > 1 {
+                    page = page.child(self.adapters(work, &bt));
+                }
+                page
+            }
         }
+    }
+
+    /// Which of several adapters is used.
+    fn adapters(&mut self, work: &Work, bt: &Bluetooth) -> Element {
+        let only = bt.only().map(|a| a.address.as_str());
+        let mut names = vec!["All adapters".to_owned()];
+        names.extend(
+            bt.adapters
+                .iter()
+                .map(|a| format!("Only {}", adapter_name(a))),
+        );
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut selected = bt
+            .adapters
+            .iter()
+            .position(|a| Some(a.address.as_str()) == only)
+            .map_or(0, |index| index + 1);
+        let choice = radio_group("bt-adapter", &names, &mut selected);
+        if choice.changed() {
+            let address = selected
+                .checked_sub(1)
+                .and_then(|index| bt.adapters.get(index))
+                .map(|a| a.address.clone());
+            self.run(
+                work,
+                "Switching the Bluetooth adapter…".into(),
+                move || bluetooth::use_only(address.as_deref()),
+            );
+        }
+        let body = column()
+            .gap(12.0)
+            .child(muted(
+                "This computer has more than one Bluetooth adapter. One on the Wi-Fi card shares \
+                 its antennas, which can slow the internet down. The adapters you don't use are \
+                 switched off, also after a restart.",
+            ))
+            .child(choice)
+            .child(muted(
+                "Devices are paired with one adapter. After switching, pair them again.",
+            ));
+        accordion("bt-advanced", "Advanced", &mut self.advanced, body)
     }
 
     fn adapter(&mut self, work: &Work, bt: &Bluetooth) -> Element {
@@ -159,7 +220,11 @@ impl BluetoothPage {
                 self.search = Some(work.spawn(move || bluetooth::search(&adapter, SEARCH)));
             }
         }
-        let state = if !bt.powered {
+        let state = if bt.blocked() {
+            "Switched off, because another adapter was chosen under Advanced. Turn this one on to \
+             use it instead."
+                .to_string()
+        } else if !bt.powered {
             "Off.".to_string()
         } else if searching {
             "Looking for devices nearby. Put the device in pairing mode.".to_string()

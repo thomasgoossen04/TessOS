@@ -1062,6 +1062,30 @@ mod tests {
     }
 
     #[test]
+    fn one_bluetooth_adapter_is_chosen_under_advanced() {
+        let size = Size::new(SIDEBAR + CONTENT_MIN, 1400.0);
+        for preset in ThemePreset::ALL {
+            let mut settings = simulated(Page::Bluetooth);
+            settings.appearance.look.preset = preset;
+            let mut ui = Ui::new(Theme::dark());
+            let choice = ElementId::new("bt-adapter");
+            frames(&mut ui, &mut settings, 2);
+            assert!(ui.rect_of(choice).is_none(), "folded at first");
+            click_in(
+                &mut ui,
+                &mut settings,
+                ElementId::new("bt-advanced").child(1),
+                size,
+            );
+            for _ in 0..60 {
+                ui.frame(&mut settings, size, 1.0, 1.0 / 60.0);
+            }
+            let at = ui.rect_of(choice).expect("the adapters");
+            assert!(at.x + at.width <= size.width - 20.0, "{preset:?}: {at:?}");
+        }
+    }
+
+    #[test]
     fn a_secured_network_asks_for_its_passphrase_and_devices_pair() {
         let mut settings = simulated(Page::Network);
         let mut ui = Ui::new(Theme::dark());
