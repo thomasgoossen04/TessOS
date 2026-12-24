@@ -8,6 +8,8 @@ mod dim;
 mod fill;
 mod lock;
 mod supervisor;
+mod x11;
+mod x11_scale;
 
 use g1::gpu::Monitors;
 use g1::ipc::{Call, Conn, Listener};
@@ -76,8 +78,9 @@ fn listen(send: Sender<Wake>) -> Result<(), String> {
 }
 
 /// Reports the monitors now and after every change, from a thread of its own, so that waiting for
-/// them doesn't delay a request.
+/// them doesn't delay a request. The first monitor's scale is that of X11 programs.
 fn watch_monitors(send: Sender<Wake>) {
+    let scales = x11_scale::follow();
     std::thread::spawn(move || {
         let lost = |e| format!("lost the compositor: {e}");
         let mut monitors = match Monitors::open() {
@@ -89,6 +92,10 @@ fn watch_monitors(send: Sender<Wake>) {
         };
         let mut events = Vec::new();
         loop {
+            if let Some(first) = monitors.list().first() {
+                // Fails only if X11 programs are not to be scaled.
+                let _ = scales.send(first.scale);
+            }
             let names = monitors.list().iter().map(|m| m.name.clone()).collect();
             if send.send(Wake::Monitors(names)).is_err() {
                 return;

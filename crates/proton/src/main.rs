@@ -1,6 +1,7 @@
 //! `tess-proton`, Windows apps and games with Proton. See `docs/proton/index.md`.
 
 mod apps;
+mod dpi;
 mod find;
 mod icon;
 mod run;

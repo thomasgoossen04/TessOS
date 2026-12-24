@@ -58,7 +58,8 @@ installed systems. It runs before the owner's `desktop.lua`, which wins.
 | **Super** and the wheel, or a three-finger swipe sideways | Next or previous workspace |
 | A drag on a window's edge | Resizes it |
 
-It also turns off Hyprland's logo, splash text, update news and donation reminder.
+It also turns off Hyprland's logo, splash text, update news and donation reminder, and leaves scaling
+to [X11 programs](../desktop/x11.md), which the shell tells the scale.
 
 ## Window sizes
 

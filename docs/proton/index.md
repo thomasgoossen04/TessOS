@@ -59,6 +59,10 @@ in the container Steam uses, and downloads both. It is in Arch's repositories.
   the programs it installed.
 - **The launcher** is `~/.local/share/applications/tessos-windows-ID.desktop`, which runs
   `tess-proton --launch ID`. A program that fails within 15 seconds opens the app's page.
+- **Apps have the size of the desktop.** Each start writes the [scale](../desktop/x11.md) into
+  `pfx/user.reg` of the prefix as `LogPixels`, and into `dpi` beside `app.conf`. Games stay at 96,
+  since Windows shows a game that knows no scales in a lower resolution. A value the owner chose in
+  `winecfg` stays.
 - **The 32-bit graphics drivers** that games need come with the plugin, for the cards in the
   computer.
 

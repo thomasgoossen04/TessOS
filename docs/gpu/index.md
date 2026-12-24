@@ -43,6 +43,9 @@ options in Steam say otherwise: `tess-gpu run -- %command%` or
 
 ## How it works
 
+The function that launchers call for this, `tess_gpu::prepare`, also gives programs
+[their X11 scale](../desktop/x11.md).
+
 TessOS does not switch the screen from one card to the other. The desktop keeps drawing where it
 does, and a program on the other card renders there and hands its pictures over, which is called
 PRIME render offload. Which card a program renders on is in its environment:

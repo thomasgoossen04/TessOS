@@ -1280,6 +1280,7 @@ name = "tess-shell"
 version = "0.1.19"
 dependencies = [
  "g1",
+ "tess-gpu",
  "tess-ui",
 ]
 

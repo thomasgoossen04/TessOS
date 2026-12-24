@@ -198,7 +198,7 @@ fn socket() -> Option<PathBuf> {
     )
 }
 
-fn request(command: &str) -> Result<String, String> {
+pub(crate) fn request(command: &str) -> Result<String, String> {
     let path = socket().ok_or("Hyprland is not running")?;
     let mut stream =
         UnixStream::connect(&path).map_err(|e| format!("can't reach Hyprland: {e}"))?;
@@ -219,7 +219,7 @@ fn request(command: &str) -> Result<String, String> {
     Ok(reply)
 }
 
-fn parse_json(text: &str) -> Result<JsonValue, String> {
+pub(crate) fn parse_json(text: &str) -> Result<JsonValue, String> {
     JsonValue::parse(text).map_err(|e| format!("bad JSON from Hyprland: {e}"))
 }
 
