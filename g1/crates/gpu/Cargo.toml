@@ -1,7 +1,7 @@
 [package]
 name = "g1-gpu"
 description = "Cross-platform GPU abstraction: compute, rasterization and ray tracing, with shaders written in Rust."
-version = "0.1.17"
+version = "0.1.18"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

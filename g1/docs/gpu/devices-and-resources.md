@@ -34,7 +34,10 @@ passed-through card is one such machine. With `present: true` the device follows
 which names its GPU in `zwp_linux_dmabuf_v1` feedback:
 
 - A Vulkan device on that GPU (matched by `VK_EXT_physical_device_drm`) comes before what `power`
-  prefers, so on a laptop with two GPUs an interface draws on the one that shows it.
+  prefers, so on a laptop with two GPUs an interface draws on the one that shows it. On Linux, the
+  backend loads only that GPU's Vulkan ICD through `VK_LUNARG_direct_driver_loading` when the
+  loader supports it and no driver environment variable overrides it, leaving other GPUs' device
+  nodes unopened so they can sleep or be passed through to a virtual machine.
 - When there is none, `Auto` opens [OpenGL](opengl.md), which reads each frame back and hands it to
   the compositor's own GPU, so it shows whichever GPU drew it. Only if OpenGL fails too does `Auto`
   take a Vulkan device elsewhere.

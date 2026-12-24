@@ -2278,6 +2278,42 @@ impl VkValidationFeaturesEXT {
         value
     }
 }
+pub(crate) const VK_DIRECT_DRIVER_LOADING_MODE_EXCLUSIVE_LUNARG: u32 = 0;
+pub(crate) type PFN_vkGetInstanceProcAddrLUNARG =
+    unsafe extern "system" fn(VkInstance, *const c_char) -> *const c_void;
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct VkDirectDriverLoadingInfoLUNARG {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub flags: u32,
+    pub pfn_get_instance_proc_addr: Option<PFN_vkGetInstanceProcAddrLUNARG>,
+}
+impl VkDirectDriverLoadingInfoLUNARG {
+    pub(crate) fn new() -> Self {
+        // SAFETY: every field is an integer, raw pointer or option of a function pointer, for which zero is valid.
+        let mut value: Self = unsafe { std::mem::zeroed() };
+        value.s_type = 1000459000;
+        value
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct VkDirectDriverLoadingListLUNARG {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub mode: u32,
+    pub driver_count: u32,
+    pub p_drivers: *const VkDirectDriverLoadingInfoLUNARG,
+}
+impl VkDirectDriverLoadingListLUNARG {
+    pub(crate) fn new() -> Self {
+        // SAFETY: every field is an integer or raw pointer, for which zero is valid.
+        let mut value: Self = unsafe { std::mem::zeroed() };
+        value.s_type = 1000459001;
+        value
+    }
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct VkDebugUtilsMessengerCreateInfoEXT {

@@ -7,10 +7,12 @@ use std::sync::Mutex;
 
 use super::vk::{PFN_vkDestroyInstance, VkInstance};
 use crate::error::Result;
+use crate::sys::Library;
 
 struct Retired {
     destroy: PFN_vkDestroyInstance,
     instance: VkInstance,
+    _drivers: Vec<Library>,
 }
 
 // SAFETY: an instance handle may be destroyed from any thread once nothing uses it.
@@ -43,10 +45,14 @@ pub(crate) fn create<T>(create: impl FnOnce() -> Result<T>) -> Result<T> {
 
 /// Marks an instance created through `create` as unused; nothing may use it afterwards. It is
 /// destroyed, with every other retired instance, once no instance is in use.
-pub(crate) fn retire(destroy: PFN_vkDestroyInstance, instance: VkInstance) {
+pub(crate) fn retire(destroy: PFN_vkDestroyInstance, instance: VkInstance, drivers: Vec<Library>) {
     let mut instances = lock();
     instances.live -= 1;
-    instances.retired.push(Retired { destroy, instance });
+    instances.retired.push(Retired {
+        destroy,
+        instance,
+        _drivers: drivers,
+    });
     if instances.live == 0 {
         for retired in instances.retired.drain(..) {
             // SAFETY: retired instances have no users, and no other instance exists.

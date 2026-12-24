@@ -81,6 +81,7 @@ pub(crate) struct Shared {
     pub(crate) surface_extensions: SurfaceExtensions,
     pub(crate) destroy_instance_fn: PFN_vkDestroyInstance,
     messenger: VkDebugUtilsMessengerEXT,
+    drivers: Vec<Library>,
     _library: Option<Library>,
 }
 
@@ -110,6 +111,7 @@ pub(crate) struct Parts {
     pub has_swapchain: bool,
     pub surface_extensions: SurfaceExtensions,
     pub destroy_instance_fn: PFN_vkDestroyInstance,
+    pub drivers: Vec<Library>,
     pub library: Option<Library>,
     pub messenger: VkDebugUtilsMessengerEXT,
 }
@@ -147,6 +149,7 @@ impl Shared {
             surface_extensions: parts.surface_extensions,
             destroy_instance_fn: parts.destroy_instance_fn,
             messenger: parts.messenger,
+            drivers: parts.drivers,
             _library: parts.library,
         })
     }
@@ -468,6 +471,7 @@ impl Drop for Shared {
                 );
             }
         }
-        super::instances::retire(self.destroy_instance_fn, self.instance);
+        let drivers = std::mem::take(&mut self.drivers);
+        super::instances::retire(self.destroy_instance_fn, self.instance, drivers);
     }
 }
