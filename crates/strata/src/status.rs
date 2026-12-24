@@ -104,7 +104,7 @@ fn phase(
     if answers(model.is_some()) {
         return Phase::Ready;
     }
-    if model.is_none() && !home.join(".local/bin/strata").exists() {
+    if model.is_none() && !crate::installed(home) {
         return Phase::Installing;
     }
     let (dir, needle, total) = match &model {

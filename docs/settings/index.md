@@ -262,9 +262,14 @@ the plugin is installed.
 
 The local model comes first: what it is doing, read every two seconds while the page is open
 (`tess_strata::status`), with the download's progress, speed and time left, and why it failed, from
-the service's journal. The model list is `tess_strata::llama_models()`: the small models and the
-mixtures of experts that keep their experts in memory. A model that needs more memory than the
-computer has is marked. **Use this model** installs `llama-cpp` and `ggml-vulkan` if there is no
+the service's journal.
+
+**Choose a model** lists the models of [llama.cpp and Strata](../strata/index.md#the-list) by family.
+A family folds open to its models, five at first, each with its download, the memory it takes and what
+it is for. Strata has over a hundred, so only those that suit the computer show; **All** adds the
+others, marked *Slow here*. The search ignores spaces and dashes: `qwen 4` finds Qwen4-35B-A3B. Until
+Strata is installed, **Show them** installs it in the home folder and loads its list, which needs no
+password. **Use** asks for the password, installs `llama-cpp` and `ggml-vulkan` if there is no
 `llama-server`, as **Start** and **Restart** do, then writes `/etc/tessos/strata.conf` and `ai.conf`,
 enables and restarts `tess-strata@<user>.service`. The **Games** switch sets the flag that gives the
 graphics card to a game that Steam or `gamemoderun` didn't start; it needs no password, since the

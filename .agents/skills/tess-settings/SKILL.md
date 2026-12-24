@@ -107,10 +107,14 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   lines of pacman from `Sudo::follow`. `src/channel.rs`: `Channel`, release or nightly builds, read from
   `/etc/pacman.conf` and changed by `files/tess-channel`, which the installer also runs (`trust`).
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
-  while shown) with the download's progress and speed, the model list (`llama_models`), the games
+  while shown) with the download's progress and speed, the model list (`src/models.rs`), the games
   switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
   store (`tess-models list`). Changes go through `Admin`; `install_llama` adds the packages of the
   installer's `SERVER` list when they are missing, so keep `LLAMA_PACKAGES` the same.
+- `src/models.rs`: `Picker`, the AI page's model list: `llama_models` and `tess_strata::catalog`, read
+  on a thread once Strata is installed, grouped by `family_title`. `Computer::suits` decides what the
+  filter hides. `render` returns the model whose **Use** was clicked; `ai.rs` applies it. `sample` is
+  what simulation shows.
 - `src/about.rs`: `/proc`, `/etc/os-release` and `pacman -Q` for the About page.
 - `src/hardware.rs`: the hardware on the About page as titled `(name, value)` rows. The readers take
   text or a folder, so tests give them their own. Add no serial numbers.

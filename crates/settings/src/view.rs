@@ -947,10 +947,59 @@ mod tests {
         let mut settings = simulated(Page::Ai);
         let mut ui = Ui::new(Theme::dark());
         frames(&mut ui, &mut settings, 3);
-        assert!(
-            ui.rect_of(ElementId::new("ai-local-model").child(0))
-                .is_some()
-        );
+        assert!(ui.rect_of(ElementId::new("ai-model-search")).is_some());
+    }
+
+    #[test]
+    fn a_local_model_is_found_and_chosen() {
+        let mut settings = simulated(Page::Ai);
+        let mut ui = Ui::new(Theme::dark());
+        let size = Size::new(1000.0, 2400.0);
+        let compact = ElementId::new("ai-use qwen4-35b-a3b Compact");
+        let slow = ElementId::new("ai-use qwen4-35b-a3b UD-Q8_K_XL");
+        let family = ElementId::new("ai-family Qwen4-35B-A3B");
+        click_in(&mut ui, &mut settings, family, size);
+        assert!(ui.rect_of(compact).is_some() && ui.rect_of(slow).is_none());
+        click_in(&mut ui, &mut settings, "ai-family-all".into(), size);
+        assert!(ui.rect_of(slow).is_none(), "it doesn't suit the computer");
+        click_in(&mut ui, &mut settings, family, size);
+        assert!(ui.rect_of(compact).is_none(), "the family folds");
+        let all = ElementId::new("ai-model-filter").child(2);
+        click_in(&mut ui, &mut settings, all, size);
+        settings.ai.picker.search.set_text("qwen 4");
+        click_in(&mut ui, &mut settings, compact, size);
+        assert!(ui.rect_of(slow).is_some(), "a search shows all it finds");
+        assert!(settings.admin.asking());
+    }
+
+    #[test]
+    fn the_model_list_fits_the_narrowest_page() {
+        let narrow = Size::new(SIDEBAR + CONTENT_MIN, 700.0);
+        for preset in ThemePreset::ALL {
+            let mut settings = simulated(Page::Ai);
+            settings.appearance.look.preset = preset;
+            settings.ai.picker.search.set_text("q");
+            let mut ui = Ui::new(Theme::dark());
+            for _ in 0..4 {
+                ui.frame(&mut settings, narrow, 1.0, 1.0 / 60.0);
+            }
+            for id in [
+                ElementId::new("ai-model-filter"),
+                ElementId::new("ai-use qwen4-35b-a3b Compact"),
+                ElementId::new("ai-use swift IQ2_XS"),
+            ] {
+                let at = ui.rect_of(id).unwrap_or_else(|| panic!("no {id:?}"));
+                assert!(
+                    at.x + at.width <= narrow.width - 20.0,
+                    "{preset:?}: {id:?} at {at:?}"
+                );
+            }
+            let search = ui.rect_of(ElementId::new("ai-model-search"));
+            assert!(
+                search.is_some_and(|r| r.width >= 120.0),
+                "{preset:?}: {search:?}"
+            );
+        }
     }
 
     #[test]

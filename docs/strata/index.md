@@ -20,17 +20,18 @@ and the card keeps room for games. They come from Unsloth's 4-bit builds (`UD-Q4
 
 ## The list
 
-`tess_strata::llama_models()` gives the models `llama-server` runs and `live_catalog` Strata's, each
+`tess_strata::llama_models()` gives the models `llama-server` runs and `catalog` Strata's, each
 with its download's size and the memory it needs. Strata has no command that prints its list, so a
-short script (`src/catalog.py`) reads its catalog with the Python Strata ships. Strata installs its
-Terminal into a temporary folder for that, with its own installer, which checks the release's
-checksum and signature, and everything of it runs as `nobody`. Strata's verdict on the graphics card
-leaves out a card it can't read, such as an NVIDIA card before its driver runs.
+short script (`src/catalog.py`) reads its catalog with the Python Strata ships. If Strata is missing,
+`catalog` first installs it in the owner's home folder, as the owner, with Strata's own installer,
+which checks the release's checksum and signature. Strata's verdict on the graphics card leaves out a
+card it can't read, such as an NVIDIA card before its driver runs.
+
+The owner chooses from both lists on the [AI page of Settings](../settings/index.md#ai).
 
 The choice is written to `/etc/tessos/strata.conf`,
 [the agent](../agent/index.md#connection-settings) is pointed at `127.0.0.1:8080` with the model's
-name, and `tess-strata@<owner>.service` is enabled. Nothing of the model is downloaded during
-installation, so a failed download cannot stop it.
+name, and `tess-strata@<owner>.service` is enabled and started, which downloads the model.
 
 ## On the installed system
 
@@ -41,10 +42,10 @@ and the service's last `Error:` line in the journal.
 
 The service runs as the owner. For a model of llama.cpp it runs `llama-server`, which downloads the
 model from Hugging Face into `/var/lib/tessos/models/llama.cpp` and serves it on this computer only.
-The installer, or Settings when the model is chosen later, adds `llama-cpp` and `ggml-vulkan` for
+Settings adds `llama-cpp` and `ggml-vulkan` for
 it, so that any maker's graphics card is used.
 
-For a Strata model, the first time it installs Strata in `~/.local/share/strata` and runs
+For a Strata model, it installs Strata if it is missing in `~/.local/share/strata` and runs
 `strata launch`, which fetches the engine for the card and the model into
 `/var/lib/tessos/models/strata` in [the model store](../models/index.md), and serves it on this
 computer only, without an API key. The settings are saved as the Strata preset `tessos`, which later

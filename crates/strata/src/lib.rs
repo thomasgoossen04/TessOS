@@ -5,7 +5,6 @@ pub mod games;
 pub mod status;
 
 use g1::llm::DeJson;
-use std::os::unix::fs::chown;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -19,8 +18,6 @@ pub const SMALL: &str = "llama";
 /// Where llama.cpp keeps the model files, in the store of `tess-models`.
 const SMALL_DATA: &str = "/var/lib/tessos/models/llama.cpp";
 const INSTALLER: &str = "https://github.com/Niko1221/Strata/releases/latest/download/install.sh";
-/// The user the live system runs the downloaded installer as.
-const NOBODY: u32 = 65534;
 
 /// A model as Strata's command line names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,71 +243,47 @@ fn finish(command: &mut Command, what: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Strata's own installer, into `data` with its command in `bin`. It checks the archive's
-/// checksum and the release's signature. `prefix` runs it as someone else.
-pub fn install_terminal(
-    prefix: &[&str],
-    work: &Path,
-    data: &Path,
-    bin: &Path,
-) -> Result<(), String> {
+/// Whether Strata's Terminal is installed for the owner of `home`.
+pub fn installed(home: &Path) -> bool {
+    home.join(".local/bin/strata").exists()
+}
+
+/// Installs Strata's Terminal in `home` with its own installer, which checks the archive's checksum
+/// and the release's signature. Runs as the owner.
+pub fn install(home: &Path) -> Result<(), String> {
+    let work = home.join(".local/state/tessos");
+    std::fs::create_dir_all(&work).map_err(|e| format!("can't make {}: {e}", work.display()))?;
     let script = work.join("strata-install.sh");
-    let command = |program: &str| {
-        let mut command = match prefix.split_first() {
-            Some((first, rest)) => {
-                let mut command = Command::new(first);
-                command.args(rest).arg(program);
-                command
-            }
-            None => Command::new(program),
-        };
-        command.current_dir(work);
-        command
-    };
     finish(
-        command("curl")
+        Command::new("curl")
             .args(["-fsSL", "--proto", "=https", "--max-time", "120", "-o"])
             .arg(&script)
             .arg(INSTALLER),
         "download Strata's installer",
     )?;
     finish(
-        command("sh")
+        Command::new("sh")
             .arg(&script)
-            .env("STRATA_DATA_DIR", data)
-            .env("STRATA_BIN_DIR", bin),
+            .current_dir(&work)
+            .env("STRATA_DATA_DIR", home.join(".local/share/strata"))
+            .env("STRATA_BIN_DIR", home.join(".local/bin")),
         "install Strata",
     )
     .map(drop)
 }
 
-/// The model list on the live system, run by root: Strata is put in `dir`, a temporary folder,
-/// and everything of it runs as nobody.
-pub fn live_catalog(dir: &Path) -> Result<Catalog, String> {
-    let fail = |e: std::io::Error| format!("can't prepare {}: {e}", dir.display());
-    let root = dir.join("terminal/current");
-    // Strata keeps state in the home folder, and root's is closed to nobody.
-    let home = format!("HOME={}", dir.display());
-    let prefix = [
-        "setpriv",
-        "--reuid=65534",
-        "--regid=65534",
-        "--clear-groups",
-        "env",
-        &home,
-    ];
-    if !root.exists() {
-        std::fs::create_dir_all(dir).map_err(fail)?;
-        chown(dir, Some(NOBODY), Some(NOBODY)).map_err(fail)?;
-        install_terminal(&prefix, dir, dir, &dir.join("bin"))?;
+/// Strata's models with its verdict for this computer, installing Strata in `home` if it is
+/// missing.
+pub fn catalog(home: &Path) -> Result<Catalog, String> {
+    if !installed(home) {
+        install(home)?;
     }
+    let root = home.join(".local/share/strata/terminal/current");
     let printed = finish(
-        Command::new(prefix[0])
-            .args(&prefix[1..])
-            .arg(root.join("python/bin/python3"))
+        Command::new(root.join("python/bin/python3"))
             .args(["-I", "-B", "-c", include_str!("catalog.py")])
             .arg(&root)
-            .current_dir(dir),
+            .current_dir(home),
         "read Strata's models",
     )?;
     Catalog::read(&printed)

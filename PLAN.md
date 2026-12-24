@@ -37,6 +37,12 @@ In about 1 of 200 runs on a Mac, the test `large_messages_go_through_and_oversiz
 are involved. Two threads may shut the same socket down at once: `close`, and the reader that it wakes.
 - **Done when:** that test passes 2000 times in a row on a Mac.
 
+### Count only the chosen Strata model in its download's progress
+`tess_strata::status` counts every file in Strata's folder, so with another Strata model on the disk the
+AI page starts part way, or says *Loading* during a download. Strata's builds of one family can share a
+folder, so the folder alone doesn't tell them apart.
+- **Done when:** in the VM, choosing a second Strata model shows its download from the start.
+
 ### Try an agent on Windows
 `tess-code add-device` sets up a Windows computer and commands run there in the desktop session. No agent
 was started there, and only PowerShell was tried as the shell of its SSH server.

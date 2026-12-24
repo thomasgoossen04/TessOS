@@ -18,6 +18,7 @@ mod input;
 mod json;
 mod keybinds;
 mod memory;
+mod models;
 mod network;
 mod oled;
 mod people;

@@ -140,13 +140,8 @@ impl Server<'_> {
             while games::playing(self.flag) {
                 std::thread::sleep(WATCH);
             }
-            if !strata.exists() {
-                tess_strata::install_terminal(
-                    &[],
-                    &self.home.join(".local/state/tessos"),
-                    &self.home.join(".local/share/strata"),
-                    &self.home.join(".local/bin"),
-                )?;
+            if !tess_strata::installed(self.home) {
+                tess_strata::install(self.home)?;
             }
             let ready = std::fs::read_to_string(self.marker).is_ok_and(|seen| seen == self.text);
             run(

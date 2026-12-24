@@ -12,14 +12,15 @@ use std::time::{Duration, Instant};
 
 use g1::ui::{Cx, Element, TextField, column, label, row};
 use g1::uic::{
-    Size, Tone, Variant, badge, btn, callout, current_theme, muted, progress_bar, select_scrolling,
-    settings_row, settings_section, switch_toggle, text_field,
+    Size, Tone, Variant, badge, btn, callout, current_theme, muted, progress_bar, settings_row,
+    settings_section, switch_toggle, text_field,
 };
 use tess_agent::Strata;
 use tess_strata::status::{self, Phase, Status};
-use tess_strata::{Choice, Model, PORT, games, llama_models};
+use tess_strata::{Choice, PORT, games};
 
 use crate::admin::{Admin, Outcome};
+use crate::models::{Computer, Picker};
 use crate::work::{Job, Work};
 
 /// How often the local model's status is read while the page is shown.
@@ -63,11 +64,13 @@ impl AiSnapshot {
     }
 }
 
-/// The status read in the background, with whether the owner's games flag is set.
+/// The status read in the background, with whether the owner's games flag is set and Strata is
+/// installed.
 #[derive(Debug, Clone, PartialEq)]
 struct Live {
     status: Status,
     flag: bool,
+    strata: bool,
 }
 
 impl Live {
@@ -82,6 +85,7 @@ impl Live {
                 playing: false,
             },
             flag: false,
+            strata: true,
         }
     }
 }
@@ -105,13 +109,15 @@ impl Change {
                 strata.server, strata.model
             ),
             Change::UseLocal { choice, .. } => format!(
-                "Run {} on this computer: {}write /etc/tessos/strata.conf and start its service.",
+                "Run {} on this computer: {}write /etc/tessos/strata.conf and start its service, which \
+                 downloads the model (about {} GB) if it is missing.",
                 choice.model,
                 if choice.small() {
                     "install llama.cpp if it is missing, "
                 } else {
                     ""
-                }
+                },
+                choice.download_gb
             ),
             Change::Service(verb) => format!(
                 "{} the local model's service.",
@@ -171,9 +177,7 @@ pub(crate) struct AiPage {
     snapshot: Option<AiSnapshot>,
     server: TextField,
     model: TextField,
-    local_options: Vec<Model>,
-    local_selected: usize,
-    local_open: bool,
+    pub(crate) picker: Picker,
     load_job: Option<Receiver<AiSnapshot>>,
     test_job: Option<Receiver<Result<(), String>>>,
     change: Option<Change>,
@@ -189,18 +193,11 @@ pub(crate) struct AiPage {
 
 impl AiPage {
     pub(crate) fn new() -> AiPage {
-        let local_options = llama_models();
-        let local_selected = local_options
-            .iter()
-            .position(|m| m.recommended)
-            .unwrap_or(0);
         AiPage {
             snapshot: None,
             server: TextField::new("127.0.0.1:8080").with_placeholder("127.0.0.1:8080"),
             model: TextField::new("").with_placeholder("qwen3.5-4b"),
-            local_options,
-            local_selected,
-            local_open: false,
+            picker: Picker::new(),
             load_job: None,
             test_job: None,
             change: None,
@@ -241,32 +238,6 @@ impl AiPage {
             self.server.set_text(provider.server.to_string());
             self.model.set_text(&provider.model);
         }
-        self.local_options = llama_models();
-        if let Some(choice) = &snapshot.local_choice {
-            if let Some(index) = self
-                .local_options
-                .iter()
-                .position(|m| m.family == choice.family && m.model == choice.model)
-            {
-                self.local_selected = index;
-            } else {
-                self.local_options.push(Model {
-                    family: choice.family.clone(),
-                    title: "Strata".into(),
-                    model: choice.model.clone(),
-                    name: snapshot
-                        .provider
-                        .as_ref()
-                        .map_or_else(|| choice.model.clone(), |p| p.model.clone()),
-                    about: format!("A model of Strata's family {}.", choice.family),
-                    download_gb: f64::from(choice.download_gb),
-                    ram_gb: 0.0,
-                    words: String::new(),
-                    recommended: false,
-                });
-                self.local_selected = self.local_options.len() - 1;
-            }
-        }
         self.snapshot = Some(snapshot);
     }
 
@@ -292,6 +263,7 @@ impl AiPage {
     }
 
     pub(crate) fn poll(&mut self, work: &Work) {
+        self.picker.poll();
         if let Some(snapshot) = self.load_job.poll() {
             self.apply_snapshot(snapshot);
         }
@@ -395,6 +367,7 @@ impl AiPage {
             page = page.child(callout(title, text, *tone));
         }
         page.child(self.local_section(work, admin))
+            .child(self.models_section(work, admin))
             .child(self.provider_section(work, admin))
             .child(self.store_section(work))
     }
@@ -457,7 +430,6 @@ impl AiPage {
     }
 
     fn local_section(&mut self, work: &Work, admin: &mut Admin) -> Element {
-        let ram_gb = self.snapshot.as_ref().map_or(0.0, |s| s.ram_gb);
         let llama = self
             .snapshot
             .as_ref()
@@ -468,82 +440,6 @@ impl AiPage {
             rows.push(progress);
         }
 
-        let labels: Vec<String> = self
-            .local_options
-            .iter()
-            .map(|m| {
-                let kind = if m.title.contains("experts") {
-                    "experts in memory"
-                } else {
-                    m.title.as_str()
-                };
-                format!("{} · {:.1} GB · {kind}", m.model, m.download_gb)
-            })
-            .collect();
-        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let picker = select_scrolling(
-            "ai-local-model",
-            &names,
-            &mut self.local_selected,
-            &mut self.local_open,
-            crate::view::MENU_ROWS,
-        )
-        .width(300.0);
-        let selected = self.local_options.get(self.local_selected).cloned();
-        let chosen = self
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.local_choice.as_ref())
-            .zip(selected.as_ref())
-            .is_some_and(|(choice, m)| choice.model == m.model && choice.family == m.family);
-        let use_btn = btn(
-            if chosen { "In use" } else { "Use this model" },
-            if chosen {
-                Variant::Ghost
-            } else {
-                Variant::Primary
-            },
-            Size::Sm,
-        );
-        if use_btn.clicked()
-            && !chosen
-            && !self.busy()
-            && let Some(model) = &selected
-        {
-            self.request(
-                Change::UseLocal {
-                    choice: model.choice(),
-                    server_model: model.name.clone(),
-                },
-                admin,
-            );
-        }
-        let detail = selected.as_ref().map_or_else(String::new, |m| {
-            if m.ram_gb > 0.0 {
-                format!("{} It needs about {:.0} GB of memory.", m.about, m.ram_gb)
-            } else {
-                m.about.clone()
-            }
-        });
-        rows.push(settings_row(
-            "Model",
-            &detail,
-            row().gap(8.0).align_center().child(picker).child(use_btn),
-        ));
-        if let Some(m) = &selected
-            && ram_gb > 0.0
-            && m.ram_gb > ram_gb + 0.5
-        {
-            rows.push(callout(
-                "Not enough memory",
-                &format!(
-                    "This computer has {ram_gb:.0} GB of memory and {} needs about {:.0} GB. It \
-                     would be very slow or fail to load.",
-                    m.model, m.ram_gb
-                ),
-                Tone::Warning,
-            ));
-        }
         rows.push(self.games_row(work, llama));
         settings_section(
             "Local model",
@@ -552,10 +448,33 @@ impl AiPage {
         )
     }
 
+    /// The models on offer; choosing one asks for the password and sets it up.
+    fn models_section(&mut self, work: &Work, admin: &mut Admin) -> Element {
+        let live = self.live.as_ref();
+        let computer = Computer {
+            ram_gb: self.snapshot.as_ref().map_or(0.0, |s| s.ram_gb),
+            chosen: self.snapshot.as_ref().and_then(|s| s.local_choice.as_ref()),
+            strata: live.is_some_and(|l| l.strata),
+            installing: live.is_some_and(|l| l.status.phase == Phase::Installing),
+            busy: self.busy(),
+        };
+        let (list, picked) = self.picker.render(work, computer);
+        if let Some(model) = picked {
+            self.request(
+                Change::UseLocal {
+                    choice: model.choice(),
+                    server_model: model.name,
+                },
+                admin,
+            );
+        }
+        list
+    }
+
     /// What the service is doing, with the buttons that start and stop it.
     fn status_row(&mut self, admin: &mut Admin) -> Element {
         let Some(live) = self.live.clone() else {
-            return settings_row("Status", "Reading…", muted(""));
+            return settings_row("Local model", "Reading…", muted(""));
         };
         let playing = live.status.playing;
         let (text, tone, hint) = match &live.status.phase {
@@ -625,12 +544,17 @@ impl AiPage {
             }
             controls = controls.child(power).child(restart);
         }
+        let title = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.local_choice.as_ref())
+            .map_or_else(|| "No model".into(), |c| self.picker.name_of(c));
         let hint = if live.status.enabled || matches!(live.status.phase, Phase::Unset) {
             hint
         } else {
             format!("{hint} It doesn't start with the computer.")
         };
-        settings_row("Status", &hint, controls)
+        settings_row(&title, &hint, controls)
     }
 
     /// The download's progress bar, while there is one.
@@ -816,6 +740,7 @@ fn read_live(home: &Path) -> Live {
     Live {
         status: status::read(&status::unit(&user()), home, uid),
         flag: games::flag(uid).exists(),
+        strata: tess_strata::installed(home),
     }
 }
 
@@ -939,6 +864,7 @@ Models are on the system drive at /var/lib/tessos/models.
                 playing: false,
             },
             flag: false,
+            strata: false,
         });
         assert!(page.progress().is_none() && page.rate.is_none());
     }
