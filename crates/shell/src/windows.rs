@@ -12,7 +12,9 @@ pub fn minimized_from(workspace: &str) -> Option<i32> {
 }
 
 /// Resolve the target again inside Hyprland so an old search result follows a window that moved.
-/// A single-window taskbar button also minimizes the active window on a second click.
+/// The window comes to the front, which focus alone doesn't do. A single-window taskbar button also
+/// minimizes the active window on a second click, unless others cover it: then it comes to the
+/// front first. `files/stacking.lua` defines `tess_raise` and `tess_covered`.
 pub fn activate_window(address: &str, toggle: bool) -> Option<String> {
     let hex = address.strip_prefix("0x").unwrap_or(address);
     if hex.is_empty() || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -24,12 +26,18 @@ pub fn activate_window(address: &str, toggle: bool) -> Option<String> {
             local active = {toggle} and hl.get_active_window()
             local ws = w.workspace.addressable_name
             local id = ws:sub(1, {len}) == "{PREFIX}" and tonumber(ws:sub({start}))
+            local raise = tess_raise or function(w)
+                hl.dispatch(hl.dsp.window.alter_zorder({{ mode = "top", window = w }}))
+            end
             if id and id > 0 then
                 hl.dispatch(hl.dsp.window.move({{ window = w, workspace = id }}))
-            elseif active and active.address == w.address and w.workspace.id then
+                raise(w)
+            elseif active and active.address == w.address and w.workspace.id
+                and not (tess_covered and tess_covered(w)) then
                 hl.dispatch(hl.dsp.window.move({{ window = w, workspace = "{PREFIX}" .. w.workspace.id, follow = false }}))
             else
                 hl.dispatch(hl.dsp.focus({{ window = w }}))
+                raise(w)
             end
         end"#,
         len = PREFIX.len(),

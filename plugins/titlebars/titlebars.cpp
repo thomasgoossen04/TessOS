@@ -359,6 +359,9 @@ class CTitleBar : public IHyprWindowDecoration {
             Desktop::focusState()->fullWindowFocus(window, Desktop::FOCUS_REASON_CLICK);
         if (window->isFloating())
             Desktop::windowState()->raise(window);
+        // Windows above a maximized one stay there; tess-shell's stacking.lua puts them behind it.
+        if (Fullscreen::controller()->isFullscreen(window))
+            HyprlandAPI::invokeHyprctlCommand("eval", "if tess_raise then tess_raise(hl.get_active_window()) end");
         info.cancelled = true;
         m_pressed      = true;
 

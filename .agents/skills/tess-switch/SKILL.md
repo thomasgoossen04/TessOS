@@ -27,7 +27,7 @@ What it does and its keys: [the docs](../../../docs/switch/index.md).
 - Each order is a process of its own, so `send` waits for the socket of a process that just started.
 - A window is activated after the switcher closed, as Hyprland gives the keyboard back to the old one
   when the switcher goes.
-- Focus doesn't raise a floating window, so `activate` also puts it on top.
+- `tess_shell::windows::activate_window` focuses the window and brings it to the front.
 - The surface has a fixed size with room for a full page; what the card leaves is transparent. A test
   checks that a page fits. Its blur is the layer rule for `tess-switch` in `hyprland.lua` and in
   setup's `choices.rs`.

@@ -71,6 +71,8 @@ hl.window_rule({ match = { title = "^Choose files · Files$" }, float = true, ce
 hl.window_rule({ match = { title = "^Open AppImage$" }, float = true, center = true })
 -- What to share of the screen, which a browser asks for.
 hl.window_rule({ match = { class = "^hyprland-share-picker$" }, float = true, center = true })
+-- Which window is in front, from tess-shell.
+pcall(dofile, "/usr/share/tessos/stacking.lua")
 hl.curve("snappy", { type = "bezier", points = { {0.2, 0.9}, {0.2, 1.0} } })
 hl.animation({ leaf = "global",        enabled = true, speed = 2.0, bezier = "snappy" })
 hl.animation({ leaf = "windows",       enabled = true, speed = 1.6, bezier = "snappy", style = "popin 90%" })

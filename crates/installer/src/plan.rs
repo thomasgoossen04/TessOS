@@ -624,6 +624,7 @@ mod tests {
         assert!(wrote("hyprland.lua", "tess-notifications history"));
         assert!(wrote("hyprland.lua", r#"("XCURSOR_THEME", "Adwaita")"#));
         assert!(wrote("hyprland.lua", "tess-shell idle"));
+        assert!(wrote("hyprland.lua", "/usr/share/tessos/stacking.lua"));
         assert!(wrote("hyprland.lua", ".config/tessos/plugins.conf"));
         assert!(wrote(
             "hyprland.lua",

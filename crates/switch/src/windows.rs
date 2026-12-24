@@ -99,12 +99,6 @@ impl Window {
             return;
         };
         hyprctl(&["eval", command.trim_start_matches("eval ")]);
-        // Focus alone leaves a floating window under the ones that cover it.
-        let raise = format!(
-            "hl.dsp.window.alter_zorder({{ mode = \"top\", window = \"address:{}\" }})",
-            self.address
-        );
-        hyprctl(&["dispatch", &raise]);
     }
 }
 
