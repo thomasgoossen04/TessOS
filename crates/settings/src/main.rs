@@ -6,6 +6,7 @@ mod accounts;
 mod admin;
 mod ai;
 mod appearance;
+mod arrange;
 mod bar;
 mod bluetooth;
 mod channel;

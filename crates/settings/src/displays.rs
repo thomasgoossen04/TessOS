@@ -1,7 +1,7 @@
-//! The Displays page: each monitor's resolution and refresh rate, scale and rotation. A change
-//! applies to the running session and reverts unless the owner keeps it within
-//! [`CONFIRM`]; kept settings go into the displays block of `desktop.lua`. Under each monitor is its
-//! OLED protection (`crate::oled`).
+//! The Displays page: how the monitors are arranged (`crate::arrange`), and each one's resolution
+//! and refresh rate, scale and rotation. A change applies to the running session and reverts unless
+//! the owner keeps it within [`CONFIRM`]; kept settings go into the displays block of
+//! `desktop.lua`. Under each monitor is its OLED protection (`crate::oled`).
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -16,6 +16,7 @@ use g1::uic::{
 use tess_bar::Block;
 use tess_ui::oled::Oled;
 
+use crate::arrange::{self, Area};
 use crate::oled::OledRows;
 use crate::work::{Job, Work};
 
@@ -37,6 +38,10 @@ struct RawMonitor {
     width: i32,
     #[nserde(default)]
     height: i32,
+    #[nserde(default)]
+    x: i32,
+    #[nserde(default)]
+    y: i32,
     #[nserde(default, rename = "refreshRate")]
     refresh_rate: f32,
     #[nserde(default)]
@@ -60,6 +65,42 @@ pub(crate) struct Display {
     pub(crate) scale: f32,
     /// 0 to 3: the rotation in quarter turns.
     pub(crate) transform: u8,
+    /// The top left corner in the desktop, in logical pixels.
+    pub(crate) position: (i32, i32),
+}
+
+impl Display {
+    /// The place in the desktop: its size is the mode's, scaled and rotated.
+    fn area(&self) -> Area {
+        let (width, height) = mode_size(&self.mode).unwrap_or((1920.0, 1080.0));
+        let logical = |pixels: f64| (pixels / f64::from(self.scale)).round() as i32;
+        let (mut width, mut height) = (logical(width), logical(height));
+        if self.transform % 2 == 1 {
+            std::mem::swap(&mut width, &mut height);
+        }
+        Area {
+            x: self.position.0,
+            y: self.position.1,
+            width,
+            height,
+        }
+    }
+}
+
+/// The pixels of `<width>x<height>@<rate>`.
+fn mode_size(mode: &str) -> Option<(f64, f64)> {
+    let (width, height) = mode.split('@').next()?.split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?))
+}
+
+fn areas(displays: &[Display]) -> Vec<Area> {
+    displays.iter().map(Display::area).collect()
+}
+
+fn place(displays: &mut [Display], areas: &[Area]) {
+    for (display, area) in displays.iter_mut().zip(areas) {
+        display.position = (area.x, area.y);
+    }
 }
 
 /// The enabled monitors of `j/monitors all`.
@@ -89,6 +130,7 @@ fn parse_monitors(json: &str) -> Result<Vec<Display>, String> {
                 mode: current,
                 modes,
                 transform: (m.transform & 3) as u8,
+                position: (m.x, m.y),
             }
         })
         .collect())
@@ -97,11 +139,7 @@ fn parse_monitors(json: &str) -> Result<Vec<Display>, String> {
 /// The scale nearest to `wanted` that Hyprland accepts for `mode`: a multiple of 1/120 that divides
 /// the resolution into whole logical pixels. Hyprland reports any other as an error.
 fn fitting_scale(mode: &str, wanted: f32) -> f32 {
-    let size = mode.split('@').next().and_then(|size| {
-        let (w, h) = size.split_once('x')?;
-        Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?))
-    });
-    let Some((width, height)) = size else {
+    let Some((width, height)) = mode_size(mode) else {
         return wanted;
     };
     (60..=480)
@@ -135,8 +173,10 @@ pub(crate) fn monitor_lua(display: &Display) -> String {
         .filter(|c| c.is_ascii_digit() || "x@.".contains(*c))
         .collect();
     format!(
-        "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"auto\", scale = {}, transform = {} }})",
+        "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"{}x{}\", scale = {}, transform = {} }})",
         connector(&display.name),
+        display.position.0,
+        display.position.1,
         display.scale,
         display.transform.min(3),
     )
@@ -151,10 +191,9 @@ fn read() -> Result<Vec<Display>, String> {
 }
 
 fn apply(displays: &[Display]) -> Result<(), String> {
-    for display in displays {
-        crate::hypr::eval(&monitor_lua(display))?;
-    }
-    Ok(())
+    // In one go, so that no monitor lies over one that has yet to move.
+    let lua: Vec<String> = displays.iter().map(monitor_lua).collect();
+    crate::hypr::eval(&lua.join("; "))
 }
 
 fn save(home: &Path, displays: &[Display]) -> Result<(), String> {
@@ -171,6 +210,7 @@ fn sample() -> Vec<Display> {
             modes: modes(&["3840x2160@60.00", "2560x1440@59.95", "1920x1080@60.00"]),
             scale: 1.5,
             transform: 0,
+            position: (0, 0),
         },
         Display {
             name: "HDMI-A-1".into(),
@@ -179,6 +219,7 @@ fn sample() -> Vec<Display> {
             modes: modes(&["1920x1080@60.00", "1920x1080@50.00", "1280x720@60.00"]),
             scale: 1.0,
             transform: 0,
+            position: (2560, 0),
         },
     ]
 }
@@ -310,7 +351,7 @@ impl DisplaysPage {
         self.open.iter().flatten().any(|open| *open) || self.oled.menu_open()
     }
 
-    pub(crate) fn render(&mut self, work: &Work) -> Element {
+    pub(crate) fn render(&mut self, cx: &mut Cx, work: &Work) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
             page = page.child(callout("Displays", &self.error, Tone::Danger));
@@ -339,8 +380,22 @@ impl DisplaysPage {
             return page.child(muted(text));
         }
         let confirming = matches!(self.stage, Stage::Confirming { .. });
-        for (i, display) in self.edits.iter_mut().enumerate() {
-            page = page.child(display_section(display, &mut self.open[i], i, confirming));
+        if self.edits.len() > 1 {
+            page = page.child(self.arrangement(cx, confirming));
+        }
+        for i in 0..self.edits.len() {
+            let mut all = areas(&self.edits);
+            page = page.child(display_section(
+                &mut self.edits[i],
+                &mut self.open[i],
+                i,
+                confirming,
+            ));
+            let new = self.edits[i].area();
+            if new != all[i] {
+                arrange::resize(&mut all, i, new.width, new.height);
+                place(&mut self.edits, &all);
+            }
         }
         let changed = self.edits != self.displays;
         let apply = btn_primary("Apply").disabled(!changed || confirming);
@@ -353,6 +408,26 @@ impl DisplaysPage {
         }
         self.oled.flush(work);
         page
+    }
+
+    fn arrangement(&mut self, cx: &mut Cx, locked: bool) -> Element {
+        let before = areas(&self.edits);
+        let mut after = before.clone();
+        let names: Vec<(&str, &str)> = self
+            .edits
+            .iter()
+            .map(|d| (d.name.as_str(), d.description.as_str()))
+            .collect();
+        let map = arrange::map(cx, &names, &mut after, locked);
+        if after != before {
+            place(&mut self.edits, &after);
+        }
+        map
+    }
+
+    #[cfg(test)]
+    pub(crate) fn positions(&self) -> Vec<(i32, i32)> {
+        self.edits.iter().map(|d| d.position).collect()
     }
 }
 
@@ -457,7 +532,7 @@ mod tests {
 
     const MONITORS: &str = r#"[{
         "id": 0, "name": "DP-1", "description": "Dell Inc. DELL U2720Q",
-        "width": 3840, "height": 2160, "refreshRate": 59.99700, "x": 0, "y": 0,
+        "width": 3840, "height": 2160, "refreshRate": 59.99700, "x": -1920, "y": 40,
         "scale": 1.50, "transform": 0, "disabled": false,
         "availableModes": ["3840x2160@60.00Hz", "3840x2160@60.00Hz", "1920x1080@60.00Hz"]
     }, {
@@ -475,6 +550,7 @@ mod tests {
         assert_eq!(d.mode, "3840x2160@60.00");
         assert_eq!(d.modes, ["3840x2160@60.00", "1920x1080@60.00"]);
         assert_eq!((d.scale, d.transform), (1.5, 0));
+        assert_eq!(d.position, (-1920, 40));
     }
 
     #[test]
@@ -482,12 +558,20 @@ mod tests {
         let mut d = sample().remove(0);
         assert_eq!(
             monitor_lua(&d),
-            "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@60.00\", position = \"auto\", scale = 1.5, transform = 0 })"
+            "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@60.00\", position = \"0x0\", scale = 1.5, transform = 0 })"
         );
         d.name = "DP-1\" }) os.execute(\"x".into();
         d.mode = "1x1\"); bad".into();
         let lua = monitor_lua(&d);
         assert_eq!(lua.matches('"').count(), 6, "{lua}");
+    }
+
+    #[test]
+    fn a_display_takes_its_scaled_and_rotated_size() {
+        let mut d = sample().remove(0);
+        assert_eq!((d.area().width, d.area().height), (2560, 1440));
+        d.transform = 3;
+        assert_eq!((d.area().width, d.area().height), (1440, 2560));
     }
 
     #[test]

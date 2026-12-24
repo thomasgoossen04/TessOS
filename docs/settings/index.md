@@ -31,7 +31,7 @@ computer. On an installed system, run `tess-settings`.
 | Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
-| Displays | Each monitor's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
+| Displays | [How the monitors are arranged](#displays), and each one's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
 | Graphics | The graphics cards and which are asleep, and on a computer with [hybrid graphics](../gpu/index.md) the mode, each app's card and what keeps the dedicated one awake |
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
@@ -129,7 +129,15 @@ them; **Revert**, or 15 seconds without an answer, goes back, so a mode the scre
 undoes itself. Kept settings are `hl.monitor` lines between the markers
 `-- tess-settings: displays` and `-- tess-settings: end of displays` at the end of `desktop.lua`,
 after the catch-all monitor rule of `hyprland.lua`. Desktop setup keeps the block when it writes
-the file again. Monitors are placed with `position = "auto"`.
+the file again.
+
+With more than one monitor, the page starts with a map of them. A monitor dragged on it goes to the
+nearest free side of another when it is let go, lined up with it when it nearly is, and the others
+close the gap it left: the mouse can't cross a gap between monitors, and Hyprland reports ones that
+overlap as an error. When a new resolution, scale or rotation changes the size of a monitor, its
+neighbours stay on their sides of it. Each monitor is saved with its position in logical pixels,
+counted from the top left of all of them, so the arrangement is the same whichever one is found first.
+
 [X11 programs](../desktop/x11.md) follow the first monitor's scale, some once they start again.
 
 ### OLED protection

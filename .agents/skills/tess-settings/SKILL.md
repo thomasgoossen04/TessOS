@@ -37,6 +37,9 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   desktop are `tess_bar::set_desktop_icons`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
+- `src/arrange.rs`: the map on the Displays page. `map` draws it and follows the drag; `drop_at`,
+  `resize`, `snap` and `join` are the geometry, on `Area`s in logical pixels: monitors always touch
+  and never overlap.
 - `src/oled.rs`: `OledRows`, the OLED protection of each monitor on the Displays page. It saves at
   once through `tess_bar::oled::save`, apart from the page's **Apply**. Hold `hypr::writing` while
   changing `desktop.lua`.

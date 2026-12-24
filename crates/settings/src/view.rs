@@ -239,7 +239,9 @@ impl Page {
             Page::Appearance => "The theme of the whole desktop.",
             Page::Wallpaper => "Pictures, live scenes and videos behind the windows, and icons.",
             Page::Bar => "The bar, the taskbar or dock, and where they are.",
-            Page::Displays => "Resolution, scale, rotation and OLED protection of each monitor.",
+            Page::Displays => {
+                "How your monitors are arranged, and the resolution, scale, rotation and OLED protection of each."
+            }
             Page::Graphics => "Which graphics card apps and games use.",
             Page::Sound => "Where sound plays and records, and how loud.",
             Page::Network => "Wired and Wi-Fi connections.",
@@ -278,7 +280,7 @@ impl Page {
                 "taskbar panel mode position edge top bottom left right open windows start menu"
             }
             Page::Displays => {
-                "monitor screen resolution refresh rate scale zoom rotation hz oled burn-in protection auto-hide dim bar dock"
+                "monitor screen arrange arrangement position order left right multiple resolution refresh rate scale zoom rotation hz oled burn-in protection auto-hide dim bar dock"
             }
             Page::Graphics => {
                 "gpu graphics card hybrid igpu dgpu nvidia amd intel dedicated integrated prime games battery performance"
@@ -534,7 +536,7 @@ impl Settings {
             Page::Appearance => self.appearance.render(&mut self.admin),
             Page::Wallpaper => self.wallpaper.render(cx, &self.work, self.appearance.look),
             Page::Bar => self.bar.render(),
-            Page::Displays => self.displays.render(&self.work),
+            Page::Displays => self.displays.render(cx, &self.work),
             Page::Graphics => self.graphics.render(&self.work),
             Page::Sound => self.sound.render(),
             Page::Network => self.network.render(cx, &self.work),
@@ -700,7 +702,8 @@ mod tests {
         click_in(ui, settings, id, SIZE);
     }
 
-    fn click_in(ui: &mut Ui, settings: &mut Settings, id: ElementId, size: Size) {
+    /// Draws a frame and returns the zoom it had.
+    fn zoom(ui: &mut Ui, settings: &mut Settings, size: Size) -> f32 {
         struct Probe<'a>(&'a mut Settings, f32);
         impl View for Probe<'_> {
             fn render(&mut self, cx: &mut Cx) -> Element {
@@ -709,12 +712,16 @@ mod tests {
                 root
             }
         }
+        let mut probe = Probe(settings, 1.0);
+        ui.frame(&mut probe, size, 1.0, 1.0 / 60.0);
+        probe.1
+    }
+
+    fn click_in(ui: &mut Ui, settings: &mut Settings, id: ElementId, size: Size) {
         for _ in 0..3 {
             ui.frame(settings, size, 1.0, 1.0 / 60.0);
         }
-        let mut probe = Probe(settings, 1.0);
-        ui.frame(&mut probe, size, 1.0, 1.0 / 60.0);
-        let zoom = probe.1;
+        let zoom = zoom(ui, settings, size);
         let r = ui
             .rect_of(id)
             .unwrap_or_else(|| panic!("no {id:?} on {:?}", settings.page));
@@ -859,6 +866,30 @@ mod tests {
         assert!(ui.rect_of(ElementId::new("about")).is_none());
         assert!(Page::Displays.matches("Monitor  RESOLUTION"));
         assert!(!Page::Displays.matches("monitor volume"));
+    }
+
+    #[test]
+    fn displays_are_arranged_by_dragging() {
+        let mut settings = simulated(Page::Displays);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 5);
+        assert_eq!(settings.displays.positions(), [(0, 0), (2560, 0)]);
+        let first = ui.rect_of(ElementId::new("display-map-0")).expect("a tile");
+        let second = ui.rect_of(ElementId::new("display-map-1")).expect("a tile");
+        let zoom = zoom(&mut ui, &mut settings, SIZE);
+        let from = Point::new((first.x + 20.0) * zoom, (first.y + 20.0) * zoom);
+        let to = Point::new(from.x + (second.right() - first.x) * zoom, from.y);
+        for event in [
+            InputEvent::MouseMoved(from),
+            InputEvent::MouseDown(MouseButton::Left),
+            InputEvent::MouseMoved(to),
+            InputEvent::MouseUp(MouseButton::Left),
+        ] {
+            ui.push_event(event);
+            frames(&mut ui, &mut settings, 1);
+        }
+        frames(&mut ui, &mut settings, 2);
+        assert_eq!(settings.displays.positions(), [(1920, 0), (0, 0)]);
     }
 
     #[test]
