@@ -19,7 +19,11 @@ struct Cli {
 #[derive(Commands)]
 enum Action {
     /// Set up or update the executor and let a key use it.
-    Install { client: String, key: String },
+    Install {
+        client: String,
+        /// The public half of an ed25519 key, without its type
+        key: String,
+    },
     /// Take the key back and remove the executor if no other uses it.
     Uninstall { client: String },
     /// Run in the owner's session and answer.

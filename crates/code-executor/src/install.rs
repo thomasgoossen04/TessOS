@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use g1::ipc::Conn;
 
-use crate::daemon::{root, socket};
+use crate::daemon::{FOLDER, root, socket};
 
 const NAME: &str = "tess-code-executor";
 /// The end of the lines for the app in `authorized_keys`, before the client's name.
@@ -210,19 +210,30 @@ fn key_file() -> Result<PathBuf, String> {
     Ok(home()?.join(".ssh").join("authorized_keys"))
 }
 
-/// The line that lets `key` start `program connect` and do nothing else.
-fn key_line(program: &str, client: &str, key: &str) -> Result<String, String> {
-    let mut words = key.split_whitespace();
-    let (kind, body) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-    let is_key = |b: u8| b.is_ascii_alphanumeric() || b"+/=".contains(&b);
-    if kind != "ssh-ed25519" || body.is_empty() || !body.bytes().all(is_key) {
-        return Err("That is no ed25519 key.".into());
+/// The command that starts `program connect`, for the shell of the owner. On Windows that is cmd or
+/// PowerShell, which agree on nothing but a call of cmd without quotes in it.
+fn connect_command(program: &Path) -> Result<String, String> {
+    if cfg!(windows) {
+        return Ok(format!(
+            r#"cmd /d /c "cd /d %USERPROFILE% && {FOLDER}\bin\{NAME}.exe connect""#
+        ));
     }
+    let program = program.to_string_lossy();
     if program.contains(['"', '\n']) {
         return Err(format!("{program} can't be written into the file of keys."));
     }
+    Ok(format!("\"{program}\" connect"))
+}
+
+/// The line that lets the ed25519 key `key`, given without its type, start `command` and nothing else.
+fn key_line(command: &str, client: &str, key: &str) -> Result<String, String> {
+    let is_key = |b: u8| b.is_ascii_alphanumeric() || b"+/=".contains(&b);
+    if !key.starts_with("AAAAC3NzaC1lZDI1NTE5") || !key.bytes().all(is_key) {
+        return Err("That is no ed25519 key.".into());
+    }
+    let command = command.replace('"', "\\\"");
     Ok(format!(
-        "restrict,command=\"\\\"{program}\\\" connect\" {kind} {body} {COMMENT}{client}"
+        "restrict,command=\"{command}\" ssh-ed25519 {key} {COMMENT}{client}"
     ))
 }
 
@@ -325,7 +336,7 @@ pub fn install(client: &str, key: &str) -> Result<(), String> {
     }
     let root = root()?;
     let program = binary(&root, NAME);
-    let line = key_line(&program.to_string_lossy(), client, key)?;
+    let line = key_line(&connect_command(&program)?, client, key)?;
     run("git", &["--version"]).map_err(|_| "This device needs git.")?;
     copy_program(&root)?;
     let registered = register(&program);
@@ -384,15 +395,30 @@ mod tests {
 
     #[test]
     fn a_key_may_only_start_the_executor() {
-        let line = key_line("/Users/a b/x", "pc-1", "ssh-ed25519 AAAA+/= me@pc\n").expect("line");
+        let key = "AAAAC3NzaC1lZDI1NTE5AAAA+/=";
+        let line = key_line("\"/Users/a b/x\" connect", "pc-1", key).expect("line");
         assert_eq!(
             line,
-            r#"restrict,command="\"/Users/a b/x\" connect" ssh-ed25519 AAAA+/= tess-code:pc-1"#
+            format!(
+                r#"restrict,command="\"/Users/a b/x\" connect" ssh-ed25519 {key} tess-code:pc-1"#
+            )
         );
-        for bad in ["ssh-rsa AAAA", "ssh-ed25519", "ssh-ed25519 AA\"A", ""] {
-            assert!(key_line("/x", "pc", bad).is_err(), "{bad}");
+        for bad in [
+            "AAAAB3NzaC1yc2EAAAA",
+            "AAAAC3NzaC1lZDI1NTE5\"A",
+            "ssh-ed25519",
+            "",
+        ] {
+            assert!(key_line("x", "pc", bad).is_err(), "{bad}");
         }
-        assert!(key_line("/x\"", "pc", "ssh-ed25519 AAAA").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_quoted_in_its_command() {
+        let command = connect_command(Path::new("/Users/a b/x"));
+        assert_eq!(command.as_deref(), Ok("\"/Users/a b/x\" connect"));
+        assert!(connect_command(Path::new("/x\"")).is_err());
     }
 
     #[test]

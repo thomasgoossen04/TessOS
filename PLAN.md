@@ -21,11 +21,10 @@ The test `a_connection_can_be_handed_over_a_connection` of `g1-ipc` fails there:
 over a socket is closed when it arrives. The sender may have to keep it until then.
 - **Done when:** the tests of `g1-ipc` pass on a Mac, which `run_on_device` can check.
 
-### Try the executor on Windows
-`tess-code-executor` compiles for Windows and was never run there: its setup through `cmd`, the key of an
-administrator, `command=` in `authorized_keys`, and starting in the desktop session.
-- **Done when:** `tess-code add-device` sets up a Windows computer, a command runs there and in its desktop
-  session, and an agent works there.
+### Try an agent on Windows
+`tess-code add-device` sets up a Windows computer and commands run there in the desktop session. No agent
+was started there, and only PowerShell was tried as the shell of its SSH server.
+- **Done when:** an agent works on a Windows computer, and one whose SSH server uses `cmd` can be added.
 
 ## Blocked
 

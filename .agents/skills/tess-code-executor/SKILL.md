@@ -26,6 +26,8 @@ What it does and why: `docs/code-executor/index.md`. The app's side is in `crate
 - Names from the other side become paths and refs only after `is_name`, `is_id` or `transfer::set`.
 - `mcp::FREE` lists the tools that need no permission. One that runs commands never belongs there.
 - `authorized_keys` belongs to the owner: change only the line that ends in `tess-code:CLIENT`.
+- A command for Windows goes through cmd or PowerShell, whichever the owner's shell is: no quotes inside
+  `cmd /d /c "…"`, and paths from the owner's folder, whose name can have spaces.
 - The crate builds on Linux, macOS and Windows, and only with g1.
 - Whoever opens a call finishes its side after its last message; dropping a call that is open on either
   side cancels it.
