@@ -75,5 +75,6 @@ as what they point to and does not enter a directory already on the way down.
 
 `FileLock::exclusive` and `FileLock::shared` wait for the lock; `try_exclusive` and `try_shared`
 return `None` when it is taken. Dropping the value releases it, and so does the end of the process,
-so a crash leaves no stale lock. The locks are those of `std::fs::File`: between cooperating
-programs, on a file made for the purpose.
+so a crash leaves no stale lock. The drop unlocks the file as well as closing it, because a duplicate
+of it, such as the one a child process holds while it is being started, would keep the lock. The
+locks are those of `std::fs::File`: between cooperating programs, on a file made for the purpose.

@@ -11,7 +11,7 @@ use crate::Error;
 /// handles the contents of a locked file.
 #[derive(Debug)]
 pub struct FileLock {
-    _file: File,
+    file: File,
 }
 
 impl FileLock {
@@ -36,6 +36,12 @@ impl FileLock {
     }
 }
 
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
 fn open(path: &Path) -> io::Result<File> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
@@ -51,7 +57,7 @@ fn open(path: &Path) -> io::Result<File> {
 fn lock(path: &Path, how: fn(&File) -> io::Result<()>) -> Result<FileLock, Error> {
     let locked = open(path).and_then(|file| how(&file).map(|()| file));
     locked
-        .map(|_file| FileLock { _file })
+        .map(|file| FileLock { file })
         .map_err(|cause| Error::io(path, cause))
 }
 
@@ -61,7 +67,7 @@ fn try_lock(
 ) -> Result<Option<FileLock>, Error> {
     let file = open(path).map_err(|cause| Error::io(path, cause))?;
     match how(&file) {
-        Ok(()) => Ok(Some(FileLock { _file: file })),
+        Ok(()) => Ok(Some(FileLock { file })),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(cause)) => Err(Error::io(path, cause)),
     }
@@ -84,5 +90,15 @@ mod tests {
         let _reader = FileLock::shared(&path).expect("locks");
         assert!(FileLock::try_shared(&path).expect("tries").is_some());
         assert!(FileLock::try_exclusive(&path).expect("tries").is_none());
+    }
+
+    #[test]
+    fn dropping_the_lock_releases_it_while_a_duplicate_of_its_file_is_open() {
+        let temp = Temp::new("lock-duplicate");
+        let path = temp.0.join("lock");
+        let held = FileLock::exclusive(&path).expect("locks");
+        let _duplicate = held.file.try_clone().expect("duplicates");
+        drop(held);
+        assert!(FileLock::try_exclusive(&path).expect("tries").is_some());
     }
 }

@@ -6,11 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Release g1-fs file locks when they are dropped
-`FileLock` releases only by closing its file, so a child process that is being started can hold the lock
-a moment longer, and taking it again fails. `g1-store` had the same fault and unlocks in `Drop`.
-- **Done when:** a test takes the lock again while a duplicate of the dropped lock's file is open.
-
 ### Remove `avoid_broken_vulkan`
 g1-gpu falls back to OpenGL on any Vulkan failure, so `tess_ui::avoid_broken_vulkan` does nothing, and
 every app still calls it.
