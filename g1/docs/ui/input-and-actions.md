@@ -186,6 +186,11 @@ toward a target on a spring and keeps frames coming until it settles. `Cx::reque
 one more frame, `Cx::request_redraw_after(delay)` for one after a delay. `Cx::time` and
 `Cx::delta_time` give the frame's clock; `Cx::close` ends the app.
 
+Each frame asked for costs work on an idle computer too, so ask for one at the time something
+changes instead of checking again in steps. A control with a text caret of its own asks
+`Cx::caret_shown` whether to draw it: carets blink for ten seconds after the latest key or press, then
+stay on, and are off in a window without the keyboard.
+
 What `animate` and `set_state` store, and scroll offsets, are kept by id. Once there are thousands,
 those that no frame has used for the longest are forgotten, so an app whose ids come and go with its
 data doesn't grow. State that must last belongs in the view.

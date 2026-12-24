@@ -94,7 +94,16 @@ impl Ui {
     /// Whether a frame is due without new input: something changed, asked for a redraw or is
     /// animating.
     pub fn needs_frame(&self) -> bool {
-        self.state.redraw || self.state.animating || !self.events.is_empty()
+        self.has_news() || self.state.animating
+    }
+
+    /// Whether a frame is due for more than an animation: input, or a redraw a view asked for.
+    pub(crate) fn has_news(&self) -> bool {
+        self.state.redraw || !self.events.is_empty()
+    }
+
+    pub(crate) fn animating(&self) -> bool {
+        self.state.animating
     }
 
     /// How long until a frame asked for with `Cx::request_redraw_after` is due.

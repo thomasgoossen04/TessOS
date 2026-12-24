@@ -75,15 +75,17 @@ fully covered pixels and empty pixels stay unchanged.
 
 With vsync, the driver starts a frame once the compositor has shown the one before, so waiting for
 the display never blocks the program. While the window can't be seen, on another workspace or behind
-others, no frames are drawn, but the view is still built up to ten times a second when there is input,
-a wake, a timer or an animation. A download that finishes or a request to close is handled there too.
+others, no frames are drawn, but the view is still built: up to ten times a second when there is input,
+a wake or a redraw request, and once a second for a timer or an animation. A download that finishes or a request to close is handled there too.
 
 The middle of a large box is one color, so the renderer draws it without the work its rounded and
 bordered edges need, and leaves out what is invisible. Backdrop blurs filter a copy of the frame at
 an eighth of its size. Both matter on integrated GPUs driving large monitors.
 
 The driver sleeps until window input arrives or the `Ui` wants a frame, so an idle window uses no
-CPU. `AppOptions` holds the `WindowOptions` (including `min_size`, a hint in logical pixels that a
+CPU. It compares each frame's list with the one the window shows and doesn't draw or present an equal
+one, which spares the GPU and the compositor when the pointer moves over a window without changing
+it. Text carets rest too: see [`Cx::caret_shown`](input-and-actions.md#animation-and-redraws). `AppOptions` holds the `WindowOptions` (including `min_size`, a hint in logical pixels that a
 tiling compositor may still ignore), the `Theme`, the scale (window pixels per logical pixel;
 `0.0` takes `G1_UI_SCALE` from the environment, or the window's monitor scale), vsync, and a frame limit that draws
 continuously and closes after that many frames, for smoke tests.

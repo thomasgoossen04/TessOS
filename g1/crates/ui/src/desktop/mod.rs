@@ -14,6 +14,7 @@ pub(crate) mod atlas;
 mod locker;
 mod offscreen;
 pub(crate) mod renderer;
+pub(crate) mod shown;
 
 pub use locker::{LockOptions, run_lock};
 pub use offscreen::ImageRenderer;

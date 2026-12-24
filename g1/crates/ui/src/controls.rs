@@ -552,7 +552,6 @@ impl Advance {
 }
 
 const FIELD_PADDING: f32 = 10.0;
-const BLINK: f64 = 0.53;
 
 /// A single-line text input editing `field`. Click or Tab into it to type; `changed()` and
 /// `submitted()` (Enter) report what happened this frame.
@@ -569,20 +568,16 @@ pub fn text_input(field: &mut TextField) -> Element {
     let focused = f.ids.focused == id;
     let mut changed = false;
     let mut submitted = false;
-    let mut moved = false;
     if focused {
         let input = cx::with(|s| s.input.clone()).unwrap_or_default();
         for item in &input {
-            let before = (field.cursor, field.anchor);
             let (c, s) = field.apply(item);
             changed |= c;
             submitted |= s;
-            moved |= c || before != (field.cursor, field.anchor);
         }
     }
     let rect = last_rect(id);
     let scroll_key = id.child(1);
-    let edit_key = id.child(2);
     let mut scroll = cx::with(|s| s.values.get(scroll_key, s.frame))
         .flatten()
         .unwrap_or(0.0);
@@ -591,10 +586,8 @@ pub fn text_input(field: &mut TextField) -> Element {
         if f.ids.just_pressed == id {
             let at = font.index_at(&field.text, x);
             field.move_to(at, false);
-            moved = true;
         } else if f.ids.pressed == id && f.mouse_down {
             let at = font.index_at(&field.text, x);
-            moved |= at != field.cursor;
             field.move_to(at, true);
         }
     }
@@ -612,16 +605,7 @@ pub fn text_input(field: &mut TextField) -> Element {
         .max(0.0);
     let caret_visible = cx::with(|s| {
         s.values.insert(scroll_key, scroll, s.frame);
-        if moved {
-            s.values.insert(edit_key, s.time as f32, s.frame);
-        }
-        if !focused {
-            return false;
-        }
-        let since = s.time - f64::from(s.values.get(edit_key, s.frame).unwrap_or(0.0));
-        let phase = since % (2.0 * BLINK);
-        s.wake_after((BLINK - phase % BLINK) as f32);
-        phase < BLINK
+        focused && s.caret()
     })
     .unwrap_or(false);
 

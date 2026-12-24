@@ -33,7 +33,8 @@ What it offers and why: `docs/tasks/index.md`.
   id (`chart-cpu`, `chart-disk-<name>`, `chart-core-<n>`), which keeps its hidden series and cursor.
   `slide` is how much of the latest sample has slid in, and the charts show `window(slide, 60)` of a
   history of 62, so when a sample arrives and the oldest is dropped the picture continues where it
-  was. `axis_top` glides the value axis of disks and networks to a round top. The time marks and
+  was. `slide_frame` spaces the frames by the time the chart takes to move half a pixel, from the width
+  of `widest_chart`, which has to name a chart that is on the page. `axis_top` glides the value axis of disks and networks to a round top. The time marks and
   tooltip ages are computed from the update speed, so after a speed change they are approximate
   until the history has refilled.
 

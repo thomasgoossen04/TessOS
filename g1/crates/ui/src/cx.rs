@@ -134,6 +134,10 @@ pub(crate) struct State {
     pub(crate) redraw: bool,
     pub(crate) animating: bool,
     pub(crate) wake_in: Option<f32>,
+    /// When the caret last started blinking anew: at a key, a press or a change of focus.
+    caret_from: f64,
+    /// The window has lost the keyboard.
+    unfocused: bool,
     pub(crate) close: bool,
     seq: u64,
     /// The row being built, whose elements get ids of their own; none outside rows.
@@ -245,6 +249,10 @@ impl State {
 
     pub(crate) fn handle(&mut self, event: InputEvent) {
         self.redraw = true;
+        let moves = matches!(event, InputEvent::MouseMoved(_) | InputEvent::Scroll { .. });
+        if !moves || self.mouse_down {
+            self.caret_from = self.time;
+        }
         // A key press is recorded once no shortcut has taken it.
         if !matches!(event, InputEvent::KeyDown { .. }) {
             self.events.push(event.clone());
@@ -268,6 +276,7 @@ impl State {
                 }
             }
             InputEvent::Focused(focused) => {
+                self.unfocused = !focused;
                 if !focused {
                     self.mouse_down = false;
                     self.thumb_drag = None;
@@ -488,6 +497,21 @@ impl State {
         self.animate(id, 1.0)
     }
 
+    /// Whether a blinking caret shows now, asking for a frame when that changes. It stays on after
+    /// a while without input and is off in a window without the keyboard, so neither needs frames.
+    pub(crate) fn caret(&mut self) -> bool {
+        const BLINK: f64 = 0.53;
+        const REST: f64 = 10.0;
+        let since = self.time - self.caret_from;
+        if self.unfocused || since >= REST {
+            return !self.unfocused;
+        }
+        let phase = since % (2.0 * BLINK);
+        // Rounding may put the clock just short of the time asked for.
+        self.wake_after((BLINK - phase % BLINK) as f32 + 0.001);
+        phase < BLINK
+    }
+
     pub(crate) fn wake_after(&mut self, seconds: f32) {
         self.wake_in = Some(self.wake_in.map_or(seconds, |w| w.min(seconds)));
     }
@@ -656,6 +680,13 @@ impl Cx {
         self.state(|s| s.wake_after(delay.as_secs_f32()));
     }
 
+    /// Whether the caret of a focused text control shows in this frame. It blinks for ten seconds
+    /// after the latest key or press, then stays on, and is off while the window doesn't have the
+    /// keyboard. Asks for the frame that changes it.
+    pub fn caret_shown(&mut self) -> bool {
+        self.state(State::caret)
+    }
+
     /// Moves `key` toward `target` on a spring, one step per frame, and returns where it is now.
     /// The first call for a key starts at `target`. Frames keep coming until it settles.
     pub fn animate(&mut self, key: impl Into<ElementId>, target: f32) -> f32 {
@@ -704,7 +735,10 @@ impl Cx {
     pub fn focus(&mut self, id: impl Into<ElementId>) {
         let id = id.into();
         self.state(|s| {
-            s.redraw |= s.ids.focused != id;
+            if s.ids.focused != id {
+                s.redraw = true;
+                s.caret_from = s.time;
+            }
             s.ids.focused = id;
         });
     }

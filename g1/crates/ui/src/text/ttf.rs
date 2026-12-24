@@ -30,6 +30,8 @@ pub(crate) struct Face {
     loca: usize,
     glyf: usize,
     hmtx: usize,
+    /// The glyphs of ASCII, which most text is.
+    ascii: [u16; 128],
 }
 
 fn u16_at(data: &[u8], at: usize) -> Option<u16> {
@@ -89,7 +91,7 @@ impl Face {
         let hhea = find_table(data, b"hhea")?;
         let maxp = find_table(data, b"maxp")?;
         let (cmap, cmap_format) = find_cmap(data, find_table(data, b"cmap")?)?;
-        Some(Face {
+        let mut face = Face {
             data,
             units_per_em: f32::from(u16_at(data, head + 18)?.max(1)),
             fixed_pitch: find_table(data, b"post")
@@ -105,12 +107,22 @@ impl Face {
             loca: find_table(data, b"loca")?,
             glyf: find_table(data, b"glyf")?,
             hmtx: find_table(data, b"hmtx")?,
-        })
+            ascii: [0; 128],
+        };
+        face.ascii = std::array::from_fn(|code| face.look_up(code as u32));
+        Some(face)
     }
 
     /// The glyph for `c`, or 0 (the missing-glyph box) when the font has none.
     pub(crate) fn glyph_index(&self, c: char) -> u16 {
         let code = u32::from(c);
+        match self.ascii.get(code as usize) {
+            Some(&glyph) => glyph,
+            None => self.look_up(code),
+        }
+    }
+
+    fn look_up(&self, code: u32) -> u16 {
         let found = match self.cmap_format {
             4 => self.lookup_format4(code),
             _ => self.lookup_format12(code),

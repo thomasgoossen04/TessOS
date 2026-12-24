@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use g1_ui::{
-    Align, Color, Element, ElementId, Justify, Visual, column, div, label, row, spacer, with_cx,
+    Align, Color, Element, ElementId, Justify, Motion, Visual, column, div, label, row, spacer,
+    with_cx,
 };
 
 use crate::badge::{avatar, badge};
@@ -201,9 +202,6 @@ pub enum ToastPosition {
 /// How long a toast stays unless [`Toasts::duration`] says otherwise.
 const TOAST_DURATION: Duration = Duration::from_secs(3);
 
-/// The frame clock advances in steps, so a waiting toast asks for frames at least this often.
-const TOAST_TICK: f64 = 0.1;
-
 /// How long before it goes a toast starts to leave.
 const TOAST_LEAVE: f64 = 0.25;
 
@@ -279,9 +277,14 @@ pub fn toast_layer(toasts: &mut Toasts) -> Element {
         .shown
         .iter()
         .filter_map(|pending| pending.until)
+        .map(|until| match until - now {
+            left if left < TOAST_LEAVE => left,
+            left => left - TOAST_LEAVE,
+        })
         .reduce(f64::min)
     {
-        let wait = Duration::from_secs_f64((next - now).min(TOAST_TICK));
+        // Rounding may put the clock just short of the time asked for.
+        let wait = Duration::from_secs_f64(next + 0.001);
         with_cx(|cx| cx.request_redraw_after(wait));
     }
 
@@ -397,12 +400,18 @@ pub fn kv_text(key: &str, value: &str) -> Element {
     kv_row(key, label(value).text_size(12.5).text_color(t.palette.text))
 }
 
-/// Pulsing placeholder rectangle. Pass `width <= 0.0` for full width.
+/// Placeholder rectangle, pulsing unless the theme has no motion. Pass `width <= 0.0` for full width.
 pub fn skeleton(width: f32, height: f32, radius: f32) -> Element {
     let t = current_theme();
-    let time = with_cx(|cx| cx.time()).unwrap_or(0.0);
-    with_cx(|cx| cx.request_redraw_after(Duration::from_millis(33)));
-    let pulse = 0.55 + 0.30 * (time as f32 * 3.0).sin().abs();
+    let pulse = if t.motion == Motion::Off {
+        0.7
+    } else {
+        let time = with_cx(|cx| {
+            cx.request_redraw_after(Duration::from_millis(33));
+            cx.time()
+        });
+        0.55 + 0.30 * (time.unwrap_or(0.0) as f32 * 3.0).sin().abs()
+    };
     let mut el = div()
         .height(height)
         .rounded(radius)

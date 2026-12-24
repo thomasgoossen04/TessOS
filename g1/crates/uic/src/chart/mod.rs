@@ -478,17 +478,23 @@ impl Chart {
                 .unwrap_or(1.0)
                 .clamp(0.0, 1.0),
         };
-        let ink = Ink::new(&t, progress, focus_series);
+        let ink = Ink::new(&t, data.kind, progress, focus_series);
         let data = Arc::new(data);
 
-        let rect = with_cx(|cx| cx.rect_of(canvas_id))
-            .flatten()
-            .filter(|_| !bare);
+        let cursor_key = base.child(2);
+        // Only a chart that is pointed at or has the focus is laid out here as well as when drawn.
+        let rect = with_cx(|cx| {
+            let used = !bare && (cx.is_hovered(canvas_id) || cx.focused() == canvas_id);
+            if !used && !bare && cx.get_state(cursor_key, -1.0) >= 0.0 {
+                cx.set_state(cursor_key, -1.0);
+            }
+            cx.rect_of(canvas_id).filter(|_| used)
+        })
+        .flatten();
         let mut active = None;
         let mut clicked = None;
         if let Some(rect) = rect {
             let layout = Layout::new(&data, &ink, Area::new(rect.width, rect.height), 1.0);
-            let cursor_key = base.child(2);
             let (hovered, pressed, moved, mouse, focused, keys, cursor) = with_cx(|cx| {
                 let moves = |e: &InputEvent| matches!(e, InputEvent::MouseMoved(_));
                 (

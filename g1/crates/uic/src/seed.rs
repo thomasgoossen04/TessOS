@@ -133,8 +133,14 @@ fn luminance(r: f64, g: f64, b: f64) -> f64 {
 
 /// The WCAG contrast ratio of two opaque colors, from `1.0` to `21.0`.
 pub(crate) fn contrast(a: Color, b: Color) -> f64 {
-    let la = to_lch(a).lum;
-    let lb = to_lch(b).lum;
+    let of = |c: Color| {
+        luminance(
+            srgb_to_linear(c.r),
+            srgb_to_linear(c.g),
+            srgb_to_linear(c.b),
+        )
+    };
+    let (la, lb) = (of(a), of(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 

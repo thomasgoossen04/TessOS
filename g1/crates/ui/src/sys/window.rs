@@ -9,6 +9,7 @@ use g1_gpu::{Device, DeviceOptions, Event, PowerPreference, SurfaceOptions, Wind
 
 use crate::Error;
 use crate::desktop::renderer::Renderer;
+use crate::desktop::shown::Shown;
 use crate::desktop::{AppOptions, forced_scale, translate};
 use crate::event::{Cursor, InputEvent};
 use crate::geom::Size;
@@ -17,6 +18,11 @@ use crate::ui::{Ui, View};
 /// How often the view of a window that the compositor shows no frames of is still built, so that it
 /// goes on handling input, wakes and timers.
 const HIDDEN_FRAME: Duration = Duration::from_millis(100);
+/// The same when only an animation or a timer asks for it.
+const HIDDEN_MOTION: Duration = Duration::from_secs(1);
+/// The time between frames that turn out to look like the one shown. They aren't presented, so no
+/// vsync paces them.
+const SAME_FRAME: Duration = Duration::from_millis(16);
 
 pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error> {
     let device = Device::open(DeviceOptions {
@@ -51,10 +57,14 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
     let mut wake_at: Option<Instant> = None;
     let mut frames = 0u64;
     let mut cursor = Cursor::default();
+    let mut blur = None;
     // A frame is owed for something other than input, which `ui` keeps track of.
     let mut owed = true;
     // The latest frame was built while nothing could be shown.
     let mut unseen = false;
+    let mut shown = Shown::default();
+    // The latest frame looked like the one before and wasn't drawn.
+    let mut same = false;
     loop {
         let now = Instant::now();
         let ready = !options.vsync || window.frame_ready();
@@ -66,12 +76,11 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
             || wake_at.is_some_and(|at| at <= now);
         let next = if size.0 == 0 || size.1 == 0 {
             None
-        } else if !due {
-            wake_at
-        } else if ready {
-            Some(now)
+        } else if due {
+            let news = owed || ui.has_news();
+            Some(next_frame(now, last_frame, ready, same, news))
         } else {
-            Some(last_frame + HIDDEN_FRAME)
+            wake_at
         };
         let draws = next.is_some_and(|at| at <= now);
         if draws {
@@ -92,9 +101,14 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
                     surface.resize(width, height)?;
                     size = (width, height);
                     scale = forced.unwrap_or_else(|| window.scale());
+                    shown.forget();
                     owed = true;
                 }
                 other => {
+                    // Without a compositor, a window that was covered can come back damaged.
+                    if other == Event::Focused(true) {
+                        shown.forget();
+                    }
                     if let Some(input) = translate(other, scale) {
                         ui.push_event(input);
                     }
@@ -109,18 +123,24 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         last_frame = now;
         owed = false;
         let logical = Size::new(size.0 as f32 / scale, size.1 as f32 / scale);
-        let list = ui.frame(view, logical, scale, dt);
+        ui.frame(view, logical, scale, dt);
+        let list = ui.draw_list();
         unseen = options.vsync && !window.frame_ready();
-        if !unseen {
+        same = options.frame_limit.is_none()
+            && ui.blur_behind() == blur
+            && shown.is(list, ui.animating());
+        if !unseen && !same {
             let frame = surface.acquire()?;
             renderer.draw(list, frame.texture(), transparent)?;
             if let Some(blur) = ui.blur_behind() {
                 window.set_blur_behind(blur);
             }
+            blur = ui.blur_behind();
             if options.vsync {
                 window.request_frame();
             }
             frame.present()?;
+            shown.set(list);
         }
         if let Some(title) = ui.take_window_title() {
             window.set_title(&title);
@@ -145,6 +165,19 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
     }
 }
 
+/// When to build a frame that is due. `ready` is whether the window can show it, `same` whether the
+/// latest one looked like the one before, and `news` whether it is for more than an animation or a
+/// timer.
+fn next_frame(now: Instant, last: Instant, ready: bool, same: bool, news: bool) -> Instant {
+    let apart = match (ready, same, news) {
+        (true, false, _) => return now,
+        (true, true, _) => SAME_FRAME,
+        (false, _, true) => HIDDEN_FRAME,
+        (false, _, false) => HIDDEN_MOTION,
+    };
+    (last + apart).max(now)
+}
+
 fn finish(device: &Device) -> Result<(), Error> {
     device.wait_idle()?;
     Ok(())
@@ -162,5 +195,39 @@ fn cursor_of(cursor: Cursor) -> g1_gpu::Cursor {
         Cursor::NotAllowed => g1_gpu::Cursor::NotAllowed,
         Cursor::ResizeColumn => g1_gpu::Cursor::ResizeColumn,
         Cursor::ResizeRow => g1_gpu::Cursor::ResizeRow,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many frames are built in ten seconds by a view that always wants another.
+    fn frames(ready: bool, same: bool, news: bool) -> u32 {
+        let start = Instant::now();
+        let (mut now, mut last, mut count) = (start, start, 0);
+        while now < start + Duration::from_secs(10) && count < 100_000 {
+            now = next_frame(now, last, ready, same, news);
+            last = now;
+            count += 1;
+        }
+        count
+    }
+
+    #[test]
+    fn frames_nobody_sees_are_paced() {
+        assert_eq!(frames(true, false, false), 100_000, "vsync paces these");
+        assert_eq!(frames(true, true, true), 625);
+        assert_eq!(frames(false, false, true), 100);
+        assert_eq!(frames(false, true, false), 10);
+    }
+
+    #[test]
+    fn the_first_frame_after_a_pause_is_not_held_back() {
+        let last = Instant::now();
+        let now = last + Duration::from_secs(5);
+        for (ready, same) in [(true, true), (true, false), (false, false)] {
+            assert_eq!(next_frame(now, last, ready, same, true), now);
+        }
     }
 }
