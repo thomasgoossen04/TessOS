@@ -46,6 +46,8 @@ hl.bind("SUPER + M", function()
         hl.dispatch(hl.dsp.window.move({ window = w, workspace = "special:tess-minimized-" .. w.workspace.id, follow = false }))
     end
 end)
+hl.bind("SUPER + Space", hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" }))
+hl.bind("SUPER + SHIFT + Space", hl.dsp.exec_cmd("tess-shell fill-width"))
 hl.bind("SUPER + SHIFT + F", hl.dsp.window.float({ action = "toggle" }))
 hl.bind("SUPER + F", hl.dsp.exec_cmd("tess-files"))
 hl.bind("SUPER + S", hl.dsp.exec_cmd("tess-snip"))

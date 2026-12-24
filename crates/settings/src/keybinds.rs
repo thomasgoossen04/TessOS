@@ -25,7 +25,7 @@ struct Action {
 }
 
 /// The shortcuts of `crates/installer/files/hyprland.lua` that can change, with its dispatchers.
-const ACTIONS: [Action; 16] = [
+const ACTIONS: [Action; 18] = [
     Action {
         id: "terminal",
         title: "Open a terminal",
@@ -67,6 +67,18 @@ const ACTIONS: [Action; 16] = [
         title: "Minimize the window",
         keys: "SUPER + M",
         lua: r#"function() local w = hl.get_active_window() if w and w.workspace and w.workspace.id then hl.dispatch(hl.dsp.window.move({ window = w, workspace = "special:tess-minimized-" .. w.workspace.id, follow = false })) end end"#,
+    },
+    Action {
+        id: "maximize",
+        title: "Maximize the window",
+        keys: "SUPER + Space",
+        lua: r#"hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })"#,
+    },
+    Action {
+        id: "fill-width",
+        title: "Fill remaining space",
+        keys: "SUPER + SHIFT + Space",
+        lua: r#"hl.dsp.exec_cmd("tess-shell fill-width")"#,
     },
     Action {
         id: "float",

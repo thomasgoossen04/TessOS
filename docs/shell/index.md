@@ -31,10 +31,14 @@ on its standard error. `hyprctl monitors` lists the monitors' names.
 
 ## Keys
 
-`tess-shell toggle <section>` shows a closed widget and closes a shown one. Bind it in Hyprland:
+`tess-shell toggle <section>` shows a closed widget and closes a shown one. `tess-shell fill-width`
+(bound to **Super+Shift+Space**) widens the active column in Hyprland's scrolling layout to fill
+the remaining space on screen without pushing other fully visible columns off screen, and restores
+its previous width when pressed again. Bind them in Hyprland:
 
 ```lua
 hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
+hl.bind("SUPER + SHIFT + Space", hl.dsp.exec_cmd("tess-shell fill-width"))
 ```
 
 ## Behaviour
