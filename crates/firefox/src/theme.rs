@@ -525,7 +525,10 @@ mod tests {
 
     #[test]
     fn text_reads_on_what_it_is_on() {
-        for look in looks().flat_map(Appearance::palettes) {
+        for look in looks()
+            .flat_map(Appearance::palettes)
+            .flat_map(Appearance::accents)
+        {
             let colors = colors(look);
             let color = |key: &str| {
                 let found = colors.iter().find(|(name, _, _)| *name == key);
@@ -539,7 +542,12 @@ mod tests {
                 ("ntp_text", "ntp_background"),
             ] {
                 let found = contrast(color(text), color(back));
-                let name = format!("{} {}", name(look.preset, look.mode), look.palette_name());
+                let name = format!(
+                    "{} {} {}",
+                    name(look.preset, look.mode),
+                    look.palette_name(),
+                    look.accent_name()
+                );
                 assert!(found >= READABLE, "{name}: {text} on {back}: {found}");
             }
         }

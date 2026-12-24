@@ -159,6 +159,7 @@ library code as the settings app.
 | Brightness | The built-in screen's backlight, through `brightnessctl`. Shown only where there is one, so not for monitors on a cable |
 | Power profile | The profiles of power-profiles-daemon |
 | Theme | Any of the 18 themes, applied [as Settings does](../settings/index.md#appearance) |
+| Colors | The theme's own colors or one of 25 palettes, and the accent |
 
 A theme takes a moment to reach the whole desktop, so `tess-bar apply-look` applies it apart from
 the popup, which may close meanwhile.
@@ -168,6 +169,8 @@ The same from a terminal or a script:
 ```sh
 tess-bar theme              # the current theme and the names of all
 tess-bar theme press dark   # a theme, light or dark, or both
+tess-bar colors             # the current palette and accent, and the names of all
+tess-bar colors nord orange # a palette (own: the theme's colors), an accent, or both
 tess-bar layout floating    # floating, tiling or scrolling
 ```
 

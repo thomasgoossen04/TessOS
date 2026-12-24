@@ -89,6 +89,10 @@ A choice applies at once, as [desktop setup](../setup/index.md) applies it. The 
 theme's shape, themes [GTK, Qt, the terminal and the title bars](../ui/index.md#the-desktop-theme)
 and reloads Hyprland. The bar and the app itself change with it.
 
+*Colors* offers 25 well-known palettes, such as Nord, Gruvbox and the black and white Mono, that every
+theme can wear; *Accent* then lists the palette's own colors. In the theme's own colors it lists the seed
+colors and takes a hex color.
+
 An [Oh My Bash prompt](../setup/index.md#bash-prompt) in the desktop theme's colors gets the new
 theme's colors, in the prompt theme the owner chose; a prompt in the terminal's colors or a script
 of the owner's own stays as it is (`tess_ui::prompt::refresh`). New terminals show it.

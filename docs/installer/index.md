@@ -16,8 +16,8 @@ Then the wizard shows progress and the log, and offers to restart. After a failu
 review with the choices kept.
 
 - Everything works with the mouse or with Tab, Enter and Space; `Alt+Left` goes back.
-- Appearance offers the 18 themes, light or dark, and the seed colors. The wizard takes on the choice,
-  with the theme's backgrounds and decorations, at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`).
+- Appearance offers the 18 themes, light or dark, a [palette](../ui/index.md) and an accent. The wizard takes on the choice,
+  with the theme's backgrounds and decorations, at once, and it is written to `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`, `palette=`, `accent=`).
 - The first page suggests a layout when USB keyboards report a supported, consistent HID country
   code. Otherwise it starts with US. Check the suggestion in the test field before continuing.
   The selection applies to the live session, console, greeter and desktop.

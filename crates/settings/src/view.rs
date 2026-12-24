@@ -697,6 +697,10 @@ mod tests {
     }
 
     fn click_id(ui: &mut Ui, settings: &mut Settings, id: ElementId) {
+        click_in(ui, settings, id, SIZE);
+    }
+
+    fn click_in(ui: &mut Ui, settings: &mut Settings, id: ElementId, size: Size) {
         struct Probe<'a>(&'a mut Settings, f32);
         impl View for Probe<'_> {
             fn render(&mut self, cx: &mut Cx) -> Element {
@@ -705,19 +709,26 @@ mod tests {
                 root
             }
         }
-        frames(ui, settings, 3);
+        for _ in 0..3 {
+            ui.frame(settings, size, 1.0, 1.0 / 60.0);
+        }
         let mut probe = Probe(settings, 1.0);
-        ui.frame(&mut probe, SIZE, 1.0, 1.0 / 60.0);
+        ui.frame(&mut probe, size, 1.0, 1.0 / 60.0);
         let zoom = probe.1;
         let r = ui
             .rect_of(id)
             .unwrap_or_else(|| panic!("no {id:?} on {:?}", settings.page));
         let at = Point::new((r.x + r.width / 2.0) * zoom, (r.y + r.height / 2.0) * zoom);
-        assert!(at.y < SIZE.height, "{id:?} is below the window");
+        assert!(
+            at.y < size.height && at.x < size.width,
+            "{id:?} is outside the window"
+        );
         ui.push_event(InputEvent::MouseMoved(at));
         ui.push_event(InputEvent::MouseDown(MouseButton::Left));
         ui.push_event(InputEvent::MouseUp(MouseButton::Left));
-        frames(ui, settings, 3);
+        for _ in 0..3 {
+            ui.frame(settings, size, 1.0, 1.0 / 60.0);
+        }
     }
 
     #[test]
@@ -753,6 +764,28 @@ mod tests {
         click(&mut ui, &mut settings, "theme Pixel");
         assert_eq!(settings.appearance.look.preset, ThemePreset::Pixel);
         assert!(!settings.appearance.busy(), "simulation applies nothing");
+    }
+
+    #[test]
+    fn a_palette_brings_its_own_accents() {
+        let mut settings = simulated(Page::Appearance);
+        let mut ui = Ui::new(Theme::dark());
+        // Tall enough for the whole page.
+        let tall = Size::new(1000.0, 3000.0);
+        let mut press = |settings: &mut Settings, id: &str| {
+            click_in(&mut ui, settings, ElementId::new(id), tall);
+        };
+        press(&mut settings, "palette Mono");
+        press(&mut settings, "accent Blue");
+        let look = settings.appearance.look;
+        assert_eq!((look.palette_name(), look.accent_name()), ("Mono", "Blue"));
+        press(&mut settings, "palette Theme's own");
+        press(&mut settings, "accent Teal");
+        let look = settings.appearance.look;
+        assert_eq!(
+            (look.palette_name(), look.accent_name()),
+            ("Theme's own", "Teal")
+        );
     }
 
     #[test]

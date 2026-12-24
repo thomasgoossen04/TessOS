@@ -6,6 +6,10 @@ each app, so it has no package.
 - **The chosen theme.** The installer writes `/etc/tessos/theme.conf` (`theme=`, `mode=`, `seed=`);
   `Appearance::load` prefers the [owner’s theme](../setup/index.md) in `~/.config/tessos/theme.conf`
   and falls back to the installation theme. A seed is a named color or `#rrggbb`.
+  `palette=` (`Nord`, `Mono`, ..., the names in g1-uic's `SCHEMES`) dresses the theme in one of 25
+  [well-known palettes](../../g1/docs/uic/schemes.md), and `accent=` (`Ink`, `Red`, `Orange`, ...)
+  names the accent among its colors; without it the palette has its own. A palette takes the place
+  of the seed, which stays in the file for when the palette is taken off.
   `icons=` (`lucide`, `thin`, `bold`, `filled`, `pixel`, `phosphor`, `heroicons`, `bootstrap` or
   `octicons`, the names in `ICON_SETS`) gives every TessOS interface and the title bars that g1-uic
   icon set; without it each theme has its own.

@@ -24,7 +24,7 @@ What it does and why it has three parts: `docs/firefox/index.md`. It is a
 
 - The name in `additional_backgrounds_size` (`tessos-<theme>-<mode>`) is what the stylesheet selects on.
   Firefox drops that value without a background image, hence the transparent one.
-- Shapes are the same for every seed. Colors in the shared rules come from variables that the
+- Shapes are the same for every seed and palette. Colors in the shared rules come from variables that the
   extension sets (`accent`), or they wouldn't change while Firefox runs.
 - Rules apply only in a window with our theme or with Firefox's default one (`STARTING`), so a theme
   the owner chose in Firefox stays whole.

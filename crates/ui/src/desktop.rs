@@ -40,7 +40,7 @@ const KDE_SCHEME: &str = "TessOS";
 const PALETTE: &str = "palette.conf";
 
 /// The colors for programs that can't draw translucent ones: those are laid over the window
-/// background.
+/// background, and a selection over a panel.
 pub fn flat_colors(look: Appearance) -> ThemeColors {
     let mut c = look.theme().colors();
     let canvas = c.canvas.with_alpha(1.);
@@ -51,10 +51,11 @@ pub fn flat_colors(look: Appearance) -> ThemeColors {
         &mut c.text,
         &mut c.muted,
         &mut c.border,
-        &mut c.selection,
     ] {
         *color = flat(*color);
     }
+    // Lists and menus are on a panel.
+    c.selection = c.surface.lerp(c.selection.with_alpha(1.), c.selection.a);
     c.canvas = canvas;
     c
 }
@@ -482,26 +483,28 @@ mod tests {
     fn every_theme_gives_complete_files() {
         for preset in ThemePreset::ALL {
             for mode in [Mode::Light, Mode::Dark] {
-                let look = Appearance {
+                let own = Appearance {
                     preset,
                     mode,
                     ..Default::default()
                 };
-                let c = flat_colors(look);
-                let terminal = ghostty(&c, mode);
-                assert_eq!(terminal.matches("palette = ").count(), 16);
-                // Every color is opaque `#rrggbb`.
-                for line in terminal.lines() {
-                    let hex = line.rsplit_once('#').expect("color").1;
-                    assert_eq!(hex.len(), 6, "{line}");
-                }
-                for line in palette(&c, look).lines().skip(2) {
-                    let hex = line.split_once("=#").expect("color").1;
-                    assert_eq!(hex.len(), 6, "{line}");
-                }
-                for (version, roles) in [(5, 21), (6, 22)] {
-                    for line in qt_colors(&c, version).lines().skip(1) {
-                        assert_eq!(line.split(", ").count(), roles);
+                for look in own.palettes() {
+                    let c = flat_colors(look);
+                    let terminal = ghostty(&c, mode);
+                    assert_eq!(terminal.matches("palette = ").count(), 16);
+                    // Every color is opaque `#rrggbb`.
+                    for line in terminal.lines() {
+                        let hex = line.rsplit_once('#').expect("color").1;
+                        assert_eq!(hex.len(), 6, "{line}");
+                    }
+                    for line in palette(&c, look).lines().skip(2) {
+                        let hex = line.split_once("=#").expect("color").1;
+                        assert_eq!(hex.len(), 6, "{line}");
+                    }
+                    for (version, roles) in [(5, 21), (6, 22)] {
+                        for line in qt_colors(&c, version).lines().skip(1) {
+                            assert_eq!(line.split(", ").count(), roles);
+                        }
                     }
                 }
             }

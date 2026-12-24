@@ -10,7 +10,7 @@ The config format, built-in modules, custom script widgets and presets:
 
 ## Commands
 
-`tess-bar theme [<name>] [light|dark]` and `tess-bar layout <floating|tiling|scrolling>` do what
+`tess-bar theme [<name>] [light|dark]`, `tess-bar colors [<palette>|own] [<accent>]` and `tess-bar layout <floating|tiling|scrolling>` do what
 quick settings and the layout button do; `tess-agent` and scripts use them.
 
 ## Modules

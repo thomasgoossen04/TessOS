@@ -17,6 +17,8 @@ Common requests, each one `run_command`:
 - Theme: `tess-bar theme press`, `tess-bar theme glass dark`, `tess-bar theme light`. The themes
   are Dusk, Office, Press, Bonbon, Folio, Signal, Classic, Glass, Material 3, Fluent, Adwaita,
   Terminal, Bauhaus, Clay, Blueprint, Zen, Game and Pixel. `tess-bar theme` shows the current one.
+- Colors: `tess-bar colors nord`, `tess-bar colors mono blue`, `tess-bar colors own` for the theme's own.
+  `tess-bar colors` lists the palettes and accents. Mono is black and white.
 - Window layout: `tess-bar layout floating`, `tiling` or `scrolling`.
 - Volume: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%`. Brightness: `brightnessctl set 60%`.
 - Power profile: `powerprofilesctl set performance`, `balanced` or `power-saver`.
@@ -29,7 +31,7 @@ Common requests, each one `run_command`:
 
 Settings are files in `.config/tessos/`, read again when saved unless their topic says otherwise:
 `bar.conf` (bar and dock), `shell.conf` (widgets), `search.conf` (Spotlight), `wallpaper.conf`,
-`theme.conf` (change it with `tess-bar theme`) and `desktop.lua` (Hyprland: keys, displays, input;
+`theme.conf` (change it with `tess-bar theme` and `tess-bar colors`) and `desktop.lua` (Hyprland: keys, displays, input;
 apply with `hyprctl reload`). Read a file before you replace it and keep what you weren't asked to
 change.
 

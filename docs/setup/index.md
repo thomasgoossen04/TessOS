@@ -16,8 +16,9 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
 
 ## Choose a desktop
 
-1. **Appearance** starts with the installation theme. Pick a base, light or dark mode and a seed
-   color. Enter a hex seed like `#607ccb` for a custom palette and give it a name to save a copy.
+1. **Appearance** starts with the installation theme. Pick a base, light or dark mode, one of
+   25 palettes or the theme's own colors, and an accent. In the theme's own colors, a hex accent like
+   `#607ccb` recolors it. Name the theme to save a copy of it.
    The wizard previews the result as you edit.
 2. **Wallpaper** offers the [18 backgrounds](../wallpapers.md). Selecting a preset updates its
    matching wallpaper. Choose independently here or enter the absolute path to your own PNG or

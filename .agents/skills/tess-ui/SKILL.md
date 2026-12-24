@@ -9,9 +9,12 @@ What it offers and why: `docs/ui/index.md`.
 
 ## Modules
 
-- `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds and
-  the owner's icon set (`icons`, `ICON_SETS`), which `theme` applies, so every app follows it, and
+- `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds, the
+  palette (`scheme`, `hue`) and the owner's icon set (`icons`, `ICON_SETS`), which `theme` applies, so every app follows it, and
   the window opacity of see-through themes (`see_through`, `window_opacity`, `window_fill`).
+  Every picker of colors goes over `palettes` and `accents`, which give whole looks: compare with
+  `==`, take one by assigning it. A `hue` that is the palette's own accent is always `None`, or
+  equal looks would differ.
   An app that paints `window_fill` also calls `cx.set_blur_behind(look.see_through())` after
   `use_theme`, for KWin, which blurs only windows that ask.
   `panel_fill` is the background of every panel that floats over the desktop; its least opacity is in

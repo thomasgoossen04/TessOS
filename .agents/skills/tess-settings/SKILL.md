@@ -26,7 +26,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/work.rs`: `Work` runs jobs on threads and wakes the window; `home` is `None` in simulation.
   `Job::poll` takes a finished job's result.
 - `src/appearance.rs`: the Appearance page (the icon set row shows `UiIcon` samples drawn in the
-  chosen look; the opacity slider only saves `theme.conf`). It applies a look with
+  chosen look; the opacity slider only saves `theme.conf`; the custom color hides while a palette is worn). It applies a look with
   `tess_bar::theme::apply`, which quick settings shares: `theme.conf`,
   the window frame and title bar plugin in `desktop.lua` (`tess_bar::set_window_frame`,
   `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
