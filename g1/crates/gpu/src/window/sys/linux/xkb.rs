@@ -3,6 +3,7 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
+use super::compose::{Compose, Composed};
 use crate::sys::Library;
 
 unsafe extern "C" {
@@ -20,6 +21,7 @@ unsafe extern "C" {
 const PROT_READ: c_int = 1;
 const MAP_PRIVATE: c_int = 2;
 const KEYMAP_FORMAT_TEXT_V1: c_int = 1;
+const MODS_EFFECTIVE: c_int = 1 << 3;
 
 struct Fns {
     _library: Library,
@@ -33,6 +35,8 @@ struct Fns {
     state_unref: unsafe extern "C" fn(*mut c_void),
     state_update_mask: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32, u32, u32) -> c_int,
     state_key_get_utf8: unsafe extern "C" fn(*mut c_void, u32, *mut c_char, usize) -> c_int,
+    state_key_get_one_sym: unsafe extern "C" fn(*mut c_void, u32) -> u32,
+    state_mod_name_is_active: unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int,
 }
 
 impl Fns {
@@ -50,6 +54,8 @@ impl Fns {
                 state_unref: library.function(c"xkb_state_unref")?,
                 state_update_mask: library.function(c"xkb_state_update_mask")?,
                 state_key_get_utf8: library.function(c"xkb_state_key_get_utf8")?,
+                state_key_get_one_sym: library.function(c"xkb_state_key_get_one_sym")?,
+                state_mod_name_is_active: library.function(c"xkb_state_mod_name_is_active")?,
                 _library: library,
             })
         }
@@ -62,6 +68,7 @@ pub(super) struct Keyboard {
     context: *mut c_void,
     keymap: *mut c_void,
     state: *mut c_void,
+    compose: Compose,
 }
 
 impl Keyboard {
@@ -113,6 +120,7 @@ impl Keyboard {
                 context,
                 keymap,
                 state,
+                compose: Compose::default(),
             })
         }
     }
@@ -130,8 +138,18 @@ impl Keyboard {
         };
     }
 
-    /// The text key `scancode` (an evdev code) types now, without control characters.
-    pub(super) fn text(&self, scancode: u32) -> Option<String> {
+    /// The text pressing key `scancode` (an evdev code) types now, without control characters.
+    /// Dead keys and compose sequences type once they are complete.
+    pub(super) fn text(&mut self, scancode: u32) -> Option<String> {
+        if !self.shortcut_held() {
+            // SAFETY: `state` is live.
+            let keysym = unsafe { (self.fns.state_key_get_one_sym)(self.state, scancode + 8) };
+            match self.compose.feed(keysym) {
+                Composed::Own => {}
+                Composed::Nothing => return None,
+                Composed::Text(text) => return Some(text),
+            }
+        }
         let mut buffer = [0u8; 64];
         // SAFETY: the buffer's size is passed; xkb keycodes are evdev codes plus 8.
         let written = unsafe {
@@ -145,6 +163,21 @@ impl Keyboard {
         let written = usize::try_from(written).ok()?.min(buffer.len() - 1);
         let text = std::str::from_utf8(&buffer[..written]).ok()?;
         printable(text)
+    }
+
+    /// Whether Ctrl, Alt or Meta is held, which keeps a key out of compose sequences.
+    fn shortcut_held(&self) -> bool {
+        [c"Control", c"Mod1", c"Mod4"].iter().any(|name| {
+            // SAFETY: `state` is live and `name` is a C string.
+            unsafe {
+                (self.fns.state_mod_name_is_active)(self.state, name.as_ptr(), MODS_EFFECTIVE) > 0
+            }
+        })
+    }
+
+    /// Drops the compose sequence in progress.
+    pub(super) fn reset_compose(&mut self) {
+        self.compose.reset();
     }
 
     pub(super) fn repeats(&self, scancode: u32) -> bool {

@@ -277,7 +277,10 @@ fn widget(x11: bool) -> Result<(), g1::ui::Error> {
                 size: (320, 250),
                 transparent: true,
                 blur_behind: true,
-                linux: LinuxOptions { x11, layer: None },
+                linux: LinuxOptions {
+                    x11,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             frame_limit: frame_limit(),

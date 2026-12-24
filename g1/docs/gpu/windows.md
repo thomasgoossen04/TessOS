@@ -35,6 +35,18 @@ a US keyboard, with the platform's scancode alongside. A held key repeats as `Ke
 keyboard layout and modifiers applied (on Wayland through `libxkbcommon`, loaded at runtime; without
 it there are no `Text` events).
 
+A dead key, such as `~` on the US international layout, types nothing by itself: the key after it
+types the composed text, so `~` `a` gives `ã` and `~` `Space` gives `~`. On Linux the sequences come
+from the compose table of the user's locale, `~/.XCompose` included, and the Compose key works too.
+A key that has no sequence with the dead key before it cancels it, and neither types anything.
+
+## The app's name and icon
+
+A Linux desktop finds a window's icon and name in the `.desktop` file that `LinuxOptions::app_id`
+names, without its ending: `app_id: "notes".into()` for `notes.desktop`. It also groups windows and
+matches compositor rules by it. It is the Wayland app id and the X11 class. Windows without one are
+all `"g1"`, so desktops can't tell them from other programs that use g1.
+
 ## Frames of a hidden window
 
 A vsynced `present` waits for the display, and on Wayland a window that can't be seen has none: the

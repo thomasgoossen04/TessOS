@@ -5,6 +5,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::compose::{Compose, Composed};
 use super::keys::key_from_evdev;
 use super::wait_readable;
 use crate::error::{Error, Result};
@@ -16,6 +17,13 @@ use crate::window::{Cursor, Event, MouseButton, NativeHandle, NativeWindow, Wind
 union XEvent {
     kind: c_int,
     pad: [c_long; 24],
+}
+
+/// Xlib only reads the strings, though its header has them mutable.
+#[repr(C)]
+struct XClassHint {
+    name: *const c_char,
+    class: *const c_char,
 }
 
 #[repr(C)]
@@ -221,6 +229,7 @@ struct Lib {
     map_window: unsafe extern "C" fn(*mut c_void, c_ulong) -> c_int,
     select_input: unsafe extern "C" fn(*mut c_void, c_ulong, c_long) -> c_int,
     store_name: unsafe extern "C" fn(*mut c_void, c_ulong, *const c_char) -> c_int,
+    set_class_hint: unsafe extern "C" fn(*mut c_void, c_ulong, *mut XClassHint) -> c_int,
     intern_atom: unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_ulong,
     set_wm_protocols: unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_ulong, c_int) -> c_int,
     set_wm_normal_hints: unsafe extern "C" fn(*mut c_void, c_ulong, *mut XSizeHints),
@@ -305,6 +314,7 @@ pub(crate) struct Window {
     transparent: bool,
     /// The cursors made so far, which the server frees with the connection.
     cursors: Vec<(Cursor, c_ulong)>,
+    compose: Compose,
 }
 
 /// The shape in the X cursor font, which Xlib replaces by that of the user's cursor theme.
@@ -370,6 +380,7 @@ impl Window {
             map_window: function!(c"XMapWindow"),
             select_input: function!(c"XSelectInput"),
             store_name: function!(c"XStoreName"),
+            set_class_hint: function!(c"XSetClassHint"),
             intern_atom: function!(c"XInternAtom"),
             set_wm_protocols: function!(c"XSetWMProtocols"),
             set_wm_normal_hints: function!(c"XSetWMNormalHints"),
@@ -430,6 +441,7 @@ impl Window {
         } else {
             None
         };
+        let app_id = super::app_id(options);
         // SAFETY: the display is open; every pointer passed below is valid for its call.
         let (window, delete_atom) = unsafe {
             let screen = (lib.default_screen)(display);
@@ -457,6 +469,11 @@ impl Window {
             };
             (lib.select_input)(display, window, EVENT_MASK);
             (lib.store_name)(display, window, title.as_ptr());
+            let mut class = XClassHint {
+                name: app_id.as_ptr(),
+                class: app_id.as_ptr(),
+            };
+            (lib.set_class_hint)(display, window, &mut class);
             let mut delete_atom = (lib.intern_atom)(display, c"WM_DELETE_WINDOW".as_ptr(), 0);
             (lib.set_wm_protocols)(display, window, &mut delete_atom, 1);
             if let Some(mut hints) = size_hints(size, min_size, options.resizable) {
@@ -487,6 +504,7 @@ impl Window {
             delete_atom,
             transparent: options.transparent,
             cursors: Vec::new(),
+            compose: Compose::default(),
         })
     }
 
@@ -672,8 +690,11 @@ impl Window {
         }
     }
 
-    fn text(&self, key: &XKeyEvent) -> Option<String> {
+    fn text(&mut self, key: &XKeyEvent) -> Option<String> {
+        /// Control, Mod1 (Alt) and Mod4 (Meta).
+        const SHORTCUT_MODIFIERS: c_uint = 1 << 2 | 1 << 3 | 1 << 6;
         let mut key = *key;
+        let mut keysym: c_ulong = 0;
         let mut buffer = [0u8; 32];
         // SAFETY: the buffer's length is passed; XLookupString writes Latin-1 bytes into it.
         let written = unsafe {
@@ -681,10 +702,17 @@ impl Window {
                 &mut key,
                 buffer.as_mut_ptr().cast(),
                 buffer.len() as c_int,
-                std::ptr::null_mut(),
+                &mut keysym,
                 std::ptr::null_mut(),
             )
         };
+        if key.state & SHORTCUT_MODIFIERS == 0 {
+            match self.compose.feed(keysym as u32) {
+                Composed::Own => {}
+                Composed::Nothing => return None,
+                Composed::Text(text) => return Some(text),
+            }
+        }
         let written = usize::try_from(written).ok()?.min(buffer.len());
         let text: String = buffer[..written].iter().map(|&b| char::from(b)).collect();
         super::xkb::printable(&text)
@@ -751,7 +779,10 @@ impl Window {
                     let request: XSelectionRequestEvent = *(event as *const XEvent).cast();
                     self.answer(&request);
                 }
-                FOCUS_IN | FOCUS_OUT => out.push(Event::Focused(event.kind == FOCUS_IN)),
+                FOCUS_IN | FOCUS_OUT => {
+                    self.compose.reset();
+                    out.push(Event::Focused(event.kind == FOCUS_IN));
+                }
                 CONFIGURE_NOTIFY => {
                     let configure: XConfigureEvent = *(event as *const XEvent).cast();
                     let size = (

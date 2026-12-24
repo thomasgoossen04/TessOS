@@ -14,7 +14,10 @@ fn setup(x11: bool) -> Option<(Device, Window)> {
     open(WindowOptions {
         title: "g1-gpu test".into(),
         size: (320, 200),
-        linux: LinuxOptions { x11, layer: None },
+        linux: LinuxOptions {
+            x11,
+            ..Default::default()
+        },
         ..Default::default()
     })
 }
@@ -203,7 +206,10 @@ fn presents_to_a_transparent_window() {
             title: "g1-gpu test".into(),
             size: (320, 200),
             transparent: true,
-            linux: LinuxOptions { x11, layer: None },
+            linux: LinuxOptions {
+                x11,
+                ..Default::default()
+            },
             ..Default::default()
         }) else {
             continue;
@@ -221,7 +227,10 @@ fn blur_behind_switches_while_the_window_is_open() {
             size: (320, 200),
             transparent: true,
             blur_behind: true,
-            linux: LinuxOptions { x11, layer: None },
+            linux: LinuxOptions {
+                x11,
+                ..Default::default()
+            },
             ..Default::default()
         }) else {
             continue;

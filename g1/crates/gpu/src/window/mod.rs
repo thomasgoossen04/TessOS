@@ -46,6 +46,10 @@ pub struct WindowOptions {
 pub struct LinuxOptions {
     /// Use X11 even when a Wayland compositor is running.
     pub x11: bool,
+    /// The name of the app's `.desktop` file without the ending, by which desktops find its icon
+    /// and group its windows, and which compositor rules match: the Wayland app id and the X11
+    /// class. `"g1"` when empty.
+    pub app_id: String,
     /// Show a layer-shell surface (a bar, launcher or notification) instead of a window. Needs a
     /// Wayland compositor with `zwlr_layer_shell_v1`; opening fails without one.
     pub layer: Option<LayerOptions>,

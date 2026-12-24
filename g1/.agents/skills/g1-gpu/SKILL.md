@@ -162,6 +162,9 @@ Invariants:
   (dlopen, optional), `modifiers` updates its state, and each key press asks it for UTF-8. Wayland
   leaves key repeat to the client: `Inner.held` tracks the held key, `poll_events` shortens its wait
   to the next repeat and emits `KeyDown { repeat: true }` plus its text.
+- Dead keys: `compose.rs` feeds the keysym of each press to `libxkbcommon`'s compose state, on
+  Wayland and X11 alike. It loads the locale's table (about 4 ms) at the first dead key or Compose
+  key. Keys pressed with Ctrl, Alt or Meta skip it, and losing focus drops the sequence.
 - `Window::request_frame` sends `wl_surface.frame`, which the commit inside the driver's present
   carries; `Inner.frame_callback` is non-null until `frame_done`, and that is what `frame_ready`
   reads. A request while one is open does nothing. X11 and lock surfaces are always ready.
@@ -191,6 +194,8 @@ Invariants:
 - `x11.rs` reads Xlib events by offset from `XEvent`; X keycodes are evdev codes plus 8
   (`keys.rs`). Text comes from `XLookupString` (Latin-1). X11 auto-repeat arrives as a release and
   a press with the same time; `is_autorepeat` drops the release and marks the press as a repeat.
+- `LinuxOptions::app_id` is `set_app_id` on Wayland and `XSetClassHint` on X11 (`app_id` in
+  `sys/linux/mod.rs` has the default). Layer surfaces have `namespace` instead.
 - With `LinuxOptions::layer` the surface takes the `zwlr_layer_surface_v1` role instead of
   `xdg_toplevel`: `toplevel`, `xdg_surface` and `decoration` are null then, so anything that sends a
   toplevel request checks for that. Layer-shell answers an invalid state with a protocol error that

@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::error::{Error, Result};
 use crate::window::{Cursor, Event, NativeWindow, WindowOptions};
 
+mod compose;
 mod dmabuf;
 mod keys;
 mod monitors;
@@ -251,4 +252,13 @@ pub(super) fn wait_ready(fd: i32, timeout: Duration) -> bool {
     let millis = i32::try_from(timeout.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
     // SAFETY: `pollfd` is a valid single-entry array for the call.
     unsafe { poll(&mut pollfd, 1, millis) > 0 }
+}
+
+/// The app id and X11 class of a window.
+fn app_id(options: &WindowOptions) -> std::ffi::CString {
+    let id = match options.linux.app_id.as_str() {
+        "" => "g1",
+        id => id,
+    };
+    std::ffi::CString::new(id.replace('\0', "")).unwrap_or_default()
 }

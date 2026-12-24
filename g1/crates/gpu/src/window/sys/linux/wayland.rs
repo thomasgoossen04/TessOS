@@ -610,7 +610,7 @@ impl Inner {
     }
 
     fn push_text(&mut self, scancode: u32) {
-        if let Some(text) = self.keyboard_layout.as_ref().and_then(|k| k.text(scancode)) {
+        if let Some(text) = self.keyboard_layout.as_mut().and_then(|k| k.text(scancode)) {
             self.events.push(Event::Text(text));
         }
     }
@@ -1133,6 +1133,9 @@ unsafe extern "C" fn keyboard_leave(data: *mut c_void, _: *mut c_void, _: u32, _
     // SAFETY: `data` is our `Inner`.
     let inner = unsafe { &mut *data.cast::<Inner>() };
     inner.held = None;
+    if let Some(layout) = &mut inner.keyboard_layout {
+        layout.reset_compose();
+    }
     inner.events.push(Event::Focused(false));
 }
 
@@ -1455,7 +1458,7 @@ impl Window {
         if !toplevel.is_null() {
             let title =
                 std::ffi::CString::new(options.title.replace('\0', " ")).unwrap_or_default();
-            let app_id = c"g1";
+            let app_id = super::app_id(options);
             let limits = size_limits(options);
             // SAFETY: `set_title` and `set_app_id` are requests 2 and 3 of xdg_toplevel with a
             // string; `set_min_size`/`set_max_size` are requests 8 and 7 with two ints.
