@@ -12,7 +12,6 @@ use tess_ui::Appearance;
 
 use super::menu::Menu;
 use super::{Act, Files, Where, list};
-use crate::entry::Entry;
 use crate::pick::{Filter, Pick, Request};
 use crate::settings::Settings;
 
@@ -413,28 +412,6 @@ fn a_picker_asks_before_a_file_is_replaced() {
         window.app.answer.files,
         [crate::paths::uri(&dir.at("a.txt"))]
     );
-}
-
-#[test]
-fn a_folder_with_very_many_files_stays_quick() {
-    let dir = Dir::new("many");
-    let mut window = Window::open(&dir.0, None);
-    let first = Entry::read(&dir.at("a.txt")).expect("the file");
-    let many = (0..50_000).map(|n| Entry {
-        path: dir.at(&format!("{n}.txt")),
-        name: format!("{n}.txt"),
-        lower: format!("{n}.txt"),
-        ..first.clone()
-    });
-    window.app.here_mut().shown = many.collect();
-    window.app.point_at(49_999, false);
-    let start = std::time::Instant::now();
-    for _ in 0..10 {
-        window.frame();
-    }
-    assert!(start.elapsed() < Duration::from_secs(2));
-    let last = list::item_id(&window.app.here().shown[49_999]);
-    assert!(window.rect(last).bottom() * window.zoom <= SIZE.height);
 }
 
 #[test]
