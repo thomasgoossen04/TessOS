@@ -2,6 +2,7 @@
 
 #![allow(clippy::print_stderr)]
 
+mod battery;
 mod bus;
 mod media;
 mod state;
@@ -22,6 +23,7 @@ fn main() -> Result<(), String> {
                     std::process::exit(1);
                 }
             });
+            std::thread::spawn(battery::watch);
             screen.run()
         }
         [command] => match command.as_str() {

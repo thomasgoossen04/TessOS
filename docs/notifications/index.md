@@ -12,6 +12,21 @@ A popup lasts five seconds unless the sender specifies a timeout. A zero timeout
 open until dismissed. The close button leaves a copy in history. Transient messages and
 messages withdrawn by their sender leave no copy.
 
+## Battery
+
+On a computer with a battery the service warns while the charger is not connected:
+
+| Left | What happens |
+|---|---|
+| 20% | A popup for ten seconds |
+| 10% | A popup that stays, also with Do not disturb on |
+| 5% | The same, and a minute later the computer locks and suspends |
+
+Connecting the charger takes the warning away and calls off the suspend. A computer that is woken
+at 5% without a charger is warned again and gets another minute. Suspending keeps the session
+in memory, which lasts a while on what is left; TessOS doesn't hibernate, because its
+[swap](../desktop/index.md#swap) is in memory.
+
 ## Commands
 
 Run `tess-notifications` with one of these arguments.

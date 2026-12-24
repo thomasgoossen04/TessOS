@@ -13,6 +13,8 @@ pub(crate) struct Notice {
     pub(crate) body: String,
     pub(crate) transient: bool,
     pub(crate) active: bool,
+    /// Shown even with Do not disturb on.
+    pub(crate) urgent: bool,
     deadline: Option<Instant>,
 }
 
@@ -57,7 +59,7 @@ impl State {
             }
             notice.id = self.next;
         }
-        let id = notice.id;
+        let (id, urgent) = (notice.id, notice.urgent);
         self.notices.push_front(notice);
         if self.notices.len() > LIMIT
             && let Some(old) = self.notices.pop_back()
@@ -65,7 +67,7 @@ impl State {
         {
             self.closed.push((old.id, 4));
         }
-        if self.quiet || self.history {
+        if self.quiet && !urgent || self.history {
             self.close(id, 1);
         }
         id
@@ -164,6 +166,7 @@ impl Notice {
             body: body.chars().take(2048).collect(),
             transient,
             active: true,
+            urgent: false,
             deadline: (millis != 0).then(|| now + Duration::from_millis(millis)),
         }
     }
@@ -226,6 +229,12 @@ mod tests {
         for _ in 0..LIMIT + 3 {
             state.notify(Notice::new(0, "app", "quiet", "", false, -1, now));
         }
+        assert!(state.panel().is_none());
+        let mut urgent = Notice::new(0, "app", "urgent", "", false, 0, now);
+        urgent.urgent = true;
+        let id = state.notify(urgent);
+        assert!(matches!(state.panel(), Some(Panel::Popup(n)) if n.id == id));
+        assert!(state.close(id, 2));
         assert!(state.panel().is_none());
         state.history = true;
         assert!(matches!(state.panel(), Some(Panel::History(items, true)) if items.len() == LIMIT));

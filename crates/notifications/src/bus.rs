@@ -13,6 +13,27 @@ pub(crate) fn control(member: &str, body: &[Value]) -> Result<()> {
     Ok(())
 }
 
+/// Shows a warning about the battery in place of the notification `id`, 0 for none, and gives the
+/// new one's id. An urgent one stays until closed, also with Do not disturb on.
+pub(crate) fn battery(id: u32, summary: &str, body: &str, urgent: bool) -> Result<u32> {
+    let args = [
+        Value::U32(id),
+        Value::String(summary.into()),
+        Value::String(body.into()),
+        Value::Bool(urgent),
+    ];
+    let reply = Connection::session()?.call(NAME, PATH, CONTROL, "Battery", &args)?;
+    Ok(match reply.as_slice() {
+        [Value::U32(id)] => *id,
+        _ => 0,
+    })
+}
+
+pub(crate) fn withdraw(id: u32) -> Result<()> {
+    Connection::session()?.call(NAME, PATH, NAME, "CloseNotification", &[Value::U32(id)])?;
+    Ok(())
+}
+
 fn transient(hints: &[Value]) -> bool {
     hints.iter().any(|entry| {
         let Value::Entry(pair) = entry else {return false};
@@ -63,6 +84,12 @@ fn dispatch(
             return Ok(vec![Text(include_str!("notifications.xml").into())]);
         }
         ("org.freedesktop.DBus.Peer", "Ping", []) => {}
+        (CONTROL, "Battery", [U32(id), Text(summary), Text(body), Value::Bool(urgent)]) => {
+            let timeout = if *urgent { 0 } else { 10_000 };
+            let mut notice = Notice::new(*id, "Battery", summary, body, false, timeout, now);
+            notice.urgent = *urgent;
+            return Ok(vec![U32(state.notify(notice))]);
+        }
         (CONTROL, "History", []) => {
             state.history = !state.history;
             state.dismiss_all();
@@ -166,6 +193,12 @@ mod tests {
             dispatch(&mut state, CONTROL, "SetQuiet", &[Value::Bool(true)]).expect("set");
             assert_eq!(quiet(&mut state), Ok(vec![Value::Bool(true)]));
         }
+        let text = |s: &str| Value::String(s.into());
+        let warning = |urgent| [Value::U32(0), text("Low"), text(""), Value::Bool(urgent)];
+        dispatch(&mut state, CONTROL, "Battery", &warning(false)).expect("low");
+        assert!(state.panel().is_none());
+        dispatch(&mut state, CONTROL, "Battery", &warning(true)).expect("empty");
+        assert!(matches!(state.panel(), Some(Panel::Popup(n)) if n.urgent));
         dispatch(&mut state, CONTROL, "Quiet", &[]).expect("toggle");
         assert_eq!(quiet(&mut state), Ok(vec![Value::Bool(false)]));
     }
