@@ -10,6 +10,7 @@ use g1_gpu::{
 };
 
 use super::renderer::Renderer;
+use super::shown::Shown;
 use super::{forced_scale, translate};
 use crate::Error;
 use crate::geom::Size;
@@ -50,6 +51,7 @@ struct Screen {
     id: LockId,
     ui: Ui,
     gpu: Option<(Surface, Renderer)>,
+    shown: Shown,
     failures: u32,
     size: (u32, u32),
     scale: f32,
@@ -86,6 +88,7 @@ impl Screen {
             self.size = window.size();
             surface.resize(self.size.0, self.size.1)?;
             self.gpu = Some((surface, renderer));
+            self.shown.forget();
         }
         let Some((surface, renderer)) = &mut self.gpu else {
             return Ok(());
@@ -98,10 +101,14 @@ impl Screen {
             self.size.0 as f32 / self.scale,
             self.size.1 as f32 / self.scale,
         );
-        let list = self.ui.frame(view, logical, self.scale, dt);
-        let frame = surface.acquire()?;
-        renderer.draw(list, frame.texture(), false)?;
-        frame.present()?;
+        self.ui.frame(view, logical, self.scale, dt);
+        let list = self.ui.draw_list();
+        if !self.shown.is(list, self.ui.animating()) {
+            let frame = surface.acquire()?;
+            renderer.draw(list, frame.texture(), false)?;
+            frame.present()?;
+            self.shown.set(list);
+        }
         self.wake_at = self.ui.wake_in().map(|delay| now + delay);
         Ok(())
     }
@@ -146,6 +153,7 @@ pub fn run_lock(view: &mut dyn View, options: LockOptions) -> Result<(), Error> 
                         id,
                         ui: Ui::new(options.theme),
                         gpu: None,
+                        shown: Shown::default(),
                         failures: 0,
                         size: window.map_or((0, 0), |w| w.size()),
                         scale: forced.unwrap_or_else(|| window.map_or(1.0, |w| w.scale())),
@@ -166,6 +174,7 @@ pub fn run_lock(view: &mut dyn View, options: LockOptions) -> Result<(), Error> 
                             screen.scale = forced
                                 .unwrap_or_else(|| lock.window(id).map_or(1.0, |w| w.scale()));
                             screen.dirty = true;
+                            screen.shown.forget();
                             if let Some((surface, _)) = &screen.gpu
                                 && surface.resize(width, height).is_err()
                             {

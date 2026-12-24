@@ -156,10 +156,18 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
   that into `blurred`, and `GLASS_SHADER` samples it once per pixel. It is redone when something was
   drawn since or the reach differs. Targets without `COPY_SRC` are drawn through `scene`.
 - **Driver loop** (`sys/window.rs`): with vsync a frame waits for `Window::frame_ready`; after
-  `HIDDEN_FRAME` without it the view is built but not drawn (`unseen`), and drawn once ready. Never
+  `HIDDEN_FRAME` (`HIDDEN_MOTION` when only an animation or timer wants it) without it the view is built
+  but not drawn (`unseen`), and drawn once ready. Never
   present without that check: it blocks the loop while the window is hidden. Otherwise wait for window events unless `ui.needs_frame()`, a
   `wake_in` deadline passed, or a frame limit is set (then draw continuously). Window pixels / scale
   = logical pixels; the scale is `Window::scale` unless the app or `G1_UI_SCALE` forces one.
+- **Equal frames** (`desktop/shown.rs`): both drivers keep the `DrawList` they last presented and leave
+  out an equal one. No frame callback follows, so `SAME_FRAME` paces the loop; without it, a view that
+  keeps asking for frames that look alike would spin. Whatever affects the picture outside
+  `DrawList::commands` has to be compared in `Shown::is` or call `Shown::forget`, as a resize does.
+- **Carets** (`State::caret`, public as `Cx::caret_shown`): blinking restarts at a key, a press or a
+  change of focus, and ends after ten seconds or when the window loses the keyboard, so a focused
+  field doesn't keep an idle window awake. Any control with a caret uses it.
 - **Software renderer** (`software.rs`): draws each command straight into `0x00RRGGBB` pixels in
   sRGB space, mirroring the fragment shaders' math, and shares `desktop/atlas.rs` for glyphs. A
   change to a shader or to `renderer::build` needs the same change here;
@@ -176,6 +184,7 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
   use `Blend::OVER`, which keeps the target's alpha right; any new pipeline that draws into the frame
   has to do so too. `Cx::set_blur_behind` is kept in `State`; `run` hands it to the window right before
   presenting, so the blur changes with the frame that asked for it.
+  A changed blur is therefore presented even when the frame looks the same.
 - **Images** (`desktop/offscreen.rs`): draws with the window renderer into an `Rgba8Unorm`
   texture (the format windows prefer, so blending matches). A translucent background is drawn over
   black and over white and `unblend` recovers straight alpha. `tests/images.rs` covers both

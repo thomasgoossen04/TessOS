@@ -70,7 +70,7 @@ pub type SoftwareShader = fn(&ShaderParams, [f32; 2]) -> [f32; 4];
 
 /// Handle to a registered custom UI shader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Shader(u32);
+pub struct Shader(pub(crate) u32);
 
 #[derive(Clone, Copy)]
 pub(crate) struct ShaderEntry {
