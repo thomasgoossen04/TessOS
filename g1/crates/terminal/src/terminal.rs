@@ -82,10 +82,22 @@ struct Held {
     wheel: f32,
 }
 
+/// The program of a terminal that isn't a child of this process, such as one on another computer.
+pub trait Remote: Send {
+    fn resize(&mut self, columns: u16, rows: u16);
+    /// How the program ended, once it has.
+    fn exit_status(&mut self) -> Option<ExitStatus>;
+}
+
+enum Program {
+    Child(Pty),
+    Remote(Box<dyn Remote>),
+}
+
 pub struct Terminal {
     shared: Arc<Mutex<Shared>>,
     input: Sender<Vec<u8>>,
-    pty: Pty,
+    program: Program,
     fonts: Fonts,
     options: TerminalOptions,
     screen: Screen,
@@ -149,19 +161,21 @@ fn read_output(
     }
 }
 
+fn emulator(options: &TerminalOptions) -> Result<Emulator, Error> {
+    let size = PtySize::default();
+    let colors = options.colors;
+    let scrollback_bytes = options.scrollback_bytes;
+    let options = EmulatorOptions {
+        scrollback_bytes,
+        colors,
+    };
+    Emulator::new(size.cols, size.rows, options)
+}
+
 impl Terminal {
     /// Runs `command` on a new terminal. `TERM`, `COLORTERM` and `TERM_PROGRAM` are set unless the
     /// command sets them.
     pub fn spawn(mut command: Command, options: TerminalOptions) -> Result<Terminal, Error> {
-        let size = PtySize::default();
-        let emulator = Emulator::new(
-            size.cols,
-            size.rows,
-            EmulatorOptions {
-                scrollback_bytes: options.scrollback_bytes,
-                colors: options.colors,
-            },
-        )?;
         for (name, value) in [
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
@@ -171,9 +185,32 @@ impl Terminal {
                 command.env(name, value);
             }
         }
-        let mut pty = spawn_pty(command, size)?;
+        let emulator = emulator(&options)?;
+        let mut pty = spawn_pty(command, PtySize::default())?;
         let output = pty.take_reader().expect("a new pty has its reader");
-        let mut sink = pty.take_writer().expect("a new pty has its writer");
+        let sink = pty.take_writer().expect("a new pty has its writer");
+        Terminal::start(emulator, output, sink, Program::Child(pty), options)
+    }
+
+    /// Shows a program that runs elsewhere: `output` is what it prints and `input` gets what is typed.
+    /// `remote` is dropped with the terminal.
+    pub fn attach(
+        output: impl Read + Send + 'static,
+        input: impl Write + Send + 'static,
+        remote: impl Remote + 'static,
+        options: TerminalOptions,
+    ) -> Result<Terminal, Error> {
+        let program = Program::Remote(Box::new(remote));
+        Terminal::start(emulator(&options)?, output, input, program, options)
+    }
+
+    fn start(
+        emulator: Emulator,
+        output: impl Read + Send + 'static,
+        mut sink: impl Write + Send + 'static,
+        program: Program,
+        options: TerminalOptions,
+    ) -> Result<Terminal, Error> {
         let shared = Arc::new(Mutex::new(Shared {
             emulator,
             waker: Waker::default(),
@@ -197,7 +234,7 @@ impl Terminal {
         Ok(Terminal {
             shared,
             input,
-            pty,
+            program,
             fonts: Fonts::new(options.font, options.font_size),
             options,
             screen: Screen::default(),
@@ -209,9 +246,12 @@ impl Terminal {
         })
     }
 
-    /// The process id of the program.
-    pub fn id(&self) -> u32 {
-        self.pty.id()
+    /// The process id of the program, if it is a child of this process.
+    pub fn id(&self) -> Option<u32> {
+        match &self.program {
+            Program::Child(pty) => Some(pty.id()),
+            Program::Remote(_) => None,
+        }
     }
 
     /// Writes `bytes` to the program as typed input.
@@ -254,7 +294,10 @@ impl Terminal {
     /// How the program ended, once it has.
     pub fn exit_status(&mut self) -> Option<ExitStatus> {
         if self.status.is_none() {
-            self.status = self.pty.try_wait().ok().flatten();
+            self.status = match &mut self.program {
+                Program::Child(pty) => pty.try_wait().ok().flatten(),
+                Program::Remote(remote) => remote.exit_status(),
+            };
         }
         self.status
     }
@@ -340,12 +383,15 @@ impl Terminal {
         self.holding = None;
         let span =
             |cells: u16, size: u32| u16::try_from(u32::from(cells) * size).unwrap_or(u16::MAX);
-        self.pty.resize(PtySize {
-            cols: columns,
-            rows,
-            pixel_width: span(columns, cell.0),
-            pixel_height: span(rows, cell.1),
-        })?;
+        match &mut self.program {
+            Program::Child(pty) => pty.resize(PtySize {
+                cols: columns,
+                rows,
+                pixel_width: span(columns, cell.0),
+                pixel_height: span(rows, cell.1),
+            })?,
+            Program::Remote(remote) => remote.resize(columns, rows),
+        }
         Ok(())
     }
 

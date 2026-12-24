@@ -53,7 +53,7 @@ is not shown keeps running and keeps its screen, so tabs are a `Vec<Terminal>` a
 |---|---|
 | `send`, `paste` | typing into the program from your code; `paste` also scrolls to the bottom |
 | `title`, `take_bell`, `exit_status` | tab labels and notifications |
-| `id` | the program's process id, such as for finding out what a shell runs |
+| `id` | the process id of a program it started, such as for finding out what a shell runs |
 | `screen`, `selection_text` | reading what it shows |
 | `font_size`, `set_font_size` | zoom |
 
@@ -77,6 +77,13 @@ and, for the icons of prompt themes such as Powerline ones, Symbols Nerd Font Mo
 `ttf-nerd-fonts-symbols-mono`). Block, braille, straight box drawing characters and Powerline's
 solid arrows are drawn as rectangles so that they join. Fonts are those `g1-ui`
 reads: TrueType outlines, without color glyphs, shaping or ligatures.
+
+## A program elsewhere
+
+`Terminal::attach` shows a program that this process didn't start, such as one on another computer. It
+takes a reader with what the program prints, a writer that gets what is typed, and a `Remote`, which
+passes on the terminal's size and says how the program ended. The reader blocks while there is
+nothing to show; the terminal has a thread for it.
 
 ## Without a window
 

@@ -56,12 +56,6 @@ be made with `Buffer::empty` and checked with `Buffer::rows` in tests.
 To follow the end of a growing transcript, scroll a paragraph by
 `line_count(width) - height`.
 
-## Without a screen
-
-`RawTerminal` is the terminal in raw mode and nothing more: `read` gives the bytes that are typed,
-`write_all` shows some, and `size` says how large it is. A program that connects its terminal to one
-elsewhere passes these on.
-
 ## Events
 
 `read_event` waits; `poll_event` takes a timeout, for programs that also wait on something else, such

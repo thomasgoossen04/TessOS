@@ -13,7 +13,7 @@ mod terminal;
 
 pub use emulator::{Emulator, EmulatorOptions, MouseAction, MouseEvent, Selection};
 pub use screen::{Cell, Colors, Cursor, CursorShape, Rgb, Screen, Scrollbar, Width};
-pub use terminal::{Terminal, TerminalOptions};
+pub use terminal::{Remote, Terminal, TerminalOptions};
 
 g1_core::error! {
     /// What can go wrong with a terminal.

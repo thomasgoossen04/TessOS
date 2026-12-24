@@ -12,6 +12,7 @@ User-facing docs: `docs/terminal/index.md`. Example: `examples/terminal` (a term
 | Item | For | File |
 |---|---|---|
 | `Terminal`, `TerminalOptions` | the widget: PTY, threads, input handling | `src/terminal.rs` |
+| `Remote`, `Terminal::attach` | a program that isn't a child of this process | `src/terminal.rs` |
 | `Emulator`, `EmulatorOptions`, `Selection`, `MouseEvent` | the emulator without process or window | `src/emulator.rs`, `src/input.rs` |
 | `Screen`, `Cell`, `Cursor`, `Colors`, `Rgb`, `Scrollbar` | plain data | `src/screen.rs` |
 | (private) drawing | `Screen` to `DrawCommand`s, fonts and fallback, shapes | `src/draw.rs` |
