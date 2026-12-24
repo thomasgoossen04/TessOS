@@ -113,6 +113,7 @@ impl Stream for TcpStream {
 pub trait Acceptor: Send + 'static {
     fn local_addr(&self) -> io::Result<SocketAddr>;
     fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()>;
+    /// The stream it returns is a blocking one, whatever `set_nonblocking` made the acceptor.
     fn accept(&self) -> io::Result<(Box<dyn Stream>, SocketAddr, Protocol)>;
 }
 
@@ -140,6 +141,7 @@ impl Acceptor for TcpAcceptor {
 
     fn accept(&self) -> io::Result<(Box<dyn Stream>, SocketAddr, Protocol)> {
         let (stream, addr) = self.listener.accept()?;
+        stream.set_nonblocking(false)?;
         let _ = stream.set_nodelay(true);
         Ok((Box::new(stream), addr, Protocol::Auto))
     }

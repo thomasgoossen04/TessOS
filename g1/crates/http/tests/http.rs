@@ -3,6 +3,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use g1_http::{
     Client, ClientOptions, DeJson, Query, Request, Response, Router, SerJson, Server, ServerHandle,
@@ -226,6 +227,20 @@ fn http11_keep_alive_serves_multiple_requests() {
     stream.read_to_string(&mut buf).expect("read all");
     assert!(buf.contains("pong"));
     assert!(buf.contains("hi bob"));
+    handle.shutdown();
+}
+
+#[test]
+fn a_request_may_come_long_after_the_connection() {
+    let (handle, _) = start_server();
+    let mut stream = TcpStream::connect(handle.addr()).expect("connect");
+    std::thread::sleep(Duration::from_millis(100));
+    stream
+        .write_all(b"GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .expect("write");
+    let mut buf = String::new();
+    stream.read_to_string(&mut buf).expect("read all");
+    assert!(buf.contains("pong"));
     handle.shutdown();
 }
 
