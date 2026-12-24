@@ -122,7 +122,8 @@ spacing are in `UicTheme::style`.
 
 `select` and `select_scrolling` float their open menu over the page using `Element::overlay` at
 the trigger's width, flipping above near the bottom of the viewport and keeping the trigger and
-neighbouring layout fixed. `select_scrolling` caps the open menu to a number of visible rows inside
+neighbouring layout fixed. The menu has the theme's surface, frosted in Glass, like `popover_menu`.
+`select_scrolling` caps the open menu to a number of visible rows inside
 a `scroll_y` and scrolls the selected option into view when opened. `tooltip` floats its bubble
 above its anchor (flipping below near the top edge). `popover_menu` marks itself interactive so
 clicks on its padding or gaps don't fall through when floated with `.overlay(anchor, options)`.

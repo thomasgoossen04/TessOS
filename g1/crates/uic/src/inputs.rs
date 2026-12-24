@@ -227,7 +227,8 @@ fn select_inner(
             list = list.child(item);
         }
         let mut menu = column()
-            .background(p.surface)
+            .background(t.surface_fill())
+            .backdrop_blur(t.surface_blur())
             .border(bw, p.border)
             .rounded(t.style.radius)
             .shadows(p.panel_shadow)
