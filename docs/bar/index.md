@@ -91,7 +91,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   `pinned = ghostty, firefox`, `max_chars = 24`, `group = true|false`). In a dock, windows of one
   app share its icon (`group` defaults to `true` there) with a dot per window under it. Click an
   app to focus it or start it. Click a focused single window to minimize it and click again
-  to restore it. A longer, dim mark indicates a minimized window. Repeated clicks on a group
+  to restore it; one that others cover [comes to the front](../shell/index.md#which-window-is-in-front)
+  first. A longer, dim mark indicates a minimized window. Repeated clicks on a group
   cycle through its windows, restoring minimized ones as they come up. Right-click
   opens the app menu: open a new window, pin or unpin it, close its windows. A pinned name may be
   a `.desktop` id or window class. App icons and launch commands come from `.desktop` entries and

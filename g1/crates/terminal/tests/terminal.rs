@@ -4,7 +4,7 @@
 #![allow(clippy::print_stderr)]
 
 use g1_terminal::{
-    Cell, Emulator, EmulatorOptions, Error, MouseAction, MouseEvent, Rgb, Selection, Width,
+    Cell, Colors, Emulator, EmulatorOptions, Error, MouseAction, MouseEvent, Rgb, Selection, Width,
 };
 use g1_ui::{Key, Modifiers};
 
@@ -44,6 +44,30 @@ fn text_attributes_colors_and_wide_characters_reach_the_screen() {
     assert_eq!(cell(&mut e, 1, 1).width, Width::Covered);
     let cursor = screen.cursor.expect("cursor");
     assert_eq!((cursor.column, cursor.row), (3, 1));
+}
+
+#[test]
+fn new_colors_reach_what_is_on_the_screen_and_programs_that_asked() {
+    let Some(mut e) = emulator(20, 4) else { return };
+    e.write(b"\x1b[31mA\x1b[0m\x1b[38;2;1;2;3mB");
+    let mut light = Colors {
+        foreground: Rgb::hex(0x202020),
+        background: Rgb::hex(0xf0f0f0),
+        ..Colors::default()
+    };
+    light.ansi[1] = Rgb::hex(0xaa0011);
+    e.set_colors(&light).expect("colors");
+    let screen = e.screen().expect("screen");
+    assert_eq!(
+        (screen.foreground, screen.background),
+        (light.foreground, light.background)
+    );
+    assert_eq!(cell(&mut e, 0, 0).foreground, Some(light.ansi[1]));
+    assert_eq!(cell(&mut e, 1, 0).foreground, Some(Rgb::hex(0x010203)));
+    assert!(e.color_scheme(&light).is_empty());
+    e.write(b"\x1b[?2031h");
+    assert_eq!(e.color_scheme(&light), b"\x1b[?997;2n");
+    assert_eq!(e.color_scheme(&Colors::default()), b"\x1b[?997;1n");
 }
 
 #[test]

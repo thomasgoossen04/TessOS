@@ -29,6 +29,21 @@ margin = 48 48
 Any other key is a setting of the widget. A line that is wrong is left out, and the shell says which
 on its standard error. `hyprctl monitors` lists the monitors' names.
 
+## Which window is in front
+
+Moving the mouse over a floating window focuses it and leaves the order alone. It comes to the front,
+with its menus and popovers, when you click anywhere in it or when it gets focus another way: the taskbar,
+[Spotlight](../search/index.md), [Alt+Tab](../switch/index.md), a shortcut, or a program that opens
+something in it after a click, such as a link in the browser. Clicking a maximized window puts the windows
+over it behind it, except those of the same program and pinned ones.
+
+Clicking the taskbar button of a focused window that others cover brings it to the front; the next click
+minimizes it.
+
+Hyprland only raises a window for a click, and keeps windows above a maximized one. The rest is
+`/usr/share/tessos/stacking.lua`, which `/etc/xdg/hypr/hyprland.lua` loads, so it follows updates of
+`tess-shell`. Tiled windows stay behind floating ones, and so do their menus.
+
 ## Keys
 
 `tess-shell toggle <section>` shows a closed widget and closes a shown one. `tess-shell fill-width`

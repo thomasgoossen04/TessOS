@@ -313,7 +313,7 @@ version = "0.1.0"
 
 [[package]]
 name = "g1-terminal"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "g1-core",
  "g1-proc",

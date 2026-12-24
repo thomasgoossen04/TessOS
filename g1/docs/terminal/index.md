@@ -56,6 +56,7 @@ is not shown keeps running and keeps its screen, so tabs are a `Vec<Terminal>` a
 | `id` | the process id of a program it started, such as for finding out what a shell runs |
 | `screen`, `selection_text` | reading what it shows |
 | `font_size`, `set_font_size` | zoom |
+| `set_colors` | following a theme that changes; it recolors what is on the screen and tells programs that asked (mode 2031) whether it is dark or light |
 
 While its element is focused the terminal gets every key except your shortcuts. It also has:
 

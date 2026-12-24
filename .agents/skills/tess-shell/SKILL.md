@@ -28,6 +28,11 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   that reload in place out of the theme restart rule in `supervisor::wanted`.
 - `src/windows.rs` provides the bar and Spotlight with the original workspace number and the
   Lua that restores a minimized window. Match the title bar plugin and installer binding.
+- `files/stacking.lua`: [which window is in front](../../../docs/shell/index.md#which-window-is-in-front),
+  loaded by the installer's `hyprland.lua`. `alter_zorder` makes Hyprland focus the window under the
+  mouse again, so it only runs when the window is covered, and after focus once the mouse has moved
+  there (the timer). Its globals `tess_raise` and `tess_covered` are used by `src/windows.rs` and the
+  title bar plugin. Test it in the VM with overlapping, maximized and new windows.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
   hidden, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.

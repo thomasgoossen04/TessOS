@@ -535,7 +535,6 @@ impl Code {
         };
         let mut pane = Pane::new(resume, started);
         pane.failure = failure;
-        pane.background = self.look.theme().colors().canvas.with_alpha(1.0);
         let introduce = |office: &Office, name: &str| {
             let mut team = office.team();
             if let Some(member) = team.member(&project.id, name) {
@@ -926,6 +925,24 @@ impl Code {
             }
         }
         cx.request_redraw_after(REFRESH);
+    }
+
+    /// Gives every terminal the colors of the theme, which may have changed.
+    fn recolor(&mut self) {
+        let colors = pane::colors(self.look);
+        let panes = self.panes.values_mut().flatten().flat_map(|pane| {
+            let shell = pane
+                .shell
+                .as_mut()
+                .and_then(|shell| shell.terminal.as_mut());
+            pane.terminal.as_mut().into_iter().chain(shell)
+        });
+        let setup = self.setup.as_mut().map(|setup| &mut setup.terminal);
+        for terminal in panes.chain(setup) {
+            if let Err(error) = terminal.set_colors(colors) {
+                self.error = format!("A terminal can't take the theme's colors: {error}");
+            }
+        }
     }
 
     /// Measures what takes space when it is time to, and cleans up.
@@ -1671,6 +1688,7 @@ impl Code {
     /// The owner's terminal below an agent, and the line above it.
     fn shell(&mut self, cx: &mut Cx, id: &str, index: usize) -> Option<Element> {
         let agent = self.projects[self.chosen].agents[index].name.clone();
+        let canvas = self.look.theme().colors().canvas.with_alpha(1.0);
         let pane = self.panes.get_mut(id)?.get_mut(index)?;
         let shell = pane.shell.as_mut().filter(|shell| shell.shown)?;
         let end = format!("end shell {agent}");
@@ -1695,7 +1713,7 @@ impl Code {
         let body = column()
             .grow(1.0)
             .padding(6.0)
-            .background(shell.background)
+            .background(canvas)
             .child(view);
         if end.clicked() {
             pane.shell = None;
@@ -1726,7 +1744,7 @@ impl Code {
         };
         match &mut pane.shell {
             Some(shell) => shell.shown = !shell.shown,
-            None if self.system.is_none() => pane.shell = Some(Shell::sample(folder, look)),
+            None if self.system.is_none() => pane.shell = Some(Shell::sample(folder)),
             None if agent.away.is_some() => {
                 let member = self.office.team().member(&id, &name);
                 let session = member
@@ -1741,7 +1759,7 @@ impl Code {
                 match session.map(|session| session.show(options)) {
                     Some(Ok((terminal, _))) => {
                         let device = agent.away.as_ref().map_or("", |away| &away.device);
-                        pane.shell = Some(Shell::with(terminal, Path::new(device), look));
+                        pane.shell = Some(Shell::with(terminal, Path::new(device)));
                     }
                     Some(Err(error)) => self.error = error,
                     None => {}
@@ -1773,6 +1791,7 @@ impl Code {
         let agent = self.projects[at].agents[index].clone();
         let several = self.projects[at].agents.len() > 1;
         let waiting = self.office.team().waiting(id, &agent.name).len();
+        let canvas = self.look.theme().colors().canvas.with_alpha(1.0);
         let theme = current_theme();
         let palette = &theme.palette;
         let shell = self.shell(cx, id, index);
@@ -1910,7 +1929,7 @@ impl Code {
             column()
                 .grow(1.0)
                 .padding(6.0)
-                .background(pane.background)
+                .background(canvas)
                 .child(view)
         } else {
             column().grow(1.0).padding(20.0).child(muted(&format!(
@@ -2748,7 +2767,7 @@ impl Code {
         let theme = own_theme.then(|| {
             settings_section(
                 "Appearance",
-                "Terminals take the colors when their agent starts.",
+                "The theme of this window and its terminals.",
                 self.theme_rows(),
             )
         });
@@ -3061,6 +3080,7 @@ impl View for Code {
     fn render(&mut self, cx: &mut Cx) -> Element {
         let before = self.shape();
         self.poll(cx);
+        self.recolor();
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         let root = ornate(|| self.draw(cx));
