@@ -18,14 +18,16 @@ tooling runs through `cargo xtask`, a plain Rust tool in `xtask/` (alias in `.ca
 | `cargo xtask repo [--clean]` | Builds stale packages in `pkg/` into `out/repo/`, signed with the checkout's development key (`--clean` rebuilds all; see `docs/packages/index.md`) |
 | `cargo xtask dev [--pkg <name>...] [--clean] [--port <port>] [--no-build]` | Rebuilds stale (or named) packages into `out/repo/` and serves them over HTTP for the VM to update with `sudo pacman -Syu` |
 | `cargo xtask iso` | Builds that repository and the ISO into `out/`; no root needed |
+| `cargo xtask iso --thin` | The same, and the thin ISO in `out/thin/` for `tess-creator` (see `docs/creator/index.md`) |
 | `cargo xtask iso --release` | The ISO for other people, signed with the release key; only the human runs it |
-| `cargo xtask key` | Makes the release key, once; only the human runs it (see `docs/packages/index.md`) |
-| `cargo xtask release` | Uploads the repository, signed with the release key, to GitHub releases; publishes, so only the human runs it |
+| `cargo xtask key [--nightly]` | Makes the release or nightly key, once; only the human runs it (see `docs/repo/releasing.md`) |
+| `cargo xtask release [--nightly]` | Publishes a release or a nightly build; for the workflows on GitHub and the human (see `docs/repo/releasing.md`) |
 | `cargo xtask vm --gpu [--fresh]` | The same with the host's NVIDIA card passed through (see `docs/iso/index.md`); for the human to run |
 | `cargo xtask vm [--fresh]` | Boots QEMU from the kept disk (or ISO when empty / `--fresh`), with the serial console on the terminal (see `docs/iso/index.md`) |
 
 Run `cargo fmt` to fix formatting; g1 is formatted from its own folder. Plain `cargo build` and
-`cargo test -p tess-<app>` work as usual while you iterate. TessOS targets x86_64 Linux only.
+`cargo test -p tess-<app>` work as usual while you iterate. TessOS targets x86_64 Linux
+only, except for `tess-creator`, which also runs on Windows and macOS.
 
 In `g1/` the same commands are g1's own: `cargo xtask check --quick` there checks g1 for this machine,
 and the full check also type-checks it for Windows, macOS and the browser (`cargo g1 skill

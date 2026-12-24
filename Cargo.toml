@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 # Every app is listed here by path (see .agents/skills/new-app).
-members = ["crates/agent", "crates/appimage", "crates/aur", "crates/bar", "crates/chat", "crates/cli", "crates/clipboard", "crates/clock", "crates/code", "crates/code-executor", "crates/desktop-simulator", "crates/disks", "crates/files", "crates/greeter", "crates/installer", "crates/models", "crates/notifications", "crates/plugins", "crates/proton", "crates/search", "crates/settings", "crates/setup", "crates/shell", "crates/snip", "crates/store", "crates/strata", "crates/switch", "crates/tasks", "crates/ui", "crates/vault", "crates/vm", "crates/wallpaper", "xtask"]
+members = ["crates/agent", "crates/appimage", "crates/aur", "crates/bar", "crates/chat", "crates/cli", "crates/clipboard", "crates/clock", "crates/code", "crates/code-executor", "crates/creator", "crates/desktop-simulator", "crates/disks", "crates/files", "crates/greeter", "crates/installer", "crates/models", "crates/notifications", "crates/plugins", "crates/proton", "crates/search", "crates/settings", "crates/setup", "crates/shell", "crates/snip", "crates/store", "crates/strata", "crates/switch", "crates/tasks", "crates/ui", "crates/vault", "crates/vm", "crates/wallpaper", "xtask"]
 # g1 is a workspace of its own, with its own lockfile, lints and check (see g1/AGENTS.md).
 exclude = ["g1"]
 
@@ -16,6 +16,10 @@ publish = false
 # entry in deps.allow: see .agents/skills/adding-a-dependency.
 [workspace.dependencies]
 g1 = { path = "g1/crates/g1", features = ["cli"] }
+graviola-quic = { version = "0.4.7", default-features = false }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+rustls-graviola-quic = { version = "0.4.9", default-features = false }
+rustls-pki-types = { version = "1.16.0", default-features = false, features = ["std"] }
 tess-agent = { path = "crates/agent" }
 tess-bar = { path = "crates/bar" }
 tess-chat = { path = "crates/chat" }

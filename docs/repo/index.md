@@ -12,10 +12,13 @@ How the TessOS repository is laid out and worked in.
 - `crates/desktop-simulator/`: `cargo run -p desktop-simulator`, a host-side desktop window for
   testing themes, bars, taskbars, windows and widgets live without a VM.
 - `pkg/`: the `PKGBUILD` of every TessOS package, described in [packages](../packages/index.md).
+- `crates/creator/`: [`tess-creator`](../creator/index.md), the ISO creator for people without TessOS.
+- `.github/`: the workflows that [publish releases](releasing.md) and nightly builds.
+- `assets/keys/`: the public half of the key that signs nightly builds.
 - `iso/`: the archiso profile of the live ISO, described in [iso](../iso/index.md).
 - `xtask/`: `cargo xtask check`, the check every commit passes (g1's too when it changed), and
-  `repo`, `iso`, `key`, `release` and `vm`, which build the packages and the ISO, make the key that
-  signs a release, release the packages and boot the ISO.
+  `repo`, `iso`, `key`, `release` and `vm`, which build the packages and the ISO, make the keys that
+  sign, publish a release and boot the ISO.
 - `deps.allow`: external crates TessOS adds to its dependency tree.
 - `PLAN.md`: the rolling queue of work.
 - `AGENTS.md` and `.agents/`: instructions and skills for coding agents. `CLAUDE.md` and `.claude`

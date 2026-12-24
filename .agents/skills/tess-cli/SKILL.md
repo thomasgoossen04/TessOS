@@ -30,4 +30,4 @@ command of `tess` but `--help`; try the rest in the VM, as the docs describe. On
 system, `tess fork cli` builds a changed `tess`.
 
 The source a system gets is `pkg/tess-source`, and releases are `cargo xtask release`
-(`xtask/src/release.rs`), which only the human runs.
+(`xtask/src/release.rs`), which the owner starts on GitHub (`docs/repo/releasing.md`).

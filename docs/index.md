@@ -7,6 +7,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [wallpapers.md](wallpapers.md) lists the desktop backgrounds, their themes and their sources.
 - [wallpaper/](wallpaper/index.md): `tess-wallpaper`, which shows pictures, videos and live scenes.
 - [iso/](iso/index.md): the live ISO and the VM it is tested in.
+- [creator/](creator/index.md): `tess-creator`, which makes the ISO of a release on any system.
 - [packages/](packages/index.md): TessOS's pacman repository and its packages.
 - [installer/](installer/index.md): `tess-installer` and the system it makes.
 - [desktop/](desktop/index.md): sound, saved passwords, screen sharing and what opens files.
@@ -43,4 +44,4 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [greeter/](greeter/index.md): `tess-greeter`, the login screen.
 - [ui/](ui/index.md): `tess-ui`, what the apps' interfaces share.
 - [g1-wishlist.md](g1-wishlist.md): larger changes to goosestack-1 that TessOS wants.
-- [repo/](repo/index.md): how this repository works: layout, tooling, conventions.
+- [repo/](repo/index.md): how this repository works: layout, tooling, [releasing](repo/releasing.md).

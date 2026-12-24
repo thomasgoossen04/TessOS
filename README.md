@@ -12,6 +12,12 @@ bootable btrfs snapshot.
 
 After cloning, enable the hooks once: `git config core.hooksPath .githooks`.
 
+## Getting the ISO
+
+Download the ISO creator for Linux, Windows or macOS from the
+[latest release](https://github.com/thomasgoossen04/TessOS/releases/latest) and run it: it makes the ISO of
+a release or of the nightly build. See [docs/creator](docs/creator/index.md).
+
 ## Developing in a VM
 
 Install once from an ISO built with `cargo xtask iso`, then reuse that VM disk (`cargo xtask vm`,

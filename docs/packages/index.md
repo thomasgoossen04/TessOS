@@ -76,16 +76,18 @@ Server = file:///var/lib/tessos/repo
 ```
 
 An ISO with development packages lists the release only if it answers during installation, because
-pacman, after a server that answers with an error such as 404, fails on the next one too.
+pacman, after a server that answers with an error such as 404, fails on the next one too. The
+repository of a nightly build has a file `server`, which names the release `nightly` instead.
 
 ## Signatures
 
 pacman takes a package or the database of `tessos` only with a signature from a key it trusts, so
-nobody who can change files on GitHub or on the way there can change a system. Two keys sign:
+nobody who can change files on GitHub or on the way there can change a system. Three keys sign:
 
 | Key | Signs | Where its secret half is | Who trusts it |
 |-----|-------|--------------------------|---------------|
-| Release | `cargo xtask release` and `cargo xtask iso --release` | The human's GnuPG keyring, behind a passphrase | Every system with `tessos-keyring` that was built with the key |
+| Release | [Releases](../repo/releasing.md) and `cargo xtask iso --release` | The human's GnuPG keyring, behind a passphrase, and a secret of the release workflow | Every system with `tessos-keyring` that was built with the key |
+| Nightly | Nightly builds | The human's GnuPG keyring, and a secret of the nightly workflow | Systems installed from a nightly ISO |
 | Development | `cargo xtask repo`, `dev` and `iso` | `work/signing/` of the checkout, without a passphrase | Systems installed from an ISO of that checkout |
 
 `cargo xtask key` makes the release key, once, and writes its public half to `pkg/tessos-keyring/`,
@@ -104,12 +106,11 @@ that leaked goes into `tessos-revoked` in the same folder, one fingerprint per l
 
 ## Releasing
 
-`cargo xtask release` builds the repository from committed sources of TessOS and g1, signs it with the
-release key in `out/release/` and uploads it to the release tagged `repo` of
-<https://github.com/thomasgoossen04/TessOS>. It uploads the database last and then removes the files of
-earlier versions. It needs `gh`, signed in, and asks for the passphrase of the key. It publishes, so it
-is the human's to run and refuses a coding agent, as `cargo xtask key` and `cargo xtask iso --release`
-do.
+[Releasing](../repo/releasing.md) is a workflow on GitHub that the owner starts. It runs
+`cargo xtask release`, which builds the repository from committed sources, signs it in `out/release/` and
+uploads it to the release tagged `repo` of <https://github.com/thomasgoossen04/TessOS>, the database last,
+and then removes the files of earlier versions. The command refuses a coding agent, as `cargo xtask key`
+and `cargo xtask iso --release` do.
 
 pacman updates a package only when its version rises, so a rebuilt package with the same version
 reaches only systems that install it anew.

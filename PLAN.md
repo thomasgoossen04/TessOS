@@ -28,11 +28,11 @@ integrated desktop while keeping Hyprland as the stable default and recovery opt
 
 ## Blocked
 
-### Publish the first release
-Installed systems get no updates until the release `repo` exists on GitHub. Only the human can
-publish.
-- Run `cargo xtask release`.
-- **Done when:** a system installed from a new ISO updates from GitHub with `sudo pacman -Syu`.
+### Publish the first release from GitHub
+The [workflows](docs/repo/releasing.md) need keys and environments that only the human can make.
+- Follow "Setting it up" in `docs/repo/releasing.md`, push, and run Nightly and then Release.
+- **Done when:** the ISO creator from the release makes both ISOs, and a system installed from each
+  updates from its channel with `sudo pacman -Syu`.
 
 ## Later
 
@@ -59,6 +59,7 @@ publish.
 - Support hibernation.
 - Automated install tests in QEMU for full, partial and no encryption. Cover normal and snapshot
   boots, including a non-US keyboard at unlock.
-- CI on GitHub.
+- Run `cargo xtask check` on GitHub for each push.
+- A window for `tess-creator` on Windows and macOS, once g1 opens windows there.
 
 ## Open questions
