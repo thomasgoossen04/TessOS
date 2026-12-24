@@ -175,7 +175,8 @@ pub(crate) fn steps(config: &Config, ids: &Ids) -> Vec<Step> {
     });
     plan.run(&["umount", "-R", TARGET]);
     if config.encryption.enabled() {
-        plan.run(&["cryptsetup", "close", MAPPING]);
+        plan.run(&["udevadm", "settle"]);
+        plan.run(&["cryptsetup", "close", "--deferred", MAPPING]);
     }
     plan.0
 }
@@ -969,6 +970,18 @@ mod tests {
                     .count(),
                 if mode.enabled() { 3 } else { 0 }
             );
+            if mode.enabled() {
+                assert_eq!(
+                    &commands[commands.len() - 3..],
+                    [
+                        "umount -R /mnt",
+                        "udevadm settle",
+                        "cryptsetup close --deferred root",
+                    ]
+                );
+            } else {
+                assert_eq!(commands.last().map(String::as_str), Some("umount -R /mnt"));
+            }
             let device = if mode.enabled() {
                 "/dev/mapper/root"
             } else {

@@ -36,8 +36,9 @@ pub(crate) fn install(config: &Config, report: Option<&Sender<Progress>>) -> Res
             // Leave the disk free for another attempt; either may have nothing to undo.
             let _ = Command::new("umount").args(["-R", plan::TARGET]).status();
             if config.encryption.enabled() {
+                let _ = Command::new("udevadm").arg("settle").status();
                 let _ = Command::new("cryptsetup")
-                    .args(["close", plan::MAPPING])
+                    .args(["close", "--deferred", plan::MAPPING])
                     .status();
             }
             return Err(e);
