@@ -1,4 +1,5 @@
-//! The keys that move between the columns and size them, which the owner can change.
+//! The keys that move between the columns, size them and open what is beside them, which the owner can
+//! change.
 
 use g1::ui::{Key, KeyPress, Shortcut};
 
@@ -8,6 +9,8 @@ const ALL: [(&str, &str, &str); Shortcuts::COUNT] = [
     ("previous", "Previous agent", "Ctrl+Left Ctrl+PageUp"),
     ("wider", "Wider column", "Alt+Right"),
     ("narrower", "Narrower column", "Alt+Left"),
+    ("terminal", "Show or hide the terminal", "Ctrl+`"),
+    ("changes", "Agents or changes", "Ctrl+Shift+G"),
 ];
 
 /// The keys of each shortcut, any of which works.
@@ -21,7 +24,7 @@ impl Default for Shortcuts {
 }
 
 impl Shortcuts {
-    pub(crate) const COUNT: usize = 4;
+    pub(crate) const COUNT: usize = 6;
 
     pub(crate) fn name(at: usize) -> &'static str {
         ALL[at].1

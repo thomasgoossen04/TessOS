@@ -354,6 +354,8 @@ pub(crate) struct Settings {
     /// The width of a new column, in percent of the strip.
     pub width: i64,
     pub font_size: i64,
+    /// Opening a project again goes on with its agents' conversations, instead of new ones.
+    pub keep_conversations: bool,
     /// The theme on a system that has none for its desktop.
     pub look: Appearance,
     /// Arguments for the known programs, in the order of [`Kind::KNOWN`].
@@ -368,6 +370,7 @@ impl Default for Settings {
         Settings {
             width: 50,
             font_size: 13,
+            keep_conversations: true,
             look: Appearance::default(),
             arguments: Default::default(),
             own: Vec::new(),
@@ -387,6 +390,7 @@ impl Settings {
             match key {
                 "width" => settings.width = value.parse().unwrap_or(50).clamp(20, 100),
                 "font-size" => settings.font_size = value.parse().unwrap_or(13).clamp(8, 32),
+                "conversations" => settings.keep_conversations = value != "new",
                 _ => {
                     let Some((what, id)) = key.split_once('.') else {
                         continue;
@@ -413,9 +417,14 @@ impl Settings {
 
     pub(crate) fn file(&self) -> String {
         let mut text = format!(
-            "width = {}\nfont-size = {}\n{}",
+            "width = {}\nfont-size = {}\nconversations = {}\n{}",
             self.width,
             self.font_size,
+            if self.keep_conversations {
+                "keep"
+            } else {
+                "new"
+            },
             self.look.file()
         );
         for (kind, arguments) in Kind::KNOWN.iter().zip(&self.arguments) {

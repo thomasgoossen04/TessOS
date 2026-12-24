@@ -246,6 +246,12 @@ impl Office {
         *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = waker;
     }
 
+    /// Runs `task` while no agent merges.
+    pub(crate) fn alone<R>(&self, task: impl FnOnce() -> R) -> R {
+        let _one = self.merging.lock().unwrap_or_else(PoisonError::into_inner);
+        task()
+    }
+
     fn answer(&self, ask: Ask) -> Result<String, String> {
         let mut team = self.team();
         let at = team.members.iter().position(|m| m.token == ask.token);
@@ -293,8 +299,7 @@ impl Office {
                     return Err("Your own work is in the project's folders already.".into());
                 }
                 drop(team);
-                let _one = self.merging.lock().unwrap_or_else(PoisonError::into_inner);
-                merge(&member)
+                self.alone(|| merge(&member))
             }
         }
     }

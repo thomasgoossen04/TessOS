@@ -1,6 +1,6 @@
 ---
 name: tess-code
-description: The Code app of the development plugin - coding agent CLIs side by side in terminals, their files kept out of the repositories, a worktree for each agent, and messages and merges between them. Use when using or changing anything in crates/code or pkg/tess-code.
+description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, and messages and merges between them. Use when using or changing anything in crates/code or pkg/tess-code.
 ---
 
 # tess-code
@@ -14,10 +14,15 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `Kind::Own` is a program the owner added; `Own` in `Settings` has its command.
 - `src/project.rs`: `Project`, `Store` (everything under `~/.local/share/tessos/code`) and `Settings`.
 - `src/files.rs`: linking the files for agents into checkouts, moving them out and back.
-- `src/git.rs`: worktrees and merges.
+- `src/git.rs`: how git is run, worktrees and merges.
+- `src/work.rs`: what the Changes view shows and does, without a window: `read` a checkout into a
+  `State`, `open` a file of a `Span`, `apply` an `Op`, and `unsaved` work.
+- `src/changes.rs`: `Changes`, that view. It reads through `src/loaded.rs` on threads and changes
+  nothing itself: `view.rs` takes its `Wish`es and runs them as jobs.
+- `src/sample.rs`: what it shows in a simulation.
 - `src/team.rs`: `Team`, who there is and their messages, and `Office`, which answers on the socket.
 - `src/mcp.rs`: `tess-code mcp`, the same requests as tools.
-- `src/pane.rs`: one open agent, and announcing messages in its prompt.
+- `src/pane.rs`: one open agent with the owner's `Shell` below it, and announcing messages in its prompt.
 - `src/strip.rs`: where the columns are.
 - `src/keys.rs`: `Shortcuts`, the keys the owner can change; `ACTIONS` in `view.rs` has the same order.
 - `src/view.rs`: `Code`, the window. Without a `System` it is a simulation.
@@ -34,6 +39,14 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `Team` both go by the order of the agents.
 - Folders change only while there is at most one agent, and one job runs at a time.
 - OpenCode runs with `--standalone`: its shared server would give all agents one agent's tools.
+- Git runs only through `git::command`, which takes no optional locks. The app looks at every checkout
+  every few seconds, and a lock would make the agent's own git commands there fail.
+- Whatever changes a checkout runs in `Office::alone`, so that it never overlaps with an agent's merge.
+- Files for agents that were moved out are staged as removed while a hidden link has their place. A commit
+  must not `git add` such a file (`Change::unstaged` is false for it), or it would commit the link.
+- Only a click on **Push** pushes. No test does: `work::push` is tested for its arguments.
+- `on_close` answers `false` while it looks for unsaved work, and the window closes with `Cx::close`. A
+  second request while git doesn't answer closes at once.
 - `Ask` and `Request` go between processes of the same build, so their fields can change.
 
 - An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in

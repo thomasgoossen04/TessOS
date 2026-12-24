@@ -1,6 +1,7 @@
 //! An agent that is open: its terminal, and announcing messages from others in its prompt.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use g1::terminal::{Colors, Rgb, Terminal, TerminalOptions};
@@ -52,6 +53,8 @@ pub(crate) struct Pane {
     pub ended: Option<String>,
     pub resumed: bool,
     pub started: Instant,
+    /// The owner's own terminal below the agent.
+    pub shell: Option<Shell>,
     /// It rang the bell while the owner was elsewhere.
     pub attention: bool,
     /// Characters the owner typed since the last Enter.
@@ -59,6 +62,65 @@ pub(crate) struct Pane {
     notice: Notice,
     /// The number of the last message that was announced.
     announced: u64,
+}
+
+/// An ordinary terminal in an agent's folder. It runs on while it is hidden.
+pub(crate) struct Shell {
+    /// `None` in a simulation.
+    pub terminal: Option<Terminal>,
+    pub background: Color,
+    pub folder: PathBuf,
+    pub shown: bool,
+    /// The agent's share of the column's height.
+    pub ratio: f32,
+}
+
+impl Shell {
+    /// The owner's shell in `folder`.
+    pub(crate) fn open(folder: &Path, look: Appearance, font_size: i64) -> Result<Shell, String> {
+        let program = std::env::var_os("SHELL").filter(|shell| !shell.is_empty());
+        let command = Command::new(program.unwrap_or_else(|| "/bin/sh".into()));
+        Shell::run(command, folder, look, font_size)
+    }
+
+    fn run(
+        mut command: Command,
+        folder: &Path,
+        look: Appearance,
+        font_size: i64,
+    ) -> Result<Shell, String> {
+        command.current_dir(folder).env_remove("CLAUDECODE");
+        let terminal = Terminal::spawn(command, options(look, font_size))
+            .map_err(|e| format!("The terminal doesn't start: {e}"))?;
+        Ok(Shell {
+            terminal: Some(terminal),
+            ..Shell::sample(folder, look)
+        })
+    }
+
+    pub(crate) fn sample(folder: &Path, look: Appearance) -> Shell {
+        Shell {
+            terminal: None,
+            background: look.theme().colors().canvas.with_alpha(1.0),
+            folder: folder.into(),
+            shown: true,
+            ratio: 0.6,
+        }
+    }
+
+    fn has_ended(&mut self) -> bool {
+        let terminal = self.terminal.as_mut();
+        terminal.is_some_and(|terminal| terminal.exit_status().is_some())
+    }
+
+    /// Whether the shell runs a program, which ends with it.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.terminal.as_ref().is_some_and(|terminal| {
+            let id = terminal.id();
+            std::fs::read_to_string(format!("/proc/{id}/task/{id}/children"))
+                .is_ok_and(|children| !children.trim().is_empty())
+        })
+    }
 }
 
 impl Pane {
@@ -73,6 +135,7 @@ impl Pane {
             ended,
             resumed,
             started: Instant::now(),
+            shell: None,
             attention: false,
             typed: 0,
             notice: Notice::Idle,
@@ -82,6 +145,9 @@ impl Pane {
 
     /// Notices that the program ended. True when that was right after trying to resume.
     pub(crate) fn check(&mut self) -> bool {
+        if self.shell.as_mut().is_some_and(Shell::has_ended) {
+            self.shell = None;
+        }
         let Some(terminal) = &mut self.terminal else {
             return false;
         };
@@ -349,6 +415,56 @@ mod tests {
             pane.deliver(&[(1, "two".into())], kind);
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    #[test]
+    fn a_shell_starts_in_its_folder_says_when_it_is_busy_and_goes_when_it_ends() {
+        if terminal(Command::new("true")).is_none() {
+            return;
+        }
+        let folder = std::env::temp_dir().canonicalize().expect("folder");
+        let look = Appearance::default();
+        let shell = Shell::run(Command::new("sh"), &folder, look, 13).expect("shell");
+        let mut pane = pane();
+        pane.shell = Some(shell);
+        let until = |pane: &mut Pane, what: &str, done: &dyn Fn(&mut Pane) -> bool| {
+            for _ in 0..500 {
+                if done(pane) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("{what}");
+        };
+        let send = |pane: &Pane, text: &str| {
+            let shell = pane
+                .shell
+                .as_ref()
+                .and_then(|shell| shell.terminal.as_ref());
+            shell.expect("shell").send(text);
+        };
+        assert!(!pane.shell.as_ref().is_some_and(Shell::is_busy));
+        send(&pane, "pwd; sleep 60\n");
+        until(&mut pane, "busy", &|pane| {
+            pane.shell.as_ref().is_some_and(Shell::is_busy)
+        });
+        until(&mut pane, "the folder", &|pane| {
+            let shell = pane
+                .shell
+                .as_ref()
+                .and_then(|shell| shell.terminal.as_ref());
+            let screen = shell.and_then(|shell| shell.screen().ok()).expect("screen");
+            (0..5).any(|row| screen.line(row) == folder.to_string_lossy())
+        });
+        send(&pane, "\x03");
+        until(&mut pane, "idle", &|pane| {
+            !pane.shell.as_ref().is_some_and(Shell::is_busy)
+        });
+        send(&pane, "exit\n");
+        until(&mut pane, "gone", &|pane| {
+            pane.check();
+            pane.shell.is_none()
+        });
     }
 
     #[test]

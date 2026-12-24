@@ -1,32 +1,55 @@
-//! The git commands behind worktrees and merges.
+//! The git commands behind worktrees and merges. What the Changes view does is in `work.rs`.
 
+use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
-fn run(dir: &Path, args: &[&str]) -> Result<Output, String> {
-    Command::new("git")
+/// How git runs everywhere here. It never asks in a terminal, and reading the state of a checkout
+/// takes no lock, which would make the commands of the agent in it fail.
+pub(crate) fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
+        .arg("--literal-pathspecs")
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_EDITOR", "true")
-        .output()
-        .map_err(|e| format!("can't run git: {e}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// What the command writes, or its error.
+pub(crate) fn output(mut command: Command, input: &[u8]) -> Result<Vec<u8>, String> {
+    if !input.is_empty() {
+        command.stdin(Stdio::piped());
+    }
+    let mut child = command.spawn().map_err(|e| format!("can't run git: {e}"))?;
+    let output: Output = std::thread::scope(|scope| {
+        if let Some(mut stdin) = child.stdin.take() {
+            scope.spawn(move || drop(stdin.write_all(input)));
+        }
+        child.wait_with_output()
+    })
+    .map_err(|e| format!("can't run git: {e}"))?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    Err(match (error.is_empty(), said.is_empty()) {
+        (false, _) => error,
+        (true, false) => said,
+        (true, true) => format!("git ended with an error ({})", output.status),
+    })
 }
 
 pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = run(dir, args)?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned());
-    }
-    let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    Err(if error.is_empty() {
-        format!("git {} failed in {}", args.join(" "), dir.display())
-    } else {
-        error
-    })
+    let written = output(command(dir, args), &[])?;
+    Ok(String::from_utf8_lossy(&written).trim_end().to_owned())
 }
 
 /// Whether `dir` is the top folder of a repository. A folder further down is an error, because a

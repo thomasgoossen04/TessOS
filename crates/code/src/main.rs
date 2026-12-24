@@ -1,15 +1,19 @@
 //! `tess-code`, coding agents side by side. See `docs/code/index.md`.
 
+mod changes;
 mod files;
 mod git;
 mod keys;
 mod kind;
+mod loaded;
 mod mcp;
 mod pane;
 mod project;
+mod sample;
 mod strip;
 mod team;
 mod view;
+mod work;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

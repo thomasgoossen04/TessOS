@@ -21,6 +21,8 @@ A project's agents are columns in a strip that scrolls sideways when they don't 
 | Ctrl+Right, Ctrl+Left | Go to the next or previous agent, round at the ends |
 | Ctrl+PageDown, Ctrl+PageUp | The same |
 | Alt+Right, Alt+Left | Make the column wider or narrower; its edge can also be dragged |
+| Ctrl+` | Show or hide the agent's [terminal](#a-terminal-for-each-agent) |
+| Ctrl+Shift+G | Go to the [changes](#changes) and back |
 
 Many desktops use some of these themselves, and then they never reach the app. Each can be changed
 under **Settings**, **Shortcuts**: press **Change** and then the new keys, with Ctrl, Alt or Super, or a
@@ -28,7 +30,25 @@ function key. When nothing happens, the desktop has those too.
 
 The programs don't get these keys. Closing the window stops the agents. Opening the project again
 brings back the columns and goes on with each conversation, using the program's own way to resume.
-Codex and Antigravity resume the last conversation of the folder they run in.
+Codex and Antigravity resume the last conversation of the folder they run in. With
+[Keep conversations](#settings) off, each agent starts a new one instead.
+
+**Agents** and **Changes** at the top switch between the columns and [what they changed](#changes);
+Ctrl+Shift+G does the same. **New agent** adds one, and the folder icon opens **Folders and files**.
+
+### A terminal for each agent
+
+The terminal icon above a column, or Ctrl+` for the focused one, opens your own shell below the agent. It
+starts in the project's first folder as that agent has it, so in its worktree, which makes it the place
+to run what the agent built. Hiding it leaves it running. It ends with `exit`, with its close button, or
+when the agent or the app closes.
+
+### Closing with work left open
+
+Before an agent or the app closes, the app looks for work that is easy to forget and asks if there is
+any: files that aren't committed, a program that runs in a terminal, and for an agent also commits that
+aren't merged. Closing deletes none of that work; it stays in the folder or worktree, and only programs
+end. The question comes when the window is asked to close, as Super+Q does. A logout doesn't wait for it.
 
 ## Files for agents
 
@@ -60,6 +80,41 @@ conflict stays in the boss's folder for it to resolve.
 Closing an agent removes its worktrees and branch if everything in them is merged. Otherwise they
 stay, and the app says where. The boss closes last.
 
+## Changes
+
+The Changes view has a tab for every agent, with the lines it added and removed, and one for each
+repository below that when the project has several. The first tab is the project's own folder. The same
+counts are above each agent's column and lead here.
+
+| List | Shows |
+|------|-------|
+| All work | Everything an agent's worktree changed since its branch left the project's, committed or not. Agents commit as they go, so uncommitted changes alone would miss most of it. |
+| Uncommitted, or Changes | What the last commit doesn't have |
+| History | The commits, and the files of the one you choose |
+
+A file is shown as a diff, inline or side by side, or whole as it was before and after. HTML, Markdown,
+SVG and pictures also have a preview of both versions, with the pictures and style sheets of that
+version from the repository. It runs no scripts and loads nothing from the network. Files over 6 MB
+are not shown.
+
+| In the project's folder | |
+|------|--------------|
+| Commit | The checked files, with all of their changes. What is staged of others stays staged. |
+| Discard | Puts files back as in the last commit and deletes new ones, after a question |
+| Branch menu | Switches, creates and deletes branches. A branch on a server is switched to as one of your own. |
+| Merge | Merges any branch into this one |
+| Fetch, Pull, Push | Only you push; the app never does it by itself |
+
+An agent's worktree stays on its branch `code/NAME`, since merging and closing it go by that name. It can
+be committed to as well, and has **Merge into** the project's branch and **Update from** it. Merging
+takes only committed work, as it does for the boss.
+
+When an agent runs in the folder whose files would change, the app asks first. A merge with conflicts
+stays open: the files in conflict are marked, and you can ask the agent that works there to resolve
+them, mark them as resolved yourself, or abort the merge.
+
+Git never asks for a password here, so a server needs an SSH agent or a credential helper.
+
 ## How agents reach each other
 
 | Tool | Command | What it does |
@@ -85,7 +140,8 @@ as the owner.
 
 ## Settings
 
-The width of new columns, the text size, the shortcuts, and extra arguments for each program, such as `--model`.
+The width of new columns, the text size, whether agents keep their conversations when the app closes,
+the shortcuts, and extra arguments for each program, such as `--model`.
 They are in `~/.config/tessos/code.conf`. Terminals take the colors of the theme when they start.
 
 ### Your own programs

@@ -1,4 +1,5 @@
-//! The window: the projects in a sidebar, and a project's agents side by side in a strip that scrolls.
+//! The window: the projects in a sidebar, and a project's agents side by side in a strip that scrolls,
+//! or what they changed.
 //! Without a system the projects are samples and the agents have no programs.
 
 use std::collections::HashMap;
@@ -9,32 +10,41 @@ use std::time::{Duration, Instant};
 use g1::terminal::Terminal;
 use g1::ui::{
     Action, Align, Cursor, Cx, DialogError, Element, ElementId, FileDialog, FileDialogHandle,
-    FileDialogKind, Key, TextField, View, column, div, label, row, scroll_y, spacer,
+    FileDialogKind, Key, TextField, View, Visual, column, div, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_outline,
-    btn_primary, callout, card, current_theme, empty_state, field, heading, kbd, muted,
-    number_stepper, ornate, overline, segmented, select_scrolling, settings_row, settings_section,
-    sidebar_item_ui_icon, sidebar_toggle, text_field, ui_icon, ui_icon_button,
+    btn_primary, callout, card, current_theme, dialog_card, empty_state, field, heading, kbd,
+    menu_item, modal_backdrop, muted, number_stepper, ornate, overline, resizable_split, segmented,
+    select_scrolling, settings_row, settings_section, sidebar_item_ui_icon, sidebar_toggle,
+    switch_toggle, text_field, ui_icon, ui_icon_button,
 };
 use tess_ui::{Appearance, section_header};
 
+use crate::changes::{self, Changes, Scene, Wish, counts, dismissed, menu_below, tip};
 use crate::files;
 use crate::git;
 use crate::keys::{Shortcuts, is_modifier};
 use crate::kind::{Kind, Launch, Own, token};
-use crate::pane::{self, Pane, short};
+use crate::pane::{self, Pane, Shell, short};
 use crate::project::{self, Agent, Folder, Project, Settings, Store, WIDTHS};
 use crate::strip;
 use crate::team::{self, Member, Office, Place};
+use crate::work::{self, Checkout, Op, Unsaved};
 
 const NEXT: Action = Action::new(1);
 const PREVIOUS: Action = Action::new(2);
 const WIDER: Action = Action::new(3);
 const NARROWER: Action = Action::new(4);
+const TERMINAL: Action = Action::new(5);
+const CHANGES: Action = Action::new(6);
 /// In the order of [`Shortcuts`].
-const ACTIONS: [Action; Shortcuts::COUNT] = [NEXT, PREVIOUS, WIDER, NARROWER];
+const ACTIONS: [Action; Shortcuts::COUNT] = [NEXT, PREVIOUS, WIDER, NARROWER, TERMINAL, CHANGES];
 
+/// Where the key between the two views is in [`ACTIONS`].
+const TURN: usize = 5;
+const NO_PROGRAMS: &str =
+    "Install Claude Code, Codex, Antigravity or OpenCode, or add a program under Settings.";
 const SIDEBAR: f32 = 220.0;
 /// How often the theme is read again.
 const REFRESH: Duration = Duration::from_secs(3);
@@ -55,6 +65,8 @@ pub(crate) struct System {
 enum Page {
     /// The agents of the chosen project.
     Agents,
+    /// What they changed, and git.
+    Changes,
     /// Its folders and files for agents.
     Folders,
     NewProject,
@@ -81,7 +93,31 @@ enum Done {
     },
     /// A closed agent's worktrees are gone, except these.
     Removed { kept: Vec<String> },
+    /// The owner's work on a checkout of `project` is done.
+    Git {
+        project: String,
+        op: Op,
+        told: String,
+    },
 }
+
+/// What the owner is about to close.
+#[derive(Debug, Clone, PartialEq)]
+enum Leaving {
+    Agent(String),
+    App,
+}
+
+/// The question before closing, once what would be left behind is known.
+#[derive(Debug, Clone, PartialEq)]
+struct Goodbye {
+    leaving: Leaving,
+    /// Work that isn't committed or merged and programs that run, a line for each.
+    open: Vec<String>,
+}
+
+/// The unsaved work in some checkouts, by the name of their project.
+type Found = Result<Vec<(String, Unsaved)>, String>;
 
 pub(crate) struct Code {
     system: Option<System>,
@@ -119,7 +155,14 @@ pub(crate) struct Code {
     name: TextField,
     /// The dialog that is open for a folder, and the page and project it was opened from.
     picking: Option<(Page, usize, FileDialogHandle)>,
-    closing: Option<String>,
+    changes: Changes,
+    /// The menu of programs for a new agent is open.
+    starting: bool,
+    /// Looking for unsaved work before something closes.
+    looking: Option<(Leaving, Receiver<Found>)>,
+    goodbye: Option<Goodbye>,
+    /// The window closes in the next frame.
+    leave: bool,
     removing: bool,
     checked: Instant,
 }
@@ -196,6 +239,7 @@ impl Code {
                 Some(system) if system.own_theme => settings.look,
                 _ => look,
             },
+            changes: Changes::new(system.is_none()),
             system,
             list: None,
             recording: None,
@@ -216,7 +260,10 @@ impl Code {
             folder: TextField::default().with_placeholder("~/Dev/website"),
             name: TextField::default().with_placeholder("The name of the folder"),
             picking: None,
-            closing: None,
+            starting: false,
+            looking: None,
+            goodbye: None,
+            leave: false,
             removing: false,
             checked: Instant::now(),
         }
@@ -268,6 +315,12 @@ impl Code {
             return;
         }
         self.panes.insert(project.id.clone(), Vec::new());
+        if self.system.is_some() && !self.settings.keep_conversations {
+            for agent in &mut self.projects[at].agents {
+                agent.session = agent.kind.new_session();
+                agent.started = false;
+            }
+        }
         self.link(at);
         for index in 0..project.agents.len() {
             self.start(at, index);
@@ -322,6 +375,7 @@ impl Code {
         let ran = pane.terminal.is_some();
         let panes = self.panes.entry(project.id.clone()).or_default();
         if index < panes.len() {
+            pane.shell = panes[index].shell.take();
             panes[index] = pane;
         } else {
             panes.push(pane);
@@ -488,10 +542,12 @@ impl Code {
     fn poll(&mut self, cx: &mut Cx) {
         self.office.set_waker(cx.waker());
         self.poll_dialog();
+        self.poll_leaving(cx);
         if let Some(job) = &self.job {
             match job.try_recv() {
                 Err(TryRecvError::Empty) => cx.request_redraw_after(Duration::from_millis(80)),
                 other => {
+                    self.changes.look_again();
                     self.job = None;
                     self.busy.clear();
                     match other {
@@ -501,6 +557,20 @@ impl Code {
                             kind,
                         })) => self.add(&project, name, kind),
                         Ok(Ok(Done::Removed { kept })) => self.note = kept.join("\n"),
+                        Ok(Ok(Done::Git { project, op, told })) => {
+                            if matches!(op, Op::Commit { .. }) {
+                                self.changes.committed();
+                            }
+                            // Another branch can bring or lack files the app links.
+                            if op.moves_files()
+                                && let Some(at) = self.projects.iter().position(|p| p.id == project)
+                            {
+                                self.link(at);
+                            }
+                            if self.note.is_empty() {
+                                self.note = told;
+                            }
+                        }
                         Ok(Err(error)) => self.error = error,
                         Err(_) => self.error = "The command stopped.".into(),
                     }
@@ -535,6 +605,160 @@ impl Code {
             }
         }
         cx.request_redraw_after(REFRESH);
+    }
+
+    /// The repositories of a project as each of its agents has them.
+    fn checkouts(&self, project: &Project) -> Vec<Checkout> {
+        let folders = project.folders.iter();
+        let folders: Vec<(String, PathBuf)> = folders
+            .map(|folder| (folder.name.clone(), folder.path.clone()))
+            .collect();
+        let agents: Vec<String> = project.agents.iter().map(|a| a.name.clone()).collect();
+        let own = || folders.iter().map(|(_, path)| path.clone()).collect();
+        let places = |agent: &str| match &self.system {
+            _ if agent.is_empty() || project.is_boss(agent) => own(),
+            Some(system) => system.store.places(project, agent),
+            None => folders
+                .iter()
+                .map(|(name, _)| Path::new("/home/alex/worktrees").join(agent).join(name))
+                .collect(),
+        };
+        let is_repository = |path: &Path| self.system.is_none() || path.join(".git").exists();
+        changes::checkouts(&folders, &agents, places, is_repository)
+    }
+
+    /// Looks for unsaved work and asks before closing if there is any.
+    fn take_leave(&mut self, leaving: Leaving) {
+        let projects: Vec<&Project> = match &leaving {
+            Leaving::Agent(_) => self.projects.get(self.chosen).into_iter().collect(),
+            Leaving::App => {
+                let open = |project: &&Project| self.panes.contains_key(&project.id);
+                self.projects.iter().filter(open).collect()
+            }
+        };
+        let mut all: Vec<(String, Vec<Checkout>)> = Vec::new();
+        for project in projects {
+            let mut checkouts = self.checkouts(project);
+            if let Leaving::Agent(name) = &leaving {
+                checkouts.retain(|checkout| checkout.agent == *name);
+            }
+            all.push((project.name.clone(), checkouts));
+        }
+        let (send, receive) = mpsc::channel();
+        self.looking = Some((leaving, receive));
+        let look = move || {
+            let mut found = Vec::new();
+            for (project, checkouts) in all {
+                let unsaved = work::unsaved(&checkouts)?;
+                found.extend(unsaved.into_iter().map(|one| (project.clone(), one)));
+            }
+            Ok(found)
+        };
+        if self.system.is_none() {
+            drop(send.send(Ok(Vec::new())));
+            return;
+        }
+        std::thread::spawn(move || drop(send.send(look())));
+    }
+
+    fn poll_leaving(&mut self, cx: &mut Cx) {
+        if self.leave {
+            cx.close();
+        }
+        let Some((_, receive)) = &self.looking else {
+            return;
+        };
+        let found = match receive.try_recv() {
+            Err(TryRecvError::Empty) => return cx.request_redraw_after(Duration::from_millis(80)),
+            Err(TryRecvError::Disconnected) => Err("Looking for unsaved work stopped.".into()),
+            Ok(found) => found,
+        };
+        let Some((leaving, _)) = self.looking.take() else {
+            return;
+        };
+        let open = self.left_open(&leaving, found);
+        if leaving == Leaving::App && open.is_empty() {
+            cx.close();
+        } else {
+            self.goodbye = Some(Goodbye { leaving, open });
+        }
+        cx.request_redraw();
+    }
+
+    /// What closing would leave behind or end, a line for each.
+    fn left_open(&self, leaving: &Leaving, found: Found) -> Vec<String> {
+        let mut open = Vec::new();
+        let several = self.panes.len() > 1;
+        let who = |project: &str, agent: &str| match (leaving, agent) {
+            (Leaving::Agent(_), _) => String::new(),
+            (Leaving::App, "") => format!("{project}: "),
+            (Leaving::App, agent) if several => format!("{project}, {agent}: "),
+            (Leaving::App, agent) => format!("{agent}: "),
+        };
+        match found {
+            Ok(found) => {
+                for (project, mut unsaved) in found {
+                    // A branch keeps its commits, and the agent comes back to them.
+                    if *leaving == Leaving::App {
+                        unsaved.commits = 0;
+                    }
+                    if unsaved.files + unsaved.commits > 0 {
+                        open.push(format!("{}{unsaved}", who(&project, &unsaved.agent)));
+                    }
+                }
+            }
+            Err(error) => open.push(format!("Unsaved work can't be looked for: {error}")),
+        }
+        for (at, project) in self.projects.iter().enumerate() {
+            let panes = self.panes.get(&project.id).into_iter().flatten();
+            for (agent, pane) in project.agents.iter().zip(panes) {
+                let closes = match leaving {
+                    Leaving::Agent(name) => at == self.chosen && agent.name == *name,
+                    Leaving::App => true,
+                };
+                if closes && pane.shell.as_ref().is_some_and(Shell::is_busy) {
+                    let who = who(&project.name, &agent.name);
+                    open.push(format!("{who}a program runs in its terminal"));
+                }
+            }
+        }
+        if *leaving == Leaving::App && self.job.is_some() {
+            open.push(format!(
+                "{} isn't finished",
+                self.busy.trim_end_matches('…')
+            ));
+        }
+        open
+    }
+
+    /// Does what the owner chose in the Changes view.
+    fn grant(&mut self, wish: Wish) {
+        self.clear();
+        match wish {
+            Wish::Tell { agent, text } => {
+                let id = self.id();
+                let sent = self.office.team().post(&id, &agent, "the Code app", &text);
+                if sent.is_ok() {
+                    self.note = format!("{agent} gets this as a message.");
+                }
+                self.fail(sent);
+            }
+            Wish::Do(..) if self.system.is_none() => {
+                self.note = "These are sample projects, so nothing changes.".into();
+            }
+            Wish::Do(..) if self.job.is_some() => {}
+            Wish::Do(checkout, op) => {
+                let project = self.id();
+                let office = self.office.clone();
+                self.run(op.busy().into(), move || {
+                    let told = office.alone(|| {
+                        let state = work::read(&checkout)?;
+                        work::apply(&checkout, &state, &op)
+                    })?;
+                    Ok(Done::Git { project, op, told })
+                });
+            }
+        }
     }
 
     fn read_details(&mut self) {
@@ -603,7 +827,8 @@ impl Code {
                 (n, true) => format!("{n} !"),
                 (n, false) => n.to_string(),
             };
-            let active = self.chosen == at && matches!(self.page, Page::Agents | Page::Folders);
+            let active = self.chosen == at
+                && matches!(self.page, Page::Agents | Page::Changes | Page::Folders);
             let item = sidebar_item_ui_icon(
                 &format!("project {}", project.id),
                 UiIcon::Folder,
@@ -612,7 +837,11 @@ impl Code {
                 &count,
             );
             if item.clicked() {
+                let page = self.page;
                 self.choose(at);
+                if page == Page::Changes {
+                    self.page = page;
+                }
             }
             list = list.child(item);
         }
@@ -659,67 +888,150 @@ impl Code {
             .child(settings)
     }
 
-    /// The buttons that start an agent, one for each program that is installed.
+    /// The programs that are installed.
+    fn programs(&self) -> Vec<Kind> {
+        let own = self.settings.own.iter();
+        let own = own.map(|own| Kind::Own(own.id.clone()));
+        let installed =
+            |kind: &Kind| self.system.is_none() || self.settings.program(kind, false).is_ok();
+        let all = Kind::KNOWN.into_iter().chain(own);
+        all.filter(installed).collect()
+    }
+
+    /// The buttons that start the first agent.
     fn starters(&mut self) -> Element {
-        let idle = self.job.is_none();
+        let programs = self.programs();
+        if programs.is_empty() {
+            return muted(NO_PROGRAMS);
+        }
         let mut buttons = row().gap(6.0).align_center();
-        let mut any = false;
-        let own = self
-            .settings
-            .own
-            .iter()
-            .map(|own| Kind::Own(own.id.clone()));
-        let kinds: Vec<Kind> = Kind::KNOWN.into_iter().chain(own).collect();
-        for kind in kinds {
-            if self.system.is_some() && self.settings.program(&kind, false).is_err() {
-                continue;
-            }
-            any = true;
+        for kind in programs {
             let start = btn(&self.settings.name(&kind), Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("start {}", kind.id())))
-                .disabled(!idle);
+                .disabled(self.job.is_some());
             if start.clicked() {
                 self.new_agent(kind);
             }
             buttons = buttons.child(start);
         }
-        if !any {
-            buttons = buttons.child(muted(
-                "Install Claude Code, Codex, Antigravity or OpenCode, or add a program under Settings.",
-            ));
-        }
         buttons
     }
 
-    fn agents(&mut self, cx: &mut Cx) -> Element {
-        let id = self.id();
-        let folders = btn("Folders and files", Variant::Ghost, Size::Sm).id("Folders and files");
+    /// The button for another agent, with the programs in a menu.
+    fn new_agent_menu(&mut self, cx: &mut Cx) -> Vec<Element> {
+        const BUTTON: &str = "New agent";
+        const MENU: &str = "new-agent-menu";
+        let button = btn("", Variant::Outline, Size::Sm)
+            .id(BUTTON)
+            .gap(6.0)
+            .disabled(self.job.is_some())
+            .child(ui_icon(UiIcon::Plus, 13.0))
+            .child(label("New agent").text_size(12.5).nowrap())
+            .child(ui_icon(UiIcon::ChevronDown, 12.0));
+        if button.clicked() {
+            self.starting = !self.starting;
+        } else if self.starting && dismissed(cx, BUTTON, MENU) {
+            self.starting = false;
+        }
+        let mut parts = vec![button];
+        if !self.starting {
+            return parts;
+        }
+        let programs = self.programs();
+        let mut items = Vec::new();
+        if programs.is_empty() {
+            items.push(muted(NO_PROGRAMS).padding(8.0));
+        }
+        for kind in programs {
+            let id = format!("start {}", kind.id());
+            let item =
+                menu_item(&id, &self.settings.name(&kind), "", false).id(ElementId::new(&id));
+            if item.clicked() {
+                self.starting = false;
+                self.page = Page::Agents;
+                self.new_agent(kind);
+            }
+            items.push(item);
+        }
+        parts.push(menu_below(BUTTON, MENU, 220.0, items));
+        parts
+    }
+
+    /// What is above both views of a project.
+    fn top(&mut self, cx: &mut Cx) -> Element {
+        let folders = ui_icon_button("folders", UiIcon::FolderOpen, Variant::Ghost, Size::Sm)
+            .id("Folders and files");
         if folders.clicked() {
             self.clear();
             self.page = Page::Folders;
             self.folder.set_text("");
             self.read_details();
         }
+        let at = usize::from(self.page == Page::Changes);
+        let views = segmented("project views", &["Agents", "Changes"], at);
+        if views.selected().is_some() {
+            self.turn();
+        }
         let name = self.projects[self.chosen].name.clone();
-        let empty = self.projects[self.chosen].agents.is_empty();
         let mut top = row()
             .gap(10.0)
             .align_center()
             .shrink(0.0)
             .child(heading(&name, 3).truncate())
-            .child(folders)
+            .child(tip("folders tip", "Folders and files", folders))
+            .child(views)
             .child(spacer())
             .child(muted(&self.busy));
-        if !empty {
-            top = top.child(muted("Add")).child(self.starters());
+        if !self.projects[self.chosen].agents.is_empty() {
+            top = top.children(self.new_agent_menu(cx));
         }
+        top
+    }
+
+    /// Goes from the agents to their changes or back.
+    fn turn(&mut self) {
+        self.page = match self.page {
+            Page::Changes => Page::Agents,
+            Page::Agents | Page::Folders | Page::NewProject | Page::Settings => Page::Changes,
+        };
+        self.refocus = true;
+    }
+
+    fn changes(&mut self, cx: &mut Cx) -> Element {
+        let top = self.top(cx);
+        let project = &self.projects[self.chosen];
+        let checkouts = self.checkouts(project);
+        let panes = self.panes.get(&project.id).into_iter().flatten();
+        let running: Vec<String> = project
+            .agents
+            .iter()
+            .zip(panes)
+            .filter(|(_, pane)| pane.ended.is_none())
+            .map(|(agent, _)| agent.name.clone())
+            .collect();
+        let scene = Scene {
+            checkouts: &checkouts,
+            running: &running,
+            busy: self.job.is_some(),
+        };
+        let view = self.changes.view(cx, &scene);
+        let mut page = column().full_size().padding(10.0).gap(10.0).child(top);
+        for keys in self.settings.shortcuts.keys(TURN) {
+            page = page.shortcut(&keys, CHANGES);
+        }
+        page.children(self.messages()).child(view)
+    }
+
+    fn agents(&mut self, cx: &mut Cx) -> Element {
+        let id = self.id();
+        let empty = self.projects[self.chosen].agents.is_empty();
         let page = column()
             .full_size()
             .padding(10.0)
             .gap(10.0)
-            .child(top)
+            .child(self.top(cx))
             .children(self.messages());
-        if empty {
+        if empty || self.projects[self.chosen].agents.is_empty() {
             let start = self.starters();
             return page.child(column().grow(1.0).justify_center().child(empty_state(
                 "No agents",
@@ -728,10 +1040,12 @@ impl Code {
                 Some(start),
             )));
         }
-        page.child(self.strip(cx, &id))
+        let checkouts = self.checkouts(&self.projects[self.chosen]);
+        self.changes.refresh(cx, &checkouts, false);
+        page.child(self.strip(cx, &id, &checkouts))
     }
 
-    fn strip(&mut self, cx: &mut Cx, id: &str) -> Element {
+    fn strip(&mut self, cx: &mut Cx, id: &str, checkouts: &[Checkout]) -> Element {
         let at = self.chosen;
         let root = || div().id("strip").grow(1.0).full_width().clip();
         let Some(area) = cx.rect_of("strip").filter(|area| area.width > 0.0) else {
@@ -740,16 +1054,18 @@ impl Code {
         };
         let count = self.projects[at].agents.len();
         let terminal_id = |agent: &str| format!("terminal {id} {agent}");
+        let shell_id = |agent: &str| format!("shell {id} {agent}");
         let mut focus = self.focus.get(id).copied().unwrap_or(0).min(count - 1);
         let focused = cx.focused();
-        let clicked = self.projects[at]
-            .agents
-            .iter()
-            .position(|agent| ElementId::new(&terminal_id(&agent.name)) == focused);
+        let clicked = self.projects[at].agents.iter().position(|agent| {
+            [terminal_id(&agent.name), shell_id(&agent.name)]
+                .iter()
+                .any(|id| ElementId::new(id) == focused)
+        });
         if let Some(clicked) = clicked.filter(|_| !self.refocus) {
             focus = clicked;
         }
-        if self.closing.is_none() && (self.refocus || focused.is_none()) {
+        if self.goodbye.is_none() && (self.refocus || focused.is_none()) {
             let agent = &self.projects[at].agents[focus];
             cx.focus(ElementId::new(&terminal_id(&agent.name)));
             self.refocus = false;
@@ -780,7 +1096,7 @@ impl Code {
             if left + width < 0.0 || left > area.width {
                 continue;
             }
-            let Some(column) = self.column(cx, id, index, index == focus) else {
+            let Some(column) = self.column(cx, id, index, index == focus, checkouts) else {
                 continue;
             };
             strip = strip
@@ -803,13 +1119,122 @@ impl Code {
         strip
     }
 
-    fn column(&mut self, cx: &mut Cx, id: &str, index: usize, focused: bool) -> Option<Element> {
+    /// The owner's terminal below an agent, and the line above it.
+    fn shell(&mut self, cx: &mut Cx, id: &str, index: usize) -> Option<Element> {
+        let agent = self.projects[self.chosen].agents[index].name.clone();
+        let pane = self.panes.get_mut(id)?.get_mut(index)?;
+        let shell = pane.shell.as_mut().filter(|shell| shell.shown)?;
+        let end = format!("end shell {agent}");
+        let end =
+            ui_icon_button(&end, UiIcon::Close, Variant::Ghost, Size::Sm).id(ElementId::new(&end));
+        let head = row()
+            .gap(8.0)
+            .padding_xy(10.0, 2.0)
+            .align_center()
+            .shrink(0.0)
+            .child(ui_icon(UiIcon::Terminal, 13.0))
+            .child(muted(&short(&shell.folder)).truncate().grow(1.0))
+            .child(tip(
+                &format!("end shell tip {agent}"),
+                "End this terminal",
+                end.clone(),
+            ));
+        let view = match &mut shell.terminal {
+            Some(terminal) => terminal.view(cx, &format!("shell {id} {agent}")),
+            None => muted("Your shell runs here."),
+        };
+        let body = column()
+            .grow(1.0)
+            .padding(6.0)
+            .background(shell.background)
+            .child(view);
+        if end.clicked() {
+            pane.shell = None;
+            self.refocus = true;
+        }
+        Some(column().child(head).child(body))
+    }
+
+    /// Shows or hides the owner's terminal of an agent, and starts it the first time.
+    fn toggle_shell(&mut self, cx: &mut Cx, index: usize) {
+        let id = self.id();
+        let project = &self.projects[self.chosen];
+        let Some(agent) = project.agents.get(index) else {
+            return;
+        };
+        let places = match &self.system {
+            Some(system) => system.store.places(project, &agent.name),
+            None => project.folders.iter().map(|f| f.path.clone()).collect(),
+        };
+        let (look, size) = (self.look, self.settings.font_size);
+        let name = agent.name.clone();
+        let pane = self
+            .panes
+            .get_mut(&id)
+            .and_then(|panes| panes.get_mut(index));
+        let (Some(pane), Some(folder)) = (pane, places.first()) else {
+            return;
+        };
+        match &mut pane.shell {
+            Some(shell) => shell.shown = !shell.shown,
+            None if self.system.is_none() => pane.shell = Some(Shell::sample(folder, look)),
+            None => match Shell::open(folder, look, size) {
+                Ok(shell) => pane.shell = Some(shell),
+                Err(error) => self.error = error,
+            },
+        }
+        self.focus.insert(id.clone(), index);
+        if pane.shell.as_ref().is_some_and(|shell| shell.shown) {
+            cx.focus(ElementId::new(&format!("shell {id} {name}")));
+            self.refocus = false;
+        } else {
+            self.refocus = true;
+        }
+    }
+
+    fn column(
+        &mut self,
+        cx: &mut Cx,
+        id: &str,
+        index: usize,
+        focused: bool,
+        checkouts: &[Checkout],
+    ) -> Option<Element> {
         let at = self.chosen;
         let agent = self.projects[at].agents[index].clone();
         let several = self.projects[at].agents.len() > 1;
         let waiting = self.office.team().waiting(id, &agent.name).len();
         let theme = current_theme();
         let palette = &theme.palette;
+        let shell = self.shell(cx, id, index);
+        let (lines, any) = self.changes.lines(checkouts, &agent.name);
+        let look = if shell.is_some() {
+            Variant::Secondary
+        } else {
+            Variant::Ghost
+        };
+        let open = format!("open shell {}", agent.name);
+        let open =
+            ui_icon_button(&open, UiIcon::Terminal, look, Size::Sm).id(ElementId::new(&open));
+        if open.clicked() {
+            self.toggle_shell(cx, index);
+        }
+        let changed = any.then(|| {
+            row()
+                .id(ElementId::new(&format!("changes of {}", agent.name)))
+                .height(22.0)
+                .padding_xy(6.0, 0.0)
+                .shrink(0.0)
+                .align_center()
+                .rounded(4.0)
+                .hover(Visual::background(palette.accent.with_alpha(0.14)))
+                .interactive()
+                .child(counts(lines))
+        });
+        if changed.as_ref().is_some_and(Element::clicked) {
+            self.changes.show(&agent.name);
+            self.page = Page::Changes;
+        }
         let pane = self.panes.get_mut(id)?.get_mut(index)?;
 
         let shut = ui_icon_button(
@@ -819,11 +1244,12 @@ impl Code {
             Size::Sm,
         )
         .disabled(self.job.is_some());
+        let mut leaving = None;
         if shut.clicked() {
             if index == 0 && several {
                 self.error = "Close the other agents first: this one merges their work.".into();
             } else {
-                self.closing = Some(agent.name.clone());
+                leaving = Some(Leaving::Agent(agent.name.clone()));
             }
         }
         let title = pane
@@ -852,7 +1278,14 @@ impl Code {
         if pane.attention && !focused {
             head = head.child(badge("Waiting", Tone::Warning));
         }
-        head = head.child(shut);
+        head = head
+            .children(changed)
+            .child(tip(
+                &format!("open shell tip {}", agent.name),
+                "A terminal in this agent's folder",
+                open,
+            ))
+            .child(shut);
 
         let mut again = None;
         let body = if let Some(why) = pane.ended.clone() {
@@ -895,8 +1328,19 @@ impl Code {
                 self.settings.name(&agent.kind)
             )))
         };
+        let body = match (shell, pane.shell.as_mut()) {
+            (Some(below), Some(shell)) => {
+                let split = format!("shell split {}", agent.name);
+                resizable_split(&split, &mut shell.ratio, true, body, below).grow(1.0)
+            }
+            _ => body,
+        };
         if let Some(fresh) = again {
             self.restart(at, index, fresh);
+        }
+        if let Some(leaving) = leaving {
+            self.take_leave(leaving);
+            cx.request_redraw();
         }
         let line = if focused {
             palette.accent
@@ -1381,6 +1825,7 @@ impl Code {
         });
         let width = number_stepper("column-width", &mut self.settings.width, 20, 100, 5);
         let size = number_stepper("font-size", &mut self.settings.font_size, 8, 32, 1);
+        let keep = switch_toggle("", &mut self.settings.keep_conversations);
         let mut programs = Vec::new();
         for (index, kind) in Kind::KNOWN.into_iter().enumerate() {
             let state = if self.system.is_none() {
@@ -1428,6 +1873,15 @@ impl Code {
                 ],
             ))
             .child(settings_section(
+                "Closing the app",
+                "Agents stop when the app closes, and start again with their project.",
+                vec![settings_row(
+                    "Keep conversations",
+                    "Off, each agent starts a new conversation. Its worktrees and work stay.",
+                    keep,
+                )],
+            ))
+            .child(settings_section(
                 "Programs",
                 "Extra arguments, such as --model, with a space between them.",
                 programs,
@@ -1447,25 +1901,16 @@ impl Code {
     }
 
     fn dialogs(&mut self) -> Option<Element> {
-        if let Some(name) = self.closing.clone() {
-            let mut open = true;
-            let dialog = alert_dialog(
-                "close-agent",
-                &format!("Close {name}?"),
-                "Its conversation ends. Its worktrees are removed if all of its work is merged, and \
-                 stay where they are if not.",
-                "Close",
-                false,
-                &mut open,
-            );
-            if dialog.changed() {
-                self.closing = None;
-                self.close(&name);
-            } else if !open {
-                self.closing = None;
-                self.refocus = true;
+        if let Some(goodbye) = self.goodbye.clone() {
+            return Some(self.goodbye(&goodbye));
+        }
+        if self.page == Page::Changes
+            && let Some(project) = self.projects.get(self.chosen)
+        {
+            let checkouts = self.checkouts(project);
+            if let Some(dialog) = self.changes.dialog(&checkouts) {
+                return Some(dialog);
             }
-            return Some(dialog);
         }
         if self.removing {
             let mut open = true;
@@ -1486,6 +1931,74 @@ impl Code {
             return Some(dialog);
         }
         None
+    }
+
+    fn goodbye(&mut self, goodbye: &Goodbye) -> Element {
+        let unsaved = !goodbye.open.is_empty();
+        let is_boss = |name: &str| self.projects[self.chosen].is_boss(name);
+        let (title, text) = match (&goodbye.leaving, unsaved) {
+            (Leaving::Agent(name), false) if is_boss(name) => (
+                format!("Close {name}?"),
+                "Its conversation ends. Nothing in the project's folders is left uncommitted.",
+            ),
+            (Leaving::Agent(name), false) => (
+                format!("Close {name}?"),
+                "Its conversation ends. All of its work is merged, so its worktrees are removed.",
+            ),
+            (Leaving::Agent(name), true) => (
+                format!("Close {name} with work left open?"),
+                "Its conversation ends and it leaves the project. Changes and commits stay on disk \
+                 where they are; programs in its terminal end.",
+            ),
+            (Leaving::App, _) => (
+                "Close with work left open?".to_owned(),
+                "The agents stop. Changes stay on disk where they are; programs in terminals end.",
+            ),
+        };
+        let mut lines = column().gap(4.0).full_width();
+        for line in &goodbye.open {
+            lines = lines.child(label(format!("• {line}")).text_size(13.0));
+        }
+        let lines = scroll_y("left open").max_height(220.0).child(lines);
+        let cancel = btn_outline("Cancel").id("stay");
+        let close = btn(
+            if unsaved { "Close anyway" } else { "Close" },
+            if unsaved {
+                Variant::Danger
+            } else {
+                Variant::Primary
+            },
+            Size::Md,
+        )
+        .id("leave");
+        let mut buttons = row().gap(8.0).child(cancel.clone());
+        let look = btn_outline("Show changes").id("show changes");
+        if let Leaving::Agent(name) = &goodbye.leaving
+            && unsaved
+        {
+            if look.clicked() {
+                self.changes.show(name);
+                self.page = Page::Changes;
+                self.goodbye = None;
+            }
+            buttons = buttons.child(look);
+        }
+        let mut open = !cancel.clicked();
+        let dialog = modal_backdrop(
+            dialog_card(&title, text, lines, buttons.child(close.clone())),
+            &mut open,
+        );
+        if close.clicked() {
+            self.goodbye = None;
+            match &goodbye.leaving {
+                Leaving::Agent(name) => self.close(name),
+                Leaving::App => self.leave = true,
+            }
+        } else if !open {
+            self.goodbye = None;
+            self.refocus = true;
+        }
+        dialog
     }
 
     fn remove_project(&mut self) {
@@ -1513,7 +2026,8 @@ impl Code {
     /// What decides which elements there are: a frame that changed it is followed by another.
     fn shape(&self) -> impl PartialEq + use<> {
         (
-            (self.page, self.chosen, self.collapsed, self.closing.clone()),
+            (self.page, self.chosen, self.collapsed, self.goodbye.clone()),
+            (self.changes.shape(), self.starting, self.leave),
             self.projects.clone(),
             (self.error.clone(), self.note.clone(), self.busy.clone()),
             (self.removing, self.refocus, self.details.len()),
@@ -1536,11 +2050,15 @@ impl Code {
         let page = match self.page {
             Page::Agents if self.projects.is_empty() => self.new_project(cx),
             Page::Agents => self.agents(cx),
+            Page::Changes => self.changes(cx),
             Page::Folders => self.folders(cx),
             Page::NewProject => self.new_project(cx),
             Page::Settings => self.settings(cx),
         };
-        let page = if self.page == Page::Agents {
+        if let Some(wish) = self.changes.take_wish() {
+            self.grant(wish);
+        }
+        let page = if matches!(self.page, Page::Agents | Page::Changes) {
             page
         } else {
             scroll_y("page").full_size().child(page)
@@ -1571,8 +2089,35 @@ impl View for Code {
             .child(root)
     }
 
-    fn on_action(&mut self, action: Action, _cx: &mut Cx) {
+    fn on_close(&mut self) -> bool {
+        match (&self.looking, &self.goodbye) {
+            _ if self.system.is_none() => true,
+            // Asked again while git doesn't answer.
+            (Some((Leaving::App, _)), _) => true,
+            (
+                _,
+                Some(Goodbye {
+                    leaving: Leaving::App,
+                    ..
+                }),
+            ) => false,
+            _ => {
+                self.goodbye = None;
+                self.take_leave(Leaving::App);
+                false
+            }
+        }
+    }
+
+    fn on_action(&mut self, action: Action, cx: &mut Cx) {
         let id = self.id();
+        if action == CHANGES {
+            return self.turn();
+        }
+        if action == TERMINAL {
+            let focus = self.focus.get(&id).copied().unwrap_or(0);
+            return self.toggle_shell(cx, focus);
+        }
         let Some(project) = self.projects.get_mut(self.chosen) else {
             return;
         };
@@ -1723,12 +2268,86 @@ mod tests {
     fn the_boss_closes_last() {
         let (mut ui, mut app) = sample();
         click(&mut ui, &mut app, "close claude");
-        assert!(app.closing.is_none() && !app.error.is_empty());
+        assert!(app.goodbye.is_none() && !app.error.is_empty());
         app.close("codex");
         app.close("claude-2");
         assert_eq!(app.projects[0].agents.len(), 1);
         click(&mut ui, &mut app, "close claude");
-        assert_eq!(app.closing.as_deref(), Some("claude"));
+        let goodbye = app.goodbye.clone().expect("a question");
+        assert_eq!(goodbye.leaving, Leaving::Agent("claude".into()));
+        click(&mut ui, &mut app, "leave");
+        assert!(app.projects[0].agents.is_empty());
+    }
+
+    #[test]
+    fn changes_are_looked_at_by_agent_list_file_and_version() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "changes of codex");
+        assert!(app.page == Page::Changes);
+        frames(&mut ui, &mut app, 5);
+        assert!(place(&ui, "deliver").is_some() && place(&ui, "branches").is_none());
+        assert!(
+            place(&ui, "commit").is_none(),
+            "all work has nothing to commit"
+        );
+        click(&mut ui, &mut app, "file src/bed.rs");
+        click(&mut ui, &mut app, "split");
+        let versions = ElementId::new("shown");
+        for version in 1..=3 {
+            frames(&mut ui, &mut app, 3);
+            let button = ui.rect_of(versions.child(version)).expect("version");
+            click_at(&mut ui, &mut app, button);
+        }
+        assert!(
+            ui.rect_of(versions.child(4)).is_none(),
+            "Rust has no preview"
+        );
+        click(&mut ui, &mut app, "file NOTES.md");
+        frames(&mut ui, &mut app, 3);
+        let preview = ui.rect_of(versions.child(4)).expect("a preview");
+        click_at(&mut ui, &mut app, preview);
+        frames(&mut ui, &mut app, 3);
+
+        click(&mut ui, &mut app, "tab claude");
+        frames(&mut ui, &mut app, 5);
+        for button in ["branches", "merge", "fetch", "push", "commit", "discard"] {
+            assert!(place(&ui, button).is_some(), "{button}");
+        }
+        click(&mut ui, &mut app, "merge");
+        click(&mut ui, &mut app, "branch code/codex");
+        click(&mut ui, &mut app, "Merge");
+        assert!(app.note.contains("sample"), "{}", app.note);
+        let history = ElementId::new("change lists").child(2);
+        frames(&mut ui, &mut app, 3);
+        let history = ui.rect_of(history).expect("history");
+        click_at(&mut ui, &mut app, history);
+        click(&mut ui, &mut app, "commit 9ac01be442");
+        click(&mut ui, &mut app, "file src/bed.rs");
+        click(&mut ui, &mut app, "all commits");
+        press(&mut ui, &mut app, Key::Ctrl, Key::Right);
+        assert_eq!(app.focus["garden"], 0, "columns have no keys here");
+        click(&mut ui, &mut app, "New agent");
+        click(&mut ui, &mut app, "start opencode");
+        assert!(app.page == Page::Agents && app.projects[0].agents.len() == 4);
+    }
+
+    #[test]
+    fn an_agent_has_a_terminal_that_stays_while_hidden() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "open shell codex");
+        let shell = |app: &Code| {
+            app.panes["garden"][1]
+                .shell
+                .as_ref()
+                .map(|shell| shell.shown)
+        };
+        assert_eq!((shell(&app), app.focus["garden"]), (Some(true), 1));
+        assert!(place(&ui, "end shell codex").is_some());
+        press(&mut ui, &mut app, Key::Ctrl, Key::Backquote);
+        assert_eq!(shell(&app), Some(false));
+        press(&mut ui, &mut app, Key::Ctrl, Key::Backquote);
+        click(&mut ui, &mut app, "end shell codex");
+        assert_eq!(shell(&app), None);
     }
 
     #[test]
@@ -1743,6 +2362,11 @@ mod tests {
             );
             app.open().expect("samples open");
             let mut ui = Ui::new(Theme::dark());
+            for tab in ["tab claude", "tab codex"] {
+                app.page = Page::Changes;
+                click(&mut ui, &mut app, tab);
+                frames(&mut ui, &mut app, 5);
+            }
             click(&mut ui, &mut app, "Folders and files");
             assert!(app.page == Page::Folders && app.details.len() == 2);
             click(&mut ui, &mut app, "Settings");
@@ -1831,9 +2455,128 @@ mod tests {
         assert_eq!(open(false), (before.preset, false));
     }
 
+    /// Frames until git is done.
+    fn settle(ui: &mut Ui, app: &mut Code, done: impl Fn(&Code) -> bool) {
+        for _ in 0..500 {
+            frames(ui, app, 1);
+            if done(app) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("git takes too long: {} {}", app.error, app.busy);
+    }
+
     #[test]
-    fn a_second_agent_gets_worktrees_and_leaves_none() {
-        let scratch = Scratch::new("view");
+    fn unsaved_work_is_asked_about_before_an_agent_or_the_app_closes() {
+        let (scratch, mut app) = two_agents("unsaved");
+        let mut ui = Ui::new(Theme::dark());
+        let project = app.projects[0].clone();
+        let tree = app
+            .system
+            .as_ref()
+            .expect("system")
+            .store
+            .places(&project, "two");
+        app.panes.insert(project.id.clone(), Vec::new());
+
+        app.take_leave(Leaving::Agent("two".into()));
+        settle(&mut ui, &mut app, |app| app.goodbye.is_some());
+        assert!(app.goodbye.take().expect("goodbye").open.is_empty());
+
+        commit(&tree[0], "work", "1");
+        app.take_leave(Leaving::Agent("two".into()));
+        settle(&mut ui, &mut app, |app| app.goodbye.is_some());
+        let open = app.goodbye.take().expect("goodbye").open;
+        assert_eq!(open, ["1 commit in app not merged"]);
+        assert!(!app.on_close(), "it looks first");
+        settle(&mut ui, &mut app, |app| app.looking.is_none());
+        assert!(app.goodbye.is_none(), "a commit stays with the agent");
+
+        std::fs::write(tree[0].join("draft"), "1").expect("write");
+        assert!(!app.on_close());
+        settle(&mut ui, &mut app, |app| app.goodbye.is_some());
+        let open = app.goodbye.clone().expect("goodbye").open;
+        assert_eq!(open, ["two: 1 file in app not committed"]);
+        assert!(!app.on_close(), "the question stays");
+        click(&mut ui, &mut app, "stay");
+        assert!(app.goodbye.is_none() && !app.leave);
+        drop(scratch);
+    }
+
+    #[test]
+    fn git_runs_from_the_changes_view() {
+        let (scratch, mut app) = two_agents("grant");
+        let mut ui = Ui::new(Theme::dark());
+        let project = app.projects[0].clone();
+        let places = app
+            .system
+            .as_ref()
+            .expect("system")
+            .store
+            .places(&project, "two");
+        std::fs::write(places[0].join("work"), "1\n").expect("write");
+        app.panes.insert(project.id, Vec::new());
+        app.page = Page::Changes;
+        app.changes.show("two");
+        settle(&mut ui, &mut app, |app| {
+            app.changes.lines(&app.checkouts(&app.projects[0]), "two").1
+        });
+        frames(&mut ui, &mut app, 3);
+        let uncommitted = ui.rect_of(ElementId::new("change lists").child(2));
+        click_at(&mut ui, &mut app, uncommitted.expect("the list"));
+        app.changes.write_summary("Work");
+        click(&mut ui, &mut app, "commit");
+        settle(&mut ui, &mut app, |app| app.job.is_none());
+        assert!(app.error.is_empty(), "{}", app.error);
+        assert_eq!(
+            git::git(&places[0], &["log", "-1", "--format=%s"]).as_deref(),
+            Ok("Work")
+        );
+        let checkout = app.checkouts(&app.projects[0]).pop().expect("checkout");
+        settle(&mut ui, &mut app, |app| {
+            app.changes
+                .state(&checkout)
+                .is_some_and(|state| state.unmerged == 1)
+        });
+        click(&mut ui, &mut app, "deliver");
+        settle(&mut ui, &mut app, |app| {
+            app.job.is_none() && !app.note.is_empty()
+        });
+        assert!(scratch.0.join("app/work").exists());
+    }
+
+    #[test]
+    fn conversations_start_anew_when_the_owner_wants_that() {
+        for keep in [true, false] {
+            let (scratch, app) = two_agents(if keep { "keep" } else { "anew" });
+            let mut system = app.system.expect("system");
+            system.store.save(&app.projects[0]).expect("save");
+            let settings = Settings {
+                keep_conversations: keep,
+                ..Settings::default()
+            };
+            system.settings = scratch.0.join("code.conf");
+            std::fs::write(&system.settings, settings.file()).expect("settings");
+            let mut app = Code::new(Some(system), Appearance::default());
+            // Their program isn't started here.
+            app.projects[0].agents.iter_mut().for_each(|agent| {
+                agent.kind = Kind::Own("missing".into());
+            });
+            app.choose(0);
+            let kept = |agent: &Agent| agent.session == "s" && agent.started;
+            assert!(
+                app.projects[0]
+                    .agents
+                    .iter()
+                    .all(|agent| kept(agent) == keep)
+            );
+        }
+    }
+
+    /// A project with a repository and the agents `one` and `two`, whose programs don't run.
+    fn two_agents(name: &str) -> (Scratch, Code) {
+        let scratch = Scratch::new(name);
         let repository = scratch.repository("app");
         commit(&repository, "AGENTS.md", "rules");
         let store = Store {
@@ -1848,8 +2591,6 @@ mod tests {
             program: "/nonexistent/tess-code".into(),
         };
         let mut app = Code::new(Some(system), Appearance::default());
-        let mut ui = Ui::new(Theme::dark());
-        app.open().expect("open");
         // Not `new_agent`, which would start a program that is installed on this computer.
         let project = app.projects[0].clone();
         let system = app.system.as_ref().expect("system");
@@ -1866,6 +2607,15 @@ mod tests {
             .store
             .make_worktrees(&project, "two")
             .expect("worktrees");
+        (scratch, app)
+    }
+
+    #[test]
+    fn a_second_agent_gets_worktrees_and_leaves_none() {
+        let (scratch, mut app) = two_agents("view");
+        let repository = scratch.0.join("app");
+        let mut ui = Ui::new(Theme::dark());
+        let system = app.system.as_ref().expect("system");
         let places = system.store.places(&app.projects[0], "two");
         assert!(places[0].join("AGENTS.md").exists() && places[0] != repository);
         app.close("two");
