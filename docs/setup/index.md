@@ -35,7 +35,8 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
    Without a choice a monitor keeps what it has, so running setup again leaves changes made in
    Settings alone.
 5. **Browser** installs Firefox, Chromium or Falkon and associates web links and HTML files.
-   Decide later leaves browser settings alone.
+   Decide later leaves browser settings alone. Firefox comes with the [plugin](../firefox/index.md)
+   that gives it the theme, which the Plugins page can leave out.
 6. **More apps** adds Arch repository, multilib or [AUR](../aur/index.md) packages by name.
    Uncheck any package to remove it. AUR packages are checked with `tess-aur` before preview
    and built through `/usr/local/bin/yay`; packages listed as compromised are blocked so they can

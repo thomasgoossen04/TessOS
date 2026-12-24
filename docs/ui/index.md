@@ -43,6 +43,7 @@ each app, so it has no package.
 | Qt 5 and 6 | A qt5ct and a qt6ct color scheme, chosen in `~/.config/qt5ct/qt5ct.conf` and `~/.config/qt6ct/qt6ct.conf`, with Breeze icons for light or dark and GTK's fonts | At once |
 | KDE's apps | The colors in `~/.config/kdeglobals`, with the same icons, and as the scheme `TessOS` in `~/.local/share/color-schemes` | When it is started again |
 | [Plugins](../plugins/index.md#following-the-theme) | The colors in `~/.config/tessos/palette.conf`, and their `theme` hooks run | At once, if the plugin can |
+| Firefox | Colors and shapes, by the [Firefox plugin](../firefox/index.md) | At once |
 | Ghostty | `~/.config/ghostty/themes/tessos`, with `theme = tessos` in the config | At once |
 
 The owner's other settings in these files stay. A `theme` already named in the Ghostty config wins,

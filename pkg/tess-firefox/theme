@@ -1,0 +1,3 @@
+#!/bin/sh
+# Writes the theme into the Firefox profiles.
+exec /usr/bin/tess-firefox theme

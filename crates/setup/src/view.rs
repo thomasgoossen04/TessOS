@@ -641,7 +641,7 @@ impl Wizard {
                     .child(muted(detail)),
             );
             if item.clicked() {
-                self.choices.browser = i;
+                self.choices.choose_browser(i);
             }
             list = list.child(item);
         }
@@ -1831,13 +1831,22 @@ mod tests {
         click(&mut ui, &mut wizard, "More apps");
         wizard.manual.set_text("krita");
         click(&mut ui, &mut wizard, "Add package");
-        assert_eq!(wizard.choices.packages(), ["firefox", "krita"]);
+        assert_eq!(
+            wizard.choices.packages(),
+            ["firefox", "krita", "tess-firefox"]
+        );
         click(&mut ui, &mut wizard, "Plugins");
         click(&mut ui, &mut wizard, "plugin syncthing");
         click(&mut ui, &mut wizard, "plugin dev");
         assert_eq!(
             wizard.choices.packages(),
-            ["firefox", "krita", "tess-dev", "tess-syncthing"]
+            [
+                "firefox",
+                "krita",
+                "tess-dev",
+                "tess-firefox",
+                "tess-syncthing"
+            ]
         );
         click(&mut ui, &mut wizard, "plugin dev");
         click(&mut ui, &mut wizard, "Bash");
@@ -1846,7 +1855,13 @@ mod tests {
         assert_eq!(wizard.choices.prompt(), "font (system colors)");
         assert_eq!(
             wizard.choices.packages(),
-            ["firefox", "krita", "oh-my-bash", "tess-syncthing"]
+            [
+                "firefox",
+                "krita",
+                "oh-my-bash",
+                "tess-firefox",
+                "tess-syncthing"
+            ]
         );
         click(&mut ui, &mut wizard, "Review");
         assert_eq!(wizard.choices.title(), "Evening");

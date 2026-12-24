@@ -26,6 +26,9 @@ pub(crate) const BROWSERS: [(&str, &str, &str); 4] = [
     ("Falkon", "falkon", "org.kde.falkon.desktop"),
 ];
 
+/// The plugin that gives Firefox the theme.
+const FIREFOX_THEME: &str = "firefox";
+
 #[derive(Default, Debug, Clone, PartialEq, DeJson, SerJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
 #[allow(unreachable_pub)]
@@ -198,6 +201,18 @@ impl Choices {
             );
         }
         Ok(())
+    }
+
+    /// Firefox comes with the plugin that gives it the theme, which the Plugins page can leave out.
+    pub(crate) fn choose_browser(&mut self, browser: usize) {
+        if browser == self.browser {
+            return;
+        }
+        self.browser = browser;
+        self.plugins.retain(|id| id != FIREFOX_THEME);
+        if BROWSERS[browser].1 == "firefox" {
+            self.plugins.push(FIREFOX_THEME.into());
+        }
     }
 
     pub(crate) fn chosen_plugins(&self) -> Vec<Plugin> {

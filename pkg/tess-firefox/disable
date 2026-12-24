@@ -1,0 +1,3 @@
+#!/bin/sh
+# Takes the theme out of the Firefox profiles.
+exec /usr/bin/tess-firefox off

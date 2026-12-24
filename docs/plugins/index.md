@@ -7,6 +7,7 @@ are, how they are used and how one is made.
 - [dev.md](dev.md): the development plugin, with [nvim.md](nvim.md) on its editor.
 - [syncthing.md](syncthing.md): folders that stay the same on several devices.
 - [tailscale.md](tailscale.md): the owner's devices on one private network.
+- [Firefox theme](../firefox/index.md), the plugin of `tess-firefox`.
 - [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
 - [Passwords](../vault/index.md), the plugin of `tess-vault`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.

@@ -12,6 +12,7 @@ mod theme;
 mod titlebar;
 
 pub use buttons::{TITLEBARS_PLUGIN, follow_titlebars};
+pub use desktop::flat_colors;
 pub use gpu::has_vulkan;
 pub use header::section_header;
 pub use packages::Packages;

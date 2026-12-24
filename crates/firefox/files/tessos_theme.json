@@ -1,0 +1,7 @@
+{
+  "name": "tessos_theme",
+  "description": "The theme of the TessOS desktop",
+  "path": "/usr/bin/tess-firefox",
+  "type": "stdio",
+  "allowed_extensions": ["theme@tessos.org"]
+}

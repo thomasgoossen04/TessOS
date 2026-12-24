@@ -1176,6 +1176,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-firefox"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-plugins",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-gpu"
 version = "0.1.0"
 dependencies = [

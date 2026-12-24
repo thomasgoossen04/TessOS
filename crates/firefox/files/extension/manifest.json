@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "TessOS theme",
+  "description": "Gives Firefox the theme of the desktop. Choose another Firefox theme to use that one instead.",
+  "version": "0.1.0",
+  "browser_specific_settings": {
+    "gecko": { "id": "theme@tessos.org", "strict_min_version": "140.0" }
+  },
+  "permissions": ["management", "nativeMessaging", "theme"],
+  "background": { "scripts": ["background.js"] }
+}

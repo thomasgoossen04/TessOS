@@ -1,0 +1,33 @@
+# The plugin that gives Firefox the theme. Built from this checkout by `cargo xtask repo`; the version
+# is the crate's.
+pkgname=tess-firefox
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/firefox/Cargo.toml")
+pkgrel=1
+pkgdesc="TessOS plugin: Firefox in the theme of the desktop"
+arch=('x86_64')
+license=('MIT')
+depends=('adwaita-fonts' 'firefox' 'gcc-libs' 'glibc' 'tess-plugins')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-firefox \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    local files="$_root/crates/firefox/files" plugin="$_root/pkg/tess-firefox"
+    # Firefox looks here for the extensions of packages, in the folder of its own id.
+    local extensions="$pkgdir/usr/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
+    install -Dm755 "$_root/target/release/tess-firefox" -t "$pkgdir/usr/bin"
+    install -Dm644 "$files/tessos_theme.json" -t "$pkgdir/usr/lib/mozilla/native-messaging-hosts"
+    install -Dm644 "$files/tessos-firefox.js" -t "$pkgdir/etc/firefox/defaults/pref"
+    install -Dm644 "$files/extension/background.js" -t "$srcdir/extension"
+    sed "s/\"version\": \".*\"/\"version\": \"$pkgver\"/" "$files/extension/manifest.json" \
+        > "$srcdir/extension/manifest.json"
+    install -d "$extensions"
+    bsdtar --format zip -cf "$extensions/theme@tessos.org.xpi" -C "$srcdir/extension" \
+        manifest.json background.js
+    install -Dm644 "$plugin/plugin.conf" -t "$pkgdir/usr/share/tessos/plugins/firefox"
+    install -Dm755 "$plugin/theme" "$plugin/disable" -t "$pkgdir/usr/share/tessos/plugins/firefox"
+}

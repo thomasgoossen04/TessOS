@@ -1,0 +1,16 @@
+[package]
+name = "tess-firefox"
+description = "The plugin that gives Firefox the desktop theme."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["cli", "fs", "ui", "uic"] }
+tess-plugins = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

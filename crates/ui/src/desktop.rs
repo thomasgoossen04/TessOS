@@ -39,8 +39,9 @@ const KDE_SCHEME: &str = "TessOS";
 /// themselves, such as plugins.
 const PALETTE: &str = "palette.conf";
 
-/// A theme's colors with translucent ones laid over the window background.
-fn colors(look: Appearance) -> ThemeColors {
+/// The colors for programs that can't draw translucent ones: those are laid over the window
+/// background.
+pub fn flat_colors(look: Appearance) -> ThemeColors {
     let mut c = look.theme().colors();
     let canvas = c.canvas.with_alpha(1.);
     let flat = |color: Color| canvas.lerp(color.with_alpha(1.), color.a);
@@ -328,7 +329,7 @@ impl Appearance {
     /// Writes the theme of GTK, Qt, KDE's apps and Ghostty and the palette for plugins into the
     /// owner's home. Returns the name of the GTK theme to select; `selected` is the one selected now.
     pub fn write_desktop(self, home: &Path, selected: &str) -> io::Result<&'static str> {
-        let c = colors(self);
+        let c = flat_colors(self);
         let config = home.join(".config");
         let name = GTK_THEMES[usize::from(selected == GTK_THEMES[0])];
 
@@ -486,7 +487,7 @@ mod tests {
                     mode,
                     ..Default::default()
                 };
-                let c = colors(look);
+                let c = flat_colors(look);
                 let terminal = ghostty(&c, mode);
                 assert_eq!(terminal.matches("palette = ").count(), 16);
                 // Every color is opaque `#rrggbb`.

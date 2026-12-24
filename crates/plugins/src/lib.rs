@@ -13,8 +13,12 @@ use std::path::Path;
 pub const DIR: &str = "/usr/share/tessos/plugins";
 
 /// The manifests of TessOS's own plugins, so that they can be offered before they are installed.
-const OFFICIAL: [(&str, &str); 6] = [
+const OFFICIAL: [(&str, &str); 7] = [
     ("dev", include_str!("../../../pkg/tess-dev/plugin.conf")),
+    (
+        "firefox",
+        include_str!("../../../pkg/tess-firefox/plugin.conf"),
+    ),
     (
         "proton",
         include_str!("../../../pkg/tess-proton/plugin.conf"),
