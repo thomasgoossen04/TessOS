@@ -1,0 +1,54 @@
+<!DOCTYPE html><html><head><style>
+body{font-family:"Liberation Sans";line-height:1.5}
+code,pre{font-family:"Liberation Mono"} pre{background:#eee;padding:10px;overflow:auto}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px solid #ccc;padding:8px}
+.grow{flex:1}.card{border:2px solid red;padding:10px;border-radius:6px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.grid2{display:grid;grid-template-columns:200px 1fr auto;gap:5px 20px}
+.auto{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
+.fl{float:left;width:120px;height:80px;background:#ccc;margin:0 10px 10px 0}.fr{float:right;width:200px;margin-left:12px}
+table.c{border-collapse:collapse}table.c td,table.c th{border:1px solid #999;padding:6px 12px}
+.badge{display:inline-block;padding:2px 8px;background:blue;color:#fff;border-radius:9px;font-size:12px}
+.col{display:flex;flex-direction:column;gap:4px}.w{display:flex;flex-wrap:wrap;gap:8px}.w>div{width:220px;background:#eef;padding:4px}
+.abs{position:relative;height:60px}.abs span{position:absolute;right:10px;bottom:5px}
+.just{text-align:justify;width:400px}.bb{box-sizing:border-box;width:50%;padding:20px;border:5px solid}
+.ga{display:grid;grid-template-areas:"h h" "s m";grid-template-columns:150px 1fr}.ga>:nth-child(1){grid-area:m}.ga>:nth-child(2){grid-area:h}.ga>:nth-child(3){grid-area:s}
+</style></head><body>
+<h1>Heading one with words</h1><p>First paragraph with <b>bold text</b>, <i>italics</i>, <code>inline code</code> and a <a href=x>link that is long enough</a> to wrap onto a second line when the window is about this wide, which it should be by now I hope, really.</p>
+<h2>Lists</h2><ul><li>One<li>Two<ul><li>Nested a<li>Nested b</ul><li>Three</ul><ol start=4><li>Four<li><p>Five in a paragraph</p><p>And more</p><li>Six</ol>
+<dl><dt>Term<dd>Definition<dt>Term two<dd>Definition two</dl>
+<blockquote><p>Quoted words here</p></blockquote>
+<pre>fn main() {
+    println!("hi");
+
+}</pre>
+<div class=row><span>Left</span><span class="card">Card in the middle<br>two lines</span><button>Press me</button></div>
+<div class=row><div class="grow card">Growing item with text</div><div class=card>Fixed</div></div>
+<div class=grid><div class=card>A</div><div class=card>B with a longer text that will wrap in the cell because it is long enough</div><div class=card>C</div><div class=card>D</div></div>
+<div class=grid2><div>Name</div><div>Value</div><div>Extra content</div><div>Second</div><div>Row</div><div>x</div></div>
+<div class=auto><div>auto one</div><div>auto two</div><div>auto three</div></div>
+<div class=ga><div>main</div><div>header</div><div>side</div></div>
+<p><span class=fl></span>Text that flows around a float on the left side, with enough words that it goes on for several lines and passes below the bottom of the float so that the lines get their full width back again. More words follow here to be sure of that, and then even more words follow, since the window is a thousand pixels wide and the float is eighty pixels high, and that takes four lines or so of text to pass. And more.</p>
+<div class=fr>Right float with some text in it</div><p>Beside the right float.</p><p style="clear:both">Cleared.</p>
+<table><tr><th>Name<th>Amount<th>Description<tr><td>Apple<td align=right>12<td>A fruit that grows on trees<tr><td colspan=2>Both<td>Last</table>
+<table class=c><thead><tr><th>Name<th>Amount<th>Description<tbody><tr><td>Apple<td>12<td>A fruit that grows on trees<tr><td rowspan=2>Tall<td>1<td>2<tr><td>3<td>4</table>
+<table class=c width="100%"><tr><td>One<td width="30%">Two with percent<td>Three has quite a bit more text than the others</table>
+<p>A <span class=badge>badge</span> in line, x<sup>2</sup> and H<sub>2</sub>O, <small>small</small> <big>big</big>.</p>
+<div class=col><div>c1</div><div>c2</div></div><div class=w><div>w1</div><div>w2</div><div>w3</div><div>w4</div><div>w5</div></div>
+<div class=abs>rel<span>absolute</span></div>
+<p class=just>Justified text in a narrow column that needs several lines so that the spaces between the words are stretched to fill each of them but the last.</p>
+<div class=bb>Border box</div><div style="width:300px;margin:0 auto;text-align:center">Centered block</div><div style="text-align:right">right</div>
+<hr><center><table><tr><td>centered table</table></center><div style="margin:20px 0"><div style="margin:30px 0">collapse</div></div>end
+<p style="font:italic bold 20px/2 'Liberation Serif'">Shorthand font</p><p style="letter-spacing:2px;text-transform:uppercase">spaced caps</p>
+<fieldset><legend>Legend</legend>Field <input value=abc> <select><option>One<option>Two</select></fieldset>
+<details><summary>Closed</summary>hidden</details><details open><summary>Open</summary>shown</details>
+<style>.pic{height:60px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Ccircle cx='2' cy='2' r='2'/%3E%3C/svg%3E") right 5px top/20px auto repeat-x content-box,radial-gradient(circle at 20% 30%,red,blue 40px) 0 0/50% cover,#eee}.pic2{background-size:contain,3px 7px;background-position:center,left 10% bottom 2px;background-image:linear-gradient(30deg,red 10px,transparent),linear-gradient(blue,red);height:30px}</style>
+<div class=pic></div><div class=pic2></div>
+<svg viewBox="0 0 200 100" width=300 preserveAspectRatio="xMinYMid slice"><style>.s{stroke:red;stroke-dasharray:5 3 1;stroke-linejoin:round}</style>
+<defs><linearGradient id=g1 x1=0 y1=0 x2=1 y2=1 gradientTransform="rotate(20)"><stop offset=0 stop-color=red /><stop offset="90%" stop-color=blue stop-opacity=.5 /></linearGradient><radialGradient id=g2 href="#g1" fx=.2 spreadMethod=repeat r=.3 />
+<pattern id=p1 width=10 height=10 patternUnits=userSpaceOnUse patternTransform="skewX(10)"><circle cx=5 cy=5 r=3 /></pattern><clipPath id=c1><circle cx=50 cy=50 r=40 /></clipPath><mask id=m1><rect width=200 height=100 fill="url(#g1)"/></mask>
+<marker id=k1 viewBox="0 0 10 10" refX=5 refY=5 orient=auto><path d="M0 0L10 5L0 10z"/></marker><symbol id=s1 viewBox="0 0 10 10"><rect width=9 height=9 rx=2 /></symbol></defs>
+<g clip-path="url(#c1)" opacity=.7 transform="translate(5,5) matrix(1 0 .1 1 0 0)"><rect width=100 height=100 fill="url(#p1)"/><use href="#s1" x=20 width=40 height=40 /></g>
+<path class=s mask="url(#m1)" fill="url(#g2)" d="M10 10C20 20 40 20 50 10S80 0 90 10Q100 40 90 50T60 80A30 50 -45 0 1 20 60H5v-3z" marker-start="url(#k1)" marker-mid="url(#k1)"/>
+<polyline points="100,10 120,40 140,10 160,40" fill=none stroke=blue stroke-width=3 marker-end="url(#k1)"/><ellipse cx=150 cy=70 rx=30 ry=15 />
+<text x="100 110" y=80 dy=".3em" text-anchor=middle font-size=12>Drawn <tspan font-weight=bold dx=2>text</tspan></text><image x=10 y=10 width=20 height=20 href="data:image/gif;base64,R0lGODlhAQABAPAAAP8AAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="/></svg>
+</body></html>

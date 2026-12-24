@@ -1,0 +1,38 @@
+#!/usr/bin/bash
+# /init of the test initramfs. The kernel passes the G1_* words of its command line as variables.
+export PATH=/usr/bin
+mount -t devtmpfs dev /dev
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+
+say() { echo "init: $*" >/dev/ttyS0; }
+cards() { local found=(/dev/dri/card*); say "cards ${found[*]}"; }
+load() { for module in /modules/"$1"/*.ko; do insmod "$module" 2>/dev/null; done; }
+
+for module in ${G1_MODULES//,/ }; do
+    load "$module"
+done
+
+cards
+greeter &
+pid=$!
+if [ -n "${G1_LATE_GPU:-}" ]; then
+    (sleep 3; load virtio_gpu; say "native driver loaded"; cards) &
+fi
+if [ -n "${G1_KILL:-}" ]; then
+    (sleep 3; kill "$pid") &
+fi
+wait "$pid"
+say "greeter exited with $?"
+
+# The console takes over: its keyboard mode, and what is typed now and only now.
+say "$(kbd_mode -C /dev/tty1 2>&1)"
+say "type on the console"
+if read -r -t 8 line </dev/tty1; then
+    say "console read <$line>"
+else
+    say "console read nothing"
+fi
+say "done"
+echo o >/proc/sysrq-trigger
+sleep 10

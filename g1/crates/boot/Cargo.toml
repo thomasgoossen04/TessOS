@@ -1,0 +1,18 @@
+[package]
+name = "g1-boot"
+description = "Runs a g1-ui view in an initramfs: DRM/KMS output drawn on the CPU and evdev keyboards with XKB layouts."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+g1-ui = { workspace = true }
+
+[lints]
+workspace = true

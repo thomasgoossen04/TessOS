@@ -1,0 +1,23 @@
+# The only external crates allowed anywhere in g1's dependency tree (all platforms, all features).
+# One crate per line: `name  # reason`. Group the crates a dependency pulls in under a comment that
+# names it and the date it was approved. `cargo xtask check` fails on any crate not listed here.
+# Adding to this file needs the human's approval: see .agents/skills/adding-a-dependency/SKILL.md.
+
+# nanoserde (approved 2026-12-17)
+nanoserde         # zero-dependency JSON serialization and deserialization for g1-http
+nanoserde-derive  # hand-written derive macros for nanoserde (no syn/quote/proc-macro2)
+
+# rustls / rustls-graviola-quic (approved 2026-12-17)
+cfg-if                # transitive dependency of getrandom
+getrandom             # OS entropy source for rustls-graviola-quic
+graviola-quic         # pure-Rust + inline-asm TLS 1.3 and QUIC header-protection primitives
+libc                  # transitive dependency of getrandom on Unix
+once_cell             # transitive dependency of rustls
+r-efi                 # transitive dependency of getrandom on UEFI targets
+rustls                # TLS 1.3 and QUIC key schedule for g1-http
+rustls-graviola-quic  # rustls CryptoProvider backed by graviola-quic
+rustls-pki-types      # certificate and private key types for rustls
+rustls-webpki         # X.509 certificate verification for rustls
+subtle                # constant-time comparisons for rustls
+untrusted             # safe slice parsing for rustls-webpki
+zeroize               # zeroing secret key material for rustls

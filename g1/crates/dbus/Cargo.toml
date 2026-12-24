@@ -1,0 +1,17 @@
+[package]
+name = "g1-dbus"
+description = "Blocking D-Bus client and service over local sockets."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+
+[lints]
+workspace = true

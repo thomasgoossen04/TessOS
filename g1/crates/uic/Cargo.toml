@@ -1,0 +1,20 @@
+[package]
+name = "g1-uic"
+description = "Themeable UI components for g1."
+version = "0.1.10"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+g1-gpu = { workspace = true }
+g1-ui = { workspace = true }
+nanoserde = { workspace = true }
+
+[lints]
+workspace = true

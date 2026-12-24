@@ -1,0 +1,14 @@
+[package]
+name = "g1-ipc-macros"
+description = "Derive macro for g1-ipc messages. Use it through g1-ipc or g1::ipc."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true

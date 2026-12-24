@@ -1,0 +1,63 @@
+html, body, div, p, address, article, aside, blockquote, center, details, dialog, dd, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, frameset, h1, h2, h3, h4, h5, h6, header, hgroup, hr, legend, main, menu, nav, ol, optgroup, option, pre, search, section, summary, ul, xmp, listing, plaintext { display: block }
+head, script, style, title, meta, link, base, template, noembed, noframes, datalist, area, param, source, track, col, colgroup, rp, dialog:not([open]), [hidden], input[type=hidden i] { display: none }
+body { margin: 8px }
+p, dl, blockquote, figure, ul, ol, menu, dir, pre, listing, plaintext, xmp { margin-top: 1em; margin-bottom: 1em }
+blockquote, figure { margin-left: 40px; margin-right: 40px }
+h1 { font-size: 2em; margin: 0.67em 0 }
+h2 { font-size: 1.5em; margin: 0.83em 0 }
+h3 { font-size: 1.17em; margin: 1em 0 }
+h4 { margin: 1.33em 0 }
+h5 { font-size: 0.83em; margin: 1.67em 0 }
+h6 { font-size: 0.67em; margin: 2.33em 0 }
+h1, h2, h3, h4, h5, h6, b, strong, th { font-weight: bold }
+i, em, cite, dfn, var, address { font-style: italic }
+pre, code, kbd, samp, tt, xmp, listing, plaintext { font-family: monospace }
+pre, listing, plaintext, xmp { white-space: pre }
+small, sub, sup { font-size: smaller }
+big { font-size: larger }
+sub { vertical-align: sub }
+sup { vertical-align: super }
+u, ins, abbr[title] { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
+mark { background-color: #ff0; color: #000 }
+nobr { white-space: nowrap }
+center { text-align: -webkit-center }
+a:link { color: #0000ee; text-decoration: underline }
+ul, ol, menu, dir { padding-left: 40px }
+ul, menu, dir { list-style-type: disc }
+ol { list-style-type: decimal }
+ul ul, ol ul, menu ul { list-style-type: circle }
+ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square }
+ul ul, ul ol, ol ul, ol ol, ul menu { margin-top: 0; margin-bottom: 0 }
+li { display: list-item }
+dd { margin-left: 40px }
+hr { color: gray; border: 1px inset; margin: 0.5em auto }
+table { display: table; border-spacing: 2px; border-color: gray; text-indent: 0 }
+thead { display: table-header-group; vertical-align: middle }
+tbody { display: table-row-group; vertical-align: middle }
+tfoot { display: table-footer-group; vertical-align: middle }
+tr { display: table-row; vertical-align: inherit }
+td, th { display: table-cell; vertical-align: inherit; padding: 1px }
+th { text-align: center }
+caption { display: table-caption; text-align: center }
+img, svg, video, canvas, iframe, object, embed, audio { display: inline-block }
+input, button, select, textarea, meter, progress { display: inline-block; font-size: 13.333px; font-family: system-ui; line-height: normal; text-align: left; font-weight: normal; letter-spacing: normal; text-transform: none; color: #000 }
+input, select, textarea { width: 170px; min-height: 21px; padding: 1px 4px; border: 1px solid #767676; border-radius: 2px; background-color: #fff; white-space: pre; overflow: hidden; box-sizing: border-box }
+textarea { white-space: pre-wrap; font-family: monospace, monospace; min-height: 36px }
+select { width: auto; padding-right: 20px }
+option { display: none }
+select:not(:has(option[selected])) option:first-of-type, option[selected] { display: block }
+button, input[type=button i], input[type=submit i], input[type=reset i] { width: auto; padding: 1px 6px; border: 1px solid #767676; border-radius: 3px; background-color: #efefef; text-align: center; box-sizing: border-box }
+input[type=checkbox i], input[type=radio i] { width: 13px; height: 13px; min-height: 0; padding: 0; margin: 3px 4px; vertical-align: -2px }
+input[type=radio i] { border-radius: 50% }
+input[type=checkbox i][checked], input[type=radio i][checked] { background-color: #0b6bcb; border: 3px solid #fff; box-shadow: 0 0 0 1px #767676 }
+input[type=color i], input[type=range i] { min-height: 16px }
+input[type=image i], input[type=file i] { border: none }
+::placeholder { color: #757575 }
+meter, progress { width: 80px; height: 12px; border: 1px solid #b0b0b0; background-color: #e6e6e6 }
+fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove #c0c0c0 }
+legend { padding: 0 2px }
+iframe, video, object, embed { background-color: #e8e8e8 }
+q::before { content: "\201C" }
+q::after { content: "\201D" }
+ruby rt { font-size: 50% }

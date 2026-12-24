@@ -1,0 +1,15 @@
+{
+  "Hello, {name}!": "Hallo, {name}!",
+  "Save": "Speichern",
+  "{n} files selected": {
+    "one": "{n} Datei ausgewählt",
+    "other": "{n} Dateien ausgewählt"
+  },
+  "Copy": "Kopieren",
+  "Copied": "Kopiert",
+  "Prev": "Zurück",
+  "Next": "Weiter",
+  "Cancel": "Abbrechen",
+  "No matching commands": "Keine passenden Befehle",
+  "No matching log entries": "Keine passenden Protokolleinträge"
+}

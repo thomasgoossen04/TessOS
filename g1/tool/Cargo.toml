@@ -1,0 +1,20 @@
+[package]
+name = "g1-tool"
+description = "The `g1` command: looks up g1's API, guides, examples and skills for AI agents."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "g1"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+g1 = { workspace = true, features = ["cli", "fs"] }
+nanoserde = { workspace = true }
+
+[lints]
+workspace = true

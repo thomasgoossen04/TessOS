@@ -1,0 +1,328 @@
+### intro-start
+use g1::ui::{Cx, Element, View, run};
+use g1::uic::{Mode, Seed, ThemePreset, UicTheme, apply_theme, btn_primary};
+
+struct App;
+
+impl View for App {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        let theme = UicTheme::preset(ThemePreset::Office, Mode::Dark, Seed::Blue);
+        apply_theme(cx, theme);
+        btn_primary("Deploy")
+    }
+}
+### install-toml
+[dependencies]
+g1 = { workspace = true, features = ["ui", "uic"] }
+### install-run
+cargo run -p example-uic
+### theme-editor
+let theme = UicTheme::preset(ThemePreset::Glass, Mode::Dark, Seed::Violet)
+    .with_radius(8.0)
+    .with_density(Density::Default);
+apply_theme(cx, theme);
+### icons-grid
+// Follows the active theme's IconSet (override with `.with_icon_set(...)`):
+let theme = UicTheme::preset(ThemePreset::Material3, Mode::Dark, Seed::Blue)
+    .with_icon_set(IconSet::Filled);
+apply_theme(cx, theme);
+ui_icon(UiIcon::Search, 22.0);
+### icons-styled
+ui_icon(UiIcon::Star, 24.0);
+ui_icon_muted(UiIcon::Settings, 24.0);
+ui_icon_styled(UiIcon::Heart, 24.0, theme.palette.danger);
+ui_icon_styled(UiIcon::Check, 24.0, theme.palette.success);
+// Force a specific set, or render any LucideIcon directly:
+icon_in_set(IconSet::Pixel, UiIcon::Home, 24.0, theme.palette.text);
+icon(LucideIcon::Sparkles, 24.0);
+### type-scale
+heading("Heading 1", 1);
+heading("Heading 2", 2);
+lead("Introductory paragraph.");
+body_text("Standard body copy.");
+muted("Secondary caption.");
+inline_code("g1::uic");
+blockquote("Keep APIs plain and owned.");
+### button-variants
+btn_primary("Primary");
+btn_secondary("Secondary");
+btn_outline("Outline");
+btn_ghost("Ghost");
+btn_danger("Danger");
+### button-sizes
+btn("Small", Variant::Secondary, Size::Sm);
+btn("Medium", Variant::Secondary, Size::Md);
+btn("Large", Variant::Secondary, Size::Lg);
+### button-icon
+icon_button("add", LucideIcon::Plus, Variant::Secondary, Size::Md);
+icon_button("close", LucideIcon::X, Variant::Ghost, Size::Md);
+kbd("Ctrl+K");
+### badge-tones
+badge("Neutral", Tone::Neutral);
+badge("Accent", Tone::Accent);
+badge("Success", Tone::Success);
+badge("Warning", Tone::Warning);
+badge("Danger", Tone::Danger);
+### badge-status
+status_dot("Online", Tone::Success);
+status_dot("Degraded", Tone::Warning);
+status_dot("Offline", Tone::Danger);
+### badge-chip
+if tag_chip("chip-vulkan", "vulkan", Tone::Accent).clicked() {
+    show_vulkan = false;
+}
+### avatar-basic
+avatar("AL", Tone::Accent, Size::Sm);
+avatar("BK", Tone::Success, Size::Md);
+avatar("CM", Tone::Warning, Size::Lg);
+### avatar-group
+avatar_group(&["AL", "BK", "CM", "DR", "EV"], &tones, 3, Size::Md);
+### card-basic
+card()
+    .width(360.0)
+    .child(card_header("Release 0.2", "Ready to promote."))
+    .child(separator())
+    .child(row().gap(8.0).child(btn_outline("Cancel")).child(btn_primary("Deploy")))
+### card-stat
+stat_card("Build time", "1.4s", "-18%", Tone::Success);
+stat_card("Crates", "11", "std-first", Tone::Accent);
+### alert-callout
+callout("Info", "Changes apply live across all 18 themes.", Tone::Accent);
+callout("Saved", "Workspace configuration written.", Tone::Success);
+callout("Failed", "Could not connect to peer.", Tone::Danger);
+### alert-banner
+banner("A new theme preset is active.", Tone::Accent, Some(btn_outline("Inspect")));
+### alert-toast
+// In the view: `toasts: Toasts`, at the bottom center and 3 s by default.
+self.toasts.position = ToastPosition::BottomRight;
+self.toasts.push("Saved", "Theme preset updated.", Tone::Success);
+// Once per frame, over everything else:
+app_shell(sidebar, topbar, body, None, overlay).child(toast_layer(&mut self.toasts))
+### checkbox-basic
+checkbox("Strict warnings", &mut state.check_a);
+checkbox("Treat warnings as errors", &mut state.check_b);
+### switch-basic
+switch_toggle("Incremental rebuilds", &mut state.switch_a);
+switch_toggle("Verbose logging", &mut state.switch_b);
+### slider-basic
+slider("progress-slider", &mut state.slider_val, 0.0, 100.0);
+progress_bar(state.slider_val / 100.0, Tone::Accent);
+### select-basic
+field("Region", "Primary deployment target.",
+    select("region", &["eu-west-1", "us-east-1", "ap-south-1"], &mut idx, &mut open));
+// For long lists, cap visible rows and scroll to the selected option on open:
+select_scrolling("timezone", &timezones, &mut tz_idx, &mut tz_open, 8);
+### radio-basic
+field("Backend", "Choose the presentation path.",
+    radio_group("backend", &["Vulkan", "Metal", "DX12"], &mut idx))
+### number-basic
+field("Workers", "Parallel job count.",
+    number_stepper("workers", &mut count, 1, 16, 1))
+### text-basic
+field("Project name", "Shown in the sidebar.", text_field(&mut state.name_field))
+### text-search
+search_input("docs-search", &mut state.search_field, "Ctrl+K")
+### text-area-basic
+field("Notes", "Supports soft wrap and Ctrl+A/C/X/V.", text_area(&mut state.notes, 140.0))
+### toggle-basic
+toggle_group("fmt", &["B", "I", "Code"], &mut state.toggles)
+### tabs-basic
+let el = tabs("demo-tabs", &["Design", "Code", "Tokens"], state.active_tab);
+if let Some(i) = el.selected() { state.active_tab = i; }
+### tabs-segmented
+let el = segmented("demo-seg", &["Day", "Week", "Month"], state.active_seg);
+if let Some(i) = el.selected() { state.active_seg = i; }
+### accordion-basic
+accordion("faq-1", "How are themes stored?", &mut open, body_text("In crates/uic/themes.json."))
+### stepper-basic
+stepper(&["Configure", "Compile", "Bundle", "Deploy"], state.step)
+### stepper-pagination
+pagination("demo-page", &mut state.pag_page, 5)
+### breadcrumb-basic
+breadcrumb(&["Docs", "Components", "Breadcrumb"])
+### breadcrumb-sidebar
+sidebar_item("sb-1", "Overview", active == 0, "ok");
+sidebar_item("sb-2", "Inbox", active == 1, "2");
+sidebar_item_icon("sb-3", LucideIcon::Settings, "Settings", active == 2, "");
+### tooltip-basic
+tooltip("tip-1", "Open command palette", "Ctrl+K", btn_outline("Hover me"))
+### menu-basic
+popover_menu(240.0, vec![
+    menu_item("m-dup", "Duplicate", "Ctrl+D", false),
+    menu_item("m-exp", "Export JSON", "", false),
+    separator(),
+    menu_item("m-del", "Delete", "Del", true),
+])
+### dialog-modal
+// Escape or a click outside sets the flag to false.
+modal_backdrop(dialog_card("Modal Dialog", "Confirm action.", body, footer), &mut open)
+### dialog-alert
+alert_dialog("reset", "Reset Workspace?", "This clears local state.", "Reset", true, &mut open)
+### drawer-basic
+drawer("Component Inspector", "Active theme tokens", true, body, footer, &mut open)
+### palette-basic
+command_palette("cmd", &mut query, &items, &shortcuts, &mut open)
+### table-basic
+table_header(&["Crate", "Role", "Deps", "Notes"], &[110.0, 120.0, 70.0, 0.0]);
+table_row(&["g1-uic", "Components", "3", "18 peer themes"], &[110.0, 120.0, 70.0, 0.0], false);
+### table-data
+let columns = [Column::new("Name"), Column::new("Size").width(110.0).right()];
+let table = data_table("files", &mut state, &columns, files.len())
+    .sortable(&|column, a, b| match column {
+        0 => files[a].name.cmp(&files[b].name),
+        _ => files[a].size.cmp(&files[b].size),
+    })
+    .selection(RowSelection::Many)
+    .build(|row, column| match column {
+        0 => table_cell(files[row].name.as_str()),
+        _ => table_cell(format!("{} KB", files[row].size)),
+    });
+if let Some(row) = state.opened() {
+    open(&files[row]);
+}
+### tree-basic
+tree_item("t-root", "crates", 0, true, &mut exp_root, selected == 0);
+tree_item("t-uic", "uic", 1, true, &mut exp_uic, selected == 1);
+tree_item("t-lib", "lib.rs", 2, false, &mut false, selected == 2);
+### timeline-basic
+timeline_item("Release 0.1.1", "Added 18 peer themes and OKLCH seeds.", "2m ago", Tone::Success, false);
+timeline_item("Scaffold", "Created crate and gallery reference.", "1h ago", Tone::Accent, true);
+### timeline-kv
+kv_text("Preset", "Office");
+kv_row("Status", badge("Ready", Tone::Success));
+### skeleton-basic
+skeleton_card();
+skeleton(240.0, 12.0, 4.0);
+### skeleton-empty
+empty_state("No projects", "Create your first workspace to get started.", Some(btn_primary("New project")))
+### code-basic
+code_block_highlighted("ex", "rust", &["fn main() {", "    let x = 42;", "}"], true)
+### markdown-basic
+markdown("md-ex", &["# Hello", "Supports **bold** and `inline code`."])
+### diff-basic
+diff_viewer("crates/uic/src/lib.rs", &["@@ -1,2 +1,3 @@", " pub use badge::badge;", "+pub use seed::Seed;"])
+### diff-log
+log_viewer(&levels, &times, &messages, filter_level)
+### widgets-spark
+sparkline(&[4.0, 9.0, 7.0, 14.0, 18.0, 16.0, 24.0], Tone::Accent, 28.0)
+### widgets-color
+color_picker("swatches", &colors, &mut selected)
+### notification-basic
+if notification_item("n1", "Build green", "All tests passed.", "just now", Tone::Success, true).changed() {
+    show_n1 = false;
+}
+### layouts-settings
+settings_section("Compiler", "Build defaults.", vec![
+    settings_row("Incremental", "Reuse previous artifacts.", switch_toggle("", &mut inc)),
+])
+### layouts-master
+master_detail(180.0, list_panel, detail_panel)
+### layouts-split
+split_pane(0.4, false, left, right)
+### layouts-resizable
+let side = resizable_split("side", &mut side_ratio, true, editor, terminal);
+resizable_split("main", &mut main_ratio, false, files, side)
+### shader-basic
+let handle = Shader::register(&DOCS_SHADERS, "vs", "geist_glow");
+shader(handle, [intensity, 0.0, 0.0, 0.0], [0.0; 4])
+    .size(480.0, 160.0)
+    .rounded(8.0)
+### storage-note
+let local = g1::ui::store::local();
+let visits = local.get_i64("docs.visits", 0) + 1;
+local.set_i64("docs.visits", visits);
+local.set("docs.note", &state.storage_note.text);
+### flair-cards
+card().child(card_header("Inbox", "Plain"));
+card().child(ornate(|| card_header("Inbox", "Ornate")));
+### flair-titles
+heading("Weekly report", 2);
+ornate(|| heading("Weekly report", 2));
+### flair-backdrop
+let mut panel = column().clip();
+if let Some(backdrop) = theme_backdrop(&current_theme()) {
+    panel = panel.child(backdrop);
+}
+// The whole window instead:
+ornate(|| app_shell(sidebar, topbar, body, None, overlay));
+### i18n-basic
+let german = Catalog::parse_json("de", include_str!("lang/de.json"))?;
+set_catalog(german);
+
+body_text(&tr!("Hello, {name}!", name = user));
+body_text(&trn!(count, "{n} file selected", "{n} files selected"));
+btn_primary(&tr!("Save"));
+### chart-basic
+let revenue = chart("revenue")
+    .labels(&["Jan", "Feb", "Mar", "Apr"])
+    .line("Pro", &[18.2, 21.5, 20.1, 26.4])
+    .line("Team", &[9.4, 10.2, 13.8, 14.1])
+    .format(|v| format!("${v:.0}K"))
+    .smooth()
+    .build();
+if let Some(month) = revenue.selected() {
+    open_month(month);
+}
+### chart-mix
+chart("orders")
+    .labels(&months)
+    .bar("Orders", &orders)
+    .line("Forecast", &forecast)
+    .reference(1000.0, "Target")
+    .smooth()
+    .markers()
+    .build()
+### chart-bars
+chart("languages")
+    .labels(&["Rust", "TypeScript", "Python"])
+    .bar("Lines", &[48_210.0, 31_870.0, 22_400.0])
+    .horizontal()
+    .value_labels()
+    .build();
+chart("change")
+    .labels(&["Q1", "Q2", "Q3"])
+    .bar("Net change", &[12.0, -7.5, 4.2])
+    .value_labels()
+    .build();
+### chart-share
+let visits = [("Search", 4210.0), ("Direct", 2380.0), ("Social", 1460.0)];
+pie_chart("pie", &visits).build();
+donut_chart("donut", &visits).center_label("Visits").build();
+### chart-xy
+chart("latency")
+    .points("Control", &[(41.0, 38.2), (45.5, 40.1)])
+    .points("Variant", &[(58.0, 66.0), (61.2, 69.4)])
+    .x_title("Latency (ms)")
+    .build();
+chart("regions")
+    .bubbles("Regions", &[(12.0, 31.0, 8.0), (22.0, 52.0, 30.0)])
+    .build();
+### chart-hist
+chart("times").histogram("Requests", &samples, 24).build()
+### chart-spider
+radar_chart("compare", &["Speed", "Safety", "Docs", "Tooling"])
+    .area("g1", &[92.0, 88.0, 70.0, 64.0])
+    .area("Others", &[61.0, 57.0, 82.0, 85.0])
+    .build()
+### chart-grid
+heatmap_chart("load", &hours, &days, &values).build()
+### chart-ohlc
+let day = Candle { open: 128.0, high: 133.5, low: 126.2, close: 131.0 };
+candlestick_chart("price", &dates, &[day]).build()
+### chart-large
+chart("signal").line("Signal", &twenty_thousand_values).build()
+### chart-live
+// `loads` has a value per second; `age` is how far the current one has come.
+chart("load")
+    .labels(&times)
+    .area("Load", &loads)
+    .smooth()
+    .range(0.0, 100.0)
+    .window(2.0 + age, 60.0)
+    .ticks(&[(0.0, "60 s"), (0.5, "30 s"), (1.0, "now")])
+    .build();
+chart("core").area("Load", &loads).range(0.0, 100.0).window(2.0 + age, 60.0)
+    .bare()
+    .height(36.0)
+    .build()
+    .width(60.0);

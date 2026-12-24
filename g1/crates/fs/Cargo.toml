@@ -1,0 +1,20 @@
+[package]
+name = "g1-fs"
+description = "File watching, atomic writes, directory walking and file locks."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+
+[dev-dependencies]
+g1 = { workspace = true, features = ["fs"] }
+
+[lints]
+workspace = true

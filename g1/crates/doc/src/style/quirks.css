@@ -1,0 +1,6 @@
+body > p:first-child, body > h1:first-child, body > h2:first-child, body > h3:first-child,
+body > ul:first-child, body > ol:first-child, body > blockquote:first-child,
+td > p:first-child, td > h1:first-child, td > h2:first-child, td > h3:first-child,
+td > ul:first-child, td > ol:first-child, th > p:first-child { margin-top: 0 }
+td > p:last-child, td > ul:last-child, td > ol:last-child, th > p:last-child { margin-bottom: 0 }
+table { font-size: medium; font-weight: normal; font-style: normal; line-height: normal; white-space: normal; text-align: left }

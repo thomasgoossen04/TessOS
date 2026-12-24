@@ -1,0 +1,18 @@
+[package]
+name = "g1-doc"
+description = "Shows documents in a g1-ui view: an HTML and CSS engine for previews, with selection, links and images."
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+g1-ui = { workspace = true }
+
+[lints]
+workspace = true

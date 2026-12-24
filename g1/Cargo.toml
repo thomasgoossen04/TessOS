@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*", "tool", "xtask"]
+default-members = ["crates/*"]
+
+# There is no workspace version: every crate has its own (see .agents/skills/versioning).
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+# The only external crates g1 may use. Every entry, and everything it pulls in, must also be listed
+# in deps.allow. Adding one needs the human's approval: see .agents/skills/adding-a-dependency.
+[workspace.dependencies]
+g1 = { path = "crates/g1" }
+g1-app = { path = "crates/app" }
+g1-boot = { path = "crates/boot" }
+g1-cli = { path = "crates/cli" }
+g1-cli-macros = { path = "crates/cli-macros" }
+g1-core = { path = "crates/core" }
+g1-core-macros = { path = "crates/core-macros" }
+g1-dbus = { path = "crates/dbus" }
+g1-doc = { path = "crates/doc" }
+g1-fs = { path = "crates/fs" }
+g1-http = { path = "crates/http" }
+g1-gpu = { path = "crates/gpu" }
+g1-gpu-macros = { path = "crates/gpu-macros" }
+g1-http-macros = { path = "crates/http-macros" }
+g1-ipc = { path = "crates/ipc" }
+g1-ipc-macros = { path = "crates/ipc-macros" }
+g1-llm = { path = "crates/llm" }
+g1-llm-macros = { path = "crates/llm-macros" }
+g1-proc = { path = "crates/proc" }
+g1-store = { path = "crates/store" }
+g1-store-macros = { path = "crates/store-macros" }
+g1-terminal = { path = "crates/terminal" }
+g1-tui = { path = "crates/tui" }
+g1-ui = { path = "crates/ui" }
+g1-uic = { path = "crates/uic" }
+nanoserde = { version = "0.2.1", default-features = false, features = ["std", "json"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+rustls-graviola-quic = { version = "0.4.9", default-features = false }
+rustls-pki-types = { version = "1.16.0", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>A page in a view</title>
+<style>
+  :root { --accent: #2456a6; --line: #d5dbe5 }
+  body { font: 16px/1.55 system-ui, sans-serif; color: #1d2433; background: #f6f8fb; margin: 0 }
+  header { background: linear-gradient(90deg, #17305c, #2f6fce); color: white; padding: 28px 40px }
+  .tiles { height: 90px; border-radius: 10px; border: 1px solid var(--line);
+           background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='5' fill='%232f6fce'/%3E%3C/svg%3E"),
+                       radial-gradient(circle at 20% 30%, #fff4d6, #cfe0fa) }
+  .chart text { font-size: 12px; text-anchor: middle }
+  .chart .bar { fill: url(#bar) }
+  header h1 { margin: 0 }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 40px }
+  h2 { color: var(--accent) }
+  a { color: var(--accent) }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px }
+  .card { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px;
+          box-shadow: 0 2px 8px rgba(20, 40, 80, 0.12) }
+  .card b { display: block }
+  .note { float: right; width: 200px; margin: 0 0 12px 20px; padding: 12px; background: #fff4d6;
+          border-left: 4px solid #e0a100 }
+  table { border-collapse: collapse; width: 100%; background: white }
+  th, td { border: 1px solid var(--line); padding: 6px 12px }
+  tbody tr:nth-child(even) { background: #eef3fb }
+  td:last-child { text-align: right }
+  pre { background: #1d2433; color: #dfe7f5; padding: 14px; border-radius: 8px; overflow: auto }
+  .long { height: 90px; overflow: auto; border: 1px solid var(--line); background: white; padding: 0 12px }
+  @media (max-width: 640px) { .note { float: none; width: auto; margin: 0 0 12px } }
+</style>
+</head>
+<body>
+<header><h1>A page in a view</h1>Laid out by g1-doc, without a browser</header>
+<main>
+<p>Jump to the <a href="#table">table</a>, the <a href="#code">code</a> or
+<a href="https://example.org/">a page elsewhere</a>, whose address the bar below shows.</p>
+
+<h2>Boxes</h2>
+<div class="cards">
+  <div class="card"><b>Grid</b>As many columns as fit the window.</div>
+  <div class="card"><b>Shadows</b>With rounded corners and a border.</div>
+  <div class="card"><b>Variables</b>Colors come from <code>:root</code>.</div>
+</div>
+
+<h2>Drawings</h2>
+<svg class="chart" viewBox="0 0 400 130" role="img">
+  <defs>
+    <linearGradient id="bar" x2="0" y2="1"><stop stop-color="#5b9bf5"/><stop offset="1" stop-color="#17305c"/></linearGradient>
+    <marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0a100"/></marker>
+  </defs>
+  <path d="M20 105H380" stroke="#8a94a8"/>
+  <rect class="bar" x="40" y="65" width="50" height="40" rx="4"/><text x="65" y="122">Jan</text>
+  <rect class="bar" x="130" y="45" width="50" height="60" rx="4"/><text x="155" y="122">Feb</text>
+  <rect class="bar" x="220" y="55" width="50" height="50" rx="4"/><text x="245" y="122">Mar</text>
+  <rect class="bar" x="310" y="25" width="50" height="80" rx="4"/><text x="335" y="122">Apr</text>
+  <path d="M65 50C120 10 200 60 325 12" fill="none" stroke="#e0a100" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#tip)"/>
+</svg>
+<p>Zoom in: the chart stays sharp. Below, a background of small drawings over a gradient.</p>
+<div class="tiles"></div>
+
+<h2>Text</h2>
+<p class="note">A float: the text beside it flows around it, and below it in a narrow window.</p>
+<p>Text can be <b>bold</b>, <i>italic</i>, <u>underlined</u>, <mark>marked</mark> or
+<code>code</code>, with H<sub>2</sub>O and x<sup>2</sup>. Drag to select it, double click for a word,
+and copy it with Ctrl+C. Make the window narrower and the lines break again, while the text you
+were reading stays in place.</p>
+<ol><li>First<ul><li>Nested</li><li>Another</li></ul></li><li>Second</li></ol>
+<details><summary>Click to open</summary><p>This part was closed.</p></details>
+
+<h2 id="table">Table</h2>
+<table>
+  <thead><tr><th>Item</th><th>Kind</th><th>Amount</th></tr></thead>
+  <tbody>
+    <tr><td>Apples</td><td>Fruit</td><td>12</td></tr>
+    <tr><td>Leeks</td><td>Vegetable</td><td>3</td></tr>
+    <tr><td>Bread</td><td>Bakery</td><td>1</td></tr>
+  </tbody>
+</table>
+
+<h2 id="code">Code</h2>
+<pre><code>let document = Document::open("page.html")?;
+let mut view = DocumentView::new(document);</code></pre>
+
+<h2>A part that scrolls</h2>
+<div class="long"><p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p></div>
+<p><a href="#top">Back to the top</a></p>
+</main>
+</body>
+</html>

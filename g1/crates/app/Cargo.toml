@@ -1,0 +1,22 @@
+[package]
+name = "g1-app"
+description = "Running as a program or service: paths, settings, logging, signals and systemd."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+g1-fs = { workspace = true }
+nanoserde = { workspace = true }
+
+[dev-dependencies]
+g1 = { workspace = true, features = ["app"] }
+
+[lints]
+workspace = true

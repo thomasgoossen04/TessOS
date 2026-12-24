@@ -1,0 +1,18 @@
+[package]
+name = "g1-store"
+description = "Embedded, bitrot-resistant transactional database with KV, ORM, vector and full-text search."
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+g1-core = { workspace = true }
+g1-store-macros = { workspace = true }
+
+[lints]
+workspace = true
