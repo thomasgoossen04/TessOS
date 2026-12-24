@@ -931,10 +931,15 @@ mod tests {
             key: Key::Enter,
             repeat: false,
         });
-        frames(&mut ui, &mut settings, 2);
-        let outcome = answer
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("an outcome");
+        // The password is checked on a thread, and a frame after that starts the job.
+        let start = std::time::Instant::now();
+        let outcome = loop {
+            frames(&mut ui, &mut settings, 1);
+            if let Ok(outcome) = answer.recv_timeout(std::time::Duration::from_millis(5)) {
+                break outcome;
+            }
+            assert!(start.elapsed().as_secs() < 30, "no outcome");
+        };
         // Simulation never runs the job.
         assert_eq!(outcome, Ok("Simulated: Do a thing.".into()));
         frames(&mut ui, &mut settings, 2);
