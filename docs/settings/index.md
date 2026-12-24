@@ -41,6 +41,7 @@ computer. On an installed system, run `tess-settings`.
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
 | Memory | How full the memory is, [swap in compressed memory and in a page file](memory.md), and closing the largest program before the memory runs out |
 | Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
+| Date & time | [The time zone](#date--time), whether the time comes from the internet, the date and time, and how the clocks write them |
 | Default apps | The app that opens links, folders and [each kind of file](#default-apps) |
 | Widgets | The clock, Spotlight, Tess and the owner's own [widgets](#widgets) on or off, and their settings |
 | Plugins | Installing, removing and switching [plugins](#plugins) (shared with `tess-store`) |
@@ -246,6 +247,20 @@ The page writes the changes between `-- tess-settings: keybinds` and
 `-- tess-settings: end of keybinds` in `desktop.lua` and reloads Hyprland: an `hl.unbind` for each
 changed shortcut of `hyprland.lua`, then an `hl.bind` for each new one. The keys are picked from a
 list instead of pressed, because Hyprland acts on a shortcut before an app sees it.
+
+### Date & time
+
+`timedatectl` reads and changes the time zone, network time and the clock, so these are for the whole
+computer and ask for the password. The zones are those of `zone.tab`, which has one for each country,
+and a search finds them by city or country. The date and time can be typed while they don't come from the
+internet. After a change the bar shows the new time at once, and the clock on the wallpaper at the next
+minute. Apps that are open may keep the old time zone until they are started again.
+
+The format is the owner's. 24 or 12 hours goes for the bar (`format` of `[module.clock]` in
+[`bar.conf`](../bar/index.md)) and the clock on the wallpaper (`time` of `[clock]` in `shell.conf`). The
+date and the seconds are for the bar; the clock on the wallpaper has its own on the
+[Widgets](#widgets) page. A format the owner wrote is kept until another date is chosen, and changing the
+hours only changes its time. The lock screen always has 24 hours.
 
 ### Default apps
 

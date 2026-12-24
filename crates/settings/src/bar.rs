@@ -184,7 +184,7 @@ fn edges(id: &str, edge: &mut Edge) -> Element {
 
 /// The owner's `bar.conf` and `shell.conf`. A missing file is empty; one that can't be read must
 /// not be written over.
-fn files(home: &Path) -> Result<[String; 2], String> {
+pub(crate) fn files(home: &Path) -> Result<[String; 2], String> {
     let read = |name: &str| {
         let path = home.join(".config/tessos").join(name);
         match std::fs::read_to_string(&path) {

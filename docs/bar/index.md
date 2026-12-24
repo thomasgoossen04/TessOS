@@ -105,7 +105,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
 - `strata`: the AI button. Shows what [the model](../strata/index.md) is doing, or the status of a
   custom `exec`. While the AI runs, a click opens or hides [Tess](../chat/index.md), as `Super+T`
   does; otherwise it opens [a popup that starts it](#starting-the-ai) (`on_click` replaces both).
-- `clock`: formatted time and date (`format`, a `date(1)` format, default `%a %-d %b  %H:%M`);
+- `clock`: formatted time and date (`format`, a `date(1)` format, default `%a %-d %b  %H:%M`; a vertical
+  bar shows only the time, without AM or PM);
   click for the calendar (`on_click` replaces it).
 - `tray`: system tray items over `org.kde.StatusNotifierWatcher`, with their own icons. Click
   activates an item; right-click opens its menu (`com.canonical.dbusmenu`).

@@ -16,6 +16,7 @@ use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
 use crate::bar::BarPage;
 use crate::bluetooth::BluetoothPage;
+use crate::datetime::DateTimePage;
 use crate::default_apps::DefaultAppsPage;
 use crate::displays::DisplaysPage;
 use crate::graphics::GraphicsPage;
@@ -53,6 +54,7 @@ pub(crate) enum Page {
     Power,
     Memory,
     Keybinds,
+    DateTime,
     DefaultApps,
     Widgets,
     Plugins,
@@ -104,6 +106,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
     (
         "System",
         &[
+            Page::DateTime,
             Page::DefaultApps,
             Page::Plugins,
             Page::Syncthing,
@@ -118,7 +121,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 24] = [
+    pub(crate) const ALL: [Page; 25] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -133,6 +136,7 @@ impl Page {
         Page::Power,
         Page::Memory,
         Page::Keybinds,
+        Page::DateTime,
         Page::DefaultApps,
         Page::Widgets,
         Page::Plugins,
@@ -161,6 +165,7 @@ impl Page {
             Page::Power => "Power",
             Page::Memory => "Memory",
             Page::Keybinds => "Keybinds",
+            Page::DateTime => "Date & time",
             Page::DefaultApps => "Default apps",
             Page::Widgets => "Widgets",
             Page::Plugins => "Plugins",
@@ -191,6 +196,7 @@ impl Page {
             Page::Power => "power",
             Page::Memory => "memory",
             Page::Keybinds => "keybinds",
+            Page::DateTime => "date-time",
             Page::DefaultApps => "default-apps",
             Page::Widgets => "widgets",
             Page::Plugins => "plugins",
@@ -220,6 +226,7 @@ impl Page {
             Page::Power => UiIcon::BatteryCharging,
             Page::Memory => UiIcon::Layers,
             Page::Keybinds => UiIcon::Command,
+            Page::DateTime => UiIcon::Clock,
             Page::DefaultApps => UiIcon::AppWindow,
             Page::Widgets => UiIcon::LayoutDashboard,
             Page::Plugins => UiIcon::Puzzle,
@@ -251,6 +258,7 @@ impl Page {
             Page::Power => "The power profile, and when the computer locks and sleeps.",
             Page::Memory => "How full the memory is, and what happens when it runs out.",
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
+            Page::DateTime => "The time zone, the clock and how it is written.",
             Page::DefaultApps => "Which app opens links and each kind of file.",
             Page::Widgets => "The clock, Spotlight and Tess.",
             Page::Plugins => "Bigger extras that TessOS sets up for you.",
@@ -299,6 +307,9 @@ impl Page {
                 "ram swap page file pagefile swapfile zram compressed low out of memory oom protection freeze"
             }
             Page::Keybinds => "shortcuts keys hotkeys bindings command",
+            Page::DateTime => {
+                "timezone time zone date clock region city utc ntp automatic internet sync format 12-hour 24-hour am pm seconds"
+            }
             Page::DefaultApps => {
                 "browser email open with file types mime extension pictures videos music pdf"
             }
@@ -378,6 +389,7 @@ pub(crate) struct Settings {
     input: InputPage,
     power: PowerPage,
     memory: MemoryPage,
+    datetime: DateTimePage,
     keybinds: KeybindsPage,
     default_apps: DefaultAppsPage,
     widgets: WidgetsPage,
@@ -415,6 +427,7 @@ impl Settings {
             input: InputPage::new(),
             power: PowerPage::new(),
             memory: MemoryPage::new(),
+            datetime: DateTimePage::new(),
             keybinds: KeybindsPage::new(),
             default_apps: DefaultAppsPage::new(),
             widgets: WidgetsPage::new(),
@@ -550,6 +563,7 @@ impl Settings {
             Page::Startup => self.startup.render(&mut self.admin),
             Page::Ai => self.ai.render(cx, &self.work, &mut self.admin),
             Page::About => self.about.render(),
+            Page::DateTime => self.datetime.render(cx, &self.work, &mut self.admin),
             Page::DefaultApps => self.default_apps.render(),
             Page::Widgets => self.widgets.render(),
             Page::Plugins => {
@@ -604,6 +618,7 @@ impl Settings {
             Page::Snapshots => self.snapshots.refresh(&self.work),
             Page::Startup => self.startup.refresh(&self.work),
             Page::About => self.about.refresh(&self.work),
+            Page::DateTime => self.datetime.refresh(&self.work),
             Page::DefaultApps => self.default_apps.refresh(&self.work),
             Page::Widgets => self.widgets.refresh(&self.work),
             Page::Plugins => self.plugins.refresh(&self.work),
@@ -633,6 +648,7 @@ impl View for Settings {
         self.input.poll(cx, &self.work);
         self.power.poll(&self.work);
         self.memory.poll(&self.work);
+        self.datetime.poll(&self.work);
         self.keybinds.poll();
         self.default_apps.poll(&self.work);
         self.widgets.poll(cx, &self.work);
@@ -1272,6 +1288,42 @@ mod tests {
                 click_id(&mut ui, &mut settings, id.child(option));
             }
             assert!(settings.admin.asking(), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_time_zone_is_chosen_and_the_hours_change() {
+        let size = Size::new(SIDEBAR + CONTENT_MIN, 1400.0);
+        for preset in ThemePreset::ALL {
+            let mut settings = simulated(Page::DateTime);
+            settings.appearance.look.preset = preset;
+            let mut ui = Ui::new(Theme::dark());
+            let tokyo = ElementId::new("zone-Asia/Tokyo");
+            click_in(
+                &mut ui,
+                &mut settings,
+                ElementId::new("time-hours").child(2),
+                size,
+            );
+            click_in(&mut ui, &mut settings, ElementId::new("zone-change"), size);
+            for _ in 0..30 {
+                ui.frame(&mut settings, size, 1.0, 1.0 / 60.0);
+            }
+            for id in [
+                tokyo,
+                "time-automatic".into(),
+                "time-hours".into(),
+                "time-date".into(),
+            ] {
+                let at = ui
+                    .rect_of(id)
+                    .unwrap_or_else(|| panic!("{preset:?}: no {id:?}"));
+                assert!(at.x + at.width <= size.width - 20.0, "{preset:?}: {at:?}");
+            }
+            assert!(settings.datetime.twelve_hours(), "{preset:?}");
+            assert!(!settings.admin.asking());
+            click_in(&mut ui, &mut settings, tokyo, size);
+            assert!(settings.admin.asking(), "{preset:?}");
         }
     }
 

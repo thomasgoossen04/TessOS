@@ -1094,11 +1094,7 @@ impl BarView {
             &self.clock
         };
         let (icon, text) = if p.vertical {
-            // A vertical bar has room for the time only, one part above the other.
-            (
-                ChipIcon::None,
-                self.clock.rsplit(' ').next().unwrap_or(text),
-            )
+            (ChipIcon::None, short_clock(text))
         } else {
             (ChipIcon::None, text)
         };
@@ -1714,6 +1710,13 @@ fn uses(bar: &BarConfig, name: &str) -> bool {
         .any(|m| m == name)
 }
 
+/// What a vertical bar has room for: the time, without AM or PM.
+fn short_clock(text: &str) -> &str {
+    text.rsplit(' ')
+        .find(|word| word.contains(|c: char| c.is_ascii_digit()))
+        .unwrap_or(text)
+}
+
 fn clock_format(config: &Config) -> String {
     config
         .modules
@@ -2077,6 +2080,13 @@ mod tests {
         assert_eq!(view.presence.show, Show::Bright);
         assert_eq!(view.hypr.active_workspace, 2);
         assert!(!ui.close_requested());
+    }
+
+    #[test]
+    fn a_vertical_bar_shows_the_time_of_either_clock() {
+        assert_eq!(short_clock("Mon 21 Dec  14:05"), "14:05");
+        assert_eq!(short_clock("Mon 21 Dec  2:05 PM"), "2:05");
+        assert_eq!(short_clock("--:--"), "--:--");
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod arrange;
 mod bar;
 mod bluetooth;
 mod channel;
+mod datetime;
 mod default_apps;
 mod displays;
 mod graphics;
