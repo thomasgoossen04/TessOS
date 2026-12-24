@@ -66,13 +66,18 @@ Synchronization invariants: a layout transition always waits for the image's las
 | `mod.rs` | loads the library, creates the instance and device (feature chain, optional extensions), the `Backend` impl, the validation messenger |
 | `select.rs` | adapter choice: the compositor's GPU, then `PowerPreference` |
 | `shared.rs` | `Shared`: functions, device, the one queue, the timeline semaphore, memory allocation, the garbage list |
-| `instances.rs` | instance lifetimes: creation under one lock, and a dropped device's instance is retired and destroyed only once no instance is in use |
+| `instances.rs` | instance lifetimes: creation under one lock, and an instance that is done with is retired and destroyed only once no instance is in use |
 | `sync.rs` | `Hazard`/`ImageState`/`Barriers`: per-resource last use and the barriers a change of use needs |
 | `resources.rs`, `pipelines.rs`, `accel.rs`, `surface.rs` | buffers/textures/samplers, pipelines and the shader binding table, acceleration structures, swapchains |
 | `record.rs` | translates a `CommandList` into a command buffer and submits it |
 
 Invariants:
 
+- Every instance, a short-lived one like `adapters`' too, is made inside `instances::create`, and so
+  is every call of the loader's global functions (`vkCreateInstance`, `vkEnumerateInstance*`, all in
+  `create_instance`). NVIDIA's driver initializes itself in them and crashes (a null call in
+  `vkCreateInstance`) when two threads are in them at once. The lock is not reentrant: nothing under
+  it calls `create` or `retire`.
 - Never call `vkDestroyInstance` directly: go through `instances::retire`. NVIDIA's driver keeps
   window-system state per process and crashes (a null call in `vkCreateSwapchainKHR` on another
   thread) when an instance is destroyed while another one is in use, which the window tests hit when

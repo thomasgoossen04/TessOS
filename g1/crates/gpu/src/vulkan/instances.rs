@@ -1,7 +1,8 @@
-//! When Vulkan instances are created and destroyed. Some drivers (NVIDIA's, with Wayland surfaces)
-//! keep window-system state per process and crash when one instance is destroyed while another
-//! is in use on another thread. So instances are created under one lock, and a dropped device's
-//! instance is only retired: retired instances are destroyed once no instance is in use.
+//! When Vulkan instances are created and destroyed. Some drivers (NVIDIA's) crash when two
+//! threads are in the loader's global functions at once, as they initialize themselves there, or
+//! when one instance is destroyed while another is in use on another thread, as they keep
+//! window-system state per process. So instances are created under one lock, and an instance that
+//! is done with is only retired: retired instances are destroyed once no instance is in use.
 
 use std::sync::Mutex;
 

@@ -175,6 +175,7 @@ fn direct_instance_extensions(drivers: &[PFN_vkGetInstanceProcAddrLUNARG]) -> Ve
     names
 }
 
+/// Calls the loader's global functions, so it runs only inside `instances::create`.
 fn create_instance(
     loaded: &Loaded,
     validation: bool,
@@ -332,7 +333,7 @@ fn physical_devices(ifns: &InstanceFns, instance: VkInstance) -> Result<Vec<VkPh
 
 pub(crate) fn adapters() -> Result<Vec<AdapterInfo>> {
     let loaded = load_library()?;
-    let info = create_instance(&loaded, false, &[])?;
+    let info = instances::create(|| create_instance(&loaded, false, &[]))?;
     // SAFETY: the instance was just created.
     let ifns = unsafe { InstanceFns::load(instance_proc(&loaded), info.instance) };
     let result = physical_devices(&ifns, info.instance).map(|devices| {
@@ -352,11 +353,8 @@ pub(crate) fn adapters() -> Result<Vec<AdapterInfo>> {
             })
             .collect()
     });
-    // SAFETY: nothing else uses the instance.
-    unsafe {
-        let destroy = ifns_destroy(&loaded, info.instance);
-        destroy(info.instance, std::ptr::null());
-    }
+    let destroy_instance = ifns_destroy(&loaded, info.instance);
+    instances::retire(destroy_instance, info.instance, Vec::new());
     result
 }
 
