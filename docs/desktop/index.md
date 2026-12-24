@@ -12,6 +12,7 @@ the settings in `plumbing` of `crates/installer/src/plan.rs`.
 | Sound of PulseAudio, ALSA and JACK programs | PipeWire with WirePlumber | works as installed |
 | Sound and microphones of laptops with a sound DSP | `sof-firmware` | works as installed |
 | Sharp X11 programs on scaled monitors | [`tess-shell`](x11.md) | `session.lua` of `tess-shell` |
+| Dead keys in GTK programs, such as `~` on US international | [`tess-shell`](#dead-keys) | `session.lua` of `tess-shell` |
 | Every language and emoji | Noto fonts | works as installed |
 | Swap | `zram-generator` | `/etc/systemd/zram-generator.conf`, `/etc/sysctl.d/90-tessos-swap.conf` |
 | Running out of memory | `earlyoom`, and `systembus-notify` for its notifications | `earlyoom.service.d/tessos.conf` of `tess-settings`, `/etc/xdg/hypr/hyprland.lua` |
@@ -26,6 +27,25 @@ Settings or with `passwd` changes the keyring's too. Two cases still ask:
 
 Sandboxed programs reach it through the Secret portal, which `hyprland-portals.conf` of `tess-files`
 sends to it.
+
+## Dead keys
+
+On layouts such as US international, `~`, `'`, `"`, `` ` `` and `^` wait for the next key: `~` `a` gives
+`ã` and `~` `Space` gives `~`. On Hyprland, GTK 4 hands dead keys to the compositor's input method, and
+without one they type nothing. `GTK_IM_MODULE=simple` has GTK programs, Ghostty among them, put them
+together themselves.
+
+Linux drops both keys when they make no character together. TessOS types both, so `~` `/` gives `~/`:
+its own apps do it in g1, and GTK 4 through `~/.config/gtk-4.0/Compose`, which the session writes and
+which includes `/usr/share/tessos/gtk-compose`. It is not written over, nor written for an owner with a
+`~/.XCompose`.
+
+An input method such as Fcitx, for Chinese or Japanese, needs this in `~/.config/tessos/desktop.lua`,
+from the next login:
+
+```lua
+hl.env("GTK_IM_MODULE", "wayland", true)
+```
 
 ## Sharing the screen
 

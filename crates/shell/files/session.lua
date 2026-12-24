@@ -14,6 +14,25 @@ hl.config({
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
 hl.env("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
 
+-- GTK 4 leaves dead keys, such as ~ on US international, to an input method that isn't there.
+if not os.getenv("GTK_IM_MODULE") then hl.env("GTK_IM_MODULE", "simple", true) end
+
+local function exists(path)
+    local found = io.open(path, "r")
+    if found then found:close() end
+    return found ~= nil
+end
+
+local gtk = (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/gtk-4.0"
+if not exists(gtk .. "/Compose") and not exists(os.getenv("HOME") .. "/.XCompose") then
+    os.execute("mkdir -p '" .. gtk:gsub("'", "'\\''") .. "'")
+    local out = io.open(gtk .. "/Compose", "w")
+    if out then
+        out:write('include "/usr/share/tessos/gtk-compose"\n')
+        out:close()
+    end
+end
+
 -- The keys of laptops and media keyboards. They work on the lock screen too, and volume and
 -- brightness go on while held. An older hyprland.lua binds them itself, so they are unbound first.
 for _, media in ipairs({
