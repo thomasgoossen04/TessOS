@@ -10,6 +10,8 @@ const COMPOSING: c_int = 1;
 const COMPOSED: c_int = 2;
 
 const MULTI_KEY: u32 = 0xff20;
+/// Shift, Control, the locks, Meta, Alt, Super and Hyper; and the ISO levels, such as AltGr.
+const MODIFIERS: [std::ops::RangeInclusive<u32>; 2] = [0xffe1..=0xffee, 0xfe01..=0xfe13];
 const DEAD_KEYS: std::ops::Range<u32> = 0xfe50..0xfea0;
 
 /// What a key does in a compose sequence.
@@ -19,6 +21,9 @@ pub(super) enum Composed {
     Own,
     /// The key started, continued or broke off a sequence and types nothing.
     Nothing,
+    /// The key has no sequence with the dead key before it: this text, the dead key's own
+    /// character, goes before what the key types.
+    Before(String),
     Text(String),
 }
 
@@ -62,6 +67,8 @@ impl Fns {
 struct Sequence {
     fns: Fns,
     state: *mut c_void,
+    /// The dead key that is all of the sequence so far.
+    dead: Option<u32>,
 }
 
 // SAFETY: the state is only reached through its owner, and libxkbcommon has no thread affinity.
@@ -93,7 +100,11 @@ impl Sequence {
             (fns.table_unref)(table);
             state
         };
-        (!state.is_null()).then_some(Sequence { fns, state })
+        (!state.is_null()).then_some(Sequence {
+            fns,
+            state,
+            dead: None,
+        })
     }
 
     fn composing(&self) -> bool {
@@ -102,11 +113,44 @@ impl Sequence {
     }
 
     fn reset(&mut self) {
+        self.dead = None;
         // SAFETY: `state` is live.
         unsafe { (self.fns.state_reset)(self.state) };
     }
 
+    /// Takes the next key of a sequence, or the first.
     fn feed(&mut self, keysym: u32) -> Composed {
+        let first = !self.composing();
+        let dead = self.dead.take();
+        match self.step(keysym) {
+            Composed::Nothing if self.composing() => {
+                // A modifier leaves the sequence as it was.
+                self.dead = match first {
+                    true => Some(keysym).filter(|keysym| DEAD_KEYS.contains(keysym)),
+                    false => dead.filter(|_| MODIFIERS.iter().any(|range| range.contains(&keysym))),
+                };
+                Composed::Nothing
+            }
+            Composed::Nothing => match dead.and_then(|dead| self.alone(dead)) {
+                Some(text) => Composed::Before(text),
+                None => Composed::Nothing,
+            },
+            composed => composed,
+        }
+    }
+
+    /// The character of a dead key itself, which it types with Space.
+    fn alone(&mut self, dead: u32) -> Option<String> {
+        self.step(dead);
+        let text = match self.step(' '.into()) {
+            Composed::Text(text) => Some(text),
+            _ => None,
+        };
+        self.reset();
+        text
+    }
+
+    fn step(&mut self, keysym: u32) -> Composed {
         let mut buffer = [0u8; 64];
         // SAFETY: `state` is live and the buffer's size is passed.
         let written = unsafe {
@@ -141,7 +185,7 @@ impl Drop for Sequence {
 #[derive(Default)]
 pub(super) struct Compose {
     loaded: bool,
-    sequence: Option<Sequence>,
+    sequence: Option<Box<Sequence>>,
 }
 
 impl Compose {
@@ -150,7 +194,7 @@ impl Compose {
         let starts = keysym == MULTI_KEY || DEAD_KEYS.contains(&keysym);
         if starts && !self.loaded {
             self.loaded = true;
-            self.sequence = Sequence::load(&locale());
+            self.sequence = Sequence::load(&locale()).map(Box::new);
         }
         match &mut self.sequence {
             Some(sequence) if starts || sequence.composing() => sequence.feed(keysym),
@@ -186,7 +230,7 @@ mod tests {
     fn compose() -> Option<Compose> {
         Some(Compose {
             loaded: true,
-            sequence: Some(Sequence::load("en_US.UTF-8")?),
+            sequence: Some(Box::new(Sequence::load("en_US.UTF-8")?)),
         })
     }
 
@@ -214,10 +258,21 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_off_or_reset_sequence_types_nothing() {
+    fn a_key_without_a_sequence_follows_the_character_of_the_dead_key() {
         let Some(mut c) = compose() else { return };
-        assert_eq!(feed(&mut c, DEAD_TILDE), Composed::Nothing);
-        assert_eq!(feed(&mut c, 'x'), Composed::Nothing);
+        for (dead, text) in [(DEAD_TILDE, "~"), (0xfe51, "'"), (0xfe57, "\"")] {
+            assert_eq!(feed(&mut c, dead), Composed::Nothing);
+            assert_eq!(feed(&mut c, SHIFT), Composed::Nothing);
+            assert_eq!(feed(&mut c, '/'), Composed::Before(text.into()));
+            assert_eq!(feed(&mut c, '/'), Composed::Own);
+        }
+    }
+
+    #[test]
+    fn a_broken_off_compose_key_or_a_reset_types_nothing() {
+        let Some(mut c) = compose() else { return };
+        assert_eq!(feed(&mut c, MULTI_KEY), Composed::Nothing);
+        assert_eq!(feed(&mut c, 0xff1b_u32), Composed::Nothing);
         assert_eq!(feed(&mut c, 'x'), Composed::Own);
         assert_eq!(feed(&mut c, DEAD_TILDE), Composed::Nothing);
         c.reset();

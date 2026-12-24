@@ -706,16 +706,18 @@ impl Window {
                 std::ptr::null_mut(),
             )
         };
+        let mut before = String::new();
         if key.state & SHORTCUT_MODIFIERS == 0 {
             match self.compose.feed(keysym as u32) {
                 Composed::Own => {}
                 Composed::Nothing => return None,
+                Composed::Before(text) => before = text,
                 Composed::Text(text) => return Some(text),
             }
         }
         let written = usize::try_from(written).ok()?.min(buffer.len());
         let text: String = buffer[..written].iter().map(|&b| char::from(b)).collect();
-        super::xkb::printable(&text)
+        super::xkb::printable(&text).map(|text| before + &text)
     }
 
     fn translate(&mut self, event: &XEvent, repeat: bool, out: &mut Vec<Event>) {
