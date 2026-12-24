@@ -7,8 +7,7 @@ a whole source file costs far more than the few lines they need from it.
 ## Running it
 
 - In a g1 checkout: `cargo g1 docs ui`. It is built from the checkout, so nothing is installed.
-- In a project that uses g1: `g1 docs ui`, after `cargo install --path <g1>/tool`, or
-  `cargo install --git https://github.com/thomasgoossen04/g1.git g1-tool`.
+- In a project that uses g1: `g1 docs ui`, after `cargo install --path <g1>/tool`.
 
 An agent reads the output of `g1 skill` at the start of a session: it says what g1 is, lists the
 blocks and explains the commands. It has the front matter of a skill, so

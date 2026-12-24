@@ -139,9 +139,9 @@ fn answer(command: Command) -> Result<String, String> {
 
 fn session(library: &Library, checkout: &locate::Checkout) -> String {
     let note = if checkout.fallback {
-        let url = "https://github.com/thomasgoossen04/g1.git";
+        let path = checkout.root.join("crates").join("g1");
         format!(
-            "\nNo project here depends on g1; the answers come from {}. To use it, add\n`g1 = {{ git = \"{url}\", features = [..] }}` to `[dependencies]`.\n",
+            "\nNo project here depends on g1; the answers come from {}. To use it, add\n`g1 = {{ path = {path:?}, features = [..] }}` to `[dependencies]`.\n",
             checkout.root.display()
         )
     } else {

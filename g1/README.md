@@ -9,11 +9,11 @@ interfaces. You can use them together through one crate, without an async runtim
 
 ## Get started
 
-With Rust 1.100 or newer, add `g1` to your `Cargo.toml`.
+With Rust 1.100 or newer, add `g1` to your `Cargo.toml` by the path of your copy of this folder.
 
 ```toml
 [dependencies]
-g1 = { git = "https://github.com/thomasgoossen04/g1.git" }
+g1 = { path = "path/to/g1/crates/g1" }
 ```
 
 For example, [`parallel_for!`](docs/core/parallel-for.md) splits a loop across worker threads.
@@ -42,7 +42,7 @@ enable `http` and `store` together.
 
 ```toml
 [dependencies]
-g1 = { git = "https://github.com/thomasgoossen04/g1.git", features = ["http", "store"] }
+g1 = { path = "path/to/g1/crates/g1", features = ["http", "store"] }
 ```
 
 | Feature | Module | What you can do |
@@ -72,7 +72,7 @@ The `g1` command gives coding agents the API, guides and examples in small parts
 whole source files. Answers come from the version of g1 your project uses.
 
 ```sh
-cargo install --git https://github.com/thomasgoossen04/g1.git g1-tool
+cargo install --path path/to/g1/tool
 ```
 
 Tell your agent to run `g1 skill` at the start of a session. The [guide](docs/tool/index.md) lists
