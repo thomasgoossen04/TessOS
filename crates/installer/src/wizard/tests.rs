@@ -459,3 +459,30 @@ fn the_heading_sits_beside_the_icon_and_the_page_has_equal_margins() {
         }
     }
 }
+
+#[test]
+fn time_zones_are_found_by_city_and_country() {
+    let table = "# codes\tcoordinates\tTZ\tcomments\n\
+                 US\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\n\
+                 NL\t+5222+00454\tEurope/Amsterdam\n\
+                 BE\t+5050+00420\tEurope/Brussels\n";
+    let countries = "# code\tname\nBE\tBelgium\nNL\tNetherlands\nUS\tUnited States\n";
+    let zones = super::zones(table, countries);
+    let found = |search: &str| -> Vec<&str> {
+        let found = zones.iter().filter(|zone| zone.matches(search));
+        found.map(|zone| zone.name.as_str()).collect()
+    };
+    let all = [
+        "UTC",
+        "America/New_York",
+        "Europe/Amsterdam",
+        "Europe/Brussels",
+    ];
+    assert_eq!(found(""), all);
+    assert_eq!(found("netherl"), ["Europe/Amsterdam"]);
+    assert_eq!(found("amsterdam "), ["Europe/Amsterdam"]);
+    assert_eq!(found("New York"), ["America/New_York"]);
+    assert_eq!(found("new_york"), ["America/New_York"]);
+    assert_eq!(found("united states"), ["America/New_York"]);
+    assert!(found("atlantis").is_empty());
+}
