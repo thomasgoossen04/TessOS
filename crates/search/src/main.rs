@@ -13,10 +13,12 @@ use g1::ui::AppOptions;
 use g1::uic::{Mode, ThemePreset};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex, PoisonError};
 use tess_search::config::{self, SearchConfig};
 use tess_search::providers;
 use tess_ui::Appearance;
-use view::SpotlightView;
+use view::{SpotlightView, Switch};
 
 const SIZE: (u32, u32) = (680, 480);
 const USAGE: &str = "usage: tess-search [--prefix <prefix>] | --simulate [--theme <name>] [--light|--dark] [initial-query]";
@@ -58,18 +60,51 @@ fn format_prefix(prefix: &str) -> String {
 }
 
 fn run_widget(initial_query: &str) -> Result<(), String> {
+    let switch = Arc::new(Mutex::new(Switch {
+        open: true,
+        ..Switch::default()
+    }));
+    let (send, opens) = channel();
+    let toggled = Arc::clone(&switch);
+    // Some for a persistent widget, which waits to be opened again once it has closed.
+    let toggles = tess_shell::listen_toggles(move || {
+        let mut switch = toggled.lock().unwrap_or_else(PoisonError::into_inner);
+        if switch.open {
+            switch.close = true;
+            if let Some(waker) = &switch.waker {
+                waker.wake();
+            }
+        } else {
+            switch.open = true;
+            let _ = send.send(());
+        }
+    })?;
+
     let config = load_config();
     let registry = providers::build_registry(&config, false);
     let mut spotlight = SpotlightView::new(config, registry, initial_query, false);
-    tess_shell::run_with(&mut spotlight, "tess-search", SIZE, |window| {
-        window.transparent = true;
-        if let Some(layer) = &mut window.linux.layer {
-            if layer.layer == Layer::Bottom {
-                layer.layer = Layer::Overlay;
+    if toggles.is_some() {
+        spotlight.follow(Arc::clone(&switch));
+    }
+    loop {
+        tess_shell::run_with(&mut spotlight, "tess-search", SIZE, |window| {
+            window.transparent = true;
+            if let Some(layer) = &mut window.linux.layer {
+                if layer.layer == Layer::Bottom {
+                    layer.layer = Layer::Overlay;
+                }
+                layer.keyboard = KeyboardInteractivity::Exclusive;
             }
-            layer.keyboard = KeyboardInteractivity::Exclusive;
+        })?;
+        if toggles.is_none() {
+            return Ok(());
         }
-    })
+        *switch.lock().unwrap_or_else(PoisonError::into_inner) = Switch::default();
+        if opens.recv().is_err() {
+            return Ok(());
+        }
+        spotlight = spotlight.reopened(load_config(), initial_query);
+    }
 }
 
 fn run_simulate(args: &[&str]) -> Result<(), String> {

@@ -5,6 +5,10 @@ layer-shell overlay with exclusive keyboard focus (`tess-shell toggle search`).
 
 Spotlight follows theme and icon changes while keeping the query and selection.
 
+Once opened it stays running, so it opens again at once, with an empty query. What it found the last
+time shows first and it looks again for apps, files and projects. `persistent = false` in its
+`shell.conf` section ends it on every close.
+
 ## Keyboard shortcuts
 
 | Key | Action |

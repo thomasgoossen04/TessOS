@@ -7,15 +7,15 @@
 use crate::icons::IconLoader;
 use g1::ui::{
     Align, Color, Cx, Edges, Element, ElementId, Justify, Key, Shadows, TextField, View, Visual,
-    column, div, image, label, row, scroll_y, spacer,
+    Waker, column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     Mode, ThemePreset, Tone, UiIcon, badge, card, current_theme, kbd, ornate, search_input,
     separator, tone_text, ui_icon_styled,
 };
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use tess_search::config::{DEFAULT_CLIS, SearchConfig};
 use tess_search::provider::{Outcome, ParsedQuery, Registry, ResultItem};
 use tess_ui::Appearance;
@@ -44,6 +44,18 @@ pub(crate) struct SpotlightView {
     worker_rx: Option<Receiver<SearchReply>>,
     icons: IconLoader,
     simulate: bool,
+    /// Set for a widget that stays running after it closes.
+    switch: Option<Arc<Mutex<Switch>>>,
+    /// A registry being built again, to replace the one of the last opening.
+    rebuilt: Option<Receiver<Registry>>,
+}
+
+/// What `tess-shell toggle` and the widget share while it stays running.
+#[derive(Default)]
+pub(crate) struct Switch {
+    pub(crate) open: bool,
+    pub(crate) close: bool,
+    pub(crate) waker: Option<Waker>,
 }
 
 impl SpotlightView {
@@ -69,8 +81,17 @@ impl SpotlightView {
         look: Appearance,
         simulate: bool,
     ) -> SpotlightView {
+        SpotlightView::with_shared(config, Arc::new(registry), initial_query, look, simulate)
+    }
+
+    fn with_shared(
+        config: SearchConfig,
+        registry: Arc<Registry>,
+        initial_query: &str,
+        look: Appearance,
+        simulate: bool,
+    ) -> SpotlightView {
         let clis = config.list_option("projects", "clis", DEFAULT_CLIS);
-        let registry = Arc::new(registry);
         let initial_results = registry.search(initial_query, config.max_results);
         let mut field =
             TextField::new(initial_query).with_placeholder("Search apps, files, math, or /…");
@@ -92,7 +113,48 @@ impl SpotlightView {
             worker_rx: None,
             icons: IconLoader::new(),
             simulate,
+            switch: None,
+            rebuilt: None,
         }
+    }
+
+    /// Closes the view when `switch` asks for it.
+    pub(crate) fn follow(&mut self, switch: Arc<Mutex<Switch>>) {
+        self.switch = Some(switch);
+    }
+
+    /// A view for the next opening, which shows at once with what this one found and builds the
+    /// registry again for what was installed since.
+    pub(crate) fn reopened(self, config: SearchConfig, initial_query: &str) -> SpotlightView {
+        let (send, receive) = mpsc::channel();
+        let again = config.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(tess_search::providers::build_registry(&again, false));
+        });
+        let mut view = SpotlightView::with_shared(
+            config,
+            self.registry,
+            initial_query,
+            Appearance::load(),
+            self.simulate,
+        );
+        view.icons = self.icons;
+        view.switch = self.switch;
+        view.rebuilt = Some(receive);
+        view
+    }
+
+    fn poll_rebuilt(&mut self, cx: &Cx) {
+        let Some(Ok(registry)) = self.rebuilt.as_ref().map(Receiver::try_recv) else {
+            return;
+        };
+        self.rebuilt = None;
+        self.registry = Arc::new(registry);
+        // The worker holds the old one.
+        self.worker_tx = None;
+        self.worker_rx = None;
+        self.ensure_worker(cx);
+        self.dispatch_search();
     }
 
     fn cycle_theme(&mut self, delta: isize) {
@@ -287,7 +349,16 @@ impl View for SpotlightView {
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
 
+        if let Some(switch) = &self.switch {
+            let mut switch = switch.lock().unwrap_or_else(PoisonError::into_inner);
+            switch.waker = Some(cx.waker());
+            if switch.close {
+                cx.close();
+            }
+        }
+
         self.ensure_worker(cx);
+        self.poll_rebuilt(cx);
         self.poll_worker();
         self.icons.ensure_worker(cx.waker());
         self.icons.poll();

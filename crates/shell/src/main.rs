@@ -14,7 +14,7 @@ use g1::ipc::{Call, Conn, Listener};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 use supervisor::Supervisor;
 use tess_ui::Appearance;
@@ -25,8 +25,15 @@ const TICK: Duration = Duration::from_millis(200);
 const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | suspend-on-battery | idle |\n     \
      fill-width | dim <monitor> | undim <monitor> | standby <monitor> | wake <monitor>]";
 
-/// A request to the running shell, and the call its answer goes to.
-type Request = (String, Call);
+/// What ends the main loop's wait.
+enum Wake {
+    /// A request to the running shell, and the call its answer goes to.
+    Request(String, Call),
+    /// The names of the monitors, after a change.
+    Monitors(Vec<String>),
+    /// The compositor is gone.
+    Lost(String),
+}
 
 fn socket() -> Result<PathBuf, String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
@@ -48,17 +55,16 @@ fn toggle(name: &str) -> Result<(), String> {
 }
 
 /// Takes requests from `tess-shell toggle` in the background.
-fn listen() -> Result<Receiver<Request>, String> {
+fn listen(send: Sender<Wake>) -> Result<(), String> {
     let listener =
         Listener::bind(socket()?).map_err(|e| format!("can't take requests (running?): {e}"))?;
-    let (send, receive) = channel();
     std::thread::spawn(move || {
         while let Ok(conn) = listener.accept() {
             let send = send.clone();
             std::thread::spawn(move || {
                 while let Some(call) = conn.next_call() {
                     if let Ok(Some(name)) = call.recv::<String>()
-                        && send.send((name, call)).is_err()
+                        && send.send(Wake::Request(name, call)).is_err()
                     {
                         break;
                     }
@@ -66,14 +72,44 @@ fn listen() -> Result<Receiver<Request>, String> {
             });
         }
     });
-    Ok(receive)
+    Ok(())
+}
+
+/// Reports the monitors now and after every change, from a thread of its own, so that waiting for
+/// them doesn't delay a request.
+fn watch_monitors(send: Sender<Wake>) {
+    std::thread::spawn(move || {
+        let lost = |e| format!("lost the compositor: {e}");
+        let mut monitors = match Monitors::open() {
+            Ok(monitors) => monitors,
+            Err(e) => {
+                let _ = send.send(Wake::Lost(format!("can't list the monitors: {e}")));
+                return;
+            }
+        };
+        let mut events = Vec::new();
+        loop {
+            let names = monitors.list().iter().map(|m| m.name.clone()).collect();
+            if send.send(Wake::Monitors(names)).is_err() {
+                return;
+            }
+            events.clear();
+            while events.is_empty() {
+                if let Err(e) = monitors.wait_events(&mut events, Duration::from_secs(3600)) {
+                    let _ = send.send(Wake::Lost(lost(e)));
+                    return;
+                }
+            }
+        }
+    });
 }
 
 fn serve() -> Result<(), String> {
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
     let folder = Path::new(&home).join(".config/tessos");
     let file = folder.join("shell.conf");
-    let requests = listen()?;
+    let (send, inbox) = channel();
+    listen(send.clone())?;
     if !file.exists() {
         g1::fs::write_atomic(&file, config::TEMPLATE.as_bytes())
             .map_err(|e| format!("can't write {}: {e}", file.display()))?;
@@ -81,13 +117,17 @@ fn serve() -> Result<(), String> {
     // Watches the folder, which holds the owner's theme too.
     let mut watcher = g1::fs::Watcher::new(&folder)
         .map_err(|e| format!("can't watch {}: {e}", folder.display()))?;
-    let mut monitors = Monitors::open().map_err(|e| format!("can't list the monitors: {e}"))?;
+    watch_monitors(send);
+    let mut names = match inbox.iter().find(|w| !matches!(w, Wake::Request(..))) {
+        Some(Wake::Monitors(names)) => names,
+        Some(Wake::Lost(e)) => return Err(e),
+        _ => return Err("can't list the monitors".into()),
+    };
 
     let mut supervisor = Supervisor::default();
     let mut toggled = BTreeSet::new();
     let mut widgets = Vec::new();
     let mut theme = String::new();
-    let mut events = Vec::new();
     let mut text = None;
     let mut changed = true;
     loop {
@@ -104,21 +144,26 @@ fn serve() -> Result<(), String> {
             }
             theme = Appearance::load().file();
         }
-        let names: Vec<String> = monitors.list().iter().map(|m| m.name.clone()).collect();
         supervisor.want(supervisor::wanted(&widgets, &names, &toggled, &theme));
         for name in supervisor.tend(&toggled, &theme) {
             toggled.remove(&name);
         }
 
-        monitors
-            .wait_events(&mut events, TICK)
-            .map_err(|e| format!("lost the compositor: {e}"))?;
-        events.clear();
+        let mut wake = inbox.recv_timeout(TICK).ok();
         changed = false;
         while let Ok(Some(_)) = watcher.try_next() {
             changed = true;
         }
-        while let Ok((name, call)) = requests.try_recv() {
+        while let Some(next) = wake.take() {
+            wake = inbox.try_recv().ok();
+            let (name, call) = match next {
+                Wake::Request(name, call) => (name, call),
+                Wake::Monitors(new) => {
+                    names = new;
+                    continue;
+                }
+                Wake::Lost(e) => return Err(e),
+            };
             let answer = if let Some(widget) = widgets.iter().find(|w| w.name == name) {
                 if widget.persistent && supervisor.is_running(&name) {
                     let forwarded = supervisor::toggle_socket_for(&name)

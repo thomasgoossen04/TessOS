@@ -19,7 +19,8 @@ pub(crate) const TEMPLATE: &str = "\
 # layer:   background, bottom (the default, under the windows), top or overlay
 # exclusive: pixels reserved along the anchored edge (0 reserves none)
 # hidden:  true keeps it closed until `tess-shell toggle <section>`
-# persistent: true keeps the process running and forwards toggle requests to it
+# persistent: true keeps the process running and forwards toggle requests to it (the default
+#          of search)
 # enabled: false turns the widget off and keeps its settings
 # widget:  the widget to show, if the section is named otherwise
 # Other keys are the widget's own settings.
@@ -74,6 +75,8 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
     let mut widgets: Vec<Widget> = Vec::new();
     let mut problems = Vec::new();
     let mut off = Vec::new();
+    // Sections that say themselves whether they are persistent.
+    let mut said = Vec::new();
     // Whether the lines read belong to a section that was taken.
     let mut inside = false;
     for (number, line) in text.lines().enumerate() {
@@ -130,6 +133,7 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
             "enabled" => wrong("`enabled` is true or false".into()),
             "persistent" if value == "true" || value == "false" => {
                 widget.persistent = value == "true";
+                said.push(widget.name.clone());
             }
             "persistent" => wrong("`persistent` is true or false".into()),
             "anchor" | "margin" | "layer" | "exclusive" => {
@@ -144,6 +148,12 @@ pub(crate) fn parse(text: &str) -> (Vec<Widget>, Vec<String>) {
         }
     }
     widgets.retain(|widget| !off.contains(&widget.name));
+    // Search stays running once opened, so that it opens again at once.
+    for widget in &mut widgets {
+        if widget.widget == "search" && !said.contains(&widget.name) {
+            widget.persistent = true;
+        }
+    }
     (widgets, problems)
 }
 
@@ -168,6 +178,14 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(widgets[0].widget, "clock");
         assert_eq!(widgets[0].placement.margin, (48, 48));
+    }
+
+    #[test]
+    fn search_is_persistent_unless_told_otherwise() {
+        let (widgets, _) =
+            parse("[search]\n[quick]\nwidget = search\npersistent = false\n[clock]\n");
+        let persistent: Vec<bool> = widgets.iter().map(|w| w.persistent).collect();
+        assert_eq!(persistent, [true, false, false]);
     }
 
     #[test]

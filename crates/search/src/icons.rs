@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Rasterize at 2x logical size (20px) so icons stay sharp on HiDPI displays.
 const ICON_PX: u32 = 40;
@@ -16,6 +17,8 @@ pub(crate) struct IconLoader {
     pending: HashSet<String>,
     tx: Option<Sender<String>>,
     rx: Option<Receiver<(String, Option<Image>)>>,
+    /// Of the window that is open, which the worker wakes.
+    waker: Arc<Mutex<Option<Waker>>>,
 }
 
 impl IconLoader {
@@ -25,15 +28,18 @@ impl IconLoader {
             pending: HashSet::new(),
             tx: None,
             rx: None,
+            waker: Arc::default(),
         }
     }
 
     pub(crate) fn ensure_worker(&mut self, waker: Waker) {
+        *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(waker);
         if self.tx.is_some() || cfg!(test) {
             return;
         }
         let (req_tx, req_rx) = mpsc::channel::<String>();
         let (res_tx, res_rx) = mpsc::channel::<(String, Option<Image>)>();
+        let waker = Arc::clone(&self.waker);
         std::thread::spawn(move || {
             let desktop_map = scan_desktop_wm_classes();
             while let Ok(name) = req_rx.recv() {
@@ -45,7 +51,9 @@ impl IconLoader {
                 if res_tx.send((name, img)).is_err() {
                     break;
                 }
-                waker.wake();
+                if let Some(waker) = &*waker.lock().unwrap_or_else(PoisonError::into_inner) {
+                    waker.wake();
+                }
             }
         });
         self.tx = Some(req_tx);

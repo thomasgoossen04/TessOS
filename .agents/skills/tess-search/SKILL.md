@@ -25,7 +25,9 @@ The config format, built-in providers, custom script providers and keyboard shor
 - `src/view.rs`: `g1::ui::View` rendering the Spotlight overlay with `g1::uic::ornate`, background
   search worker woken via `Cx::waker()`, full keyboard navigation and headless `Ui` tests.
 - `src/main.rs`: `tess-shell` widget entry point (`tess_shell::run_with`, overlay layer with
-  exclusive keyboard focus), `--prefix <prefix>` and `--simulate [query]`.
+  exclusive keyboard focus), `--prefix <prefix>` and `--simulate [query]`. A persistent widget
+  loops: `Switch` says whether it is open, so that a toggle closes or opens it, and
+  `SpotlightView::reopened` keeps the registry and icons while it builds a new registry.
 
 ## Invariants
 
