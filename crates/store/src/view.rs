@@ -19,6 +19,7 @@ use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
 use tess_store::pacman::{InstalledPkg, PkgSource, SearchResult, UpdateReport};
 use tess_store::plugins_ui;
+use tess_store::progress::Progress;
 use tess_store::snapshots::{Action, Listing};
 use tess_store::snapshots_ui::SnapshotsView;
 use tess_store::updates_ui::{render_update_report, source_tone};
@@ -185,6 +186,8 @@ pub(crate) struct AppStore {
 
     // Active package operation + password prompt
     busy: Option<String>,
+    /// Of the running update, once the password was accepted.
+    progress: Option<Progress>,
     pending_auth: Option<PendingAction>,
     auth_open: bool,
     secret: TextField,
@@ -230,6 +233,7 @@ impl AppStore {
             snapshots_asked: false,
             snapshots_view: SnapshotsView::default(),
             busy: None,
+            progress: None,
             pending_auth: None,
             auth_open: false,
             secret: TextField::default()
@@ -288,8 +292,13 @@ impl AppStore {
                         changed = true;
                     }
                 }
+                Event::Progress(event) => {
+                    self.progress.get_or_insert_default().read(event);
+                    changed = true;
+                }
                 Event::ActionDone { ok, title, message } => {
                     self.busy = None;
+                    self.progress = None;
                     // Every change of packages takes snapshots.
                     self.snapshots_asked = false;
                     self.toasts.push(
@@ -1084,7 +1093,9 @@ impl AppStore {
             actions = actions.child(sys_btn).child(all_btn);
         }
 
-        let body = render_update_report(&self.updates, self.checking_updates, self.busy.as_deref());
+        let progress = self.progress.as_ref().map(Progress::draw);
+        let busy = self.busy.as_deref().filter(|_| progress.is_none());
+        let body = render_update_report(&self.updates, self.checking_updates, busy);
 
         column()
             .padding(20.0)
@@ -1102,6 +1113,7 @@ impl AppStore {
             .child(muted(
                 "TessOS, Arch repository and AUR updates — shared with Settings -> Updates.",
             ))
+            .children(progress)
             .child(body)
     }
 
@@ -1346,6 +1358,27 @@ mod tests {
         act("plugin-switch-dev", true, false);
         act("plugin-switch-dev", true, true);
         act("plugin-remove-dev", false, false);
+    }
+
+    #[test]
+    fn an_update_shows_its_progress_until_it_is_done() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Updates);
+        wait_loaded(&mut ui, &mut app);
+        let id = ElementId::new("update-progress");
+        app.progress = Some(Progress::default());
+        ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+        assert!(ui.rect_of(id).is_some());
+        app.trigger_action(PendingAction::UpdateSystem { include_aur: true });
+        for _ in 0..500 {
+            ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+            if app.busy.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
+        assert!(app.busy.is_none() && ui.rect_of(id).is_none());
     }
 
     #[test]

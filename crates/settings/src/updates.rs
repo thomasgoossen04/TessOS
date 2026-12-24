@@ -1,105 +1,18 @@
 //! The Updates settings page, sharing package update logic and UI with `tess-store`.
 
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use g1::ui::{Element, Waker, column, label, row, spacer};
-use g1::uic::{
-    Size, Tone, Variant, badge, btn, muted, progress_bar, segmented, settings_row, settings_section,
-};
+use g1::ui::{Element, column, row, spacer};
+use g1::uic::{Size, Tone, Variant, badge, btn, muted, segmented, settings_row, settings_section};
 use tess_store::pacman::{self, PendingUpdate, PkgSource, UpdateReport};
+use tess_store::progress::{self, Event, Progress};
 use tess_store::updates_ui::render_update_report;
-use tess_ui::Packages;
 
 use crate::admin::{Admin, Outcome};
 use crate::channel::Channel;
 use crate::work::{Job, Work};
-
-/// What a running update reports.
-enum Event {
-    /// pacman or, with `true`, yay starts.
-    Started(bool),
-    Line(String),
-}
-
-/// How far a running update is.
-#[derive(Default)]
-struct Progress {
-    aur: bool,
-    packages: Packages,
-    finishing: bool,
-    /// The last line that was printed.
-    line: String,
-}
-
-impl Progress {
-    fn read(&mut self, event: Event) {
-        match event {
-            Event::Started(aur) => {
-                *self = Progress {
-                    aur,
-                    ..Progress::default()
-                };
-            }
-            Event::Line(line) => {
-                self.packages.read(&line);
-                self.finishing |= line.starts_with(":: Running post-transaction hooks");
-                let shown: String = line.chars().filter(|c| !c.is_control()).collect();
-                if !shown.trim().is_empty() {
-                    self.line = shown.trim().to_owned();
-                }
-            }
-        }
-    }
-
-    /// `None` for the AUR, where building takes most of the time.
-    fn percent(&self) -> Option<u8> {
-        let packages = self.packages.percent(5, 95).unwrap_or(0);
-        (!self.aur).then_some(if self.finishing { 95 } else { packages })
-    }
-
-    fn doing(&self) -> String {
-        if self.aur {
-            "Building and installing AUR updates, which can take a while".into()
-        } else if self.finishing {
-            "Finishing up".into()
-        } else {
-            let doing = self.packages.doing();
-            doing.unwrap_or_else(|| "Fetching the package lists".into())
-        }
-    }
-
-    fn draw(&self) -> Element {
-        let title = match self.percent() {
-            Some(percent) => format!("Updating… {percent}%"),
-            None => "Updating…".into(),
-        };
-        let mut body = column()
-            .id("update-progress")
-            .gap(6.0)
-            .child(label(title).medium());
-        if let Some(percent) = self.percent() {
-            body = body.child(progress_bar(f32::from(percent) / 100.0, Tone::Accent));
-        }
-        body.child(muted(&self.doing()))
-            .child(muted(&self.line).truncate())
-    }
-}
-
-/// Sends the events of an update to the page and has it drawn.
-struct Reporter {
-    events: Sender<Event>,
-    waker: Waker,
-}
-
-impl Reporter {
-    fn send(&self, event: Event) {
-        // The update goes on when the page is gone.
-        drop(self.events.send(event));
-        self.waker.wake();
-    }
-}
 
 pub(crate) struct UpdatesPage {
     report: UpdateReport,
@@ -281,13 +194,16 @@ impl UpdatesPage {
         self.status = None;
         let (events, receive) = channel();
         self.events = Some(receive);
-        let report = Reporter {
-            events,
-            waker: work.waker.clone(),
+        let waker = work.waker.clone();
+        let report = move |event| {
+            // The update goes on when the page is gone.
+            drop(events.send(event));
+            waker.wake();
         };
         if work.simulated() {
             self.applying = Some(work.spawn(move || {
-                simulate(&report, include_aur);
+                let pace = Duration::from_millis(if cfg!(test) { 1 } else { 400 });
+                progress::simulate(&report, include_aur, pace);
                 Ok("Simulated updates applied.".into())
             }));
             return;
@@ -298,64 +214,9 @@ impl UpdatesPage {
             "Update official and TessOS packages."
         };
         self.applying = Some(admin.ask(what, move |sudo| {
-            let line = |line: &str| report.send(Event::Line(line.to_owned()));
-            report.send(Event::Started(false));
-            // `Packages` reads English. Without stdbuf pacman holds back the lines of all downloads.
-            let update = "LC_ALL=C /usr/bin/stdbuf -oL /usr/bin/pacman -Syu --noconfirm";
-            let update: Vec<&str> = update.split(' ').collect();
-            sudo.follow("/usr/bin/env", &update, line)?;
-            if include_aur {
-                report.send(Event::Started(true));
-                pacman::run_aur_updates(line)?;
-                return Ok("System and AUR packages updated.".into());
-            }
-            Ok("System packages updated.".into())
+            progress::update(&report, include_aur, |program, args, on_line| {
+                sudo.follow(program, args, on_line)
+            })
         }));
-    }
-}
-
-/// A made-up update, at a pace that can be watched.
-fn simulate(report: &Reporter, include_aur: bool) {
-    let say = |line: &str| {
-        report.send(Event::Line(line.to_owned()));
-        std::thread::sleep(Duration::from_millis(if cfg!(test) { 1 } else { 400 }));
-    };
-    report.send(Event::Started(false));
-    say(" core downloading...");
-    say("Packages (3) linux  mesa  tess-bar");
-    for package in ["linux", "mesa", "tess-bar"] {
-        say(&format!(" {package} downloading..."));
-    }
-    for package in ["linux", "mesa", "tess-bar"] {
-        say(&format!("upgrading {package}..."));
-    }
-    say(":: Running post-transaction hooks...");
-    if include_aur {
-        report.send(Event::Started(true));
-        say("==> Making package: sample-app");
-        say("==> Finished making: sample-app");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_progress_rises_through_an_update() {
-        let (events, receive) = channel();
-        let waker = Waker::default();
-        simulate(&Reporter { events, waker }, true);
-        let mut progress = Progress::default();
-        let mut seen = Vec::new();
-        for event in receive.try_iter() {
-            progress.read(event);
-            seen.push(progress.percent());
-        }
-        let system: Vec<u8> = seen.iter().copied().map_while(|percent| percent).collect();
-        assert!(system.is_sorted());
-        assert_eq!((system.first(), system.last()), (Some(&0), Some(&95)));
-        assert_eq!(seen.last(), Some(&None), "the AUR has no percentage");
-        assert_eq!(progress.line, "==> Finished making: sample-app");
     }
 }

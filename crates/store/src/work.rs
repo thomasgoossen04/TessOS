@@ -12,6 +12,7 @@ use tess_ui::Appearance;
 
 use tess_store::pacman::{self, InstalledPkg, PkgSource, SearchResult, UpdateReport};
 use tess_store::plugins;
+use tess_store::progress;
 use tess_store::snapshots::{self, Action, Listing};
 
 /// Commands sent from the UI thread to the background worker.
@@ -66,6 +67,8 @@ pub(crate) enum Event {
         id: u64,
         results: Result<Vec<SearchResult>, String>,
     },
+    /// How the running update goes on.
+    Progress(progress::Event),
     ActionDone {
         ok: bool,
         title: String,
@@ -394,7 +397,14 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 include_aur,
                 password,
             } => {
+                let report = |event| {
+                    // The update goes on when the window is gone.
+                    drop(tx.send(Event::Progress(event)));
+                    waker.wake();
+                };
                 let outcome = if simulate {
+                    let pace = Duration::from_millis(if cfg!(test) { 1 } else { 400 });
+                    progress::simulate(&report, include_aur, pace);
                     if include_aur {
                         sim_updates.updates.clear();
                     } else {
@@ -403,13 +413,17 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     Ok("System packages updated.".into())
                 } else {
                     let pw = password.as_deref().unwrap_or("");
-                    pacman::update_system_with_sudo(pw, include_aur)
+                    progress::update(&report, include_aur, |program, args, on_line| {
+                        pacman::follow_sudo(pw, program, args, on_line)
+                    })
                 };
                 let (ok, title, message) = match outcome {
                     Ok(msg) => (true, "Updates installed".into(), msg),
                     Err(err) => (false, "Update failed".into(), err),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
+                // Looking for what is left to update takes a while.
+                waker.wake();
                 let report = if simulate {
                     sim_updates.clone()
                 } else {

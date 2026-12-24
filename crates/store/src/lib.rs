@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod pacman;
 pub mod plugins;
 pub mod plugins_ui;
+pub mod progress;
 pub mod snapshots;
 pub mod snapshots_ui;
 pub mod updates_ui;

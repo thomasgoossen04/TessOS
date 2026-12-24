@@ -9,12 +9,12 @@ What it offers and why: `docs/store/index.md`.
 
 ## Modules
 
-- `src/lib.rs`: exports `catalog`, `pacman` and `updates_ui` for both `tess-store` and
+- `src/lib.rs`: exports `catalog`, `pacman`, `progress` and `updates_ui` for both `tess-store` and
   `tess-settings`.
 - `src/catalog.rs`: `Category` and `FEATURED` curated apps for the Discover page.
 - `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` from
   `pacman-contrib`, `pacman -Qu` with a note when that fails, `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
-  update helpers (`run_sudo`, `run_aur_updates`) and simulation data.
+  update helpers (`run_sudo`, `follow_sudo`, `run_aur_updates`) and simulation data.
 - `src/snapshots.rs`: the `Listing` of snapshots, which `tess-snapshots report` prints as lines and
   the pages parse, and the `Action`s of the page with the commands they run.
 - `src/snapshots_ui.rs`: `SnapshotsView`, the page of both apps.
@@ -23,6 +23,10 @@ What it offers and why: `docs/store/index.md`.
   loader starts.
 - `src/updates_ui.rs`: shared `render_update_report` and `source_tone` used by both `tess-store`
   and `tess-settings`'s Updates page.
+- `src/progress.rs`: `update`, which both apps run with their own way to become root, `simulate`, and
+  `Progress`, which reads what pacman prints (`tess_ui::Packages`) and draws how far it is. The lines
+  come through a file (`pacman::follow`): a pipe would break, and pacman with it, when the window is
+  closed during an update.
 - `src/plugins.rs`: installs, removes and switches [plugins](../tess-plugins/SKILL.md), as root through
   what the caller passes; shared with `tess-settings`. The worker sends
   every package that is a plugin's through it, whatever page it came from.

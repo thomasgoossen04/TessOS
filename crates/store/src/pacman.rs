@@ -414,18 +414,18 @@ fn unnamed_file() -> std::io::Result<File> {
     Ok(file)
 }
 
-/// Applies system updates with `sudo pacman -Syu --noconfirm`, optionally followed by AUR updates.
-pub fn update_system_with_sudo(password: &str, include_aur: bool) -> Result<String, String> {
-    run_sudo(password, "/usr/bin/pacman", &["-Syu", "--noconfirm"])?;
-    if include_aur {
-        run_aur_updates(|_| {})?;
-        return Ok("System and AUR packages updated.".into());
-    }
-    Ok("System packages updated.".into())
-}
-
 /// Runs a command via `sudo -S -p ""`; with an empty `program`, validates the password (`sudo -v`).
 pub fn run_sudo(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
+    follow_sudo(password, program, args, |_| {})
+}
+
+/// Does what `run_sudo` does and passes on each line the program prints.
+pub fn follow_sudo(
+    password: &str,
+    program: &str,
+    args: &[&str],
+    on_line: impl FnMut(&str),
+) -> Result<(), String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
         return Err("Enter your account password.".into());
     }
@@ -436,22 +436,11 @@ pub fn run_sudo(password: &str, program: &str, args: &[&str]) -> Result<(), Stri
     } else {
         cmd.arg("--").arg(program).args(args);
     }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+    let (status, said) = follow(&mut cmd, Some(&format!("{password}\n")), on_line)
         .map_err(|e| format!("can't run sudo: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        drop(writeln!(stdin, "{password}"));
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("sudo failed: {e}"))?;
-    if out.status.success() {
+    if status.success() {
         return Ok(());
     }
-    let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
     let lower = said.to_lowercase();
     if lower.contains("incorrect password") || lower.contains("try again") {
         Err("That password is wrong.".into())

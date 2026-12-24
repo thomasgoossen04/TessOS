@@ -19,7 +19,8 @@ used by both `tess-store` and `tess-settings` (*System → Updates*), and the pa
   *TessOS*, *AUR* or *All*, showing forked TessOS packages and *Remove* buttons.
 - **Updates** (`--page updates`): shared update dashboard grouping pending *TessOS*, *Official* and
   *AUR* updates, with *Check for updates*, *Update system* (`pacman -Syu`) and *Update all*
-  (`pacman -Syu` + `yay -Sua`).
+  (`pacman -Syu` + `yay -Sua`). A running update shows how many packages it has downloaded and
+  installed. Closing the window doesn't stop it.
 
 - **Snapshots** (`--page snapshots`): earlier states of the system, what changed after each, and
   [rolling back](snapshots.md), shared with Settings.
