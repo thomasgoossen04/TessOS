@@ -6,6 +6,9 @@
 -- link, gets it. From Wayland programs, Hyprland ignores requests that no input led to.
 hl.config({ misc = { focus_on_activate = true } })
 
+-- What else the desktop does with its windows and keys.
+pcall(dofile, "/usr/share/tessos/session.lua")
+
 local HOVER = 1
 
 local function each_beside(w, visit)

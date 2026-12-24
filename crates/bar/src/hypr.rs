@@ -59,6 +59,12 @@ struct RawMonitor {
     name: String,
     #[nserde(default)]
     focused: bool,
+    #[nserde(default)]
+    width: f32,
+    #[nserde(default)]
+    height: f32,
+    #[nserde(default)]
+    scale: f32,
     #[nserde(default, rename = "activeWorkspace")]
     active_workspace: RawWorkspaceRef,
 }
@@ -122,6 +128,15 @@ pub(crate) fn request(command: &str) -> Result<String, String> {
         .read_to_string(&mut reply)
         .map_err(|e| e.to_string())?;
     Ok(reply)
+}
+
+/// The focused monitor's name and logical size.
+pub(crate) fn focused_monitor() -> Option<(String, f32, f32)> {
+    let monitors = request("j/monitors").ok()?;
+    let monitors: Vec<RawMonitor> = DeJson::deserialize_json(&monitors).ok()?;
+    let m = monitors.into_iter().find(|m| m.focused)?;
+    let scale = if m.scale > 0.0 { m.scale } else { 1.0 };
+    Some((m.name, m.width / scale, m.height / scale))
 }
 
 /// Parses Hyprland's JSON replies into a snapshot for `monitor_filter`.
@@ -421,7 +436,8 @@ fn layout_lua(layout: Layout) -> String {
         "hl.config({{ general = {{ layout = \"{}\" }} }}) \
          {} \
          for _, w in ipairs(hl.get_windows()) do \
-         hl.dispatch(hl.dsp.window.float({{ action = \"{action}\", window = w }})) end",
+         hl.dispatch(hl.dsp.window.float({{ action = \"{action}\", window = w }})) \
+         if tess_fit then tess_fit(w) end end",
         layout.hypr_layout(),
         tess_bar::float_rule_lua(floating).trim_end(),
     )

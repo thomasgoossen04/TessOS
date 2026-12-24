@@ -23,7 +23,7 @@ margin = 48 48
 | `exclusive` | Logical pixels reserved along the anchored edge so windows stay out of it (`-1` overlaps others) | `0` |
 | `hidden` | `true` keeps the widget closed until it is toggled | `false` |
 | `enabled` | `false` turns the widget off, for `toggle` too, and keeps its settings | `true` |
-| `persistent` | `true` keeps a toggled widget running and forwards `toggle` to it over `TESS_TOGGLE_SOCK` | `false` |
+| `persistent` | `true` keeps a toggled widget running and forwards `toggle` to it over `TESS_TOGGLE_SOCK` | `false`, `true` for `search` |
 | `widget` | The widget to show, which lets two sections show the same one | the section's name |
 
 Any other key is a setting of the widget. A line that is wrong is left out, and the shell says which
@@ -43,6 +43,20 @@ minimizes it.
 Hyprland only raises a window for a click, and keeps windows above a maximized one. The rest is
 `/usr/share/tessos/stacking.lua`, which `/etc/xdg/hypr/hyprland.lua` loads, so it follows updates of
 `tess-shell`. Tiled windows stay behind floating ones, and so do their menus.
+
+## Window sizes
+
+`stacking.lua` also loads `/usr/share/tessos/session.lua`, which does what follows.
+
+- The size of a floating window is kept by program when its last window closes, in
+  `~/.local/state/tess-window-sizes`, and the first window the program opens next gets that size,
+  in the middle of its monitor. Other windows of a program, such as its dialogs, keep the size they
+  ask for. A browser with no kept size that asks for less than 60 % of the screen's width gets 70 % of
+  the width and 85 % of the height.
+- Switching to the floating layout brings every window inside its monitor, and shrinks one that is
+  larger than it. `tess_fit(window)` does this.
+- A tap of the **Super** key opens or closes the [start menu](../bar/index.md#start-menu)
+  (`tess-bar start-menu`). Super used in a shortcut or to drag a window doesn't.
 
 ## Keys
 
@@ -67,6 +81,8 @@ hl.bind("SUPER + SHIFT + Space", hl.dsp.exec_cmd("tess-shell fill-width"))
   closes itself stays closed.
 - A widget that closes without an error after running for a second or more is started again at once,
   however often. The bar does this when its size or place changes.
+- A persistent widget stays running after it closes, so it opens again at once. The first opening
+  after login starts it.
 - A monitor that is plugged in gets its widgets, and they end with it.
 - Widgets end with the shell.
 

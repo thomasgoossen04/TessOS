@@ -49,7 +49,8 @@ The config format, built-in modules, custom script widgets and presets:
   `$XDG_RUNTIME_DIR/tess-bar-*.sock`.
 - `src/popup.rs`: the popups (`tess-bar popup <kind>`): start menu, calendar, sound, network
   (`tess_bar::wifi`), quick settings (`src/popup/quick.rs`, which embeds the sound and network
-  panels), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `open` toggles and
+  panels), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `start_menu` (`tess-bar
+  start-menu`, the Super key) opens it without a click. `open` toggles and
   replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and passes the bar's
   geometry in `TESS_POPUP_AT`.
 - `src/desktop.rs`: `tess-bar apply-look` and `start-ai`, processes of their own for what has to

@@ -21,7 +21,7 @@ use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
 use view::{BarView, STRIP, Strip, Surface};
 
-const USAGE: &str = "usage: tess-bar [power-menu | popup <kind> | refresh [module] | \
+const USAGE: &str = "usage: tess-bar [power-menu | start-menu | popup <kind> | refresh [module] | \
      --simulate [bar|taskbar|power|popup <kind>]]";
 pub(crate) const DEFAULT_DOCK_LENGTH: u32 = 640;
 
@@ -327,6 +327,7 @@ fn main() -> ExitCode {
         [] => run_widget(),
         ["power-menu"] => power::run(false),
         ["popup", kind @ ..] => popup::run(kind, false),
+        ["start-menu"] => popup::start_menu(),
         ["--simulate", "popup", kind @ ..] => popup::run(kind, true),
         ["apply-look"] => desktop::apply_look(),
         ["start-ai", how] => desktop::start_ai(how),

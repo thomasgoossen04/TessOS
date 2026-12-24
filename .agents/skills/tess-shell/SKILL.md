@@ -35,11 +35,15 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   mouse again, so it only runs when the window is covered, and after focus once the mouse has moved
   there (the timer). Its globals `tess_raise` and `tess_covered` are used by `src/windows.rs` and the
   title bar plugin. Test it in the VM with overlapping, maximized and new windows.
+- `files/session.lua`, loaded by `stacking.lua`, so that updates reach installed systems whose
+  `hyprland.lua` the installer wrote: the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
+  and `tess_fit`, which `tess-bar` calls when it switches to floating windows.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
-  hidden, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
+  hidden, the default of `search`, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.
 - `src/main.rs`: the loop over monitors, file changes and `toggle` requests, which arrive on
-  `$XDG_RUNTIME_DIR/tess-shell-$WAYLAND_DISPLAY.sock`.
+  `$XDG_RUNTIME_DIR/tess-shell-$WAYLAND_DISPLAY.sock`. Monitors are watched on a thread of their
+  own, so that a request ends the loop's wait at once.
 
 ## Invariants
 

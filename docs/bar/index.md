@@ -129,7 +129,8 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
 
 ## Start menu
 
-The `menu` module opens the start menu. `[start_menu]` in `bar.conf` chooses its style:
+The `menu` module opens the start menu, and so does a tap of the **Super** key
+(`tess-bar start-menu`), next to the panel that has the module, on the focused monitor. `[start_menu]` in `bar.conf` chooses its style:
 `windows` has a search field, a grid of pinned apps, every app in a list and a footer with the
 owner's name, Lock, Log out, Settings and the power menu; `mac` is a compact list of the pinned
 apps, Spotlight and the power actions.

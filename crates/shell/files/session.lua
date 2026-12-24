@@ -1,0 +1,114 @@
+-- The start menu on the Super key, the sizes floating windows had, and keeping them on screen.
+-- Loaded by stacking.lua.
+
+-- A tap only: Hyprland drops the release once Super took part in another shortcut or a drag.
+for _, key in ipairs({ "Super_L", "Super_R" }) do
+    hl.bind("SUPER + " .. key, hl.dsp.exec_cmd("tess-bar start-menu"), { release = true })
+end
+
+-- Room left at the edges, and above for a title bar.
+local EDGE, TOP = 8, 36
+-- A browser that was never sized opens at this part of the screen.
+local BROWSERS = { "firefox", "librewolf", "zen", "chromium", "chrome", "brave", "vivaldi" }
+local BROWSER_WIDTH, BROWSER_HEIGHT, SMALL = 0.7, 0.85, 0.6
+
+local state = os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")
+local path = state .. "/tess-window-sizes"
+
+-- One line for each program: its width, its height and its name.
+local sizes = {}
+local file = io.open(path, "r")
+if file then
+    for line in file:lines() do
+        local width, height, key = line:match("^(%d+) (%d+) (.+)$")
+        if key then sizes[key] = { tonumber(width), tonumber(height) } end
+    end
+    file:close()
+end
+
+local function save()
+    local out = io.open(path, "w")
+    if not out then
+        os.execute("mkdir -p '" .. state:gsub("'", "'\\''") .. "'")
+        out = io.open(path, "w")
+    end
+    if not out then return end
+    for key, size in pairs(sizes) do
+        out:write(string.format("%d %d %s\n", size[1], size[2], key))
+    end
+    out:close()
+end
+
+local function key_of(w)
+    local class = w.initial_class
+    if not class or class == "" then return nil end
+    -- Every TessOS app has the class g1, so those go by title.
+    if class == "g1" then class = "g1 " .. (w.initial_title or "") end
+    return (class:gsub("%c", " "))
+end
+
+-- Whether no other window of the program is open, which tells its dialogs from its main window.
+local function alone(w, key)
+    for _, other in ipairs(hl.get_windows()) do
+        if other.address ~= w.address and key_of(other) == key then return false end
+    end
+    return true
+end
+
+local function work_area(monitor)
+    local width, height = monitor.width / monitor.scale, monitor.height / monitor.scale
+    if monitor.transform % 2 == 1 then width, height = height, width end
+    local taken = monitor.reserved
+    return monitor.x + taken.left + EDGE, monitor.y + taken.top + TOP,
+        width - taken.left - taken.right - 2 * EDGE, height - taken.top - taken.bottom - TOP - EDGE
+end
+
+local function place(w, x, y, width, height)
+    width, height = math.floor(width), math.floor(height)
+    if width ~= w.size.x or height ~= w.size.y then
+        hl.dispatch(hl.dsp.window.resize({ x = width, y = height, window = w }))
+    end
+    hl.dispatch(hl.dsp.window.move({ x = math.floor(x), y = math.floor(y), window = w }))
+end
+
+-- Brings a floating window back inside its monitor, shrinking one that is larger than it.
+function tess_fit(w)
+    if not w or not w.floating or w.fullscreen ~= 0 or not w.monitor then return end
+    local x, y, width, height = work_area(w.monitor)
+    local at, size = w.at, w.size
+    local wide, high = math.min(size.x, width), math.min(size.y, height)
+    local left = math.max(x, math.min(at.x, x + width - wide))
+    local top = math.max(y, math.min(at.y, y + height - high))
+    if wide ~= size.x or high ~= size.y or left ~= at.x or top ~= at.y then
+        place(w, left, top, wide, high)
+    end
+end
+
+hl.on("window.open", function(w)
+    if not w or not w.floating or w.fullscreen ~= 0 or not w.monitor then return end
+    local key = key_of(w)
+    if not key or not alone(w, key) then return end
+    local x, y, width, height = work_area(w.monitor)
+    local size = sizes[key]
+    if not size and w.size.x < width * SMALL then
+        for _, name in ipairs(BROWSERS) do
+            if key:lower():find(name, 1, true) then
+                size = { width * BROWSER_WIDTH, height * BROWSER_HEIGHT }
+                break
+            end
+        end
+    end
+    if not size then return end
+    local wide, high = math.min(size[1], width), math.min(size[2], height)
+    place(w, x + (width - wide) / 2, y + (height - high) / 2, wide, high)
+end)
+
+hl.on("window.close", function(w)
+    if not w or not w.floating or w.fullscreen ~= 0 then return end
+    local key = key_of(w)
+    if not key or not alone(w, key) then return end
+    local width, height = math.floor(w.size.x), math.floor(w.size.y)
+    if width < 1 or height < 1 then return end
+    sizes[key] = { width, height }
+    save()
+end)

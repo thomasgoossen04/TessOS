@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use tess_bar::audio::{self, Audio, Change, Side};
 use tess_bar::icons::{AppIcon, DesktopApp, IconCache};
-use tess_bar::{BarConfig, BarMode, Edge, StartMenuConfig, StartMenuStyle, wifi};
+use tess_bar::{BarConfig, BarMode, Edge, SetupPanels, StartMenuConfig, StartMenuStyle, wifi};
 use tess_ui::Appearance;
 
 /// Where the bar and the item that opened the popup are: `edge dock thickness margin-x margin-y
@@ -314,6 +314,81 @@ pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: R
         command.env(MONITOR, monitor);
     }
     let _ = command.spawn();
+}
+
+/// Where the menu button of `bar` about is, for a menu opened without a click on it. `screen` is
+/// the monitor's size along the bar.
+fn menu_item(bar: &BarConfig, screen: f32) -> Rect {
+    let has_menu = |modules: &[String]| modules.iter().any(|m| m == "menu");
+    let length = match bar.mode {
+        BarMode::Dock if bar.length > 0 => bar.length as f32,
+        BarMode::Dock => crate::DEFAULT_DOCK_LENGTH as f32,
+        BarMode::Bar => screen,
+    };
+    let along = if has_menu(&bar.center) {
+        length / 2.0 - 14.0
+    } else if has_menu(&bar.end) {
+        length - 36.0
+    } else {
+        8.0
+    };
+    if bar.edge.is_vertical() {
+        Rect::new(4.0, along, 28.0, 28.0)
+    } else {
+        Rect::new(along, 4.0, 28.0, 28.0)
+    }
+}
+
+/// Opens the start menu on the focused monitor, next to the panel with the menu button, or closes
+/// it. The Super key does this.
+pub(crate) fn start_menu() -> Result<(), String> {
+    let config = crate::load_config(crate::config_path().as_deref());
+    if let Some(command) = config
+        .modules
+        .get("menu")
+        .and_then(|m| m.on_click.as_deref())
+    {
+        system::spawn_shell(command);
+        return Ok(());
+    }
+    let shell = crate::config_path()
+        .and_then(|path| std::fs::read_to_string(path.with_file_name("shell.conf")).ok())
+        .unwrap_or_default();
+    let bar_conf = crate::config_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let panels = SetupPanels::read(&bar_conf, &shell);
+    let has_menu = |bar: &&BarConfig| {
+        [&bar.start, &bar.center, &bar.end]
+            .iter()
+            .any(|modules| modules.iter().any(|m| m == "menu"))
+    };
+    let bar = [
+        ("bar", panels.bar_enabled),
+        ("taskbar", panels.taskbar_enabled),
+    ]
+    .into_iter()
+    .filter(|(_, enabled)| *enabled)
+    .filter_map(|(section, _)| config.bars.get(section))
+    .find(has_menu)
+    .cloned()
+    .unwrap_or_default();
+    let monitor = crate::hypr::focused_monitor();
+    let screen = monitor.as_ref().map_or(1920.0, |(_, width, height)| {
+        if bar.edge.is_vertical() {
+            *height
+        } else {
+            *width
+        }
+    });
+    let item = menu_item(&bar, screen);
+    open(
+        Popup::Start,
+        monitor.as_ref().map(|(name, ..)| name.as_str()),
+        &bar,
+        item,
+    );
+    Ok(())
 }
 
 /// What a popup view shows; the shell around it is `PopupView`.
@@ -1973,6 +2048,23 @@ fn set_pinned(key: &str, pinned: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_opens_where_its_button_is() {
+        let bar = BarConfig {
+            start: vec!["menu".into()],
+            ..BarConfig::default()
+        };
+        assert_eq!(menu_item(&bar, 1920.0).x, 8.0);
+        let dock = BarConfig {
+            mode: BarMode::Dock,
+            length: 600,
+            start: Vec::new(),
+            center: vec!["menu".into()],
+            ..BarConfig::default()
+        };
+        assert_eq!(menu_item(&dock, 1920.0).x, 286.0);
+    }
 
     #[test]
     fn an_open_popup_names_its_panel() {
