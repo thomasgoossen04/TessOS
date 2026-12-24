@@ -806,7 +806,11 @@ mod tests {
 
     #[test]
     fn stacking_loads() {
-        let config = run(include_str!("../../shell/files/stacking.lua"));
+        // The file it loads is that of the system the test runs on.
+        let session = "pcall(dofile, \"/usr/share/tessos/session.lua\")";
+        let stacking = include_str!("../../shell/files/stacking.lua");
+        assert!(stacking.contains(session));
+        let config = run(&stacking.replace(session, ""));
         assert!(config.bool("misc.focus_on_activate"));
         assert_eq!(config.binds.len(), 3);
     }
