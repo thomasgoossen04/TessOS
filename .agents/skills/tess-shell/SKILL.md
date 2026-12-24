@@ -42,6 +42,9 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
   hidden, the default of `search`, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.
+- `src/x11_scale.rs`: tells [X11 programs the scale](../../../docs/desktop/x11.md) of the first monitor:
+  the X resources, the XSETTINGS manager, `hl.env` and the file launchers read (`tess_gpu::x11_scale`).
+  It publishes again when Xwayland ends and restarts. `src/x11.rs` is the X protocol it needs.
 - `src/main.rs`: the loop over monitors, file changes and `toggle` requests, which arrive on
   `$XDG_RUNTIME_DIR/tess-shell-$WAYLAND_DISPLAY.sock`. Monitors are watched on a thread of their
   own, so that a request ends the loop's wait at once.
@@ -65,4 +68,4 @@ its whole size.
 bus. Exercise locking, display power and sleep only in the VM.
 
 `cargo test -p tess-shell -p tess-clock`. On a development host that runs Hyprland, don't start the
-shell; try it in the VM. On an installed system, `tess fork shell` builds a changed one.
+shell; try it in the VM. `xprop -root RESOURCE_MANAGER` shows the scale X11 programs are told. On an installed system, `tess fork shell` builds a changed one.

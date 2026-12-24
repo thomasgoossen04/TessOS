@@ -15,6 +15,8 @@ What the owner can choose, the command and how offloading works: `docs/gpu/index
   (`Config::choice`: mode, then the app's own, then games).
 - `src/lib.rs`: the integrated and dedicated `pair`, the `environment` of each, `prepare` and
   `demanding`.
+- `src/x11.rs`: the scale of [X11 programs](../../../docs/desktop/x11.md), which `tess-shell` sets and
+  `prepare` puts into the environment of Steam and Java programs.
 - `src/main.rs`: the `tess-gpu` command; `run` replaces itself with the program.
 
 ## How it connects

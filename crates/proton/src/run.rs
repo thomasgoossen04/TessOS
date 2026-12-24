@@ -204,6 +204,11 @@ fn command(library: &Library, app: &App, task: &Task, beside: bool) -> Result<Co
 pub(crate) fn run(library: &Library, app: &App, task: &Task) -> Result<ExitStatus, String> {
     let beside = is_running(&library.prefix(app));
     let mut command = command(library, app, task, beside)?;
+    if !beside && let Some(scale) = tess_gpu::x11_scale() {
+        // Windows would show a game that doesn't know of scales in a lower resolution.
+        let dpi = if app.game { 96 } else { tess_gpu::dpi(scale) };
+        crate::dpi::set(&library.prefix(app), dpi)?;
+    }
     if *task == Task::Program {
         // The id of its launcher, under which the owner chooses a graphics card.
         let id = format!("tessos-windows-{}", app.id);

@@ -10,7 +10,8 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [creator/](creator/index.md): `tess-creator`, which makes the ISO of a release on any system.
 - [packages/](packages/index.md): TessOS's pacman repository and its packages.
 - [installer/](installer/index.md): `tess-installer` and the system it makes.
-- [desktop/](desktop/index.md): sound, saved passwords, screen sharing and what opens files.
+- [desktop/](desktop/index.md): sound, saved passwords, screen sharing, what opens files and
+  [X11 programs on scaled monitors](desktop/x11.md).
 - [setup/](setup/index.md) covers first-login desktop and application choices, and
   [Secure Boot and the TPM](setup/boot.md).
 - [titlebars/](titlebars/index.md): title bars on floating windows, a Hyprland plugin.

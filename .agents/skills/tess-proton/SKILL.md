@@ -18,6 +18,7 @@ What it offers, its files and why it works this way: `docs/proton/index.md`. It 
 - `src/run.rs`: the `umu-run` commands (`Task`), the Protons there are, the log, and the processes
   of a prefix. `run` puts a program on its graphics card ([`tess_gpu`](../tess-gpu/SKILL.md)),
   under the id of its launcher.
+- `src/dpi.rs`: the scale in the registry of a prefix, written while nothing runs in it.
 - `src/work.rs`: what the window does on a thread, made of the above.
 - `src/view.rs`: `Windows`, the window. Without a library it is a simulation.
 - `src/main.rs`: the options. `--launch`, or a file that is an app already, starts it without a

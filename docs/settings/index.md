@@ -126,6 +126,7 @@ undoes itself. Kept settings are `hl.monitor` lines between the markers
 `-- tess-settings: displays` and `-- tess-settings: end of displays` at the end of `desktop.lua`,
 after the catch-all monitor rule of `hyprland.lua`. Desktop setup keeps the block when it writes
 the file again. Monitors are placed with `position = "auto"`.
+[X11 programs](../desktop/x11.md) follow the first monitor's scale, some once they start again.
 
 ### OLED protection
 

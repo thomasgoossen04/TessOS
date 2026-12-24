@@ -1,15 +1,17 @@
 //! Hybrid graphics: which of a computer's two cards each program uses. Launchers call [`prepare`]
 //! on the command of an app before they start it; the `tess-gpu` command does the same for any
-//! program. See `docs/gpu/index.md`.
+//! program. See `docs/gpu/index.md`. [`prepare`] also gives X11 programs their scale.
 
 mod cards;
 mod config;
+mod x11;
 
 use std::path::Path;
 use std::process::Command;
 
 pub use cards::{Card, DEVICES, Kind, cards_in};
 pub use config::{Choice, Config, app_id, user_file};
+pub use x11::{dpi, set_x11_scale, whole_scale, x11_environment, x11_scale};
 
 /// The two cards to choose between.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +100,8 @@ pub fn apply(command: &mut Command, pair: &Pair, choice: Choice) {
 }
 
 /// Puts the command that starts the app `id` on the card the owner's choices give it. `demanding`
-/// is what [`demanding`] says of its `.desktop` file. Changes nothing on a computer with one card.
+/// is what [`demanding`] says of its `.desktop` file. A computer with one card has nothing to choose.
+/// Also tells the app the scale of X11 programs.
 pub fn prepare(command: &mut Command, id: &str, demanding: bool) {
     let config = Config::load();
     let choice = config.choice(id, demanding);
@@ -106,6 +109,9 @@ pub fn prepare(command: &mut Command, id: &str, demanding: bool) {
         && let Some(pair) = here(&config)
     {
         apply(command, &pair, choice);
+    }
+    if let Some(scale) = x11_scale() {
+        command.envs(x11_environment(scale));
     }
 }
 

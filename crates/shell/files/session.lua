@@ -6,7 +6,13 @@ hl.config({
     general = { resize_on_border = true },
     misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
     ecosystem = { no_update_news = true, no_donation_nag = true },
+    -- X11 programs draw in the monitor's own pixels instead of being stretched to its scale, and
+    -- tess-shell tells them the scale.
+    xwayland = { force_zero_scaling = true },
 })
+-- Qt 5 scales itself only when asked, and then rounds. Both are Qt 6's defaults.
+hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
+hl.env("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
 
 -- The keys of laptops and media keyboards. They work on the lock screen too, and volume and
 -- brightness go on while held. An older hyprland.lua binds them itself, so they are unbound first.

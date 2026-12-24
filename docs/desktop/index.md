@@ -11,6 +11,7 @@ the settings in `plumbing` of `crates/installer/src/plan.rs`.
 | Sharing the screen | `xdg-desktop-portal-hyprland` | works as installed |
 | Sound of PulseAudio, ALSA and JACK programs | PipeWire with WirePlumber | works as installed |
 | Sound and microphones of laptops with a sound DSP | `sof-firmware` | works as installed |
+| Sharp X11 programs on scaled monitors | [`tess-shell`](x11.md) | `session.lua` of `tess-shell` |
 | Every language and emoji | Noto fonts | works as installed |
 | Swap | `zram-generator` | `/etc/systemd/zram-generator.conf`, `/etc/sysctl.d/90-tessos-swap.conf` |
 | Running out of memory | `earlyoom`, and `systembus-notify` for its notifications | `earlyoom.service.d/tessos.conf` of `tess-settings`, `/etc/xdg/hypr/hyprland.lua` |
