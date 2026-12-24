@@ -10,6 +10,7 @@ is in `docs/architecture.md`.
 An experimental Rust compositor (`tess-compositor`) on Smithay, so owners can try a more integrated
 desktop while Hyprland stays the stable default. It reads Hyprland's Lua config and answers its IPC,
 so both sessions share themes, display settings, shortcuts and layouts, and no app needs to know.
+Start from `crates/compositor/next-steps.md`, and delete that file when this is done.
 - **Done when:** in the VM, a session on it shows the bar, the widgets and windows in the floating,
   tiling and scrolling layouts, with the owner's theme, shortcuts and display settings; the screen
   locks; and X11 programs open.

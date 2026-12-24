@@ -14,6 +14,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [setup/](setup/index.md) covers first-login desktop and application choices, and
   [Secure Boot and the TPM](setup/boot.md).
 - [titlebars/](titlebars/index.md): title bars on floating windows, a Hyprland plugin.
+- [compositor/](compositor/index.md): `tess-compositor`, an experimental compositor on Smithay.
 - [aur/](aur/index.md): `yay`, and `tess-aur`, its check for compromised packages.
 - [models/](models/index.md): `tess-models`, the shared store of AI models.
 - [strata/](strata/index.md): `tess-strata`, the model this computer serves, with llama.cpp or Strata.

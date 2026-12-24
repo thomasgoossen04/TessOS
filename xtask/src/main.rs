@@ -26,13 +26,14 @@ mod signing;
 mod thin;
 mod vm;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use release::Channel;
 
-/// Crates that are never allowed, even when listed in `deps.allow`.
+/// Crates that are never allowed, even when listed in `deps.allow`, except in the section of the one
+/// member whose dependencies need them.
 const FORBIDDEN: [&str; 3] = ["syn", "quote", "proc-macro2"];
 
 fn main() -> ExitCode {
@@ -181,42 +182,75 @@ fn report(name: &str, problems: Vec<String>) -> bool {
 /// `[workspace.dependencies]`.
 fn audit_deps(root: &Path) -> Vec<String> {
     let mut problems = audit_manifests(root);
-    let ours = match read_allowlist(&root.join("deps.allow")) {
-        Ok(list) => list,
-        Err(e) => return vec![e],
-    };
-    let g1 = match read_allowlist(&root.join("g1").join("deps.allow")) {
-        Ok(list) => list,
-        Err(e) => return vec![e],
-    };
-    let tree = match external_crates(root) {
-        Ok(tree) => tree,
-        Err(e) => return vec![e],
-    };
-    for name in &tree {
-        if FORBIDDEN.contains(&name.as_str()) {
-            problems.push(format!("`{name}` is forbidden (see the using-g1 skill)"));
-        } else if !ours.contains(name) && !g1.contains(name) {
-            problems.push(format!(
-                "`{name}` is not in deps.allow (see the adding-a-dependency skill)"
-            ));
+    let found = || -> Result<Vec<String>, String> {
+        let ours = read_allowlist(&root.join("deps.allow"))?;
+        let mut general = read_allowlist(&root.join("g1").join("deps.allow"))?
+            .remove("")
+            .unwrap_or_default();
+        let shared = ours.get("").cloned().unwrap_or_default();
+        general.extend(shared.iter().cloned());
+
+        let members: Vec<&String> = ours.keys().filter(|name| !name.is_empty()).collect();
+        let mut rest = vec!["--workspace"];
+        for member in &members {
+            rest.extend(["--exclude", member.as_str()]);
         }
-    }
-    for name in ours.difference(&tree) {
-        problems.push(format!(
-            "`{name}` is in deps.allow but no longer used; remove it"
-        ));
+        let none = BTreeSet::new();
+        let tree = external_crates(root, &rest)?;
+        let mut problems = refused(&tree, &general, &none);
+        let mut used = tree;
+        for member in members {
+            let own = &ours[member];
+            let tree = external_crates(root, &["--package", member])?;
+            problems.extend(refused(&tree, &general, own));
+            problems.extend(unused(own, &tree));
+            used.extend(tree);
+        }
+        problems.extend(unused(&shared, &used));
+        Ok(problems)
+    };
+    match found() {
+        Ok(found) => problems.extend(found),
+        Err(e) => return vec![e],
     }
     problems
 }
 
+/// What of `tree` neither `general` nor `own`, the section of the member it belongs to, allows.
+fn refused(
+    tree: &BTreeSet<String>,
+    general: &BTreeSet<String>,
+    own: &BTreeSet<String>,
+) -> Vec<String> {
+    tree.iter()
+        .filter(|name| !own.contains(*name))
+        .filter_map(|name| {
+            if FORBIDDEN.contains(&name.as_str()) {
+                Some(format!("`{name}` is forbidden (see the using-g1 skill)"))
+            } else if !general.contains(name) {
+                Some(format!(
+                    "`{name}` is not in deps.allow (see the adding-a-dependency skill)"
+                ))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn unused(list: &BTreeSet<String>, tree: &BTreeSet<String>) -> Vec<String> {
+    list.difference(tree)
+        .map(|name| format!("`{name}` is in deps.allow but no longer used; remove it"))
+        .collect()
+}
+
 /// Names of every package in the dependency tree that comes from a registry or git, not a path
-/// (the workspace and g1 are path packages).
-fn external_crates(root: &Path) -> Result<BTreeSet<String>, String> {
+/// (the workspace and g1 are path packages), for the members that `members` selects.
+fn external_crates(root: &Path, members: &[&str]) -> Result<BTreeSet<String>, String> {
     let out = Command::new(cargo_bin())
+        .arg("tree")
+        .args(members)
         .args([
-            "tree",
-            "--workspace",
             "--all-features",
             "--target",
             "all",
@@ -248,17 +282,30 @@ fn external_crates(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(names)
 }
 
-fn read_allowlist(path: &Path) -> Result<BTreeSet<String>, String> {
+/// The crates a list allows: under `""` for everyone, and those after a line `[member]` for that
+/// member alone.
+fn read_allowlist(path: &Path) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    let mut names = BTreeSet::new();
+    Ok(parse_allowlist(&text))
+}
+
+fn parse_allowlist(text: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let mut lists = BTreeMap::from([(String::new(), BTreeSet::new())]);
+    let mut section = String::new();
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
-        if !line.is_empty() {
-            names.insert(line.to_string());
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name.to_string();
+            lists.entry(section.clone()).or_default();
+        } else if !line.is_empty() {
+            lists
+                .entry(section.clone())
+                .or_default()
+                .insert(line.to_string());
         }
     }
-    Ok(names)
+    lists
 }
 
 /// Member manifests must write every dependency as `name = { workspace = true, ... }` (or
@@ -456,4 +503,22 @@ fn cargo_bin() -> String {
 fn workspace_root() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     dir.parent().unwrap_or(dir).to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_section_allows_crates_to_one_member_only() {
+        let mut lists = parse_allowlist("libc # C\n\n[tess-x]\nsyn  # macros\nbig\n");
+        let own = lists.remove("tess-x").expect("a section");
+        let general = lists.remove("").expect("the shared list");
+        let tree: BTreeSet<String> = ["libc", "syn", "big"].map(String::from).into();
+        assert!(refused(&tree, &general, &own).is_empty());
+        let elsewhere = refused(&tree, &general, &BTreeSet::new());
+        assert_eq!(elsewhere.len(), 2);
+        assert!(elsewhere.iter().any(|e| e.contains("`syn` is forbidden")));
+        assert_eq!(unused(&own, &["big".to_string()].into()).len(), 1);
+    }
 }

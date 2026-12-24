@@ -33,6 +33,9 @@ only what TessOS adds.
    everything it pulls in that g1 doesn't, under a comment naming it and the approval date.
 5. Run `cargo xtask check`; its dependency audit fails until the lists cover the whole tree.
 
+Crates below a `[member]` line in `deps.allow` are allowed in that member's tree only, for a crate
+whose dependencies nothing else should get.
+
 A crate for g1 itself follows `cargo g1 skill adding-a-dependency` and goes in `g1/deps.allow`.
 
 ## Arch packages
