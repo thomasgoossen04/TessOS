@@ -155,8 +155,9 @@ Descriptors don't pass, and the server's `peer()` is the program that relays.
 
 `conn.peer()` returns the `Peer` the operating system recorded when the connection was made: on
 Linux `SO_PEERCRED`, on macOS `getpeereid` and `LOCAL_PEERPID`, on Windows the pipe's client or
-server process id and the security identifier (SID) of that process's user. The peer can't forge
-it, so it is what a server checks before acting on a request:
+server process id and the security identifier (SID) of its user. A server gets the SID of a client
+from the pipe, so also of one that runs with administrator rights the server doesn't have; a client
+gets `None` for such a server. The peer can't forge it, so it is what a server checks before acting on a request:
 
 ```rust
 use g1_ipc::Conn;

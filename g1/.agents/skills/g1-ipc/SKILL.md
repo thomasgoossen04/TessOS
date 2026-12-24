@@ -78,7 +78,9 @@ format: `docs/ipc/wire-format.md`.
   event via `GetOverlappedResult`. Descriptors: sender writes its handle values into the slots and
   keeps the handles in `pending` until a `RELEASE_FDS` frame; receiver `DuplicateHandle`s from the
   peer process opened at connect. Shutdown: set `closing`, `CancelIoEx`; the reader re-checks
-  `closing` after starting each read.
+  `closing` after starting each read. The peer's SID: a server impersonates the pipe's client for a
+  moment (`client_sid`), since it can't open the process of an elevated one; a client opens the
+  server's process.
 - **Platform contract.** `sys/mod.rs` lists the items every backend provides; `#[cfg]` appears
   only under `sys/`.
 
