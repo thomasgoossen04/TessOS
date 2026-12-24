@@ -227,6 +227,8 @@ mod widget {
         ui.push_event(InputEvent::Scroll { x: 0.0, y: 1.0 });
         ui.frame(&mut view, size, 1.0, 0.0);
         assert_eq!(offset(&view), bottom - 3);
+        view.0.paste("shown");
+        assert_eq!(offset(&view), bottom);
     }
 
     #[test]

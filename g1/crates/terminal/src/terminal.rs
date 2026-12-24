@@ -223,9 +223,12 @@ impl Terminal {
         }
     }
 
-    /// Pastes `text`, as a paste from the clipboard does.
+    /// Pastes `text`, as a paste from the clipboard does, and scrolls to the bottom.
     pub fn paste(&self, text: &str) {
-        let bytes = self.shared.lock().emulator.paste(text);
+        let mut shared = self.shared.lock();
+        let bytes = shared.emulator.paste(text);
+        shared.emulator.scroll_to_bottom();
+        drop(shared);
         self.send(bytes);
     }
 
