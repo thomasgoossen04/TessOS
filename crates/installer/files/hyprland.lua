@@ -14,15 +14,6 @@ hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))
 hl.bind("SUPER + T", hl.dsp.exec_cmd("tess-shell toggle tess"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("tess-notifications history"))
 hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks"))
-for key, action in pairs({
-    XF86AudioRaiseVolume = "volume-up", XF86AudioLowerVolume = "volume-down",
-    XF86AudioMute = "mute", XF86AudioMicMute = "mic-mute",
-    XF86MonBrightnessUp = "brighter", XF86MonBrightnessDown = "dimmer",
-    XF86AudioPlay = "play-pause", XF86AudioPause = "pause", XF86AudioStop = "stop",
-    XF86AudioPrev = "previous", XF86AudioNext = "next",
-}) do
-    hl.bind(key, hl.dsp.exec_cmd("tess-notifications " .. action))
-end
 
 -- Qt apps take their colors from qt6ct, which follows the TessOS theme. Qt 5 apps load qt5ct by
 -- the same name.

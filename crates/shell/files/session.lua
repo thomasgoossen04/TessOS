@@ -1,5 +1,36 @@
--- The start menu on the Super key, the sizes floating windows had, and keeping them on screen.
--- Loaded by stacking.lua.
+-- Keys, pointer and touchpad, the sizes floating windows had, and keeping them on screen.
+-- Loaded by stacking.lua, before the owner's desktop.lua, which wins.
+
+hl.config({
+    -- Floating windows resize by their edges too.
+    general = { resize_on_border = true },
+    misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+    ecosystem = { no_update_news = true, no_donation_nag = true },
+})
+
+-- The keys of laptops and media keyboards. They work on the lock screen too, and volume and
+-- brightness go on while held. An older hyprland.lua binds them itself, so they are unbound first.
+for _, media in ipairs({
+    { "XF86AudioRaiseVolume", "volume-up", true }, { "XF86AudioLowerVolume", "volume-down", true },
+    { "XF86MonBrightnessUp", "brighter", true }, { "XF86MonBrightnessDown", "dimmer", true },
+    { "XF86AudioMute", "mute" }, { "XF86AudioMicMute", "mic-mute" },
+    { "XF86AudioPlay", "play-pause" }, { "XF86AudioPause", "pause" }, { "XF86AudioStop", "stop" },
+    { "XF86AudioPrev", "previous" }, { "XF86AudioNext", "next" },
+}) do
+    local key, action, held = media[1], media[2], media[3]
+    hl.unbind(key)
+    hl.bind(key, hl.dsp.exec_cmd("tess-notifications " .. action), { locked = true, repeating = held })
+end
+
+hl.bind("Print", hl.dsp.exec_cmd("tess-snip"))
+hl.bind("ALT + F4", hl.dsp.window.close())
+for _, direction in ipairs({ "left", "right", "up", "down" }) do
+    hl.bind("SUPER + SHIFT + " .. direction, hl.dsp.window.move({ direction = direction }))
+end
+-- Super and the wheel, or three fingers on a touchpad, go to the next workspace.
+hl.bind("SUPER + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
+hl.bind("SUPER + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
 -- A tap only: Hyprland drops the release once Super took part in another shortcut or a drag.
 for _, key in ipairs({ "Super_L", "Super_R" }) do

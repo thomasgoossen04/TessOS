@@ -30,7 +30,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   Keep the Super+M binding in sync with the workspace prefix in `crates/shell/src/windows.rs`.
   It starts Hypridle with `tess-shell idle` and binds Super+L and Super+P. A changed or new shortcut
   goes into `ACTIONS` in `crates/settings/src/keybinds.rs` too.
-  It starts [tess-notifications](../tess-notifications/SKILL.md) and binds history and media keys.
+  It starts [tess-notifications](../tess-notifications/SKILL.md) and binds its history; the media keys
+  are bound by [tess-shell](../tess-shell/SKILL.md)'s `session.lua`.
 
 The live system's session that opens the wizard is `iso/airootfs/etc/tessos/setup-session.lua`,
 started by `iso/airootfs/etc/profile.d/zz-tessos-setup.sh`. Its terminal, for the wizard's menu and

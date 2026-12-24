@@ -650,13 +650,6 @@ mod tests {
             "hyprland.lua",
             r#""CTRL + SHIFT + Escape", hl.dsp.exec_cmd("tess-tasks")"#
         ));
-        for key in [
-            "XF86AudioRaiseVolume",
-            "XF86MonBrightnessUp",
-            "XF86AudioPlay",
-        ] {
-            assert!(wrote("hyprland.lua", key));
-        }
         let contents = steps
             .iter()
             .find_map(|step| match step {

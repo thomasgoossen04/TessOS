@@ -8,7 +8,8 @@ description: Desktop notification service, history and media keys. Use when usin
 See [Notifications](../../../docs/notifications/index.md) for keys, commands and session behavior.
 
 - `src/main.rs` starts the service or sends a command. The installer starts one service from
-  `files/hyprland.lua`. Keep the bindings and command names in sync.
+  `files/hyprland.lua`; the media keys are bound in `crates/shell/files/session.lua`. Keep the bindings
+  and command names in sync.
 - `src/bus.rs` owns the session bus connection. Keep its standard methods and signatures aligned
   with `src/notifications.xml`. Wait for the next deadline or message and send close signals
   from that same connection.

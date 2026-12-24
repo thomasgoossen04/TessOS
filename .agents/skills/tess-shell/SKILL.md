@@ -36,7 +36,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   there (the timer). Its globals `tess_raise` and `tess_covered` are used by `src/windows.rs` and the
   title bar plugin. Test it in the VM with overlapping, maximized and new windows.
 - `files/session.lua`, loaded by `stacking.lua`, so that updates reach installed systems whose
-  `hyprland.lua` the installer wrote: the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
+  `hyprland.lua` the installer wrote: [shortcuts, gestures and pointer defaults](../../../docs/shell/index.md#keys-touchpad-and-pointer)
+  (new ones go here, not in `hyprland.lua`), the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
   and `tess_fit`, which `tess-bar` calls when it switches to floating windows.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
   hidden, the default of `search`, and `enabled = false`, which `parse` leaves out) and the template written when there is none.

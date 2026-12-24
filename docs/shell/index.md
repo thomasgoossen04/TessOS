@@ -44,9 +44,25 @@ Hyprland only raises a window for a click, and keeps windows above a maximized o
 `/usr/share/tessos/stacking.lua`, which `/etc/xdg/hypr/hyprland.lua` loads, so it follows updates of
 `tess-shell`. Tiled windows stay behind floating ones, and so do their menus.
 
+## Keys, touchpad and pointer
+
+`stacking.lua` also loads `/usr/share/tessos/session.lua`, so that updates of `tess-shell` reach
+installed systems. It runs before the owner's `desktop.lua`, which wins.
+
+| Input | What it does |
+|-------|--------------|
+| Volume, brightness and media keys | Also on the lock screen; volume and brightness repeat while held |
+| **Print** | [Snipping tool](../snip/index.md), as **Super+S** |
+| **Alt+F4** | Closes the window, as **Super+Q** |
+| **Super+Shift+arrows** | Moves the window in that direction |
+| **Super** and the wheel, or a three-finger swipe sideways | Next or previous workspace |
+| A drag on a window's edge | Resizes it |
+
+It also turns off Hyprland's logo, splash text, update news and donation reminder.
+
 ## Window sizes
 
-`stacking.lua` also loads `/usr/share/tessos/session.lua`, which does what follows.
+`session.lua` does what follows too.
 
 - The size of a floating window is kept by program when its last window closes, in
   `~/.local/state/tess-window-sizes`, and the first window the program opens next gets that size,
