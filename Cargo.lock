@@ -35,7 +35,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "g1"
-version = "0.1.38"
+version = "0.1.39"
 dependencies = [
  "g1-app",
  "g1-boot",
@@ -131,7 +131,7 @@ version = "0.1.5"
 
 [[package]]
 name = "g1-http"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "g1-core",
  "g1-http-macros",
@@ -144,7 +144,7 @@ version = "0.1.0"
 
 [[package]]
 name = "g1-ipc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "g1-core",
  "g1-ipc-macros",
