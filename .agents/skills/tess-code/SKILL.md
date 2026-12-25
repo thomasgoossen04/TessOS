@@ -1,6 +1,6 @@
 ---
 name: tess-code
-description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, messages and merges between them, and commands and agents on other devices. Use when using or changing anything in crates/code or pkg/tess-code.
+description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, messages and merges between them, pages that agents show beside them (plugins), and commands and agents on other devices. Use when using or changing anything in crates/code or pkg/tess-code.
 ---
 
 # tess-code
@@ -28,6 +28,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `src/setup.rs`: adding and removing one. The program there is [`tess-code-executor`](../tess-code-executor/SKILL.md),
   whose crate also has the messages, `mcp` (the team as tools) and how git is run.
 - `src/pane.rs`: one open agent with the owner's `Shell` below it, and announcing messages in its prompt.
+- `src/plugin.rs`: `Plugin` and `PLUGINS`, the open `Pages` of an agent, which `Team` holds, and `Beside`, which
+  draws them. `src/preview.rs`: the first plugin, for HTML, Markdown and pictures.
 - `src/tidy.rs`: `survey` measures build folders and worktrees of closed agents, `clean` and `empty` delete
   them. `Code::poll_survey` has when.
 - `src/strip.rs`: where the columns are.
@@ -69,12 +71,28 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - `run_on_device` is never allowed ahead in `Kind::command`: the program asks the owner.
 - The worktrees here of an agent on a device are copies that `transfer::mirror` overwrites. Get its latest
   work with `away::bring` before a merge or closing it, and outside `Office::alone`, since it can take long.
+- Files for pages are in `System::pages`, which `main.rs` deletes at both ends of a run. `Code::forget_pages`
+  deletes those of one agent when it closes or starts a new conversation. Nothing else may be put there.
+- Claude Code gets that folder as rules for `Read` and `Edit`: with `--add-dir` it asks at each start whether to
+  trust it.
 - `Question` also goes between this program and the executor: see `PROTOCOL` in its skill.
 
 - An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in
   the project with an error, since dropping it would lose track of its worktrees.
 - `Settings::name`, `resumes` and `program` answer for every kind; `Kind::name` and `Kind::find` know only
   the built-in ones.
+
+## A new plugin
+
+A plugin shows one kind of file beside an agent. It is a module with a `Plugin` that is added to `PLUGINS`; the
+switch, the tools, the tabs and what agents are told about it follow from that.
+
+- `takes` says which files are its own, by their name. The first plugin that takes a file gets it.
+- `check` reads the file on the thread that answers the agent. Its text is all the agent learns about how the
+  page turned out, so say what is wrong with the file.
+- `open` makes a `Viewer`, which is drawn in every frame. It notices changes of the file itself and reads on a
+  thread, as `Preview::follow` does with `Loaded`, and keeps what the owner did, such as where they scrolled.
+- `hint` tells agents what works in such a file.
 
 ## Changing it
 

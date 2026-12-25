@@ -5,7 +5,7 @@
 use g1::ipc::Message;
 
 /// Raised with any change to the messages. Their fields go by position, so both sides have to agree.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The most bytes of a stream in one message.
 pub const CHUNK: usize = 256 << 10;
@@ -32,6 +32,14 @@ pub enum Question {
         /// The project's first folder when empty.
         folder: String,
         minutes: u64,
+    },
+    /// Shows a file to the owner beside the agent.
+    OpenPage {
+        file: String,
+    },
+    /// Takes one away, or all of the agent's when empty.
+    ClosePage {
+        file: String,
     },
 }
 

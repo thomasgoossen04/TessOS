@@ -17,13 +17,24 @@ const VERSION: &str = "2025-06-18";
 type Ask<'a> = &'a (dyn Fn(Question, Opened) -> Result<String, String> + Sync);
 pub type Opened<'a> = &'a mut dyn FnMut(&Conn);
 
-/// The tools that only pass on messages and merge, which a program needs no permission for.
-pub const FREE: [&str; 5] = [
+/// Which tools there are besides those of the team.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Offer {
+    /// The ones for running commands elsewhere.
+    pub devices: bool,
+    /// The ones for showing pages beside the agent.
+    pub pages: bool,
+}
+
+/// The tools that pass on messages, merge and show pages, which a program needs no permission for.
+pub const FREE: [&str; 7] = [
     "list_agents",
     "send_message",
     "read_messages",
     "merge_agent",
     "list_devices",
+    "open_page",
+    "close_page",
 ];
 /// The one that runs commands, for which the program asks as it does for its own.
 pub const RUN: &str = "run_on_device";
@@ -54,8 +65,7 @@ fn tool(name: &str, description: &str, inputs: &[(&str, &str)], optional: usize)
     ])
 }
 
-/// With `devices`, also the ones for running commands elsewhere.
-fn tools(devices: bool) -> JsonValue {
+fn tools(offer: Offer) -> JsonValue {
     let mut tools = vec![
         tool(
             "list_agents",
@@ -89,7 +99,7 @@ fn tools(devices: bool) -> JsonValue {
             0,
         ),
     ];
-    if devices {
+    if offer.devices {
         tools.push(tool(
             "list_devices",
             "The owner's other computers this project may use, such as one with Windows or macOS, \
@@ -114,6 +124,25 @@ fn tools(devices: bool) -> JsonValue {
                 ("minutes", "How long it may take; 15 if left out"),
             ],
             2,
+        ));
+    }
+    if offer.pages {
+        tools.push(tool(
+            "open_page",
+            "Show the owner a file as a page beside you, or bring its page to the front. The page \
+             follows the file, so change the file to change the page instead of opening it again. \
+             Returns what of it couldn't be loaded.",
+            &[(
+                "file",
+                "Its path: absolute, or relative to your folder for pages or your first folder",
+            )],
+            0,
+        ));
+        tools.push(tool(
+            "close_page",
+            "Close a page beside you once the owner doesn't need it anymore. The file stays.",
+            &[("file", "The file it shows; all of your pages if left out")],
+            1,
         ));
     }
     JsonValue::Array(tools)
@@ -152,13 +181,19 @@ fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> 
         Some("merge_agent") => Question::Merge {
             agent: input("agent")?,
         },
+        Some("open_page") => Question::OpenPage {
+            file: input("file")?,
+        },
+        Some("close_page") => Question::ClosePage {
+            file: input("file").unwrap_or_default(),
+        },
         _ => return Err("There is no such tool.".into()),
     };
     ask(question, opened)
 }
 
 /// The answer to one message; notifications have none.
-fn answer(line: &str, ask: Ask, opened: Opened, devices: bool) -> Option<JsonValue> {
+fn answer(line: &str, ask: Ask, opened: Opened, offer: Offer) -> Option<JsonValue> {
     let reply = |id: JsonValue, key: &str, value: JsonValue| {
         JsonValue::object([("jsonrpc", "2.0".into()), ("id", id), (key, value)])
     };
@@ -196,7 +231,7 @@ fn answer(line: &str, ask: Ask, opened: Opened, devices: bool) -> Option<JsonVal
             ])
         }
         "ping" => JsonValue::object([]),
-        "tools/list" => JsonValue::object([("tools", tools(devices))]),
+        "tools/list" => JsonValue::object([("tools", tools(offer))]),
         "tools/call" => {
             let (text, failed) = match call(params, ask, opened) {
                 Ok(text) => (text, false),
@@ -239,7 +274,7 @@ impl Open {
 
 /// Answers on the standard streams until they close. Each request has a thread of its own, because a
 /// command on a device can take long.
-pub fn serve(ask: Ask, devices: bool) -> Result<(), String> {
+pub fn serve(ask: Ask, offer: Offer) -> Result<(), String> {
     let open = Open::default();
     let out = Mutex::new(std::io::stdout());
     std::thread::scope(|scope| {
@@ -257,7 +292,7 @@ pub fn serve(ask: Ask, devices: bool) -> Result<(), String> {
             open.calls().insert(id.clone(), None);
             let (open, out) = (&open, &out);
             scope.spawn(move || {
-                let answer = answer(&line, ask, &mut |conn| open.opened(&id, conn), devices);
+                let answer = answer(&line, ask, &mut |conn| open.opened(&id, conn), offer);
                 let was_open = open.calls().remove(&id).is_some();
                 if let Some(message) = answer.filter(|_| was_open) {
                     let mut out = out.lock().unwrap_or_else(PoisonError::into_inner);
@@ -284,10 +319,16 @@ mod tests {
                 folder,
                 minutes,
             } => Ok(format!("{device} {command} {folder} {minutes}")),
+            Question::OpenPage { file } => Ok(format!("open {file}")),
+            Question::ClosePage { file } => Ok(format!("close {file}")),
             Question::Introduce => Ok("You are one.\nWelcome.".into()),
             _ => Err("no".into()),
         };
-        answer(line, &ask, &mut |_| {}, true)
+        let offer = Offer {
+            devices: true,
+            pages: true,
+        };
+        answer(line, &ask, &mut |_| {}, offer)
     }
 
     #[test]
@@ -326,6 +367,15 @@ mod tests {
             (Some("two: hi".into()), Some(false))
         );
         assert_eq!(call(r#"{"name":"send_message"}"#).1, Some(true));
+        assert_eq!(
+            call(r#"{"name":"open_page","arguments":{"file":"a.html"}}"#),
+            (Some("open a.html".into()), Some(false))
+        );
+        assert_eq!(call(r#"{"name":"open_page"}"#).1, Some(true));
+        assert_eq!(
+            call(r#"{"name":"close_page"}"#),
+            (Some("close ".into()), Some(false))
+        );
         for minutes in ["3", "\"3\"", "2.5"] {
             let run = format!(
                 r#"{{"name":"run_on_device","arguments":{{"device":"mac","command":"ls","minutes":{minutes}}}}}"#

@@ -10,6 +10,8 @@ mod keys;
 mod kind;
 mod loaded;
 mod pane;
+mod plugin;
+mod preview;
 mod project;
 mod sample;
 mod setup;
@@ -58,6 +60,16 @@ enum Action {
         #[arg(positional)]
         agent: String,
     },
+    /// Show the owner a file as a page beside this agent.
+    OpenPage {
+        #[arg(positional)]
+        file: String,
+    },
+    /// Close the page of a file, or all of this agent's pages.
+    ClosePage {
+        #[arg(positional)]
+        file: Option<String>,
+    },
     /// Show the owner's other devices this project may use.
     Devices,
     /// Run a command on another device, on a copy of this agent's files.
@@ -77,6 +89,8 @@ enum Action {
         agent: String,
         /// Include the tools for other devices.
         devices: bool,
+        /// Include the tools for pages.
+        pages: bool,
     },
     /// For the owner: set up another device for agents and their commands, through ssh.
     AddDevice {
@@ -112,16 +126,26 @@ fn store() -> Result<project::Store, String> {
     })
 }
 
+/// `file` as an absolute path if it is in the folder the command runs in; the app knows the others.
+fn here(file: String) -> String {
+    let path = std::env::current_dir().map(|dir| dir.join(&file));
+    match path {
+        Ok(path) if path.exists() => path.to_string_lossy().into_owned(),
+        _ => file,
+    }
+}
+
 fn command(action: Action) -> Result<(), String> {
     let question = match action {
         Action::Mcp {
             socket,
             agent,
             devices,
+            pages,
         } => {
             return mcp::serve(
                 &|question, opened| team::ask(&socket, &agent, question, opened),
-                devices,
+                mcp::Offer { devices, pages },
             );
         }
         Action::AddDevice { name, address } => {
@@ -153,6 +177,10 @@ fn command(action: Action) -> Result<(), String> {
             text: text.join(" "),
         },
         Action::Merge { agent } => Question::Merge { agent },
+        Action::OpenPage { file } => Question::OpenPage { file: here(file) },
+        Action::ClosePage { file } => Question::ClosePage {
+            file: file.map(here).unwrap_or_default(),
+        },
     };
     let (Some(socket), Ok(agent)) = (std::env::var_os(team::SOCKET), std::env::var(team::AGENT))
     else {
@@ -165,6 +193,7 @@ fn command(action: Action) -> Result<(), String> {
 fn window(simulate: bool) -> Result<(), String> {
     // Held until the window closes: two windows would write over each other's projects.
     let mut _lock = None;
+    let mut pages = None;
     let mut app = if simulate {
         view::Code::new(None, Appearance::default())
     } else {
@@ -175,8 +204,13 @@ fn window(simulate: bool) -> Result<(), String> {
                 .map_err(|e| e.to_string())?
                 .ok_or("The Code app is open already.")?,
         );
+        let folder = runtime.join("tess-code-pages");
+        // A crash can leave some.
+        drop(std::fs::remove_dir_all(&folder));
+        pages = Some(folder.clone());
         let system = view::System {
             store: store()?,
+            pages: folder,
             settings: home()?.join(".config/tessos/code.conf"),
             socket: runtime.join("tess-code.sock"),
             own_theme: !tess_ui::has_theme(),
@@ -199,7 +233,11 @@ fn window(simulate: bool) -> Result<(), String> {
         },
         ..Default::default()
     };
-    g1::ui::run(&mut app, options).map_err(|e| e.to_string())
+    let done = g1::ui::run(&mut app, options).map_err(|e| e.to_string());
+    if let Some(pages) = pages {
+        drop(std::fs::remove_dir_all(pages));
+    }
+    done
 }
 
 fn main() -> ExitCode {

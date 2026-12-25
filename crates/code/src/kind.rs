@@ -51,6 +51,8 @@ pub(crate) struct Launch<'a> {
     pub tools: &'a [String],
     /// Per-agent plugin directory outside the repositories, used by Antigravity.
     pub config_dir: Option<&'a Path>,
+    /// The folder where the agent makes files for pages, which it may write to without asking.
+    pub pages: Option<&'a Path>,
 }
 
 /// Writes an Antigravity plugin with persistent team rules under `root`.
@@ -195,6 +197,7 @@ impl Kind {
     pub(crate) fn command(&self, launch: &Launch) -> Command {
         let mut command = Command::new(launch.program);
         let others = launch.folders.get(1..).unwrap_or_default();
+        let added = || others.iter().map(PathBuf::as_path).chain(launch.pages);
         let list = |words: &[String]| {
             JsonValue::Array(words.iter().map(|word| word.as_str().into()).collect())
         };
@@ -221,12 +224,20 @@ impl Kind {
                 for folder in others {
                     command.arg("--add-dir").arg(folder);
                 }
+                let mut free = FREE.map(|tool| format!("mcp__{SERVER}__{tool}")).join(",");
+                if let Some(pages) = launch.pages {
+                    // With `--add-dir` it would ask whether to trust the folder. An absolute path
+                    // starts with two slashes in a rule.
+                    for tool in ["Read", "Edit"] {
+                        free += &format!(",{tool}(/{}/**)", pages.display());
+                    }
+                }
                 command
                     .arg("--mcp-config")
                     .arg(config.to_string())
                     // All but the one that runs commands, for which it asks.
                     .arg("--allowedTools")
-                    .arg(FREE.map(|tool| format!("mcp__{SERVER}__{tool}")).join(","))
+                    .arg(free)
                     .arg(if launch.resume {
                         "--resume"
                     } else {
@@ -247,12 +258,12 @@ impl Kind {
                 set("default_tools_approval_mode", "approve".into());
                 set(&format!("tools.{RUN}.approval_mode"), "prompt".into());
                 set("tool_timeout_sec", (PATIENCE as f64).into());
-                for folder in others {
+                for folder in added() {
                     command.arg("--add-dir").arg(folder);
                 }
             }
             Kind::Antigravity => {
-                for folder in others {
+                for folder in added() {
                     command.arg("--add-dir").arg(folder);
                 }
                 if let Some(dir) = launch.config_dir {
@@ -269,7 +280,14 @@ impl Kind {
                     ("enabled", true.into()),
                     ("timeout", (PATIENCE as f64 * 1000.0).into()),
                 ]);
-                let asks = JsonValue::object([(format!("{SERVER}_{RUN}").as_str(), "ask".into())]);
+                let run = format!("{SERVER}_{RUN}");
+                let pages = launch.pages.map(|pages| {
+                    let files = format!("{}/**", pages.display());
+                    let allowed = JsonValue::object([(files.as_str(), "allow".into())]);
+                    ("external_directory", allowed)
+                });
+                let asks = [(run.as_str(), "ask".into())].into_iter().chain(pages);
+                let asks = JsonValue::object(asks);
                 let config = JsonValue::object([
                     ("mcp", JsonValue::object([(SERVER, server)])),
                     ("permission", asks),
@@ -306,6 +324,7 @@ mod tests {
             resume,
             tools: &["tess-code".into(), "mcp".into(), "a \"b\"".into()],
             config_dir: Some(Path::new("/cfg")),
+            pages: Some(Path::new("/run/pages")),
         };
         let command = kind.command(&launch);
         assert_eq!(command.get_current_dir(), Some(Path::new("/a")));
@@ -329,6 +348,19 @@ mod tests {
                 .any(|w| w == ["--add-dir", "/cfg"])
         );
         assert_ne!(Kind::Claude.new_session(), Kind::Claude.new_session());
+    }
+
+    #[test]
+    fn an_agent_writes_its_pages_without_asking() {
+        for kind in [Kind::Codex, Kind::Antigravity] {
+            let args = arguments(kind, false);
+            let added = |w: &[String]| w == ["--add-dir", "/run/pages"];
+            assert!(args.windows(2).any(added), "{args:?}");
+        }
+        let args = arguments(Kind::Claude, false);
+        let rules = ",Read(//run/pages/**),Edit(//run/pages/**)";
+        assert!(args.iter().any(|arg| arg.ends_with(rules)));
+        assert!(!args.contains(&"/run/pages".into()), "it asks about those");
     }
 
     #[test]

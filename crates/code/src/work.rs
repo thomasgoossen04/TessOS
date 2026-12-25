@@ -443,7 +443,10 @@ pub(crate) fn open(dir: &Path, span: &Span, change: &Change) -> Result<Opened, S
     };
     let pages = [0, 1].map(|at| {
         let (version, path) = versions[at];
-        page(dir, version, path).filter(|_| there[at])
+        page(path, &mut |path, largest| {
+            contents(dir, version, path, largest)
+        })
+        .filter(|_| there[at])
     });
     Ok(Opened { diff, sides, pages })
 }
@@ -455,16 +458,20 @@ fn added(file: &str) -> String {
     format!("@@ -0,0 +1,{count} @@\n{lines}")
 }
 
-/// A file as a page, with the pictures and style sheets of the same version.
-fn page(dir: &Path, version: Option<&str>, path: &str) -> Option<Document> {
+/// The file `path` as a page. `read` gets it and the pictures and style sheets it refers to, each by
+/// its path from the same folder as `path` and with the most bytes it may have.
+pub(crate) fn page(
+    path: &str,
+    read: &mut dyn FnMut(&str, usize) -> Option<Vec<u8>>,
+) -> Option<Document> {
     let source = match Page::of(path)? {
         Page::Picture => {
             let name = Path::new(path).file_name()?.to_str()?;
             let name: String = name.bytes().map(|b| format!("%{b:02x}")).collect();
             format!("<!DOCTYPE html><body><img style=\"max-width: 100%\" src=\"{name}\">")
         }
-        Page::Markdown => markdown(&text(&contents(dir, version, path, LARGEST)?)),
-        Page::Html => text(&contents(dir, version, path, LARGEST)?),
+        Page::Markdown => markdown(&text(&read(path, LARGEST)?)),
+        Page::Html => text(&read(path, LARGEST)?),
     };
     let folder = Path::new(path).parent()?.to_owned();
     Some(Document::html_with(&source, &mut |resource| {
@@ -472,13 +479,13 @@ fn page(dir: &Path, version: Option<&str>, path: &str) -> Option<Document> {
             ResourceKind::Image => LARGEST_PICTURE,
             ResourceKind::Stylesheet => LARGEST,
         };
-        contents(dir, version, &inside(&folder, &resource.url)?, largest)
+        read(&inside(&folder, &resource.url)?, largest)
     }))
 }
 
 /// The file in the repository that `url` names for a page in `folder`. Addresses that leave the
 /// repository or go to the network name none.
-fn inside(folder: &Path, url: &str) -> Option<String> {
+pub(crate) fn inside(folder: &Path, url: &str) -> Option<String> {
     let end = url.find(['?', '#']).unwrap_or(url.len());
     let name = decode(&url[..end])?;
     if name.contains([':', '\\', '\0']) || name.starts_with("//") {

@@ -455,6 +455,7 @@ mod tests {
                 path: tree.clone(),
                 origin: Some(app.clone()),
             }],
+            pages: None,
             inbox: Vec::new(),
         };
         office.team().join(member.clone());

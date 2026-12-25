@@ -12,6 +12,7 @@ use tess_ui::Appearance;
 use crate::away::Failure;
 use crate::devices::lock;
 use crate::kind::{Kind, token};
+use crate::plugin::Beside;
 
 /// How long a program gets to draw its prompt before anything is typed into it.
 const SETTLE: Duration = Duration::from_secs(4);
@@ -62,6 +63,8 @@ pub(crate) struct Pane {
     pub failure: Option<Failure>,
     /// The owner's own terminal below the agent.
     pub shell: Option<Shell>,
+    /// The pages beside the agent.
+    pub beside: Beside,
     /// It rang the bell while the owner was elsewhere.
     pub attention: bool,
     /// What the owner typed since the last Enter, and when.
@@ -147,6 +150,7 @@ impl Pane {
             started: Instant::now(),
             failure: None,
             shell: None,
+            beside: Beside::default(),
             attention: false,
             draft: String::new(),
             typed: Instant::now(),
@@ -389,6 +393,7 @@ pub(crate) fn short(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::tests::Scratch;
     use crate::project::Settings;
     use g1::ui::Modifiers;
 
@@ -664,6 +669,8 @@ mod tests {
         }
         let own = settings.own.iter().map(|own| own.id.clone());
         let settings = &settings;
+        let scratch = Scratch::new("try-pages");
+        let pages = scratch.0.as_path();
         let try_one = move |kind: Kind| {
             let (program, extra) = settings.program(&kind, false).ok()?;
             let name = format!("tess-code-try-{}-{}", kind.id(), std::process::id());
@@ -679,6 +686,7 @@ mod tests {
                 resume: false,
                 tools: &tools_cmd,
                 config_dir: None,
+                pages: Some(pages),
             });
             let terminal = terminal(command).expect("libghostty-vt");
             std::thread::sleep(Duration::from_secs(12));

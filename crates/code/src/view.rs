@@ -31,6 +31,7 @@ use crate::keys::{Shortcuts, is_modifier};
 use crate::kind::{Kind, Launch, Own, token};
 use crate::loaded::Loaded;
 use crate::pane::{self, Pane, Shell, short};
+use crate::plugin::{self, Act, Link, PLUGINS};
 use crate::project::{self, Agent, Away, Folder, Project, Settings, Store, WIDTHS};
 use crate::strip;
 use crate::team::{self, Member, Office, Place};
@@ -68,6 +69,8 @@ pub(crate) struct System {
     /// The file of the settings.
     pub settings: PathBuf,
     pub socket: PathBuf,
+    /// Where agents make files for pages, a folder for each. They last as long as the sessions.
+    pub pages: PathBuf,
     /// Whether the app has a theme setting, because the desktop has no theme of TessOS.
     pub own_theme: bool,
     /// This program, which agents run for the tools.
@@ -298,6 +301,7 @@ fn samples() -> Vec<Project> {
                 },
             ],
             devices: vec!["mac".into()],
+            plugins: Vec::new(),
         },
         Project {
             id: "website".into(),
@@ -305,6 +309,15 @@ fn samples() -> Vec<Project> {
             folders: vec![folder("website")],
             agents: Vec::new(),
             devices: Vec::new(),
+            plugins: Vec::new(),
+        },
+        Project {
+            id: "poster".into(),
+            name: "poster".into(),
+            folders: vec![folder("poster")],
+            agents: vec![agent("claude", Kind::Claude)],
+            devices: Vec::new(),
+            plugins: vec!["preview".into()],
         },
     ]
 }
@@ -332,6 +345,20 @@ fn sent(command: &std::process::Command, environment: &[(String, String)]) -> Pr
         arguments: command.get_args().map(text).collect(),
         environment: environment.iter().cloned().chain(own).collect(),
     }
+}
+
+/// The id of the page beside an agent, which has the keyboard after a click.
+fn page_id(project: &str, agent: &str) -> String {
+    format!("page {project} {agent}")
+}
+
+/// Opens a file, folder or address in the desktop's own program for it.
+fn open_outside(target: &std::ffi::OsStr) -> Result<(), String> {
+    let opened = std::process::Command::new("xdg-open").arg(target).spawn();
+    let mut child = opened.map_err(|e| format!("can't open {}: {e}", target.to_string_lossy()))?;
+    // Waiting for it keeps no process behind.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 fn away_agents(project: &Project) -> Vec<String> {
@@ -442,10 +469,14 @@ impl Code {
             self.tidy_at = Some(Instant::now() + TIDY_FIRST);
         } else {
             self.survey = Survey::sample();
+            let mut team = self.office.team();
+            team.pages_mut("poster", "claude").show(plugin::sample());
         }
         self.look_for_programs();
         for project in &self.projects {
-            self.office.team().allow(&project.id, &project.devices);
+            let mut team = self.office.team();
+            team.allow(&project.id, &project.devices);
+            team.use_plugins(&project.id, &project.plugins);
         }
         if !self.projects.is_empty() {
             self.choose(0);
@@ -546,7 +577,8 @@ impl Code {
             // Programs that take the tools get this from them, and an agent alone is an ordinary
             // session. The owner's programs have no option for the project's other folders.
             let folders = matches!(agent.kind, Kind::Own(_)) && project.folders.len() > 1;
-            let concerns = !boss || project.agents.len() > 1 || folders;
+            let pages = !project.plugins.is_empty() && agent.away.is_none();
+            let concerns = !boss || project.agents.len() > 1 || folders || pages;
             // On a device it gets no plugin.
             let has_rules = agent.kind == Kind::Antigravity && agent.away.is_none();
             if !resume && concerns && !agent.kind.has_tools() && !has_rules {
@@ -565,6 +597,7 @@ impl Code {
         let panes = self.panes.entry(project.id.clone()).or_default();
         if index < panes.len() {
             pane.shell = panes[index].shell.take();
+            pane.beside = std::mem::take(&mut panes[index].beside);
             panes[index] = pane;
         } else {
             panes.push(pane);
@@ -587,6 +620,17 @@ impl Code {
         };
         let places = system.store.places(project, &agent.name);
         let token = token();
+        if !resume {
+            self.forget_pages(&project.id, &agent.name);
+        }
+        let pages = if project.plugins.is_empty() || agent.away.is_some() {
+            None
+        } else {
+            let pages = system.pages.join(&project.id).join(&agent.name);
+            std::fs::create_dir_all(&pages)
+                .map_err(|e| format!("can't make {}: {e}", pages.display()))?;
+            Some(pages)
+        };
         let member = Member {
             token: token.clone(),
             project: project.id.clone(),
@@ -605,6 +649,7 @@ impl Code {
                     origin: (*path != folder.path).then(|| folder.path.clone()),
                 })
                 .collect(),
+            pages: pages.clone(),
             inbox: Vec::new(),
         };
         self.office.team().join(member.clone());
@@ -624,6 +669,9 @@ impl Code {
         ];
         if !project.devices.is_empty() {
             tools.push("--devices".into());
+        }
+        if pages.is_some() {
+            tools.push("--pages".into());
         }
         let config_dir = if agent.kind == Kind::Antigravity {
             let dir = system.store.agent_dir(&project.id, &agent.name);
@@ -647,6 +695,7 @@ impl Code {
             resume,
             tools: &tools,
             config_dir: config_dir.as_deref(),
+            pages: pages.as_deref(),
         });
         command
             .env(team::SOCKET, &system.socket)
@@ -661,6 +710,16 @@ impl Code {
         Terminal::spawn(command, self.options())
             .map(|terminal| Some((terminal, None)))
             .map_err(|e| format!("{} doesn't start: {e}", self.settings.name(&agent.kind)))
+    }
+
+    /// Closes the pages of an agent and deletes the files it made for them.
+    fn forget_pages(&self, project: &str, agent: &str) {
+        self.office.team().pages_mut(project, agent).close(|_| true);
+        if let Some(system) = &self.system {
+            drop(std::fs::remove_dir_all(
+                system.pages.join(project).join(agent),
+            ));
+        }
     }
 
     fn options(&self) -> TerminalOptions {
@@ -719,6 +778,7 @@ impl Code {
                     token.into(),
                 ],
                 config_dir: None,
+                pages: None,
             });
             Ok(sent(&command, &environment))
         };
@@ -812,6 +872,7 @@ impl Code {
         if let Some(panes) = self.panes.get_mut(&id).filter(|panes| index < panes.len()) {
             panes.remove(index);
         }
+        self.forget_pages(&id, name);
         let member = self.office.team().member(&id, name);
         self.office.team().leave(&id, name);
         self.save(at);
@@ -1624,7 +1685,8 @@ impl Code {
         let mut focus = self.focus.get(id).copied().unwrap_or(0).min(count - 1);
         let focused = cx.focused();
         let clicked = self.projects[at].agents.iter().position(|agent| {
-            [terminal_id(&agent.name), shell_id(&agent.name)]
+            let page = page_id(id, &agent.name);
+            [terminal_id(&agent.name), shell_id(&agent.name), page]
                 .iter()
                 .any(|id| ElementId::new(id) == focused)
         });
@@ -1638,7 +1700,21 @@ impl Code {
         }
         self.focus.insert(id.into(), focus);
 
-        let shares: Vec<f32> = self.projects[at].agents.iter().map(|a| a.width).collect();
+        // A page takes as much again as its agent, as far as the window has room.
+        let paged: Vec<bool> = {
+            let team = self.office.team();
+            let agents = self.projects[at].agents.iter();
+            agents
+                .map(|agent| !team.pages(id, &agent.name).open.is_empty())
+                .collect()
+        };
+        let agents = self.projects[at].agents.iter().zip(&paged);
+        let shares: Vec<f32> = agents
+            .map(|(agent, paged)| match paged {
+                true => (agent.width * 2.0).min(1.0),
+                false => agent.width,
+            })
+            .collect();
         let columns = strip::columns(&shares, area.width);
         let key = format!("offset {id}");
         let now = cx.get_state(key.as_str(), 0.0);
@@ -1652,6 +1728,7 @@ impl Code {
             if let Some(drag) = cx.drag(edge.as_str()) {
                 let right = drag.from.x + drag.moved().x - area.x + offset;
                 let share = (right - x + strip::GAP) / (area.width + strip::GAP);
+                let share = if paged[index] { share / 2.0 } else { share };
                 self.projects[at].agents[index].width = share.clamp(*WIDTHS.start(), *WIDTHS.end());
                 if drag.released {
                     self.save(at);
@@ -1720,6 +1797,48 @@ impl Code {
             self.refocus = true;
         }
         Some(column().child(head).child(body))
+    }
+
+    /// The page beside an agent.
+    fn page_beside(&mut self, cx: &mut Cx, id: &str, index: usize) -> Option<Element> {
+        let agent = self.projects[self.chosen].agents[index].name.clone();
+        let pages = self.office.team().pages(id, &agent);
+        let sample = self.system.is_none();
+        let pane = self.panes.get_mut(id)?.get_mut(index)?;
+        let name = page_id(id, &agent);
+        let (page, act) = pane.beside.view(cx, &name, &pages, sample)?;
+        if let Some(act) = act {
+            self.act_on_page(id, &agent, act);
+            cx.request_redraw();
+        }
+        Some(page)
+    }
+
+    fn act_on_page(&mut self, id: &str, agent: &str, act: Act) {
+        self.clear();
+        let mut team = self.office.team();
+        let done = match act {
+            Act::Front(at) => {
+                team.pages_mut(id, agent).front = at;
+                Ok(())
+            }
+            Act::Close(path) => {
+                team.pages_mut(id, agent).close(|page| page.path == path);
+                self.refocus = true;
+                Ok(())
+            }
+            Act::Outside(path) => open_outside(path.as_os_str()),
+            Act::Follow(Link::Web(address)) => open_outside(address.as_ref()),
+            Act::Follow(Link::File(path)) => {
+                let member = team.member(id, agent);
+                let page = member
+                    .ok_or_else(|| format!("{agent} doesn't run."))
+                    .and_then(|member| team.find_page(&member, &path.to_string_lossy()));
+                page.map(|page| team.pages_mut(id, agent).show(page))
+            }
+        };
+        drop(team);
+        self.fail(done);
     }
 
     /// Shows or hides the owner's terminal of an agent, and starts it the first time.
@@ -1795,6 +1914,7 @@ impl Code {
         let theme = current_theme();
         let palette = &theme.palette;
         let shell = self.shell(cx, id, index);
+        let page = self.page_beside(cx, id, index);
         let (lines, any) = self.changes.lines(checkouts, &agent.name);
         let look = if shell.is_some() {
             Variant::Secondary
@@ -1944,6 +2064,13 @@ impl Code {
             }
             _ => body,
         };
+        let body = match page {
+            Some(page) => {
+                let split = format!("page split {}", agent.name);
+                resizable_split(&split, &mut pane.beside.ratio, false, body, page).grow(1.0)
+            }
+            None => body,
+        };
         if let Some(fresh) = again {
             self.restart(at, index, fresh);
         }
@@ -2057,6 +2184,7 @@ impl Code {
                     }],
                     agents: Vec::new(),
                     devices: Vec::new(),
+                    plugins: Vec::new(),
                 }),
             };
             match made {
@@ -2169,14 +2297,11 @@ impl Code {
                 if empty && files::found(&folder.path, &store).is_empty() {
                     std::fs::write(store.join("AGENTS.md"), format!("# {}\n", folder.name))?;
                 }
-                std::process::Command::new("xdg-open").arg(&store).spawn()
+                Ok(())
             })
-            .map_err(|e| format!("can't open {}: {e}", store.display()));
-        match opened {
-            // Waiting for it keeps no process behind.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(error) => self.error = error,
-        }
+            .map_err(|e| format!("can't open {}: {e}", store.display()))
+            .and_then(|()| open_outside(store.as_os_str()));
+        self.fail(opened);
         self.link(self.chosen);
         self.read_details();
     }
@@ -2243,9 +2368,10 @@ impl Code {
         if remove.clicked() {
             self.removing = true;
         }
+        let plugins = self.plugins_card();
         let devices = self.devices_card();
         let space = self.space_card();
-        page.children(devices).children(space).child(
+        page.child(plugins).children(devices).children(space).child(
             card()
                 .full_width()
                 .shrink(0.0)
@@ -2361,6 +2487,44 @@ impl Code {
             });
         }
         Some(rows)
+    }
+
+    /// Which plugins the project has.
+    fn plugins_card(&mut self) -> Element {
+        let at = self.chosen;
+        let mut rows = card()
+            .full_width()
+            .shrink(0.0)
+            .gap(12.0)
+            .child(section_header(
+                "Plugins",
+                "Pages that agents open beside them to show you what they work on.",
+            ));
+        let mut changed = false;
+        for plugin in &PLUGINS {
+            let plugins = &mut self.projects[at].plugins;
+            let before = plugins.iter().any(|id| id == plugin.id);
+            let mut on = before;
+            let toggle =
+                switch_toggle("", &mut on).id(ElementId::new(&format!("plugin {}", plugin.id)));
+            if toggle.clicked() {
+                plugins.retain(|id| id != plugin.id);
+                if !before {
+                    plugins.push(plugin.id.into());
+                }
+                changed = true;
+            }
+            rows = rows.child(settings_row(plugin.name, plugin.about, toggle));
+        }
+        if changed {
+            let project = &self.projects[at];
+            self.office
+                .team()
+                .use_plugins(&project.id, &project.plugins);
+            self.note = "Agents see the change after they start again.".into();
+            self.save(at);
+        }
+        rows
     }
 
     /// Which devices the project may use.
@@ -3370,6 +3534,39 @@ mod tests {
     }
 
     #[test]
+    fn a_page_is_beside_its_agent_until_it_is_closed() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "project poster");
+        frames(&mut ui, &mut app, 5);
+        let page = place(&ui, "page poster claude").expect("a page");
+        let agent = place(&ui, "open shell claude").expect("a column");
+        assert!(page.width > 300.0 && page.height > 1000.0, "{page:?}");
+        assert!(agent.y < page.y);
+        click(&mut ui, &mut app, "close page poster claude");
+        assert!(place(&ui, "page poster claude").is_none());
+
+        click(&mut ui, &mut app, "Folders and files");
+        click(&mut ui, &mut app, "plugin preview");
+        assert!(app.projects[2].plugins.is_empty());
+        click(&mut ui, &mut app, "plugin preview");
+        assert_eq!(app.projects[2].plugins, ["preview"]);
+    }
+
+    #[test]
+    fn files_for_pages_go_with_the_agent() {
+        let (scratch, mut app) = two_agents("page-files");
+        let folder = scratch.0.join("pages/app/two");
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(folder.join("a.html"), "a").expect("write");
+        let mut team = app.office.team();
+        team.pages_mut("app", "two").show(plugin::sample());
+        drop(team);
+        app.close("two");
+        assert!(!folder.exists());
+        assert!(app.office.team().pages("app", "two").open.is_empty());
+    }
+
+    #[test]
     fn a_new_agent_gets_the_chosen_model() {
         let (mut ui, mut app) = sample();
         let choose = |ui: &mut Ui, app: &mut Code, start: &str| {
@@ -3523,7 +3720,7 @@ mod tests {
         assert_eq!(app.folder.text, "/home/alex/sample");
         assert!(!app.error.is_empty());
         click(&mut ui, &mut app, "Create project");
-        assert_eq!(app.projects.len(), 3);
+        assert_eq!(app.projects.len(), 4);
     }
 
     #[test]
@@ -3551,6 +3748,7 @@ mod tests {
                 },
                 settings: scratch.0.join("code.conf"),
                 socket: scratch.0.join("socket"),
+                pages: scratch.0.join("pages"),
                 own_theme,
                 program: "/nonexistent/tess-code".into(),
             };
@@ -3695,6 +3893,7 @@ mod tests {
             store,
             settings: scratch.0.join("code.conf"),
             socket: scratch.0.join("socket"),
+            pages: scratch.0.join("pages"),
             own_theme: true,
             program: "/nonexistent/tess-code".into(),
         };

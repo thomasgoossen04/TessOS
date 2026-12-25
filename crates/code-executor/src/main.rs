@@ -62,7 +62,7 @@ fn run(action: Action) -> Result<(), String> {
         Action::Mcp { agent } => {
             return mcp::serve(
                 &|question, opened| ask(agent.clone(), question, opened),
-                false,
+                mcp::Offer::default(),
             );
         }
         Action::Agents => Question::Agents,

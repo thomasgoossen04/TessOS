@@ -120,12 +120,17 @@ pub(crate) fn branches() -> Vec<Branch> {
     ]
 }
 
+/// The page beside the agent of the sample project that has one.
+pub(crate) fn page() -> Document {
+    Document::html(&markdown(NOTES))
+}
+
 pub(crate) fn open(change: &Change) -> Opened {
     if Page::of(&change.path).is_some() {
         return Opened {
             diff: Side::Text(Diff::file(NOTES)),
             sides: [Side::Missing, Side::Text(Diff::file(NOTES))],
-            pages: [None, Some(Document::html(&markdown(NOTES)))],
+            pages: [None, Some(page())],
         };
     }
     let diff = Diff::parse(RUST_PATCH);

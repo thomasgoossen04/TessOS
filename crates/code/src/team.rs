@@ -15,6 +15,7 @@ pub(crate) use tess_code_executor::protocol::{Ask, Question};
 
 use crate::away;
 use crate::devices::{Devices, Job, Running, State};
+use crate::plugin::{self, Page, Pages};
 use crate::project::Away;
 
 /// How an agent's program finds the app and says which agent it is.
@@ -48,6 +49,8 @@ pub(crate) struct Member {
     /// Where it runs, when that isn't this computer.
     pub away: Option<Away>,
     pub places: Vec<Place>,
+    /// The folder where it makes files for pages, when its project has plugins.
+    pub pages: Option<PathBuf>,
     pub inbox: Vec<Letter>,
 }
 
@@ -58,6 +61,10 @@ pub(crate) struct Team {
     members: Vec<Member>,
     /// The devices each project may use.
     devices: BTreeMap<String, Vec<String>>,
+    /// The ids of the plugins of each project.
+    plugins: BTreeMap<String, Vec<String>>,
+    /// The open pages by project and agent.
+    pages: BTreeMap<(String, String), Pages>,
 }
 
 impl Team {
@@ -81,6 +88,38 @@ impl Team {
         self.devices.get(project).map_or(&[], Vec::as_slice)
     }
 
+    /// Lets a project use the plugins with these ids and no others, and closes the pages of those.
+    pub(crate) fn use_plugins(&mut self, project: &str, ids: &[String]) {
+        self.plugins.insert(project.into(), ids.to_vec());
+        for ((of, _), pages) in &mut self.pages {
+            if of == project {
+                pages.close(|page| !ids.iter().any(|id| id == page.plugin.id));
+            }
+        }
+    }
+
+    fn plugins(&self, project: &str) -> &[String] {
+        self.plugins.get(project).map_or(&[], Vec::as_slice)
+    }
+
+    /// The open pages of an agent.
+    pub(crate) fn pages(&self, project: &str, name: &str) -> Pages {
+        let key = (project.to_owned(), name.to_owned());
+        self.pages.get(&key).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn pages_mut(&mut self, project: &str, name: &str) -> &mut Pages {
+        let key = (project.to_owned(), name.to_owned());
+        self.pages.entry(key).or_default()
+    }
+
+    /// Finds a file `member` names for a page.
+    pub(crate) fn find_page(&self, member: &Member, file: &str) -> Result<Page, String> {
+        let places = member.places.iter().map(|place| place.path.clone());
+        let roots: Vec<PathBuf> = member.pages.iter().cloned().chain(places).collect();
+        Page::find(file, &roots, self.plugins(&member.project))
+    }
+
     /// Gives an agent the token its program was started with.
     pub(crate) fn rename(&mut self, project: &str, name: &str, token: String) {
         if let Ok(at) = self.find(project, name) {
@@ -91,6 +130,7 @@ impl Team {
     pub(crate) fn leave(&mut self, project: &str, name: &str) {
         self.members
             .retain(|m| m.project != project || m.name != name);
+        self.pages.remove(&(project.to_owned(), name.to_owned()));
     }
 
     fn of<'a>(&'a self, project: &'a str) -> impl Iterator<Item = &'a Member> {
@@ -206,6 +246,25 @@ impl Team {
                 "To build or test on another system, run commands on the owner's other devices with \
                  {run}; {list} shows which there are.\n"
             );
+        }
+        if let Some(folder) = &member.pages {
+            let (open, close) = if member.has_tools {
+                ("open_page", "close_page")
+            } else {
+                ("`tess-code open-page FILE`", "`tess-code close-page FILE`")
+            };
+            text += &format!(
+                "You can show the owner pages beside you. When something is better seen than read, \
+                 such as a design, a mockup, a diagram or a plan to agree on, make a file for it and \
+                 show it with {open}. It follows the file, so work on it together by changing the \
+                 file; {close} takes it away. Make files that are only for showing in {}, which is \
+                 deleted when your session ends; files of the project can be shown where they are. \
+                 These can be shown:\n",
+                folder.display()
+            );
+            for plugin in plugin::chosen(self.plugins(&member.project)) {
+                text += &format!("- {}: {}\n", plugin.name, plugin.hint);
+            }
         }
         text += &format!(
             "Messages from other agents are announced in your prompt; read them with {read_cmd}. \
@@ -393,6 +452,41 @@ impl Office {
                 };
                 self.devices.run(&job, is_cancelled)
             }
+            Question::OpenPage { .. } | Question::ClosePage { .. } if me.away.is_some() => {
+                Err("Only agents on the owner's own computer show pages.".into())
+            }
+            Question::OpenPage { file } => {
+                if team.plugins(&me.project).is_empty() {
+                    return Err(
+                        "This project has no plugins. The owner turns them on under \"Folders and \
+                         files\"."
+                            .into(),
+                    );
+                }
+                let page = team.find_page(&me, &file)?;
+                drop(team);
+                let told = (page.plugin.check)(&page)?;
+                let path = page.path.clone();
+                self.team().pages_mut(&me.project, &me.name).show(page);
+                self.wake();
+                Ok(format!("The owner sees {}. {told}", path.display()))
+            }
+            Question::ClosePage { file } => {
+                let path = Path::new(&file);
+                // One that is gone is still found by its name.
+                let closed = team.pages_mut(&me.project, &me.name).close(|page| {
+                    file.is_empty()
+                        || page.path.ends_with(path)
+                        || path.canonicalize().is_ok_and(|path| path == page.path)
+                });
+                drop(team);
+                self.wake();
+                match closed {
+                    0 => Err("No such page is open.".into()),
+                    1 => Ok("Closed the page.".into()),
+                    _ => Ok(format!("Closed {closed} pages.")),
+                }
+            }
             Question::Merge { agent } => {
                 if team
                     .boss(&me.project)
@@ -503,6 +597,7 @@ mod tests {
             has_tools: true,
             away: None,
             places,
+            pages: None,
             inbox: Vec::new(),
         }
     }
@@ -583,6 +678,42 @@ mod tests {
         };
         assert!(introduce("one").contains("run_on_device"));
         assert!(!introduce("two").contains("run_on_device") && introduce("two").contains("mac"));
+    }
+
+    #[test]
+    fn pages_open_only_with_a_plugin_and_close_by_name() {
+        let scratch = Scratch::new("team-pages");
+        let folder = scratch.0.join("pages");
+        std::fs::create_dir(&folder).expect("folder");
+        std::fs::write(folder.join("a.html"), "<p>a").expect("write");
+        let office = Office::default();
+        let mut one = member("one", Vec::new());
+        one.pages = Some(folder.clone());
+        office.team().join(one);
+        let mut two = member("two", Vec::new());
+        two.away = Some(Away {
+            device: "mac".into(),
+            id: "two-1".into(),
+        });
+        office.team().join(two);
+        let ask = |name: &str, device: Option<&str>, question| {
+            let token = format!("token-{name}");
+            office.answer(Ask { token, question }, device, &|| false)
+        };
+        let open = |file: &str| Question::OpenPage { file: file.into() };
+        let close = |file: &str| Question::ClosePage { file: file.into() };
+        assert!(ask("one", None, open("a.html")).is_err_and(|e| e.contains("no plugins")));
+        office.team().use_plugins("p", &["preview".into()]);
+        assert!(ask("two", Some("mac"), open("a.html")).is_err());
+        assert!(ask("one", None, open("b.html")).is_err());
+        assert!(ask("one", None, open("a.html")).is_ok());
+        assert_eq!(office.team().pages("p", "one").open.len(), 1);
+        assert!(ask("one", None, close("b.html")).is_err());
+        assert!(ask("one", None, close("a.html")).is_ok());
+        assert!(ask("one", None, close("")).is_err(), "none is left");
+        assert!(ask("one", None, open(&folder.join("a.html").to_string_lossy())).is_ok());
+        office.team().use_plugins("p", &[]);
+        assert!(office.team().pages("p", "one").open.is_empty());
     }
 
     #[test]

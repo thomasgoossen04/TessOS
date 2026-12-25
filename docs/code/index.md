@@ -88,6 +88,31 @@ conflict stays in the boss's folder for it to resolve.
 Closing an agent removes its worktrees and branch if everything in them is merged, with all that was
 built there. Otherwise they stay, and the app says why. The boss closes last.
 
+## Plugins
+
+A plugin lets agents open pages beside them, to work on something with you that is better seen than read. Each
+project has its own, turned on under **Folders and files**. Agents that already run see the change after
+they start again. The Code app's plugins are part of it, unlike the [plugins of TessOS](../plugins/index.md).
+
+| Plugin | Shows |
+|--------|-------|
+| Preview | HTML with its CSS, Markdown, SVG and pictures, such as a design, a diagram or a plan |
+
+Ask for something to look at, or the agent decides that a page helps. The page is to the right of its terminal,
+and the line between them can be dragged. It shows the file again when the file changes, or a picture or style
+sheet it refers to, and stays where you scrolled. An agent has up to four pages, as tabs; a fifth closes
+the oldest. Both you and the agent can close them.
+
+- **Files only for showing** go in a folder in `$XDG_RUNTIME_DIR/tess-code-pages`, which the agent may write to
+  without asking. It is deleted when the agent closes, starts a new conversation, or the app closes. For
+  something to keep, ask the agent to put it in the project.
+- **Files of the project** can be shown where they are, such as the website the agent works on.
+- **The preview is no browser.** It runs no scripts and loads nothing from the network. The agent is told what a
+  page lacks. The button beside the tabs opens the file in the desktop's own program, which does run them.
+  Links to other files open as a page, and links to the web in the browser.
+
+Agents on [other devices](#other-devices) can't show pages, since their files are there.
+
 ## Disk space
 
 **Folders and files** shows what a project takes on the disk that can go, with sizes:
@@ -187,6 +212,8 @@ their columns.
 | `merge_agent` | `tess-code merge NAME` | Merges an agent's work; only the boss can |
 | `list_devices` | `tess-code devices` | Shows the [devices](#other-devices) the project may use |
 | `run_on_device` | `tess-code run DEVICE COMMAND` | Runs a command on one of them |
+| `open_page` | `tess-code open-page FILE` | Shows a file as a [page](#plugins) beside the agent |
+| `close_page` | `tess-code close-page [FILE]` | Closes that page, or all of the agent's |
 
 Claude Code, Codex and OpenCode take the tools for one session, from `tess-code mcp`, a server for the
 [Model Context Protocol](https://modelcontextprotocol.io), which is JSON-RPC over the standard

@@ -1,0 +1,301 @@
+//! Plugins: pages beside an agent that show the owner what it works on. A plugin is on for the projects
+//! the owner chooses, and shows the files it takes. Agents open and close pages through the team.
+
+use std::path::{Path, PathBuf};
+
+use g1::ui::{Cx, Element, ElementId, column, label, row, spacer};
+use g1::uic::{Size, UiIcon, Variant, segmented, ui_icon, ui_icon_button};
+
+use crate::changes::tip;
+use crate::preview;
+
+/// How many pages an agent has open at most; another one closes the oldest.
+const MOST: usize = 4;
+/// How much of a file's name a tab shows.
+const NAME: usize = 24;
+
+#[derive(Debug)]
+pub(crate) struct Plugin {
+    /// Its name in `project.conf`.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// What the owner reads about it.
+    pub about: &'static str,
+    /// What an agent has to know to make files for it.
+    pub hint: &'static str,
+    pub takes: fn(&Path) -> bool,
+    /// Reads a file before its page opens, and says what its agent should know.
+    pub check: fn(&Page) -> Result<String, String>,
+    /// Makes the view of a file, or of a sample in a simulation.
+    pub open: fn(&Page, bool) -> Box<dyn Viewer>,
+}
+
+/// Every plugin there is.
+pub(crate) static PLUGINS: [Plugin; 1] = [preview::PLUGIN];
+
+/// What shows a file, for as long as its page is open.
+pub(crate) trait Viewer {
+    /// Called in every frame the page is visible. It looks for changes of the file itself.
+    fn view(&mut self, cx: &mut Cx, id: &str) -> Element;
+
+    /// Where the owner went from it since the last call.
+    fn take_link(&mut self) -> Option<Link> {
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Link {
+    /// An address for the browser.
+    Web(String),
+    File(PathBuf),
+}
+
+/// The plugins with these ids.
+pub(crate) fn chosen(ids: &[String]) -> impl Iterator<Item = &'static Plugin> {
+    PLUGINS
+        .iter()
+        .filter(|plugin| ids.iter().any(|id| id == plugin.id))
+}
+
+/// A file that is shown.
+#[derive(Debug, Clone)]
+pub(crate) struct Page {
+    pub plugin: &'static Plugin,
+    /// The folder that what the file refers to has to be in.
+    pub root: PathBuf,
+    pub path: PathBuf,
+}
+
+impl Page {
+    /// Finds `file`, which can be relative to one of `roots`, for one of the plugins with `ids`.
+    pub(crate) fn find(file: &str, roots: &[PathBuf], ids: &[String]) -> Result<Page, String> {
+        // An absolute path replaces the root it is joined to.
+        let path = roots
+            .iter()
+            .map(|root| root.join(file))
+            .find(|path| path.is_file())
+            .and_then(|path| path.canonicalize().ok())
+            .ok_or_else(|| format!("There is no file {file}."))?;
+        let plugin = chosen(ids)
+            .find(|plugin| (plugin.takes)(&path))
+            .ok_or_else(|| format!("No plugin of this project shows files like {file}."))?;
+        let root = roots
+            .iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .find(|root| path.starts_with(root))
+            .or_else(|| path.parent().map(Path::to_owned))
+            .unwrap_or_default();
+        Ok(Page { plugin, root, path })
+    }
+
+    fn name(&self) -> String {
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        if name.chars().count() <= NAME {
+            return name.into_owned();
+        }
+        name.chars().take(NAME - 1).chain(['…']).collect()
+    }
+}
+
+/// The open pages of an agent.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Pages {
+    pub open: Vec<Page>,
+    /// The one that shows.
+    pub front: usize,
+}
+
+impl Pages {
+    pub(crate) fn show(&mut self, page: Page) {
+        if let Some(at) = self.open.iter().position(|open| open.path == page.path) {
+            self.front = at;
+            return;
+        }
+        if self.open.len() == MOST {
+            self.open.remove(0);
+        }
+        self.open.push(page);
+        self.front = self.open.len() - 1;
+    }
+
+    /// Closes the pages that `closes` picks, and says how many.
+    pub(crate) fn close(&mut self, closes: impl Fn(&Page) -> bool) -> usize {
+        let before = self.open.len();
+        let front = self.open.get(self.front).map(|page| page.path.clone());
+        self.open.retain(|page| !closes(page));
+        let still = self
+            .open
+            .iter()
+            .position(|p| Some(&p.path) == front.as_ref());
+        self.front = still.unwrap_or(self.open.len().saturating_sub(1));
+        before - self.open.len()
+    }
+}
+
+/// What the owner did with a page.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Act {
+    Front(usize),
+    Close(PathBuf),
+    /// Open the file in the desktop's own program for it.
+    Outside(PathBuf),
+    Follow(Link),
+}
+
+/// The pages beside one agent on the screen.
+pub(crate) struct Beside {
+    viewers: Vec<(PathBuf, Box<dyn Viewer>)>,
+    /// The agent's share of the width.
+    pub ratio: f32,
+}
+
+impl Default for Beside {
+    fn default() -> Beside {
+        Beside {
+            viewers: Vec::new(),
+            ratio: 0.5,
+        }
+    }
+}
+
+impl Beside {
+    /// The page in front with its tabs above it, or nothing when none is open.
+    pub(crate) fn view(
+        &mut self,
+        cx: &mut Cx,
+        id: &str,
+        pages: &Pages,
+        sample: bool,
+    ) -> Option<(Element, Option<Act>)> {
+        self.viewers
+            .retain(|(path, _)| pages.open.iter().any(|page| page.path == *path));
+        let page = pages.open.get(pages.front)?;
+        let at = self.viewers.iter().position(|(path, _)| *path == page.path);
+        let at = at.unwrap_or_else(|| {
+            let viewer = (page.plugin.open)(page, sample);
+            self.viewers.push((page.path.clone(), viewer));
+            self.viewers.len() - 1
+        });
+        let viewer = &mut self.viewers[at].1;
+        let body = viewer.view(cx, id);
+        let mut act = viewer.take_link().map(Act::Follow);
+
+        let button = |what: &str, icon| {
+            let name = format!("{what} {id}");
+            ui_icon_button(&name, icon, Variant::Ghost, Size::Sm).id(ElementId::new(&name))
+        };
+        let outside = button("outside", UiIcon::ExternalLink).disabled(sample);
+        let close = button("close", UiIcon::Close);
+        if outside.clicked() {
+            act = Some(Act::Outside(page.path.clone()));
+        } else if close.clicked() {
+            act = Some(Act::Close(page.path.clone()));
+        }
+        let head = row()
+            .gap(8.0)
+            .padding_xy(10.0, 4.0)
+            .align_center()
+            .shrink(0.0);
+        let head = if pages.open.len() > 1 {
+            let names: Vec<String> = pages.open.iter().map(Page::name).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let tabs = segmented(&format!("tabs {id}"), &names, pages.front);
+            if let Some(at) = tabs.selected() {
+                act = Some(Act::Front(at));
+            }
+            head.child(row().grow(1.0).clip().child(tabs.shrink(0.0)))
+        } else {
+            head.child(ui_icon(UiIcon::File, 13.0))
+                .child(label(page.name()).nowrap())
+                .child(spacer())
+        };
+        let head = head
+            .child(tip(
+                &format!("outside tip {id}"),
+                "Open the file in its own program",
+                outside,
+            ))
+            .child(tip(&format!("close tip {id}"), "Close this page", close));
+        let whole = column()
+            .child(head)
+            .child(column().grow(1.0).full_width().child(body));
+        Some((whole, act))
+    }
+}
+
+/// A page of the sample project.
+pub(crate) fn sample() -> Page {
+    Page {
+        plugin: &PLUGINS[0],
+        root: "/home/alex/poster".into(),
+        path: "/home/alex/poster/plan.md".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::tests::Scratch;
+
+    #[test]
+    fn a_file_is_found_in_the_folder_for_pages_and_then_in_the_project() {
+        let scratch = Scratch::new("pages");
+        let roots = ["pages", "app"].map(|name| scratch.0.join(name));
+        for (root, file) in [
+            (0, "a.html"),
+            (1, "a.html"),
+            (1, "docs/plan.md"),
+            (1, "x.rs"),
+        ] {
+            let path = roots[root].join(file);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+            std::fs::write(path, "x").expect("write");
+        }
+        let outside = scratch.0.join("b.html");
+        std::fs::write(&outside, "x").expect("write");
+        let ids = ["preview".to_owned()];
+        let find = |file: &str| Page::find(file, &roots, &ids);
+        assert_eq!(
+            find("a.html").expect("a page").path,
+            roots[0].join("a.html")
+        );
+        let plan = find("docs/plan.md").expect("a page");
+        assert_eq!(
+            (&plan.path, &plan.root),
+            (&roots[1].join("docs/plan.md"), &roots[1])
+        );
+        let outside = find(&outside.to_string_lossy()).expect("a page");
+        assert_eq!(
+            outside.root, scratch.0,
+            "it reaches no further than its folder"
+        );
+        assert!(find("x.rs").is_err() && find("gone.html").is_err());
+        assert!(Page::find("a.html", &roots, &[]).is_err());
+    }
+
+    #[test]
+    fn a_page_opens_once_and_the_one_in_front_stays_there() {
+        let page = |name: &str| Page {
+            path: name.into(),
+            ..sample()
+        };
+        let mut pages = Pages::default();
+        let front = |pages: &Pages| pages.open[pages.front].path.clone();
+        for name in ["a", "b", "c", "a"] {
+            pages.show(page(name));
+        }
+        assert_eq!((pages.open.len(), front(&pages)), (3, "a".into()));
+        pages.show(page("c"));
+        assert_eq!(pages.close(|page| page.path == Path::new("a")), 1);
+        assert_eq!(front(&pages), Path::new("c"));
+        assert_eq!(pages.close(|page| page.path == Path::new("c")), 1);
+        assert_eq!(front(&pages), Path::new("b"));
+        for name in ["1", "2", "3", "4"] {
+            pages.show(page(name));
+        }
+        assert_eq!((pages.open.len(), front(&pages)), (MOST, "4".into()));
+        assert_eq!(pages.close(|_| true), MOST);
+        assert!(pages.open.is_empty());
+    }
+}
