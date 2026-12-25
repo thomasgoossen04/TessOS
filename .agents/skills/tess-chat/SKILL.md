@@ -27,6 +27,8 @@ Usage, persistent toggle behavior and action approval flow: [the docs](../../../
 - Closing or toggling the window hides it while keeping the background session alive; `Super+T`
   (`tess-shell toggle tess`) forwards `"toggle"` over `TESS_TOGGLE_SOCK` and wakes the view with
   `Cx::waker()`.
+- The surface is `OnDemand` with `FocusGrab::UntilClick`: a mouse that only passes over a window must
+  not take the keyboard away, as a password may be half typed.
 - Sudo passwords go into a secret `TextField` and are cleared immediately after sending to the worker.
 
 Each open widget view owns a `tess_shell::ThemeWatch`. Apply explicit theme and mode overrides

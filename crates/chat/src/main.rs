@@ -9,7 +9,7 @@
 mod view;
 mod worker;
 
-use g1::gpu::{KeyboardInteractivity, Layer, WindowOptions};
+use g1::gpu::{FocusGrab, KeyboardInteractivity, Layer, WindowOptions};
 use g1::ui::AppOptions;
 use g1::uic::{Mode, ThemePreset};
 use std::net::{IpAddr, SocketAddr};
@@ -180,7 +180,8 @@ fn run(opts: Options) -> Result<(), String> {
                     if layer.layer == Layer::Bottom {
                         layer.layer = Layer::Overlay;
                     }
-                    layer.keyboard = KeyboardInteractivity::Exclusive;
+                    layer.keyboard = KeyboardInteractivity::OnDemand;
+                    layer.grab = FocusGrab::UntilClick;
                 }
             })?;
         }

@@ -4,6 +4,9 @@
 as a compact spotlight-like prompt and expands into a chat window on the first prompt or when
 opening past conversations.
 
+Tess has the keyboard when it opens and keeps it while the mouse passes over other windows. Click
+another window to type there: Tess stays open above it, and takes the keyboard again when you point at it.
+
 Theme and icon changes keep the conversation open. A hidden Tess picks up the latest settings
 when you bring it back.
 

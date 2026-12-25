@@ -205,8 +205,8 @@ The button counts the AI as running when Tess uses a server elsewhere.
 ## Popups
 
 Each popup is its own process, `tess-bar popup <kind>`, on a transparent overlay over the whole
-monitor (layer namespace `tess-popup`). A click outside the panel or Escape closes it. Clicking
-the button that opened a popup closes it, and opening another one replaces it.
+monitor (layer namespace `tess-popup`), of which only the panel takes the mouse. The popup has the
+keyboard until you click something else, which closes it, as does Escape. Clicking the button that opened a popup closes it, and opening another one replaces it.
 
 ## Custom script modules
 

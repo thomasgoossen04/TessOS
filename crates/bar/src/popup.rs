@@ -1,7 +1,7 @@
 //! Popups that open from the bar: the start menu, quick settings, power, AI, calendar, sound, network, tray
 //! menus and the dock's app menu. Each runs as its own process (`tess-bar popup <kind>`) on a transparent
-//! overlay over the whole monitor, so a click outside the panel closes it. Opening the popup that
-//! is already open closes it, and opening another replaces it.
+//! overlay over the whole monitor that takes the mouse only on its panel, and closes when something
+//! else is clicked. Opening the popup that is already open closes it, and opening another replaces it.
 
 mod ai;
 mod power;
@@ -11,7 +11,9 @@ use crate::power as power_menu;
 use crate::system;
 use crate::tray::TrayItem;
 use g1::dbus::{Connection, Value};
-use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
+use g1::gpu::{
+    Anchor, FocusGrab, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions,
+};
 use g1::ui::{
     Align, AppOptions, Color, Cx, Element, Justify, Key, Rect, Shadows, Size, TextField, View,
     Waker, column, div, image, label, row, scroll_y, spacer,
@@ -22,6 +24,7 @@ use g1::uic::{
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, SystemTime};
 use tess_bar::audio::{self, Audio, Change, Side};
 use tess_bar::icons::{AppIcon, DesktopApp, IconCache};
 use tess_bar::{BarConfig, BarMode, Edge, SetupPanels, StartMenuConfig, StartMenuStyle, wifi};
@@ -32,6 +35,9 @@ use tess_ui::Appearance;
 const AT: &str = "TESS_POPUP_AT";
 const MONITOR: &str = "TESS_POPUP_MONITOR";
 const GAP: f32 = 6.0;
+/// The press that closes a popup may be the start of the click on its own button, which then leaves
+/// it closed for this long.
+const CLICK: Duration = Duration::from_millis(400);
 
 /// A popup and what it needs to know.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,6 +279,21 @@ pub(crate) fn is_open(section: &str, monitor: Option<&str>) -> bool {
     read_open().is_some_and(|(_, _, panel)| panel == panel_name(section, monitor))
 }
 
+/// Whether the popup `tag` closed itself just now.
+fn just_closed(tag: &str) -> bool {
+    let Some(path) = state_path() else {
+        return false;
+    };
+    let closed = std::fs::metadata(&path).and_then(|m| m.modified());
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    closed.is_ok_and(|closed| closed_by_click(&text, tag, closed, SystemTime::now()))
+}
+
+fn closed_by_click(state: &str, tag: &str, closed: SystemTime, now: SystemTime) -> bool {
+    parse_state(state).is_some_and(|(_, last, _)| last == tag)
+        && now.duration_since(closed).is_ok_and(|ago| ago < CLICK)
+}
+
 /// Closes the open popup, if any, and says which it was.
 fn close_open() -> Option<String> {
     let (pid, tag, _) = read_open()?;
@@ -290,8 +311,10 @@ fn close_open() -> Option<String> {
 /// when it is the one open.
 pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: Rect) {
     let tag = popup.tag();
-    if close_open().as_deref() == Some(tag.as_str()) {
-        return;
+    match close_open() {
+        Some(open) if open == tag => return,
+        None if just_closed(&tag) => return,
+        _ => {}
     }
     let dock = bar.mode == BarMode::Dock;
     let at = At {
@@ -467,6 +490,7 @@ impl View for PopupView {
         let width = self.width;
         let icons = &mut self.icons;
         let content = &mut self.content;
+        cx.set_input_region(measured);
         let ui = ornate(|| {
             let body = match content {
                 Content::Start(menu) => menu.render(cx, icons, &colors, &mut outcome, simulate),
@@ -596,7 +620,8 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
                         right: true,
                     },
                     exclusive_zone: -1,
-                    keyboard: KeyboardInteractivity::Exclusive,
+                    keyboard: KeyboardInteractivity::OnDemand,
+                    grab: FocusGrab::CloseOnClick,
                     namespace: "tess-popup".into(),
                     monitor: std::env::var(MONITOR).ok(),
                     ..LayerOptions::default()
@@ -616,10 +641,11 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     .map_err(|e| format!("can't show the popup: {e}"));
     if !simulate
         && let Some(path) = state_path()
-        && std::fs::read_to_string(&path)
-            .is_ok_and(|text| text.starts_with(&format!("{} ", std::process::id())))
+        && let Ok(text) = std::fs::read_to_string(&path)
+        && text.starts_with(&format!("{} ", std::process::id()))
     {
-        let _ = std::fs::remove_file(path);
+        // Its time is when the popup closed, for `just_closed`.
+        let _ = std::fs::write(path, text);
     }
     result
 }
@@ -2085,6 +2111,16 @@ mod tests {
         // One opened by a key belongs to none.
         let read = parse_state("42 start\n\n").expect("a popup");
         assert_eq!(read, (42, "start".into(), String::new()));
+    }
+
+    #[test]
+    fn the_click_that_closed_a_popup_does_not_open_it_again() {
+        let closed = SystemTime::UNIX_EPOCH;
+        let after = |ms| closed + Duration::from_millis(ms);
+        let state = "42 quick\nbar@DP-1\n";
+        assert!(closed_by_click(state, "quick", closed, after(120)));
+        assert!(!closed_by_click(state, "start", closed, after(120)));
+        assert!(!closed_by_click(state, "quick", closed, after(900)));
     }
 
     #[test]

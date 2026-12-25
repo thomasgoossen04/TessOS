@@ -1,6 +1,6 @@
 //! `tess-search`, the Spotlight search widget for TessOS (`Alt+Space`).
 //!
-//! Managed by `tess-shell` as a layer-shell overlay with exclusive keyboard focus. Reads
+//! Managed by `tess-shell` as a layer-shell overlay that closes when something else is clicked. Reads
 //! `~/.config/tessos/search.conf` to enable, disable, order and add providers.
 
 #![allow(clippy::print_stderr)]
@@ -8,7 +8,7 @@
 mod icons;
 mod view;
 
-use g1::gpu::{KeyboardInteractivity, Layer, WindowOptions};
+use g1::gpu::{FocusGrab, KeyboardInteractivity, Layer, WindowOptions};
 use g1::ui::AppOptions;
 use g1::uic::{Mode, ThemePreset};
 use std::path::{Path, PathBuf};
@@ -93,7 +93,8 @@ fn run_widget(initial_query: &str) -> Result<(), String> {
                 if layer.layer == Layer::Bottom {
                     layer.layer = Layer::Overlay;
                 }
-                layer.keyboard = KeyboardInteractivity::Exclusive;
+                layer.keyboard = KeyboardInteractivity::OnDemand;
+                layer.grab = FocusGrab::CloseOnClick;
             }
         })?;
         if toggles.is_none() {

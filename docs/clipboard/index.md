@@ -8,7 +8,7 @@
 | `Shift+Enter` | Only copies it |
 | `↑` `↓`, `Page Up` `Page Down` | Move the selection |
 | `Del`, or the bin of an entry | Deletes it, while the search field is empty |
-| `Esc` or `Super+V` | Closes the history |
+| `Esc`, `Super+V`, or a click elsewhere | Closes the history |
 
 **Clear all** and `tess-clipboard clear` empty it. [Settings → Keybinds](../settings/index.md) gives it
 other keys.

@@ -10,7 +10,7 @@ mod view;
 mod watch;
 
 use g1::Mutex;
-use g1::gpu::{KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
+use g1::gpu::{FocusGrab, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ipc::{Call, Conn, Listener, Message};
 use g1::ui::AppOptions;
 use std::path::PathBuf;
@@ -205,7 +205,8 @@ fn layer() -> WindowOptions {
         linux: LinuxOptions {
             layer: Some(LayerOptions {
                 layer: Layer::Overlay,
-                keyboard: KeyboardInteractivity::Exclusive,
+                keyboard: KeyboardInteractivity::OnDemand,
+                grab: FocusGrab::CloseOnClick,
                 namespace: "tess-clipboard".into(),
                 ..LayerOptions::default()
             }),

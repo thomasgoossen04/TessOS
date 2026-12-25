@@ -91,6 +91,11 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   `tess-shell` starts it again with the new surface.
 - `BarView` outlives its surface: threads wake it through the shared `waker`, which each frame
   sets, never through a `Waker` kept from one surface. A close without `reopen` ends the bar.
+- A popup tells `Cx::set_input_region` where its panel is and has a `FocusGrab::CloseOnClick`; the
+  scrim behind the panel only gets clicks on a compositor without focus grabs. Anything drawn beside the
+  panel can't be clicked.
+- A popup leaves its state file when it closes, whose time keeps the click that closed it from opening
+  it again (`just_closed`).
 - The popup's state file names the panel it belongs to on its second line, which keeps that panel on
   the screen.
 - A popup may be killed at any moment, when another one opens. Give work that must not stop halfway

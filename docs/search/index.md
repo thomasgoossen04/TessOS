@@ -1,7 +1,7 @@
 # Spotlight search
 
 `tess-search` is the desktop Spotlight search widget (`Alt+Space`). `tess-shell` toggles it as a
-layer-shell overlay with exclusive keyboard focus (`tess-shell toggle search`).
+layer-shell overlay that has the keyboard (`tess-shell toggle search`).
 
 Spotlight follows theme and icon changes while keeping the query and selection.
 
@@ -17,7 +17,7 @@ time shows first and it looks again for apps, files and projects. `persistent = 
 | `Enter` | Run the selected item (or copy calculator results) |
 | `Shift+Enter` | Secondary action (run command in terminal, copy file path, open project folder shell) |
 | `Tab` | Complete a `/prefix`, cycle AI CLI in the project picker, or move selection down |
-| `Escape` | Close Spotlight |
+| `Escape` | Close Spotlight, as clicking something else does |
 
 ## Query routing
 
