@@ -88,8 +88,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("tess-notifications")
     hl.exec_cmd("tess-clipboard serve")
     hl.exec_cmd("tess-switch serve")
-    -- Asks for the password when a program needs an administrator.
-    hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
     -- Shows what earlyoom says when it closes a program.
     hl.exec_cmd("systembus-notify")
 end)

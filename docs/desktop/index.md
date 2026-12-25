@@ -6,7 +6,7 @@ the settings in `plumbing` of `crates/installer/src/plan.rs`.
 
 | For | Tool | Set up in |
 |-----|------|-----------|
-| Password prompts of programs that need an administrator | `hyprpolkitagent` | `/etc/xdg/hypr/hyprland.lua` starts it |
+| Password prompts of programs that need an administrator | [`tess-auth`](../auth/index.md) | `session.lua` of `tess-shell` starts it |
 | Saved passwords and logins | `gnome-keyring` | `/etc/pam.d/greetd`, `/etc/pam.d/passwd` |
 | Sharing the screen | `xdg-desktop-portal-hyprland` | works as installed |
 | Sound of PulseAudio, ALSA and JACK programs | PipeWire with WirePlumber | works as installed |

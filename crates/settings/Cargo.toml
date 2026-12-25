@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 g1 = { workspace = true, features = ["cli", "dialog", "doc", "fs", "http", "llm", "ui", "uic"] }
 tess-agent = { workspace = true }
+tess-auth = { workspace = true }
 tess-bar = { workspace = true }
 tess-chat = { workspace = true }
 tess-files = { workspace = true }

@@ -71,6 +71,7 @@ is always one left.
 | Password | The owner's own through `passwd`, which asks for the current one; another account's through `chpasswd`. The passphrase of an encrypted disk is separate and stays |
 | Administrator | Membership of `wheel` |
 | Log in automatically | `initial_session` in `/etc/greetd/config.toml`, for one account at most |
+| Password window | Whether `sudo`, and SSH and Git, ask in the [password window](../auth/index.md). Each owner chooses for themselves |
 | Other permissions | Membership of `systemd-journal`, `uucp`, `wireshark`, `libvirt` and `docker`, where the group exists. The last two give as much control as an administrator has, and say so |
 
 A group counts from the next login. The login name can't be changed, since the home folder and

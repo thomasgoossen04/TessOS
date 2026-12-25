@@ -1,0 +1,8 @@
+#!/bin/sh
+# Comes before /usr/bin/sudo in the PATH of the desktop. With the owner's choice in Settings, sudo
+# asks for the password in the window of tess-auth. Without it this only runs sudo.
+if [ -n "$WAYLAND_DISPLAY" ] && [ -x /usr/bin/tess-auth ] &&
+    grep -qsx 'sudo = yes' "$HOME/.config/tessos/auth.conf"; then
+    exec /usr/bin/tess-auth sudo "$@"
+fi
+exec /usr/bin/sudo "$@"

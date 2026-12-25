@@ -1074,6 +1074,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-auth"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-bar"
 version = "0.1.26"
 dependencies = [
@@ -1258,6 +1266,7 @@ version = "0.1.29"
 dependencies = [
  "g1",
  "tess-agent",
+ "tess-auth",
  "tess-bar",
  "tess-chat",
  "tess-files",

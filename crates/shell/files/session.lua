@@ -33,6 +33,29 @@ if not exists(gtk .. "/Compose") and not exists(os.getenv("HOME") .. "/.XCompose
     end
 end
 
+-- The password window. Programs find its sudo before the real one, which it runs, and ssh and git
+-- ask through it if the owner wants that. Programs opened from then on know.
+if exists("/usr/bin/tess-auth") then
+    hl.on("hyprland.start", function() hl.exec_cmd("tess-auth serve") end)
+    local folder = "/usr/lib/tessos/auth"
+    local programs = os.getenv("PATH") or "/usr/local/bin:/usr/bin"
+    if programs:sub(1, #folder + 1) ~= folder .. ":" then
+        hl.env("PATH", folder .. ":" .. programs)
+    end
+    local askpass, ssh = "/usr/lib/tessos/tess-askpass", false
+    local conf = io.open(os.getenv("HOME") .. "/.config/tessos/auth.conf", "r")
+    if conf then
+        for line in conf:lines() do ssh = ssh or line == "ssh = yes" end
+        conf:close()
+    end
+    -- An askpass program that the owner has set up stays.
+    local other = os.getenv("SSH_ASKPASS") or ""
+    if other == askpass or (other == "" and ssh) then
+        hl.env("SSH_ASKPASS", ssh and askpass or "")
+        hl.env("SSH_ASKPASS_REQUIRE", ssh and "prefer" or "")
+    end
+end
+
 -- The keys of laptops and media keyboards. They work on the lock screen too, and volume and
 -- brightness go on while held. An older hyprland.lua binds them itself, so they are unbound first.
 for _, media in ipairs({
