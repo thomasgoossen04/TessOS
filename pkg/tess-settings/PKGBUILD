@@ -7,7 +7,7 @@ pkgdesc="The TessOS system settings app"
 arch=('x86_64')
 license=('MIT')
 depends=('adw-gtk-theme' 'adwaita-fonts' 'breeze-icons' 'btrfs-progs' 'coreutils' 'curl' 'dconf' 'earlyoom' 'fakeroot' 'gcc-libs' 'glib2' 'glibc' 'gsettings-desktop-schemas' 'hicolor-icon-theme' 'hwdata' 'hyprland'
-    'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'qt5ct' 'qt6ct' 'imagemagick' 'libwebp' 'openvpn' 'polkit' 'sudo' 'systembus-notify' 'systemd' 'systemd-resolvconf' 'tess-files' 'tess-gpu' 'tess-shell' 'tess-titlebars' 'tess-wallpaper' 'util-linux'
+    'libglvnd' 'libxkbcommon' 'pacman' 'pacman-contrib' 'qt5ct' 'qt6ct' 'imagemagick' 'kmod' 'libwebp' 'openvpn' 'polkit' 'sudo' 'systembus-notify' 'systemd' 'systemd-resolvconf' 'tess-files' 'tess-gpu' 'tess-shell' 'tess-titlebars' 'tess-wallpaper' 'util-linux'
     'vulkan-icd-loader' 'wayland' 'wireguard-tools' 'wireplumber' 'xdg-utils')
 options=('!debug' '!lto')
 
@@ -17,7 +17,7 @@ build() {
 }
 
 package() {
-    install -Dm755 "$_root/target/release/"{tess-settings,tess-memory} -t "$pkgdir/usr/bin"
+    install -Dm755 "$_root/target/release/"{tess-settings,tess-memory,tess-fans} -t "$pkgdir/usr/bin"
     install -Dm755 "$_root/crates/settings/files/tess-channel" -t "$pkgdir/usr/lib/tessos"
     install -Dm644 "$_root/assets/keys/"tessos-nightly{.gpg,-trusted} \
         -t "$pkgdir/usr/share/tessos/keys"
@@ -25,6 +25,8 @@ package() {
         -t "$pkgdir/usr/share/applications"
     install -Dm644 "$_root/crates/settings/files/earlyoom.conf" \
         "$pkgdir/usr/lib/systemd/system/earlyoom.service.d/tessos.conf"
+    install -Dm644 "$_root/crates/settings/files/tess-fans.service" \
+        -t "$pkgdir/usr/lib/systemd/system"
     install -Dm644 "$_root/crates/settings/files/tess-vpn.rules" \
         "$pkgdir/usr/share/polkit-1/rules.d/50-tess-vpn.rules"
     install -Dm644 "$_root/crates/settings/files/tess-bluetooth.rules" \

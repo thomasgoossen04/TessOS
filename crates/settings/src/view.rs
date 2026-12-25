@@ -19,6 +19,7 @@ use crate::bluetooth::BluetoothPage;
 use crate::datetime::DateTimePage;
 use crate::default_apps::DefaultAppsPage;
 use crate::displays::DisplaysPage;
+use crate::fan_page::FansPage;
 use crate::graphics::GraphicsPage;
 use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
@@ -52,6 +53,7 @@ pub(crate) enum Page {
     Bluetooth,
     Input,
     Power,
+    Fans,
     Memory,
     Keybinds,
     DateTime,
@@ -100,6 +102,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::Bluetooth,
             Page::Input,
             Page::Power,
+            Page::Fans,
             Page::Memory,
         ],
     ),
@@ -121,7 +124,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 25] = [
+    pub(crate) const ALL: [Page; 26] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -134,6 +137,7 @@ impl Page {
         Page::Bluetooth,
         Page::Input,
         Page::Power,
+        Page::Fans,
         Page::Memory,
         Page::Keybinds,
         Page::DateTime,
@@ -163,6 +167,7 @@ impl Page {
             Page::Bluetooth => "Bluetooth",
             Page::Input => "Keyboard & mouse",
             Page::Power => "Power",
+            Page::Fans => "Fans",
             Page::Memory => "Memory",
             Page::Keybinds => "Keybinds",
             Page::DateTime => "Date & time",
@@ -194,6 +199,7 @@ impl Page {
             Page::Bluetooth => "bluetooth",
             Page::Input => "input",
             Page::Power => "power",
+            Page::Fans => "fans",
             Page::Memory => "memory",
             Page::Keybinds => "keybinds",
             Page::DateTime => "date-time",
@@ -224,6 +230,7 @@ impl Page {
             Page::Bluetooth => UiIcon::Bluetooth,
             Page::Input => UiIcon::Keyboard,
             Page::Power => UiIcon::BatteryCharging,
+            Page::Fans => UiIcon::Wind,
             Page::Memory => UiIcon::Layers,
             Page::Keybinds => UiIcon::Command,
             Page::DateTime => UiIcon::Clock,
@@ -256,6 +263,7 @@ impl Page {
             Page::Bluetooth => "Pairing and connecting Bluetooth devices.",
             Page::Input => "Keyboard layout, mouse and touchpad.",
             Page::Power => "The power profile, and when the computer locks and sleeps.",
+            Page::Fans => "How fast each fan runs, and which temperatures decide it.",
             Page::Memory => "How full the memory is, and what happens when it runs out.",
             Page::Keybinds => "The keyboard shortcuts of the desktop.",
             Page::DateTime => "The time zone, the clock and how it is written.",
@@ -303,6 +311,9 @@ impl Page {
                 "keyboard layout language repeat mouse touchpad trackpad pointer speed acceleration scrolling tap left-handed"
             }
             Page::Power => "battery performance saver suspend sleep idle lock screen off timeout",
+            Page::Fans => {
+                "fan curve speed cooling temperature thermal noise quiet rpm pwm cpu gpu heat hot"
+            }
             Page::Memory => {
                 "ram swap page file pagefile swapfile zram compressed low out of memory oom protection freeze"
             }
@@ -388,6 +399,7 @@ pub(crate) struct Settings {
     bluetooth: BluetoothPage,
     input: InputPage,
     power: PowerPage,
+    pub(crate) fans: FansPage,
     memory: MemoryPage,
     datetime: DateTimePage,
     keybinds: KeybindsPage,
@@ -426,6 +438,7 @@ impl Settings {
             bluetooth: BluetoothPage::new(),
             input: InputPage::new(),
             power: PowerPage::new(),
+            fans: FansPage::new(),
             memory: MemoryPage::new(),
             datetime: DateTimePage::new(),
             keybinds: KeybindsPage::new(),
@@ -556,6 +569,7 @@ impl Settings {
             Page::Bluetooth => self.bluetooth.render(cx, &self.work),
             Page::Input => self.input.render(cx, &mut self.admin),
             Page::Power => self.power.render(&self.work),
+            Page::Fans => self.fans.render(cx, &self.work, &mut self.admin),
             Page::Memory => self.memory.render(cx, &self.work, &mut self.admin),
             Page::Keybinds => self.keybinds.render(&self.work),
             Page::Updates => self.updates.render(&self.work, &mut self.admin),
@@ -612,6 +626,7 @@ impl Settings {
             Page::Bluetooth => self.bluetooth.refresh(&self.work),
             Page::Input => self.input.refresh(&self.work),
             Page::Power => self.power.refresh(&self.work),
+            Page::Fans => self.fans.refresh(&self.work),
             Page::Memory => self.memory.refresh(&self.work),
             Page::Keybinds => self.keybinds.refresh(&self.work),
             Page::Updates => self.updates.refresh(&self.work),
@@ -647,6 +662,7 @@ impl View for Settings {
         self.bluetooth.poll(&self.work);
         self.input.poll(cx, &self.work);
         self.power.poll(&self.work);
+        self.fans.poll(&self.work);
         self.memory.poll(&self.work);
         self.datetime.poll(&self.work);
         self.keybinds.poll();
@@ -1265,6 +1281,157 @@ mod tests {
         frames(&mut ui, &mut settings, 60);
         click_id(&mut ui, &mut settings, ElementId::new("gpu-mode").child(2));
         assert_eq!(settings.graphics.mode(), Some(tess_gpu::Choice::Integrated));
+    }
+
+    /// High enough for all of the Fans page.
+    const FANS: Size = Size::new(1000.0, 3600.0);
+
+    fn fans(preset: ThemePreset, size: Size) -> (Ui, Settings) {
+        let mut settings = simulated(Page::Fans);
+        settings.appearance.look.preset = preset;
+        let mut ui = Ui::new(Theme::dark());
+        for _ in 0..4 {
+            ui.frame(&mut settings, size, 1.0, 1.0 / 60.0);
+        }
+        (ui, settings)
+    }
+
+    #[test]
+    fn every_kind_of_fan_fits_the_narrowest_page() {
+        let narrow = Size::new(SIDEBAR + CONTENT_MIN, FANS.height);
+        for preset in ThemePreset::ALL {
+            let (mut ui, mut settings) = fans(preset, narrow);
+            let fits = |ui: &Ui, ids: &[&str]| {
+                for id in ids {
+                    let at = ui.rect_of(ElementId::new(id));
+                    let at = at.unwrap_or_else(|| panic!("{preset:?}: no {id}"));
+                    assert!(
+                        at.x + at.width <= narrow.width - 20.0 && at.y + at.height <= narrow.height,
+                        "{preset:?}: {id} at {at:?}"
+                    );
+                }
+            };
+            click_in(&mut ui, &mut settings, "fan-if-add".into(), narrow);
+            fits(
+                &ui,
+                &[
+                    "fan-tile board/fan1",
+                    "fan-mode",
+                    "fan-find",
+                    "fan-chart",
+                    "fan-curve-remove-1",
+                    "fan-combine",
+                    "fan-shape Off until hot",
+                    "fan-steps",
+                    "fan-point-remove",
+                    "fan-if-side-0",
+                    "fan-if-at-0",
+                    "fan-if-remove-0",
+                    "fan-slowest",
+                    "fan-down",
+                    "fan-margin",
+                    "fan-limit",
+                    "fan-look",
+                ],
+            );
+            click_in(&mut ui, &mut settings, "fan-tile board/fan3".into(), narrow);
+            fits(&ui, &["fan-same"]);
+        }
+    }
+
+    #[test]
+    fn a_curve_is_drawn_with_the_mouse() {
+        let (mut ui, mut settings) = fans(ThemePreset::ALL[0], FANS);
+        let points = |settings: &Settings| -> Vec<(u32, u32)> {
+            let fan = settings.fans.config().fan("board/fan2").expect("the fan");
+            let points = &fan.curves[0].points;
+            points.iter().map(|p| (p.at, p.speed)).collect()
+        };
+        let start = points(&settings);
+        assert_eq!(start, [(20, 0), (60, 45), (70, 70), (80, 100)]);
+        let zoom = zoom(&mut ui, &mut settings, FANS);
+        let plot = ui.rect_of(ElementId::new("fan-plot")).expect("the plot");
+        let place = |at: f32, speed: f32| {
+            Point::new(
+                (plot.x + (at - 20.0) / 85.0 * plot.width) * zoom,
+                (plot.y + (1.0 - speed / 100.0) * plot.height) * zoom,
+            )
+        };
+        let mut play = |settings: &mut Settings, events: &[InputEvent]| {
+            for event in events {
+                ui.push_event(event.clone());
+                ui.frame(settings, FANS, 1.0, 1.0 / 60.0);
+            }
+            for _ in 0..3 {
+                ui.frame(settings, FANS, 1.0, 1.0 / 60.0);
+            }
+        };
+        let (down, up) = (InputEvent::MouseDown, InputEvent::MouseUp);
+        let left = MouseButton::Left;
+        play(
+            &mut settings,
+            &[
+                InputEvent::MouseMoved(place(60.0, 45.0)),
+                down(left),
+                InputEvent::MouseMoved(place(50.0, 30.0)),
+                up(left),
+            ],
+        );
+        assert_eq!(points(&settings)[1], (50, 30));
+        // A point can't pass the next one.
+        play(
+            &mut settings,
+            &[
+                InputEvent::MouseMoved(place(50.0, 30.0)),
+                down(left),
+                InputEvent::MouseMoved(place(95.0, 30.0)),
+                up(left),
+            ],
+        );
+        assert_eq!(points(&settings)[1], (69, 30));
+        let empty = InputEvent::MouseMoved(place(40.0, 60.0));
+        play(&mut settings, &[empty.clone(), down(left), up(left)]);
+        assert_eq!(points(&settings)[1], (40, 60));
+        let right = MouseButton::Right;
+        play(&mut settings, &[empty, down(right), up(right)]);
+        assert_eq!(points(&settings)[1], (69, 30));
+        // Near the line of the other curve, which selects that one.
+        let other = InputEvent::MouseMoved(place(85.0, 74.0));
+        let before = points(&settings);
+        play(&mut settings, &[other, down(left), up(left)]);
+        assert_eq!(points(&settings), before);
+    }
+
+    #[test]
+    fn a_fan_gets_its_own_temperatures_and_rules() {
+        use tess_settings::fans::{Combine, Mode};
+
+        let (mut ui, mut settings) = fans(ThemePreset::ALL[0], FANS);
+        let mut press = |settings: &mut Settings, id: ElementId| {
+            click_in(&mut ui, settings, id, FANS);
+        };
+        press(&mut settings, "fan-combine".into());
+        press(&mut settings, ElementId::new("fan-combine").child(2));
+        press(&mut settings, "fan-curve-add".into());
+        press(&mut settings, "fan-if-add".into());
+        let fan = settings.fans.config().fan("board/fan2").expect("the fan");
+        assert_eq!(fan.combine, Combine::Lowest);
+        assert_eq!(fan.curves.len(), 3);
+        assert_eq!(fan.curves[2].sensor, "drive");
+        assert_eq!(fan.curves[2].conditions.len(), 1);
+
+        press(&mut settings, "fan-tile gpu/fan0".into());
+        for (child, mode) in [(3, Mode::Curves), (2, Mode::Fixed), (4, Mode::Same)] {
+            press(&mut settings, ElementId::new("fan-mode").child(child));
+            let fan = settings.fans.config().fan("gpu/fan0").expect("the fan");
+            assert_eq!(fan.mode, mode);
+        }
+        let mut config = settings.fans.config().clone();
+        assert_eq!(config.check(), Ok(()));
+        assert_eq!(&config, settings.fans.config());
+        assert!(!settings.admin.asking());
+        press(&mut settings, "fan-control".into());
+        assert!(settings.admin.asking());
     }
 
     #[test]

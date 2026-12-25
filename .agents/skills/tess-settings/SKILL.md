@@ -74,6 +74,17 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   mode and each app's card in `graphics.conf`.
 - `src/power.rs`: the Power page: `tess_bar::profiles` and `tess_shell::idle::Times`. Saving the
   times has Hyprland run `tess-shell idle`, which restarts Hypridle.
+- `src/fans/`: fan control ([why and how](../../../docs/settings/fans.md)), in the crate's library since
+  the page and the service share it. `config.rs`: `Config`, the JSON of `/etc/tessos/fans.json`;
+  `check` is what the service trusts, so a new field gets its range there and an `nserde` default.
+  `engine.rs`: `wanted`, the speed a `Fan` asks for, and `Engine`, which adds the margin, the speed of
+  change, the limit and missing sensors; it touches no hardware. `hardware.rs`: `hwmon`, the stable
+  ids and the names. `nvidia.rs`: NVML, loaded at run time.
+- `src/bin/tess-fans.rs`: the service, its socket, and `on`, `off` and `detect`, which the page runs
+  through `Admin`. It writes how a fan was to `/run/tess-fans/taken` before it changes it.
+  `files/tess-fans.service` runs `tess-fans release` after it, however it ended.
+- `src/fan_page.rs`: the Fans page. It edits a copy of `Config` and sends all of it when the mouse is up.
+  `src/fan_chart.rs`: the chart whose points are dragged.
 - `src/memory.rs`: the Memory page over `tess-memory report`, read every two seconds while shown, and
   its changes through `Admin`. `src/bin/tess-memory.rs` is that helper: zram, the page file on its own
   btrfs subvolume and earlyoom's limits. [Why it works this way](../../../docs/settings/memory.md).
@@ -148,7 +159,12 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   (`tess_bar::keep_settings_blocks`).
 - A display change is saved only after **Keep changes**.
 - Anything that needs root goes through `Admin`; a page never runs `sudo` or asks for a password
-  itself.
+  itself. Fan control asks for it once, to turn on; from then on the service takes changes over a
+  socket that only `wheel` can open, and checks them.
+- A fan that the service took always goes back to the hardware: test that for every way it can end.
+- Never set fans on the development host. Run `tess-fans run` in `unshare --user --map-root-user
+  --mount` with a folder of fake `hwmon` files mounted over `/sys/class/hwmon`, a tmpfs on `/run` and
+  `/etc/tessos`, and an `/etc/group` whose `wheel` is group 0.
 
 - A change to Syncthing's configuration is a `Step::Config`, which edits the one that is there when
   it runs. Never write back the page's copy.
