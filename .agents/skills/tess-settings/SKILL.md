@@ -66,6 +66,11 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `files/tess-bluetooth.rules` keeps dongles awake that fail after USB power saving; it runs when the
   adapter is added, because `btusb` turns power saving on just before. Add another dongle's USB id
   there once its log shows `tx timeout` after idling.
+- `src/headset.rs`: a headset's microphone on or off on the Bluetooth page: a WirePlumber rule per address
+  that gives the stand-in microphone (`bluez_input.<address>`) the media class `Tess/Hidden`. A class
+  with `Audio` in it, such as `Audio/Source/Internal`, still gets linked to programs that record. `set`
+  restarts WirePlumber and connects the headset again. Try rules on a PipeWire of your own, with its own
+  `XDG_RUNTIME_DIR` and a WirePlumber profile without `hardware.bluetooth`, never on the owner's.
 - `src/input.rs`: the Keyboard & mouse page: `Input`, one line of Lua that `eval` applies and the
   input block keeps, read back with `Input::read`. Sliders apply while dragged and save when let go.
   `set_computer` gives the login screen, console and initramfs the layout through `Admin`;

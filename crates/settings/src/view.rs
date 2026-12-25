@@ -306,7 +306,7 @@ impl Page {
             Page::Vpn => {
                 "wireguard openvpn ovpn private network tunnel privacy work school provider"
             }
-            Page::Bluetooth => "pair devices headphones wireless",
+            Page::Bluetooth => "pair devices headphones headset microphone quality wireless",
             Page::Input => {
                 "keyboard layout language repeat mouse touchpad trackpad pointer speed acceleration scrolling tap left-handed"
             }
@@ -1159,6 +1159,20 @@ mod tests {
             let at = ui.rect_of(choice).expect("the adapters");
             assert!(at.x + at.width <= size.width - 20.0, "{preset:?}: {at:?}");
         }
+    }
+
+    #[test]
+    fn a_headset_has_a_switch_for_its_microphone() {
+        let mut settings = simulated(Page::Bluetooth);
+        let mut ui = Ui::new(Theme::dark());
+        let microphone = |name: &str| format!("bt-microphone /sample/{name}");
+        frames(&mut ui, &mut settings, 2);
+        assert!(ui.rect_of(ElementId::new(&microphone("Mouse"))).is_none());
+        assert!(settings.bluetooth.microphones_off.is_empty());
+        click(&mut ui, &mut settings, &microphone("Headphones"));
+        assert_eq!(settings.bluetooth.microphones_off.len(), 1);
+        click(&mut ui, &mut settings, &microphone("Headphones"));
+        assert!(settings.bluetooth.microphones_off.is_empty());
     }
 
     #[test]

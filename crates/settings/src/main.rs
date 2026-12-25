@@ -17,6 +17,7 @@ mod fan_chart;
 mod fan_page;
 mod graphics;
 mod hardware;
+mod headset;
 mod hypr;
 mod input;
 mod json;

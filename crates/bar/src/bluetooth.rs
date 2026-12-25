@@ -6,7 +6,7 @@
 //! Using one adapter only blocks the others with rfkill, which switches their radio off. systemd
 //! keeps that for each USB port or slot and restores it at start, so no setting is saved here.
 
-use crate::props::{self, Object, flag, string};
+use crate::props::{self, Object, Props, flag, prop, string};
 use g1::dbus::{Error, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -25,6 +25,8 @@ pub struct Device {
     pub address: String,
     /// BlueZ's kind of device, such as `audio-headphones` or `input-mouse`; may be empty.
     pub icon: String,
+    /// It offers a microphone, for calls.
+    pub microphone: bool,
     pub paired: bool,
     pub connected: bool,
 }
@@ -78,6 +80,7 @@ impl Bluetooth {
             name: name.into(),
             address: "00:1A:7D:DA:71:13".into(),
             icon: icon.into(),
+            microphone: icon == "audio-headphones",
             paired,
             connected,
         };
@@ -130,6 +133,18 @@ fn adapters(objects: &[Object]) -> Vec<Adapter> {
     adapters
 }
 
+/// Whether a device has one of the profiles for calls: Hands-Free, or Headset under either number.
+fn has_microphone(props: &Props) -> bool {
+    const CALLS: [&str; 3] = ["0000111e", "00001108", "00001131"];
+    let Some(Value::Array(_, services)) = prop(props, "UUIDs") else {
+        return false;
+    };
+    services.iter().any(|service| {
+        matches!(service, Value::String(id)
+            if CALLS.iter().any(|call| id.to_ascii_lowercase().starts_with(call)))
+    })
+}
+
 fn parse(objects: &[Object]) -> Option<Bluetooth> {
     let adapters = adapters(objects);
     // BlueZ lists its objects in any order.
@@ -150,6 +165,7 @@ fn parse(objects: &[Object]) -> Option<Bluetooth> {
                 name,
                 address: string(props, "Address").unwrap_or_default(),
                 icon: string(props, "Icon").unwrap_or_default(),
+                microphone: has_microphone(props),
                 paired,
                 connected: flag(props, "Connected"),
             })
@@ -445,6 +461,17 @@ mod tests {
         assert_eq!(names, ["B-B", "Speaker"]);
         assert!(bt.devices[0].paired && bt.devices[0].connected);
         assert!(parse(&[]).is_none());
+    }
+
+    #[test]
+    fn a_device_with_a_profile_for_calls_has_a_microphone() {
+        let with = |service: &str| {
+            let id = Value::String(format!("{service}-0000-1000-8000-00805f9b34fb"));
+            has_microphone(&vec![("UUIDs".into(), Value::Array("s".into(), vec![id]))])
+        };
+        assert!(with("0000111e") && with("0000111E") && with("00001108"));
+        assert!(!with("0000110b"), "only plays music");
+        assert!(!has_microphone(&Vec::new()));
     }
 
     #[test]

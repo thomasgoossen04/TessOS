@@ -36,7 +36,7 @@ computer. On an installed system, run `tess-settings`.
 | Sound | The output and input device, their volume and mute |
 | Network | Wi-Fi on or off, joining, leaving and forgetting networks; the wired ports' state |
 | VPN | [WireGuard and OpenVPN connections](#vpn): adding, connecting, connecting at startup and removing them |
-| Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices, and which adapter is used |
+| Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices, which adapter is used, and a headset's microphone on or off |
 | Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
 | Fans | [How fast each fan runs](fans.md): fixed, by curves over one or more temperatures, or left to the hardware |
@@ -210,6 +210,16 @@ does: headphones, speakers, mice and most keyboards pair, a device that insists 
 doesn't. Without an agent BlueZ also leaves the adapter's `Pairable` off, and then a pairing is lost when
 the device disconnects. **Pair** turns it on until the device is connected, and off again after that, so
 that no other device can pair by itself.
+
+A headset plays in low quality while its microphone is used, because Bluetooth's profile for calls has
+no room for more. WirePlumber switches to that profile when a program records, and games with voice chat
+record all the time. **Microphone of** a headset turns this off for that headset only: programs don't see
+its microphone, so its sound keeps the full quality, and they use another microphone if there is one.
+WirePlumber always offers a stand-in for the microphone and switches when a program records from it. The page
+hides the stand-in with a rule in
+`~/.config/wireplumber/wireplumber.conf.d/60-tess-headset-microphones.conf`. WirePlumber's own setting,
+`bluetooth.autoswitch-to-headset-profile`, covers all headsets at once. The rules are read when WirePlumber
+starts, so a change restarts it and connects the headset again, which stops all sound for a few seconds.
 
 With more than one adapter, the page shows one that is on, and **Advanced** chooses whether all are used
 or only one. An adapter on the Wi-Fi card shares its antennas, so Bluetooth there can slow the internet

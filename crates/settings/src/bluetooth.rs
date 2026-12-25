@@ -2,7 +2,7 @@
 //! through BlueZ (`tess_bar::bluetooth`). It reads them again every three seconds while it is
 //! shown; a search runs for `SEARCH` on a thread of its own, since BlueZ ends a search when the
 //! connection that asked for it closes. With more than one adapter, **Advanced** chooses the one to
-//! use.
+//! use. A headset has a switch for its microphone (`headset`).
 
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -14,14 +14,20 @@ use g1::uic::{
 };
 use tess_bar::bluetooth::{self, Adapter, Bluetooth, Device};
 
+use crate::headset;
+use crate::view::switch;
 use crate::work::{Job, Work};
 
 const EVERY: Duration = Duration::from_secs(3);
 const SEARCH: Duration = Duration::from_secs(20);
 
+type Snapshot = Result<Option<Bluetooth>, String>;
+
 pub(crate) struct BluetoothPage {
-    snapshot: Option<Result<Option<Bluetooth>, String>>,
-    read_job: Option<Receiver<Result<Option<Bluetooth>, String>>>,
+    snapshot: Option<Snapshot>,
+    /// The addresses of the headsets whose microphone is off.
+    pub(crate) microphones_off: Vec<String>,
+    read_job: Option<Receiver<(Snapshot, Vec<String>)>>,
     read_at: Option<Instant>,
     action: Option<Receiver<Result<(), String>>>,
     doing: String,
@@ -63,6 +69,7 @@ impl BluetoothPage {
     pub(crate) fn new() -> BluetoothPage {
         BluetoothPage {
             snapshot: None,
+            microphones_off: Vec::new(),
             read_job: None,
             read_at: None,
             action: None,
@@ -74,19 +81,23 @@ impl BluetoothPage {
     }
 
     pub(crate) fn refresh(&mut self, work: &Work) {
-        if work.simulated() {
+        let Some(home) = work.home.clone() else {
             self.snapshot = Some(Ok(Some(Bluetooth::sample())));
             return;
-        }
+        };
         if self.read_job.is_none() {
             self.read_at = Some(Instant::now());
-            self.read_job = Some(work.spawn(bluetooth::read));
+            self.read_job = Some(work.spawn(move || (bluetooth::read(), headset::read(&home))));
         }
     }
 
     pub(crate) fn poll(&mut self, work: &Work) {
-        if let Some(snapshot) = self.read_job.poll() {
+        if let Some((snapshot, off)) = self.read_job.poll() {
             self.snapshot = Some(snapshot);
+            // A read from before the change that is running has the old choice.
+            if self.action.is_none() {
+                self.microphones_off = off;
+            }
         }
         if let Some(result) = self.action.poll() {
             self.doing.clear();
@@ -246,9 +257,40 @@ impl BluetoothPage {
             }
             for device in &bt.devices {
                 rows.push(self.device(work, bt, device));
+                if device.paired && device.microphone {
+                    rows.push(self.microphone(work, device));
+                }
             }
         }
         settings_section("Bluetooth", "Devices paired with this computer.", rows)
+    }
+
+    fn microphone(&mut self, work: &Work, device: &Device) -> Element {
+        let was = !self.microphones_off.contains(&device.address);
+        let mut on = was;
+        let control = switch(&format!("bt-microphone {}", device.path), &mut on);
+        if on != was && self.action.is_none() {
+            self.microphones_off.retain(|a| *a != device.address);
+            if !on {
+                self.microphones_off.push(device.address.clone());
+            }
+            let doing = format!(
+                "Turning the microphone of {} {}…",
+                device.name,
+                if on { "on" } else { "off" }
+            );
+            let (home, device) = (work.home.clone(), device.clone());
+            self.run(work, doing, move || match home {
+                Some(home) => headset::set(&home, &device, on),
+                None => Ok(()),
+            });
+        }
+        settings_row(
+            &format!("Microphone of {}", device.name),
+            "While a game or call uses it, the sound drops to low quality. Turn it off to always \
+             keep the full quality. Switching stops all sound for a few seconds.",
+            control,
+        )
     }
 
     fn device(&mut self, work: &Work, bt: &Bluetooth, device: &Device) -> Element {
