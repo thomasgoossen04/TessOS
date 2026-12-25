@@ -409,32 +409,52 @@ impl Shader<'_> {
         )
     }
 
-    /// The grid on the ground through a pixel: its light and how much it covers. `depth` is one over
-    /// the distance of what is there already.
-    fn grid(&self, ray: Vec3, depth: f32, ground: f32, step: f32) -> f32 {
-        let far = (ground - self.view.eye[1]) / ray[1];
+    /// How much the grid on the ground covers a sample. `depth` is one over the distance of what is
+    /// there already.
+    fn grid(&self, ray: Vec3, depth: f32, grid: &Grid) -> f32 {
+        let axes = &self.view.axes;
+        let far = (grid.ground - self.view.eye[1]) / ray[1];
         if !far.is_finite() || far <= self.view.near || 1.0 / far <= depth {
             return 0.0;
         }
         let at = add(self.view.eye, times(ray, far));
-        // The width of a pixel on the ground, which is larger at a flat angle.
-        let pixel = far / self.view.scale;
-        let line = |v: f32, step: f32, width: f32| {
-            let off = (v / step - (v / step).round()).abs() * step;
-            (1.0 - off / width).max(0.0)
+        let off = sub(at, grid.middle);
+        let near = 1.0 - smooth(grid.reach, 3.0 * grid.reach, off[0].hypot(off[2]));
+        if near <= 0.0 {
+            return 0.0;
+        }
+        let pixel = far * grid.samples / self.view.scale;
+        // How far the ground moves along an axis from one pixel to the next, across and down.
+        let moves = |axis: usize| {
+            let along = |way: Vec3| (way[axis] - ray[axis] * way[1] / ray[1]) * pixel;
+            along(axes.right).hypot(along(axes.up)).max(1e-12)
         };
-        let slope = (dot(ray, ray).sqrt() / ray[1].abs().max(1e-4)).min(40.0);
+        let moves = [moves(0), moves(2)];
         let strength = |step: f32| {
-            let fade = 1.0 - smooth(0.05, 0.4, pixel * slope / step);
-            let across = line(at[0], step, pixel * slope.sqrt()).max(line(
-                at[2],
-                step,
-                pixel * slope.sqrt(),
-            ));
-            across * fade
+            let line = |v: f32, moves: f32| {
+                let pixels = (v / step - (v / step).round()).abs() * step / moves;
+                // Lines that come too close to each other to tell apart fade away.
+                let apart = 1.0 - smooth(0.06, 0.25, moves / step);
+                (1.0 - smooth(0.0, LINE, pixels)) * apart
+            };
+            line(at[0], moves[0]).max(line(at[2], moves[1]))
         };
-        (0.10 * strength(step)).max(0.22 * strength(step * 10.0))
+        near * (0.09 * strength(grid.step)).max(0.18 * strength(grid.step * 10.0))
     }
+}
+
+/// How many pixels a line of the grid takes to fade out to each side.
+const LINE: f32 = 1.4;
+
+/// The grid on the ground, which fades out around the model.
+struct Grid {
+    middle: Vec3,
+    ground: f32,
+    step: f32,
+    /// How far from the middle it starts to fade.
+    reach: f32,
+    /// The samples along a side of a pixel, so that lines are as wide with any number of them.
+    samples: f32,
 }
 
 /// The distance between the lines of the grid for a model of this size: a power of ten.
@@ -524,8 +544,14 @@ pub(crate) fn draw(scene: &Scene, look: &Look) -> Drawn {
     clear.iter().for_each(|i| sort(*i, true));
 
     let shader = Shader { scene, view: &view };
-    let step = grid_step(scene.low, scene.high);
-    let ground = scene.low[1];
+    let size = sub(scene.high, scene.low);
+    let grid = Grid {
+        middle: times(add(scene.low, scene.high), 0.5),
+        ground: scene.low[1],
+        step: grid_step(scene.low, scene.high),
+        reach: dot(size, size).sqrt().max(look.camera.distance * 0.6),
+        samples: samples as f32,
+    };
     parallel_for!(band in &mut bands {
         let size = band.colors.len();
         let rows = band.first..band.first + size / width;
@@ -562,7 +588,7 @@ pub(crate) fn draw(scene: &Scene, look: &Look) -> Drawn {
                     band.parts[at] = scene.triangles[facet.triangle as usize].part;
                 }
                 let ray = view.ray(x as f32 + 0.5, y as f32 + 0.5);
-                let line = shader.grid(ray, depths[at], ground, step);
+                let line = shader.grid(ray, depths[at], &grid);
                 band.colors[at] = add(band.colors[at], times(sub([0.5; 3], band.colors[at]), line));
             }
         }
@@ -762,6 +788,34 @@ mod tests {
                 .clone()
                 .filter(|i| green(*i) < green(i / 120 * 120) + 45);
             assert!(near.count() * 20 < steel.count(), "{yaw}");
+        }
+    }
+
+    #[test]
+    fn the_grid_is_even_and_looks_the_same_while_it_moves() {
+        let scratch = Scratch::new("draw-grid");
+        let scene = read(&boxes(&scratch)).expect("a model");
+        let hidden = [true, true];
+        for (yaw, pitch) in [(0.6, 0.35), (0.1, 0.15), (2.0, 1.2)] {
+            let camera = Camera::fit(yaw, pitch, scene.low, scene.high, 120.0 / 90.0);
+            let green = |samples: usize| {
+                let look = Look {
+                    width: 480,
+                    height: 360,
+                    samples,
+                    ..look(camera, &hidden)
+                };
+                let pixels = draw(&scene, &look).pixels;
+                pixels
+                    .chunks(4)
+                    .map(|p| i32::from(p[1]))
+                    .collect::<Vec<_>>()
+            };
+            let (moving, resting) = (green(1), green(2));
+            let most = |pixels: &[i32]| pixels.iter().copied().max().unwrap_or(0);
+            assert!(most(&moving) > 60, "{yaw}: there are lines");
+            let apart = moving.iter().zip(&resting).map(|(a, b)| (a - b).abs());
+            assert!(apart.max().unwrap_or(0) <= 12, "{yaw} {pitch}");
         }
     }
 

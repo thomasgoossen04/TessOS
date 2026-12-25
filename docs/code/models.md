@@ -23,7 +23,8 @@ each new version without moving your view.
 | See what is behind a part | Hide it with the eye. This changes only your view |
 | Look from a side | **Front**, **Side** and **Top**; the last button shows all of it again |
 
-The lines on the ground are a power of ten apart, such as 10 cm, with a brighter one after every ten.
+The lines on the ground are a power of ten apart, such as 10 cm, with a brighter one after every ten. They fade
+out around the model and where they come too close together to tell apart.
 
 **You can edit the model in Blender too.** The agent is told what you changed by hand and keeps it. Blender
 doesn't notice that a file changed, so load it again (File, Revert) after the agent changed it, and save before
