@@ -1,0 +1,337 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3de95de..c2deae0 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -44,91 +44,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+ set(KISSFFT_TEST OFF)
+ set(KISSFFT_TOOLS OFF)
+ 
+-# Download CEF of specified version for current platform
+-# Specify the CEF distribution version.
+-set(CEF_VERSION "135.0.17+gcbc1c5b+chromium-135.0.7049.52")
+-# CEF_DISTRIBUTION_TYPE default value should be different based on the type of build
+-# debug builds should use standard versions
+-# while release version can do with the minimal version
+-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+-    set(default_cef_dist "standard")
+-else()
+-    set(default_cef_dist "minimal")
+-endif()
+-
+-set(CEF_DISTRIBUTION_TYPE "${default_cef_dist}" CACHE STRING "CEF distribution variant")
+-set_property(CACHE CEF_DISTRIBUTION_TYPE PROPERTY STRINGS "minimal" "standard")
+-# Determine the platform.
+-if("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
+-    if("${PROJECT_ARCH}" STREQUAL "arm64")
+-        set(CEF_PLATFORM "macosarm64")
+-        set(CEF_ARCH_DETECTION "${PROJECT_ARCH}")
+-    elseif("${PROJECT_ARCH}" STREQUAL "x86_64")
+-        set(CEF_PLATFORM "macosx64")
+-        set(CEF_ARCH_DETECTION "${PROJECT_ARCH}")
+-    elseif("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "arm64")
+-        set(PROJECT_ARCH "arm64")
+-        set(CEF_PLATFORM "macosarm64")
+-        set(CEF_ARCH_DETECTION "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+-    else()
+-        set(PROJECT_ARCH "x86_64")
+-        set(CEF_PLATFORM "macosx64")
+-        set(CEF_ARCH_DETECTION "Default for Darwin")
+-    endif()
+-elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Linux")
+-    if("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "arm")
+-        set(CEF_PLATFORM "linuxarm")
+-        set(CEF_ARCH_DETECTION "${CMAKE_SYSTEM_PROCESSOR}")
+-    elseif("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "arm64")
+-        set(PROJECT_ARCH "arm64")
+-        set(CEF_PLATFORM "linuxarm64")
+-        set(CEF_ARCH_DETECTION "${CMAKE_SYSTEM_PROCESSOR}")
+-    elseif("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "aarch64")
+-        set(PROJECT_ARCH "arm64")
+-        set(CEF_PLATFORM "linuxarm64")
+-        set(CEF_ARCH_DETECTION "${CMAKE_SYSTEM_PROCESSOR}")
+-    elseif(CMAKE_SIZEOF_VOID_P MATCHES 8)
+-        set(CEF_PLATFORM "linux64")
+-        set(CEF_ARCH_DETECTION "Based on void size ${CMAKE_SIZEOF_VOID_P} (${CMAKE_SYSTEM_PROCESSOR})")
+-    else()
+-        message(FATAL_ERROR "Linux x86 32-bit builds are discontinued.")
+-    endif()
+-elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Windows")
+-    if("${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" STREQUAL "ARM64")
+-        set(CEF_PLATFORM "windowsarm64")
+-        set(CEF_ARCH_DETECTION "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+-    elseif(CMAKE_SIZEOF_VOID_P MATCHES 8)
+-        set(CEF_PLATFORM "windows64")
+-        set(CEF_ARCH_DETECTION "Based on void size ${CMAKE_SIZEOF_VOID_P}")
+-    else()
+-        set(CEF_PLATFORM "windows32")
+-        set(CEF_ARCH_DETECTION "Default for Windows")
+-    endif()
+-endif()
+-
+-if(CEF_DISTRIBUTION_TYPE AND NOT CEF_DISTRIBUTION_TYPE STREQUAL "standard")
+-    set(CEF_PLATFORM "${CEF_PLATFORM}_${CEF_DISTRIBUTION_TYPE}")
+-endif()
+-message(STATUS "Using CEF for ${CMAKE_SYSTEM_NAME} - ${CEF_PLATFORM} (${CEF_ARCH_DETECTION})")
+-include(DownloadCEF)
+-DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${CMAKE_CURRENT_BINARY_DIR}/cef")
+-
+-# add cef's cmake files to the lookup so we can use those directly
+-list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
+-
+-find_package(CEF REQUIRED)
+-
+-# remove some switches that forbid us from using things that are commonplace in our codebase
+-list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -fno-exceptions)
+-list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -fno-rtti)
+-list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -std=c++17)
+-list(REMOVE_ITEM CEF_COMPILER_FLAGS -fvisibility=hidden)
+-list(REMOVE_ITEM CEF_COMPILER_FLAGS -fvisibility-inlines-hidden)
+-list(APPEND CEF_CXX_COMPILER_FLAGS -std=c++20)
+-list(APPEND CEF_EXE_LINKER_FLAGS -rdynamic)
+-# remove the vulkan library from the files to copy so it doesn't fail after removing it
+-list(REMOVE_ITEM CEF_BINARY_FILES libvulkan.so.1)
+-
+ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/output)
+ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/lib)
+ set(TARGET_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/output)
+@@ -140,7 +55,6 @@ set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
+ set(CMAKE_INSTALL_RPATH "\$ORIGIN;\$ORIGIN/lib;\$ORIGIN/lib64")
+ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
+ 
+-add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
+ add_subdirectory(src/External/glslang-WallpaperEngine glslang)
+ add_subdirectory(src/External/SPIRV-Cross-WallpaperEngine spirv-cross)
+ add_subdirectory(src/External/kissfft kissfft)
+@@ -253,13 +167,6 @@ if(NOT WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)
+     message(WARNING "No window server detected at build time. You will only be able to preview backgrounds")
+ endif()
+ 
+-add_library(ceflib SHARED IMPORTED)
+-set_target_properties(ceflib
+-        PROPERTIES IMPORTED_LOCATION ${TARGET_OUTPUT_DIRECTORY}/libcef.so)
+-
+-ADD_LOGICAL_TARGET(libcef_lib "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
+-PRINT_CEF_CONFIG()
+-
+ # Embed scene-script builtins (builtins.js) into a generated header, so the JS can
+ # live in its own file (lint/syntax-highlight friendly) instead of an inline literal.
+ # Added to the global include_directories so both the library and the tests target
+@@ -289,7 +196,6 @@ include_directories(
+     ${SDL2_INCLUDE_DIRS}
+     ${FFMPEG_INCLUDE_DIR}
+     ${PULSEAUDIO_INCLUDE_DIR}
+-    ${CEF_INCLUDE_PATH}
+     ${CMAKE_SOURCE_DIR}
+     ${X11_INCLUDES}
+     ${DBUS_INCLUDE_DIRS})
+@@ -418,8 +324,6 @@ set(COMMON_SOURCES
+     src/WallpaperEngine/Render/Wallpapers/CScene.cpp
+     src/WallpaperEngine/Render/Wallpapers/CVideo.h
+     src/WallpaperEngine/Render/Wallpapers/CVideo.cpp
+-    src/WallpaperEngine/Render/Wallpapers/CWeb.h
+-    src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+     src/WallpaperEngine/Render/Camera.h
+     src/WallpaperEngine/Render/Camera.cpp
+     src/WallpaperEngine/Render/CObject.h
+@@ -446,21 +350,6 @@ set(COMMON_SOURCES
+     src/WallpaperEngine/Render/Objects/Effects/CPass.h
+     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
+ 
+-    src/WallpaperEngine/WebBrowser/CEF/RenderHandler.cpp
+-    src/WallpaperEngine/WebBrowser/CEF/RenderHandler.h
+-    src/WallpaperEngine/WebBrowser/CEF/BrowserClient.cpp
+-    src/WallpaperEngine/WebBrowser/CEF/BrowserClient.h
+-    src/WallpaperEngine/WebBrowser/CEF/BrowserApp.cpp
+-    src/WallpaperEngine/WebBrowser/CEF/BrowserApp.h
+-    src/WallpaperEngine/WebBrowser/CEF/SubprocessApp.cpp
+-    src/WallpaperEngine/WebBrowser/CEF/SubprocessApp.h
+-    src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandlerFactory.cpp
+-    src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandlerFactory.h
+-    src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.cpp
+-    src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.h
+-    src/WallpaperEngine/WebBrowser/WebBrowserContext.cpp
+-    src/WallpaperEngine/WebBrowser/WebBrowserContext.h
+-
+     src/WallpaperEngine/Data/Assets/Types.h
+     src/WallpaperEngine/Data/Assets/Texture.h
+     src/WallpaperEngine/Data/Assets/Package.h
+@@ -595,8 +484,6 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
+     spirv-cross-core
+     spirv-cross-glsl
+     glfw
+-    libcef_lib
+-    libcef_dll_wrapper
+     argparse
+     qjs)
+ 
+@@ -621,8 +508,6 @@ if (BUILD_TESTING)
+         spirv-cross-core
+         spirv-cross-glsl
+         glfw
+-        libcef_lib
+-        libcef_dll_wrapper
+         argparse
+         qjs)
+ endif()
+@@ -669,22 +554,14 @@ target_include_directories(linux-wallpaperengine-lib PUBLIC
+     ${SDL2_INCLUDE_DIRS}
+     ${FFMPEG_INCLUDE_DIR}
+     ${PULSEAUDIO_INCLUDE_DIR}
+-    ${CEF_INCLUDE_PATH}
+     ${CMAKE_SOURCE_DIR}
+     ${X11_INCLUDES}
+     ${WAYLAND_OUTPUT_DIR})
+ 
+-COPY_FILES(linux-wallpaperengine-lib "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
+-COPY_FILES(linux-wallpaperengine-lib "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
+-# remove the vulkan lib as chromium includes a broken libvulkan.so.1 with it
+-file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
+ set_target_properties(linux-wallpaperengine-lib PROPERTIES
+     LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
+ 
+-add_dependencies(linux-wallpaperengine-lib libcef_dll_wrapper glslang spirv-cross-core spirv-cross-glsl)
+-# custom version of cef's SET_EXECUTABLE_TARGET_PROPERTIES that fixes C files being compiled with the wrong parameters
+-REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-lib)
+-
++add_dependencies(linux-wallpaperengine-lib glslang spirv-cross-core spirv-cross-glsl)
+ add_executable(linux-wallpaperengine
+     src/main.cpp)
+ 
+diff --git a/src/WallpaperEngine/Application/WallpaperApplication.cpp b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+index c9107af..8ef4124 100644
+--- a/src/WallpaperEngine/Application/WallpaperApplication.cpp
++++ b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+@@ -320,12 +320,8 @@ void WallpaperApplication::initializePlaylists () {
+ }
+ 
+ void WallpaperApplication::ensureBrowserForProject (const Project& project) {
+-    if (!project.wallpaper->is<Web> ()) {
+-	return;
+-    }
+-
+-    if (!this->m_browserContext) {
+-	this->m_browserContext = std::make_unique<WebBrowser::WebBrowserContext> (*this);
++    if (project.wallpaper->is<Web> ()) {
++	sLog.exception ("Web wallpapers are not supported by this build");
+     }
+ }
+ 
+@@ -451,7 +447,7 @@ void WallpaperApplication::advancePlaylist (
+ 		screen,
+ 		WallpaperEngine::Render::CWallpaper::fromWallpaper (
+ 		    *this->m_backgrounds[screen]->wallpaper, *this->m_renderContext, *this->m_audioContext,
+-		    this->m_browserContext.get (), scaling, clamp
++		    scaling, clamp
+ 		)
+ 	    );
+ 	}
+@@ -531,12 +527,9 @@ void WallpaperApplication::setupBrowser () {
+ 	}
+     );
+ 
+-    // do not perform any initialization if no web background is present
+-    if (!anyWebProject || this->m_browserContext) {
+-	return;
++    if (anyWebProject) {
++	sLog.exception ("Web wallpapers are not supported by this build");
+     }
+-
+-    this->m_browserContext = std::make_unique<WebBrowser::WebBrowserContext> (*this);
+ }
+ 
+ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename) const {
+@@ -742,7 +735,7 @@ void WallpaperApplication::prepareOutputs () {
+ 	m_renderContext->setWallpaper (
+ 	    background,
+ 	    WallpaperEngine::Render::CWallpaper::fromWallpaper (
+-		*info->wallpaper, *m_renderContext, *m_audioContext, m_browserContext.get (), scaling, clamp
++		*info->wallpaper, *m_renderContext, *m_audioContext, scaling, clamp
+ 	    )
+ 	);
+     }
+@@ -800,7 +793,7 @@ void WallpaperApplication::prepareOutputs () {
+ 
+ 	// Create one shared wallpaper with the span group's scaling mode
+ 	auto sharedWallpaper = WallpaperEngine::Render::CWallpaper::fromWallpaper (
+-	    *bgIt->second->wallpaper, *m_renderContext, *m_audioContext, m_browserContext.get (), spanGroup.scaling,
++	    *bgIt->second->wallpaper, *m_renderContext, *m_audioContext, spanGroup.scaling,
+ 	    spanGroup.clamp
+ 	);
+ 
+diff --git a/src/WallpaperEngine/Application/WallpaperApplication.h b/src/WallpaperEngine/Application/WallpaperApplication.h
+index 1d1302a..add3f0b 100644
+--- a/src/WallpaperEngine/Application/WallpaperApplication.h
++++ b/src/WallpaperEngine/Application/WallpaperApplication.h
+@@ -15,7 +15,6 @@
+ #include "WallpaperEngine/Audio/Drivers/SDLAudioDriver.h"
+ 
+ #include "WallpaperEngine/Input/InputContext.h"
+-#include "WallpaperEngine/WebBrowser/WebBrowserContext.h"
+ 
+ #include "WallpaperEngine/Data/Model/Types.h"
+ #include "WallpaperEngine/Media/MediaSource.h"
+@@ -174,7 +173,6 @@ private:
+     std::unique_ptr<WallpaperEngine::Render::RenderContext> m_renderContext = nullptr;
+     std::unique_ptr<WallpaperEngine::Render::Drivers::VideoDriver> m_videoDriver = nullptr;
+     std::unique_ptr<WallpaperEngine::Render::Drivers::Detectors::FullScreenDetector> m_fullScreenDetector = nullptr;
+-    std::unique_ptr<WallpaperEngine::WebBrowser::WebBrowserContext> m_browserContext = nullptr;
+     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
+     std::mt19937 m_playlistRng { std::random_device {}() };
+     bool m_isPaused = false;
+diff --git a/src/WallpaperEngine/Render/CWallpaper.cpp b/src/WallpaperEngine/Render/CWallpaper.cpp
+index d0f7eab..f742bca 100644
+--- a/src/WallpaperEngine/Render/CWallpaper.cpp
++++ b/src/WallpaperEngine/Render/CWallpaper.cpp
+@@ -2,7 +2,6 @@
+ #include "WallpaperEngine/Logging/Log.h"
+ #include "WallpaperEngine/Render/Wallpapers/CScene.h"
+ #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
+-#include "WallpaperEngine/Render/Wallpapers/CWeb.h"
+ 
+ #include "WallpaperEngine/Data/Model/Project.h"
+ #include "WallpaperEngine/Data/Model/Wallpaper.h"
+@@ -340,7 +339,7 @@ std::shared_ptr<const CFBO> CWallpaper::getFBO () const { return this->m_sceneFB
+ 
+ std::unique_ptr<CWallpaper> CWallpaper::fromWallpaper (
+     const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
+-    WebBrowser::WebBrowserContext* browserContext, const WallpaperState::TextureUVsScaling& scalingMode,
++    const WallpaperState::TextureUVsScaling& scalingMode,
+     const uint32_t& clampMode
+ ) {
+     if (wallpaper.is<Scene> ()) {
+@@ -355,11 +354,5 @@ std::unique_ptr<CWallpaper> CWallpaper::fromWallpaper (
+ 	);
+     }
+ 
+-    if (wallpaper.is<Web> ()) {
+-	return std::make_unique<WallpaperEngine::Render::Wallpapers::CWeb> (
+-	    wallpaper, context, audioContext, *browserContext, scalingMode, clampMode
+-	);
+-    }
+-
+     sLog.exception ("Unsupported wallpaper type");
+ }
+diff --git a/src/WallpaperEngine/Render/CWallpaper.h b/src/WallpaperEngine/Render/CWallpaper.h
+index 87b2b07..29c46e8 100644
+--- a/src/WallpaperEngine/Render/CWallpaper.h
++++ b/src/WallpaperEngine/Render/CWallpaper.h
+@@ -20,10 +20,6 @@ namespace WallpaperEngine::Application {
+ class WallpaperApplication;
+ }
+ 
+-namespace WallpaperEngine::WebBrowser {
+-class WebBrowserContext;
+-}
+-
+ namespace WallpaperEngine::Render {
+ namespace Helpers {
+     class ContextAware;
+@@ -139,7 +135,7 @@ public:
+      */
+     static std::unique_ptr<CWallpaper> fromWallpaper (
+ 	const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
+-	WebBrowser::WebBrowserContext* browserContext, const WallpaperState::TextureUVsScaling& scalingMode,
++	const WallpaperState::TextureUVsScaling& scalingMode,
+ 	const uint32_t& clampMode
+     );
+ 
