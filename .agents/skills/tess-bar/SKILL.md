@@ -33,6 +33,9 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
 - `src/oled.rs`: `save`, which writes `oled.conf` and what follows from it for Hyprland, the title
   bars and Hypridle, and says what a running session has to read again. Settings and setup use it;
   nothing else should call `Oled::save`.
+- `src/gaps.rs`: `float_gaps_lua`, the room around a maximized floating window. A running bar evaluates it
+  at its start, after a change in `~/.config/tessos` and on Hyprland's `configreloaded`, which drops it;
+  Settings does after changing the bars.
 - `src/preview.rs`: the picture of a bar mode on its tile in setup and settings.
 - `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or

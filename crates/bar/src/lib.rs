@@ -6,6 +6,7 @@ pub mod audio;
 pub mod backlight;
 pub mod battery;
 pub mod bluetooth;
+mod gaps;
 pub mod icons;
 pub mod oled;
 pub mod preview;
@@ -600,6 +601,7 @@ impl SetupPanels {
 /// The name of the window rule in `desktop.lua` that floats every window in the floating layout.
 /// The bar's layout button turns it on and off while Hyprland runs.
 pub const FLOAT_RULE: &str = "tess-float";
+pub use gaps::float_gaps_lua;
 pub use tess_ui::TITLEBARS_PLUGIN;
 
 /// How Hyprland arranges windows: setup's three choices, which the bar's `layout` button cycles.

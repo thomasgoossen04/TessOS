@@ -19,6 +19,11 @@ along and [keeps the owner's own](../settings/index.md#bar--dock), where setup w
 The default top bar floats a few pixels from the screen's edges with rounded corners, and the
 default dock is a panel as long as the apps it holds.
 
+A maximized floating window lines up with the bars: it keeps their `margin` from the edges of the
+screen that have no bar. The bar gives Hyprland that as `general.float_gaps`, unless `desktop.lua` sets
+`float_gaps` itself. While a bar [hides itself](../oled/index.md) on one of the monitors, its margin doesn't count,
+since Hyprland has one value for all of them.
+
 ## Configuration
 
 `~/.config/tessos/bar.conf` reloads live when saved; a change to a bar's size or place starts that

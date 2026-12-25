@@ -501,6 +501,7 @@ impl BarView {
             let mon = self.monitor.clone();
             std::thread::spawn(move || {
                 loop {
+                    hypr::set_float_gaps();
                     if let Some(state) = hypr::snapshot(mon.as_deref()) {
                         if tx.send(Update::Hypr(state)).is_err() {
                             return;
@@ -614,6 +615,9 @@ impl BarView {
             return;
         };
         self.protection = read_protection(self.monitor.as_deref());
+        if !self.simulate {
+            hypr::set_float_gaps();
+        }
         let Ok(text) = std::fs::read_to_string(path) else {
             return;
         };

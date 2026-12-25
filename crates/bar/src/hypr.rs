@@ -358,7 +358,8 @@ pub(crate) fn look(monitor: &str, question: &Question) -> Option<Answer> {
 }
 
 /// Listens to Hyprland's event stream (`.socket2.sock`) and invokes `on_event` whenever state
-/// changes. Returns when the socket closes or is unavailable.
+/// changes. Returns when the socket closes or is unavailable. Reading its config again makes
+/// Hyprland forget the gaps, so it gets them back here.
 pub(crate) fn watch_events(mut on_event: impl FnMut()) {
     let Some(path) = socket_path(".socket2.sock") else {
         return;
@@ -371,6 +372,9 @@ pub(crate) fn watch_events(mut on_event: impl FnMut()) {
         let Ok(event) = line else {
             break;
         };
+        if event.starts_with("configreloaded") {
+            set_float_gaps();
+        }
         let relevant = event.starts_with("workspace")
             || event.starts_with("focusedmon")
             || event.starts_with("activewindow")
@@ -384,6 +388,14 @@ pub(crate) fn watch_events(mut on_event: impl FnMut()) {
         if relevant {
             on_event();
         }
+    }
+}
+
+/// Has maximized floating windows line up with the bars.
+pub(crate) fn set_float_gaps() {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if let Some(lua) = home.and_then(|home| tess_bar::float_gaps_lua(&home)) {
+        let _ = request(&format!("eval {lua}"));
     }
 }
 

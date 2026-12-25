@@ -68,7 +68,14 @@ impl BarPage {
             self.load = None;
             if let Some(home) = work.home.clone() {
                 let panels = self.panels;
-                self.job = Some(work.spawn(move || apply(&home, panels)));
+                self.job = Some(work.spawn(move || {
+                    apply(&home, panels)?;
+                    // A bar that was turned off can't do it itself.
+                    if let Some(lua) = tess_bar::float_gaps_lua(&home) {
+                        let _ = crate::hypr::request(&format!("eval {lua}"));
+                    }
+                    Ok(())
+                }));
             }
         }
     }
