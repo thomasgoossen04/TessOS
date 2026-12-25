@@ -1,5 +1,5 @@
-//! The Wallpaper page: a shipped picture, a live scene, a video of the catalog or a file of the
-//! owner's for every monitor or one of them, when moving wallpapers pause, the space downloads
+//! The Wallpaper page: a shipped picture, a live scene, a video of the catalog, a wallpaper of
+//! Wallpaper Engine or a file of the owner's for every monitor or one of them, when moving wallpapers pause, the space downloads
 //! take, and the icons on the desktop. `tess-wallpaper` shows what the page writes.
 
 use std::collections::HashMap;
@@ -18,6 +18,7 @@ use g1::uic::{
 use tess_ui::Appearance;
 use tess_wallpaper::catalog::{self, Item, Progress};
 use tess_wallpaper::config::{check_path, is_video};
+use tess_wallpaper::engine::{self, Kind, Library};
 use tess_wallpaper::scenes::Scene;
 use tess_wallpaper::{Config, Source};
 
@@ -27,7 +28,9 @@ use crate::work::{Job, Work};
 
 /// The size pictures are held in, twice what a tile shows.
 const PREVIEW: (u32, u32) = (320, 180);
-const KINDS: [&str; 3] = ["Pictures", "Live", "Videos"];
+/// The last is there while the plugin of Wallpaper Engine is installed.
+const KINDS: [&str; 4] = ["Pictures", "Live", "Videos", "Wallpaper Engine"];
+const ENGINE: usize = 3;
 const RATES: [u32; 5] = [15, 24, 30, 60, 120];
 const LIMITS: [u32; 6] = [1, 2, 5, 10, 20, 50];
 
@@ -42,6 +45,7 @@ struct Loaded {
     items: Vec<Item>,
     downloads: Vec<(PathBuf, u64)>,
     icons: bool,
+    engine: Option<Library>,
 }
 
 /// The one download at a time.
@@ -83,6 +87,17 @@ pub(crate) struct WallpaperPage {
     icons_job: Option<Receiver<Result<(), String>>>,
     rate_open: bool,
     limit_open: bool,
+    /// What the owner has of Wallpaper Engine; `None` without its plugin.
+    engine: Option<Library>,
+    pub(crate) engine_search: TextField,
+    /// The one the renderer is trying, and the monitor it is for.
+    trying: Option<Trying>,
+}
+
+struct Trying {
+    id: String,
+    target: Option<String>,
+    job: Option<Receiver<Result<(), String>>>,
 }
 
 impl WallpaperPage {
@@ -112,6 +127,9 @@ impl WallpaperPage {
             icons_job: None,
             rate_open: false,
             limit_open: false,
+            engine: None,
+            engine_search: TextField::default().with_placeholder("Search your wallpapers"),
+            trying: None,
         }
     }
 
@@ -128,6 +146,7 @@ impl WallpaperPage {
                 self.kind = match loaded.config.all {
                     Source::Live(_) => 1,
                     Source::File(ref path) if is_video(path) => 2,
+                    Source::Engine(_) => ENGINE,
                     _ => 0,
                 };
             }
@@ -138,7 +157,11 @@ impl WallpaperPage {
             self.downloads = loaded.downloads;
             self.icons = loaded.icons;
             self.icons_applied = loaded.icons;
-            if self.pictures.is_empty() && !work.simulated() {
+            self.engine = loaded.engine;
+            if self.engine.is_none() && self.kind == ENGINE {
+                self.kind = 0;
+            }
+            if !work.simulated() {
                 self.read_pictures(work);
             }
         }
@@ -152,6 +175,16 @@ impl WallpaperPage {
             self.error = result.err().unwrap_or_default();
         }
         self.poll_download(work);
+        if let Some(trying) = &mut self.trying
+            && let Some(result) = trying.job.poll()
+        {
+            let (id, target) = (trying.id.clone(), trying.target.clone());
+            self.trying = None;
+            match result {
+                Ok(()) => self.show_on(target, Source::Engine(id)),
+                Err(e) => self.error = e,
+            }
+        }
         if self.job.is_none() && self.applied.as_ref().is_some_and(|a| *a != self.config) {
             self.applied = Some(self.config.clone());
             // Older than the choice.
@@ -170,12 +203,22 @@ impl WallpaperPage {
         }
     }
 
-    /// Decodes the pictures of the tiles on one thread, each shown as soon as it is there.
+    /// Decodes the pictures of the tiles that aren't there yet on one thread, each shown as soon as it is there.
     fn read_pictures(&mut self, work: &Work) {
         let presets = self.presets.iter().flatten().cloned();
         let files: Vec<PathBuf> = presets
             .chain(self.items.iter().map(Item::picture))
+            .chain(
+                self.engine
+                    .iter()
+                    .flat_map(|e| &e.wallpapers)
+                    .filter_map(|w| w.preview.clone()),
+            )
+            .filter(|file| !self.pictures.contains_key(file))
             .collect();
+        if files.is_empty() {
+            return;
+        }
         let (send, receive) = channel();
         let waker = work.waker.clone();
         std::thread::spawn(move || {
@@ -233,6 +276,8 @@ impl WallpaperPage {
 
     fn show_on(&mut self, target: Option<String>, source: Source) {
         self.error.clear();
+        // A later choice counts.
+        self.trying = None;
         match target {
             Some(monitor) => {
                 self.config.monitors.insert(monitor, source);
@@ -289,13 +334,19 @@ impl WallpaperPage {
                 Tone::Danger,
             ));
         }
-        let kind = segmented("wallpaper-kind", &KINDS, self.kind);
+        let kinds = if self.engine.is_some() {
+            &KINDS[..]
+        } else {
+            &KINDS[..ENGINE]
+        };
+        let kind = segmented("wallpaper-kind", kinds, self.kind);
         if let Some(picked) = kind.selected() {
             self.kind = picked;
         }
         let tiles = match self.kind {
             0 => self.presets(&grid, look),
             1 => self.scenes(&grid, look, cx.time() as f32),
+            ENGINE => self.engine(&grid, work),
             _ => self.videos(&grid, work),
         };
         page.child(self.now())
@@ -337,6 +388,14 @@ impl WallpaperPage {
                 scene.title().to_owned(),
                 "A live scene in the colors of your theme.".into(),
             ),
+            (Source::Engine(id), _) => (
+                self.engine
+                    .iter()
+                    .flat_map(|e| &e.wallpapers)
+                    .find(|w| w.id == *id)
+                    .map_or(id.clone(), |w| w.title.clone()),
+                "From Wallpaper Engine.".into(),
+            ),
             (Source::File(path), _) => (
                 path.file_name()
                     .unwrap_or_default()
@@ -350,6 +409,16 @@ impl WallpaperPage {
             let open = btn("Source", Variant::Secondary, Size::Sm);
             if open.clicked() {
                 open_page(&item.page);
+            }
+            control = control.child(open);
+        }
+        // Only those of the Workshop have a number.
+        if let Source::Engine(id) = &shown
+            && id.bytes().all(|b| b.is_ascii_digit())
+        {
+            let open = btn("Workshop page", Variant::Secondary, Size::Sm);
+            if open.clicked() {
+                open_page(&format!("steam://url/CommunityFilePage/{id}"));
             }
             control = control.child(open);
         }
@@ -551,6 +620,113 @@ impl WallpaperPage {
             download.progress.stop.store(true, Ordering::Relaxed);
         }
         tile
+    }
+
+    fn engine(&mut self, grid: &Grid, work: &Work) -> Element {
+        let Some(library) = self.engine.clone() else {
+            return column();
+        };
+        let again = btn("Refresh", Variant::Ghost, Size::Sm);
+        if again.clicked() {
+            self.refresh(work);
+        }
+        if !library.installed {
+            let steam = btn("Open in Steam", Variant::Primary, Size::Sm);
+            if steam.clicked() {
+                open_page(&format!("steam://store/{}", engine::APP));
+            }
+            return column()
+                .gap(12.0)
+                .child(muted(
+                    "Wallpaper Engine is not installed. Get it on Steam and install it there; it \
+                     doesn't have to run.",
+                ))
+                .child(row().gap(8.0).child(steam).child(again));
+        }
+        let workshop = btn("Workshop", Variant::Secondary, Size::Sm);
+        if workshop.clicked() {
+            open_page(&format!("steam://url/SteamWorkshopPage/{}", engine::APP));
+        }
+        let query = self.engine_search.text.to_lowercase();
+        let found = library.wallpapers.iter().filter(|w| {
+            let title = w.title.to_lowercase();
+            query.split_whitespace().all(|word| title.contains(word))
+        });
+        let shown = self.shown().clone();
+        let mut picked = None;
+        let mut tiles = Vec::new();
+        for wallpaper in found {
+            let picture = wallpaper.preview.as_ref();
+            let line = if self.trying.as_ref().is_some_and(|t| t.id == wallpaper.id) {
+                "Trying it…"
+            } else if wallpaper.kind == Kind::Video {
+                "Video"
+            } else {
+                "Scene"
+            };
+            let content = column()
+                .gap(4.0)
+                .child(grid.picture(
+                    picture.and_then(|file| self.pictures.get(file)),
+                    current_theme().palette.field,
+                ))
+                .child(
+                    label(wallpaper.title.as_str())
+                        .text_size(12.0)
+                        .width(grid.width)
+                        .truncate(),
+                )
+                .child(
+                    label(line)
+                        .text_size(11.0)
+                        .text_color(current_theme().palette.muted),
+                );
+            let active = matches!(&shown, Source::Engine(id) if *id == wallpaper.id);
+            let tile = grid.frame(
+                &format!("wallpaper-engine {}", wallpaper.id),
+                active,
+                content,
+            );
+            if tile.clicked() {
+                picked = Some(wallpaper.clone());
+            }
+            tiles.push(tile);
+        }
+        if let Some(wallpaper) = picked {
+            self.error.clear();
+            self.trying = Some(Trying {
+                id: wallpaper.id.clone(),
+                target: self.target.clone(),
+                job: Some(if work.simulated() {
+                    work.spawn(|| Ok(()))
+                } else {
+                    work.spawn(move || wallpaper.check())
+                }),
+            });
+        }
+        let search = search_input("wallpaper-engine-search", &mut self.engine_search, "").grow(1.0);
+        let bar = row()
+            .gap(8.0)
+            .align_center()
+            .child(search)
+            .child(workshop)
+            .child(again);
+        let mut page = column().gap(12.0).child(bar);
+        page = page.child(if !tiles.is_empty() {
+            grid.lay_out(tiles)
+        } else if library.wallpapers.is_empty() {
+            muted("Nothing here yet. Subscribe to wallpapers in the Workshop.")
+        } else {
+            muted("No wallpapers match.")
+        });
+        let left_out = match library.left_out {
+            0 => String::new(),
+            1 => " One is left out, since web pages and programs can't be shown.".into(),
+            n => format!(" {n} are left out, since web pages and programs can't be shown."),
+        };
+        page.child(muted(&format!(
+            "What you subscribe to in the Workshop is here once Steam has downloaded it.{left_out}"
+        )))
     }
 
     fn own_file(&mut self) -> Element {
@@ -795,15 +971,17 @@ fn preset_file(preset: ThemePreset) -> Option<PathBuf> {
 /// of its scripts.
 fn decode(file: &Path) -> Option<Image> {
     let format = match file.extension()?.to_str()? {
-        "jpg" => "jpeg",
+        "jpg" | "jpeg" => "jpeg",
         "png" => "png",
         "webp" => "webp",
+        "gif" => "gif",
         _ => return None,
     };
     let (width, height) = PREVIEW;
     let size = format!("{width}x{height}");
     let out = Command::new("magick")
-        .arg(format!("{format}:{}", file.display()))
+        // The first picture of one that moves.
+        .arg(format!("{format}:{}[0]", file.display()))
         .args(["-resize", &format!("{size}^"), "-gravity", "center"])
         .args(["-extent", &size, "-depth", "8", "rgba:-"])
         .stdin(Stdio::null())
@@ -844,6 +1022,7 @@ fn read(home: &Path) -> Loaded {
         items: catalog::load().unwrap_or_default(),
         downloads: catalog::downloads(home),
         icons: tess_bar::shell_shows(&shell, tess_bar::DESKTOP_ICONS),
+        engine: engine::available().then(|| engine::library(home)),
     }
 }
 
@@ -861,6 +1040,24 @@ fn sample() -> Loaded {
         items,
         downloads,
         icons: true,
+        engine: Some(Library {
+            installed: true,
+            wallpapers: [
+                ("beach", "Beach", Kind::Scene),
+                ("1155502386", "Night Sea", Kind::Video),
+            ]
+            .map(|(id, title, kind)| engine::Wallpaper {
+                id: id.into(),
+                title: title.into(),
+                kind,
+                folder: PathBuf::new(),
+                file: PathBuf::new(),
+                preview: None,
+                assets: PathBuf::new(),
+            })
+            .into(),
+            left_out: 1,
+        }),
     }
 }
 

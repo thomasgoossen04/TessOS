@@ -5,7 +5,8 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [architecture.md](architecture.md): the design of TessOS and every decision made about it.
 - [branding.md](branding.md): the logo, its colours and its files.
 - [wallpapers.md](wallpapers.md) lists the desktop backgrounds, their themes and their sources.
-- [wallpaper/](wallpaper/index.md): `tess-wallpaper`, which shows pictures, videos and live scenes.
+- [wallpaper/](wallpaper/index.md): `tess-wallpaper`, which shows pictures, videos, live scenes and
+  the wallpapers of [Wallpaper Engine](wallpaper/engine.md).
 - [iso/](iso/index.md): the live ISO and the VM it is tested in.
 - [creator/](creator/index.md): `tess-creator`, which makes the ISO of a release on any system.
 - [packages/](packages/index.md): TessOS's pacman repository and its packages.

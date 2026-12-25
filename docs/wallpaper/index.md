@@ -10,6 +10,8 @@ the catalog downloads something.
 - **Pictures**: the [ones that ship with TessOS](../wallpapers.md) and PNG, JPEG and WebP files.
 - **Videos**: from the [catalog](#the-catalog) or files of the owner's own (MP4, WebM, MKV, MOV,
   GIF). They fill the monitor, play without sound and start over at their end with a cut.
+- **Wallpaper Engine**: the scenes and videos of [Wallpaper Engine](engine.md) on Steam, with its
+  plugin.
 - **Live scenes**: Aurora, Waves, Drift, Stars and Rain, drawn by the graphics card in the colors of
   the owner's theme. A change of theme recolors them at once.
 
@@ -34,16 +36,17 @@ wallpaper = /home/me/Videos/sea.webm
 
 | Key | Values | Default |
 |-----|--------|---------|
-| `wallpaper` | `preset:<name>`, `live:<scene>` or the path of a picture or video | `preset:glass` |
+| `wallpaper` | `preset:<name>`, `live:<scene>`, `engine:<id>` or the path of a picture or video | `preset:glass` |
 | `pause-covered` | Pause on a monitor whose wallpaper is behind a window | `true` |
 | `pause-battery` | Pause while the computer runs on its battery | `true` |
 | `pause-games` | Pause everywhere while a game runs | `true` |
-| `fps` | Frames a second of live scenes, 5 to 240 | `30` |
+| `fps` | Frames a second of live scenes and those of Wallpaper Engine, 5 to 240 | `30` |
 | `keep-gb` | The space downloaded videos may take, in gigabytes | `5` |
 
 A section named after a monitor gives it a wallpaper of its own. [OLED protection](../oled/index.md#wallpaper) can show black or rotating pictures instead. Without the
 file, the picture chosen
-in desktop setup is shown. When a file is missing, the monitor shows the Glass picture.
+in desktop setup is shown. When a file is missing, or a scene of
+Wallpaper Engine keeps failing, the monitor shows the Glass picture.
 
 ## Pausing
 

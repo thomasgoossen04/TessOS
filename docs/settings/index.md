@@ -109,7 +109,8 @@ the theme the unlock screen has and whether it matches the desktop.
 ### Wallpaper
 
 *Pictures* are the shipped ones, *Live* the scenes in the theme's colors, moving in their tiles, and
-*Videos* the [catalog](../wallpaper/index.md#the-catalog) with a search and groups. Clicking a video
+*Videos* the [catalog](../wallpaper/index.md#the-catalog) with a search and groups, and *Wallpaper
+Engine* what the owner has of [it](../wallpaper/engine.md) while its plugin is installed. Clicking a video
 downloads it and then shows it; clicking it again meanwhile stops the download. A file of the owner's
 own is given by its path. With several monitors the choice is for all of them or the one picked
 above. The page writes `~/.config/tessos/wallpaper.conf`, which `tess-wallpaper` follows at once, and

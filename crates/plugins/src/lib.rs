@@ -15,7 +15,7 @@ use std::path::Path;
 pub const DIR: &str = "/usr/share/tessos/plugins";
 
 /// The manifests of TessOS's own plugins, so that they can be offered before they are installed.
-const OFFICIAL: [(&str, &str); 7] = [
+const OFFICIAL: [(&str, &str); 8] = [
     ("dev", include_str!("../../../pkg/tess-dev/plugin.conf")),
     (
         "firefox",
@@ -35,6 +35,10 @@ const OFFICIAL: [(&str, &str); 7] = [
     ),
     ("vault", include_str!("../../../pkg/tess-vault/plugin.conf")),
     ("vm", include_str!("../../../pkg/tess-vm/plugin.conf")),
+    (
+        "wallpaper-engine",
+        include_str!("../../../pkg/tess-wallpaper-engine/plugin.conf"),
+    ),
 ];
 
 /// What a manifest says.
