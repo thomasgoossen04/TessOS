@@ -68,6 +68,13 @@ loaded with `fan_control=1`.
 - **Done when:** on such a card and such a laptop, a curve on the Fans page changes the fan's speed, and
   turning fan control off gives it back.
 
+### Restart into Windows with every boot loader
+The power menu has [Boot Windows](docs/bar/index.md#power) only where systemd-boot found a Windows on its
+own EFI partition. GRUB doesn't tell what is in its menu, and a Windows with an EFI partition on its own
+disk is only in the firmware's menu, whose next start (`BootNext`) takes root to set.
+- **Done when:** in the VM with a second disk that has a Windows boot loader, Boot Windows starts it from
+  a TessOS with GRUB, and from one with systemd-boot.
+
 ## Blocked
 
 ### Publish the first release from GitHub

@@ -192,9 +192,13 @@ The battery and the power button open the same popup:
 - **The power profile**: the profiles of power-profiles-daemon, while it is installed.
 - **Lock, Log out, Suspend, Restart, Shut down and Screen saver**, which shows the
   [screen saver](../oled/index.md#screen-saver) on every monitor until there is input.
+- **Boot Windows**, on a computer whose boot menu has it. It restarts into Windows once, without a stop
+  at the menu, and the restart after that leads back to TessOS. systemd-boot tells which systems its
+  menu has, and offers the Windows whose boot loader is on the same EFI partition. GRUB doesn't tell,
+  so there Windows is only in its menu.
 
 **Super+P** (`tess-bar power-menu`) opens the actions as a centered menu for the keyboard, with the
-shortcuts `1`–`6`. It closes once an action went through and otherwise shows why it failed. Lock and
+shortcuts `1`–`7`. It closes once an action went through and otherwise shows why it failed. Lock and
 Suspend use [the shell's session lock](../shell/index.md#locking-and-idle), and Suspend requires
 confirmation that the session is locked. Suspend, Restart and Shut down ask logind, which lets the
 active session do them through polkit (a dependency of the package).

@@ -1,5 +1,5 @@
-//! Centered, themed power menu overlay with 1-6 keyboard shortcuts (Lock, Log out, Suspend,
-//! Restart, Shut down, Screen saver).
+//! Centered, themed power menu overlay with 1-7 keyboard shortcuts (Lock, Log out, Suspend,
+//! Restart, Shut down, Screen saver, and Windows where the boot loader offers it).
 
 use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{
@@ -11,10 +11,18 @@ use g1::uic::{
     ui_icon_styled,
 };
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver};
 use tess_ui::Appearance;
 
-const SIZE: (u32, u32) = (700, 176);
+const HEIGHT: u32 = 176;
+/// The width of the menu for one action, of which it has as many as there are actions.
+const TILE: u32 = 117;
+/// The entries of the boot loader's menu, which systemd-boot leaves for the system it starts.
+const ENTRIES: &str =
+    "/sys/firmware/efi/efivars/LoaderEntries-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
+/// What systemd-boot calls the Windows it finds.
+const WINDOWS: &str = "auto-windows";
 
 pub(crate) struct PowerAction {
     key: Key,
@@ -25,7 +33,8 @@ pub(crate) struct PowerAction {
     danger: bool,
 }
 
-pub(crate) const ACTIONS: [PowerAction; 6] = [
+/// The last one is only for a computer with Windows; see [`actions`].
+const ACTIONS: [PowerAction; 7] = [
     PowerAction {
         key: Key::Num1,
         shortcut: "1",
@@ -75,10 +84,38 @@ pub(crate) const ACTIONS: [PowerAction; 6] = [
         command: "setsid --fork tess-shell saver >/dev/null 2>&1",
         danger: false,
     },
+    PowerAction {
+        key: Key::Num7,
+        shortcut: "7",
+        label: "Boot Windows",
+        icon: UiIcon::Grid,
+        // For one start, so the restart after it leads back to TessOS.
+        command: "systemctl reboot --boot-loader-entry=auto-windows",
+        danger: false,
+    },
 ];
+
+/// The actions this computer has.
+pub(crate) fn actions() -> &'static [PowerAction] {
+    static HAS_WINDOWS: OnceLock<bool> = OnceLock::new();
+    let windows = *HAS_WINDOWS
+        .get_or_init(|| std::fs::read(ENTRIES).is_ok_and(|variable| offers_windows(&variable)));
+    &ACTIONS[..ACTIONS.len() - usize::from(!windows)]
+}
+
+/// Whether Windows is in [`ENTRIES`]: four bytes of attributes, then names in UTF-16, each with a
+/// zero behind it.
+fn offers_windows(variable: &[u8]) -> bool {
+    let (units, _) = variable.get(4..).unwrap_or_default().as_chunks::<2>();
+    let units: Vec<u16> = units.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
+    units
+        .split(|unit| *unit == 0)
+        .any(|name| String::from_utf16_lossy(name) == WINDOWS)
+}
 
 struct PowerMenuView {
     look: Appearance,
+    actions: &'static [PowerAction],
     selected: usize,
     simulate: bool,
     status: Option<String>,
@@ -113,6 +150,7 @@ impl PowerMenuView {
     fn new(simulate: bool) -> PowerMenuView {
         PowerMenuView {
             look: Appearance::load(),
+            actions: if simulate { &ACTIONS } else { actions() },
             selected: 4,
             simulate,
             status: None,
@@ -121,7 +159,7 @@ impl PowerMenuView {
     }
 
     fn trigger(&mut self, index: usize, cx: &mut Cx) {
-        let Some(action) = ACTIONS.get(index) else {
+        let Some(action) = self.actions.get(index) else {
             return;
         };
         if self.simulate {
@@ -158,6 +196,7 @@ impl PowerMenuView {
 impl View for PowerMenuView {
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll(cx);
+        let actions = self.actions;
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
 
@@ -169,16 +208,16 @@ impl View for PowerMenuView {
                     break;
                 }
                 Key::Left | Key::H => {
-                    self.selected = self.selected.checked_sub(1).unwrap_or(ACTIONS.len() - 1);
+                    self.selected = self.selected.checked_sub(1).unwrap_or(actions.len() - 1);
                 }
                 Key::Right | Key::L | Key::Tab => {
-                    self.selected = (self.selected + 1) % ACTIONS.len();
+                    self.selected = (self.selected + 1) % actions.len();
                 }
                 Key::Enter => {
                     triggered = Some(self.selected);
                 }
                 other => {
-                    if let Some(idx) = ACTIONS.iter().position(|a| a.key == other) {
+                    if let Some(idx) = actions.iter().position(|a| a.key == other) {
                         self.selected = idx;
                         triggered = Some(idx);
                     }
@@ -195,7 +234,7 @@ impl View for PowerMenuView {
             let overlay_fill = tess_ui::panel_fill(&t);
 
             let mut tiles = row().grow(1.0).align(Align::Stretch).gap(10.0);
-            for (idx, action) in ACTIONS.iter().enumerate() {
+            for (idx, action) in actions.iter().enumerate() {
                 let selected = idx == self.selected;
                 let (bg, border_col, fg, icon_col) = if selected && action.danger {
                     (p.danger, p.danger, p.on_danger, p.on_danger)
@@ -253,7 +292,7 @@ impl View for PowerMenuView {
                 .shrink(0.0)
                 .align(Align::Center)
                 .gap(8.0)
-                .child(kbd("1–6"))
+                .child(kbd(&format!("1–{}", actions.len())))
                 .child(label("Select").text_size(11.0).text_color(p.muted).nowrap())
                 .child(kbd("Esc"))
                 .child(label("Cancel").text_size(11.0).text_color(p.muted).nowrap())
@@ -289,17 +328,18 @@ impl View for PowerMenuView {
 /// Opens the centered power menu layer-shell overlay (or a regular window in `simulate` mode).
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
     let mut view = PowerMenuView::new(simulate);
+    let size = (TILE * view.actions.len() as u32, HEIGHT);
     let window = if simulate {
         WindowOptions {
             title: "Power menu (simulated)".into(),
-            size: SIZE,
+            size,
             transparent: true,
             ..WindowOptions::default()
         }
     } else {
         WindowOptions {
             title: "tess-power".into(),
-            size: SIZE,
+            size,
             transparent: true,
             linux: LinuxOptions {
                 layer: Some(LayerOptions {
@@ -352,8 +392,23 @@ mod tests {
             Err("Access denied".into())
         );
 
+        ui.push_event(key_down(Key::Num7));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.selected, 6);
+
         ui.push_event(key_down(Key::Escape));
         ui.frame(&mut view, size, 1.0, 0.016);
         assert!(ui.close_requested());
+    }
+
+    #[test]
+    fn windows_is_offered_when_the_boot_loader_has_it() {
+        let variable = |names: &str| {
+            let text = names.encode_utf16().flat_map(u16::to_le_bytes);
+            [7, 0, 0, 0].into_iter().chain(text).collect::<Vec<u8>>()
+        };
+        assert!(offers_windows(&variable("tessos.efi\0auto-windows\0")));
+        assert!(!offers_windows(&variable("tessos.efi\0")));
+        assert!(!offers_windows(&[]));
     }
 }

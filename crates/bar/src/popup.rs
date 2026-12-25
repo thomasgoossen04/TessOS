@@ -999,8 +999,8 @@ impl StartMenu {
             )
             .child(spacer());
         let buttons = [
-            ("lock", UiIcon::Lock, power_menu::ACTIONS[0].command),
-            ("logout", UiIcon::LogOut, power_menu::ACTIONS[1].command),
+            ("lock", UiIcon::Lock, power_menu::actions()[0].command),
+            ("logout", UiIcon::LogOut, power_menu::actions()[1].command),
             ("settings", UiIcon::Settings, "tess-settings"),
             ("power", UiIcon::Power, "tess-bar power-menu"),
         ];
@@ -1067,7 +1067,7 @@ impl StartMenu {
         }
         if self.config.show_power {
             body = body.child(div().height(1.0).margin(4.0).background(colors.line));
-            for action in &power_menu::ACTIONS {
+            for action in power_menu::actions() {
                 let item = menu_row(
                     &format!("power-{}", action.label),
                     Some(glyph(action.icon, 18.0, colors.text)),
