@@ -4,10 +4,10 @@
 #
 # no-browser.patch leaves out Chromium, which draws wallpapers that are web pages: the pinned one gets no
 # security updates and runs without its sandbox. control.patch adds --control, with which tess-wallpaper
-# pauses it.
+# pauses it, and playback.patch, which goes on top, the speed and resolution of scenes.
 pkgname=linux-wallpaperengine
 pkgver=0.r20261030
-pkgrel=1
+pkgrel=2
 _commit=a0ddce586e9ff12e9d31ca6b103f6036cc1b68fe
 pkgdesc="Shows the wallpapers of Steam's Wallpaper Engine, without those that are web pages"
 arch=('x86_64')
@@ -32,13 +32,15 @@ _modules=(
 _archive() {
     echo "${1#*/}-$2.tar.gz::https://codeload.github.com/$1/tar.gz/$2"
 }
-source=("$(_archive Almamu/linux-wallpaperengine "$_commit")" 'no-browser.patch' 'control.patch')
+source=("$(_archive Almamu/linux-wallpaperengine "$_commit")" 'no-browser.patch' 'control.patch'
+    'playback.patch')
 for _module in "${_modules[@]}"; do
     source+=("$(_archive $_module)")
 done
 sha256sums=('4a0e52266fb30645e7c81ac6094df877336aa7990b3663744de3230897c4d17c'
     '819642438a75e54b8bd1136dad7bbeae380ad6500058230917f5b8a98a90a450'
     '93ab33435744d9494f0aa6ff6446e4455e36d10cb958f77f063cdb42f304c9b0'
+    '17111e0f0d00bfe0e7266a343d39920a98ee274941ac6fccfad642511cfe392d'
     'e0e03a7538ba14987941c1eb18bab637ee9d68b8cb5b5733daa695e0ff27db9a'
     '91508eca9b1199ddef1c8d3e45924b46e65c056bc4a1f503ea8dc56f38e34cbf'
     '3a77a43590dcae7609d4f7e84d8830b51880b4c69e423fab3eff02ecbc682a48'
@@ -52,6 +54,7 @@ prepare() {
     cd "$pkgname-$_commit"
     patch -Np1 -i "$srcdir/no-browser.patch"
     patch -Np1 -i "$srcdir/control.patch"
+    patch -Np1 -i "$srcdir/playback.patch"
     local module name
     for module in "${_modules[@]}"; do
         name=${module%% *}

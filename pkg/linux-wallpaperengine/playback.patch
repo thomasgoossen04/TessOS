@@ -1,0 +1,122 @@
+--- a/src/WallpaperEngine/Application/ApplicationContext.cpp
++++ b/src/WallpaperEngine/Application/ApplicationContext.cpp
+@@ -493,6 +493,16 @@
+ 	.default_value (30)
+ 	.store_into (this->settings.render.maximumFPS);
+ 
++    performanceGroup.add_argument ("--speed")
++	.help ("How fast scenes move, in percent")
++	.default_value (100)
++	.store_into (this->settings.render.speed);
++
++    performanceGroup.add_argument ("--resolution")
++	.help ("The resolution scenes are put together at, in percent of their own")
++	.default_value (100)
++	.store_into (this->settings.render.resolution);
++
+     performanceGroup.add_argument ("--hwdec")
+ 	.help ("Selects the libmpv hardware decoder (auto, nvdec-copy, or no). Default: auto")
+ 	.choices ("auto", "nvdec-copy", "no")
+--- a/src/WallpaperEngine/Application/ApplicationContext.h
++++ b/src/WallpaperEngine/Application/ApplicationContext.h
+@@ -115,6 +115,10 @@
+ 	    WINDOW_MODE mode;
+ 	    /** Maximum FPS */
+ 	    int maximumFPS;
++	    /** How fast scenes move, in percent */
++	    int speed = 100;
++	    /** The size of a scene's framebuffer, in percent of the scene's own */
++	    int resolution = 100;
+ 	    /** Hardware decoder passed to libmpv */
+ 	    std::string hwdec;
+ 	    /** Indicates if pausing should happen when something goes fullscreen */
+--- a/src/WallpaperEngine/Application/WallpaperApplication.cpp
++++ b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+@@ -39,6 +39,7 @@
+ float g_Time;
+ float g_TimeLast;
+ float g_Daytime;
++std::atomic<bool> g_Held = false;
+ 
+ using namespace WallpaperEngine::Assets;
+ using namespace WallpaperEngine::Application;
+@@ -881,7 +882,7 @@
+ 	// keep track of the previous frame's time
+ 	g_TimeLast = g_Time;
+ 	// calculate the current time value
+-	g_Time = m_videoDriver->getRenderTime ();
++	g_Time = m_videoDriver->getRenderTime () * static_cast<float> (this->m_context.settings.render.speed) / 100.0f;
+ 	// update audio recorder
+ 	m_audioDriver->update ();
+ 	// update the media source
+@@ -975,8 +976,10 @@
+ 	    for (std::string line; std::getline (std::cin, line);) {
+ 		if (line == "pause") {
+ 		    this->m_held = true;
++		    g_Held = true;
+ 		} else if (line == "play") {
+ 		    this->m_held = false;
++		    g_Held = false;
+ 		}
+ 	    }
+ 	    std::_Exit (0);
+--- a/src/WallpaperEngine/Audio/Drivers/SDLAudioDriver.cpp
++++ b/src/WallpaperEngine/Audio/Drivers/SDLAudioDriver.cpp
+@@ -1,6 +1,10 @@
+ #include "SDLAudioDriver.h"
+ #include "WallpaperEngine/Logging/Log.h"
+ 
++#include <atomic>
++
++extern std::atomic<bool> g_Held;
++
+ #define SDL_AUDIO_BUFFER_SIZE 4096
+ #define MAX_AUDIO_FRAME_SIZE 192000
+ 
+@@ -12,6 +16,11 @@
+ 
+     memset (streamData, 0, length);
+ 
++    // a scene that keeps its last frame is quiet too
++    if (g_Held) {
++	return;
++    }
++
+     // if audio is playing do not do anything here!
+     if (driver->getAudioDetector ().anythingPlaying ()) {
+ 	return;
+--- a/src/WallpaperEngine/Render/CWallpaper.cpp
++++ b/src/WallpaperEngine/Render/CWallpaper.cpp
+@@ -1,3 +1,4 @@
++#include <algorithm>
+ #include "CWallpaper.h"
+ #include "WallpaperEngine/Logging/Log.h"
+ #include "WallpaperEngine/Render/Wallpapers/CScene.h"
+@@ -313,9 +314,15 @@
+     const uint32_t height = this->getHeight ();
+     const uint32_t clamp = this->m_state.getClampingMode ();
+ 
++    // everything is placed in the scene's own size, so only the framebuffer differs
++    const float percent = static_cast<float> (this->getContext ().getApp ().getContext ().settings.render.resolution);
++    const glm::vec2 size = glm::max (
++	glm::floor (glm::vec2 { width, height } * std::clamp (percent, 10.0f, 200.0f) / 100.0f), glm::vec2 { 1.0f }
++    );
++
+     // create framebuffer for the scene
+     this->m_sceneFBO = this->create (
+-	"_rt_FullFrameBuffer", TextureFormat_ARGB8888, clamp, 1.0, { width, height }, { width, height }
++	"_rt_FullFrameBuffer", TextureFormat_ARGB8888, clamp, 1.0, size, size
+     );
+ 
+     this->alias ("_rt_MipMappedFrameBuffer", "_rt_FullFrameBuffer");
+--- a/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
++++ b/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
+@@ -252,7 +252,7 @@
+     }
+ 
+     double currentRenderTime = fmod (
+-	static_cast<double> (this->getContext ().getDriver ().getRenderTime ()), this->m_renderable.getAnimationTime ()
++	static_cast<double> (g_Time), this->m_renderable.getAnimationTime ()
+     );
+ 
+     for (const auto& frameCur : texture->getFrames ()) {
