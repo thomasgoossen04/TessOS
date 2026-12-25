@@ -160,10 +160,7 @@ mod tests {
         assert!(listeners[0].contains("timeout = 300"));
         assert!(listeners[0].contains("on-timeout = tess-shell lock"));
         assert!(listeners[1].contains("timeout = 600"));
-        assert!(
-            listeners[1]
-                .contains(r#"on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'"#)
-        );
+        assert!(listeners[1].contains("on-timeout = tess-shell displays-off"));
         assert!(
             listeners[1]
                 .contains(r#"on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'"#)

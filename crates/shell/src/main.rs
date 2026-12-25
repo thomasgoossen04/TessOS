@@ -26,7 +26,7 @@ const TICK: Duration = Duration::from_millis(200);
 
 const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | suspend-on-battery | idle |\n     \
      fill-width | dim <monitor> | undim <monitor> | saver [<monitor>] |\n     \
-     unsaver [<monitor>] | standby <monitor> | wake <monitor>]";
+     unsaver [<monitor>] | standby <monitor> | wake <monitor> | displays-off]";
 
 /// What ends the main loop's wait.
 enum Wake {
@@ -212,6 +212,9 @@ fn main() -> ExitCode {
         ["suspend" | "suspend-on-battery"] => lock::suspend(),
         ["idle"] => idle(),
         ["fill-width"] => fill::run(),
+        // The screen saver that the owner started stays.
+        ["displays-off"] | ["dim" | "standby", _] if dim::kept_on() => Ok(()),
+        ["displays-off"] => dim::displays_off(),
         ["dim", monitor] => dim::dim(monitor),
         ["undim", monitor] => dim::end(dim::DIM, monitor),
         ["saver"] => dim::saver_everywhere(),

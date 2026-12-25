@@ -13,7 +13,9 @@ use tess_ui::oled::{Oled, is_connector};
 /// The config the package ships.
 pub const SYSTEM: &str = "/etc/tessos/hypridle.conf";
 
-const DISPLAYS_OFF: &str = "hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'";
+const DISPLAYS_OFF: &str = "tess-shell displays-off";
+/// What configs of older versions run instead, which also ends a screen saver the owner started.
+const OLD_DISPLAYS_OFF: &str = "hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'";
 const DISPLAYS_ON: &str = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'";
 
 /// Seconds without input before each happens; 0 is never.
@@ -80,7 +82,7 @@ impl Times {
             "tess-shell lock" => Some(&mut self.lock),
             "tess-shell suspend-on-battery" => Some(&mut self.battery),
             "tess-shell suspend" => Some(&mut self.suspend),
-            DISPLAYS_OFF => Some(&mut self.displays),
+            DISPLAYS_OFF | OLD_DISPLAYS_OFF => Some(&mut self.displays),
             _ => None,
         }
     }
@@ -170,9 +172,21 @@ pub fn set_monitors(text: &str, oled: &Oled) -> String {
     parts.join("\n\n") + "\n"
 }
 
+/// Has the owner's config run [`DISPLAYS_OFF`].
+fn renew(own: &Path) -> io::Result<()> {
+    let text = std::fs::read_to_string(own)?;
+    let new = text.replace(OLD_DISPLAYS_OFF, DISPLAYS_OFF);
+    if new == text {
+        return Ok(());
+    }
+    g1::fs::write_atomic(own, new.as_bytes()).map_err(io::Error::other)
+}
+
 /// Becomes Hypridle, in place of one that runs already. Returns only if that fails.
 pub fn start(home: &Path) -> io::Error {
     let own = user_file(home);
+    // The old command works too, so a file that can't be written is no reason to stay without.
+    drop(renew(&own));
     let config = if own.is_file() { own } else { SYSTEM.into() };
     let uid = match std::fs::metadata("/proc/self") {
         Ok(process) => process.uid().to_string(),
@@ -201,6 +215,20 @@ mod tests {
     fn the_shipped_config_has_the_default_times() {
         assert_eq!(Times::parse(SHIPPED), Times::default());
         assert_eq!(Times::default().set_in(SHIPPED), SHIPPED);
+    }
+
+    #[test]
+    fn an_older_config_gets_the_command_that_spares_the_screen_saver() {
+        let old = SHIPPED.replace(DISPLAYS_OFF, OLD_DISPLAYS_OFF);
+        assert_ne!(old, SHIPPED);
+        assert_eq!(Times::parse(&old), Times::default());
+        assert_eq!(Times::default().set_in(&old), SHIPPED);
+        let own = std::env::temp_dir().join(format!("tess-idle-{}", std::process::id()));
+        std::fs::write(&own, &old).expect("write");
+        renew(&own).expect("renew");
+        assert_eq!(std::fs::read_to_string(&own).expect("read"), SHIPPED);
+        std::fs::remove_file(&own).expect("remove");
+        assert!(renew(&own).is_err());
     }
 
     #[test]

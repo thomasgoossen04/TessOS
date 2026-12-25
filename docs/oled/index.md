@@ -116,7 +116,8 @@ Settings says so beside a time that is too long.
 
 **Screen saver** in the [power menu](../bar/index.md#power) (`tess-shell saver`) shows it on every monitor at
 once, protected or not. It starts to wait for input after a second without any, so that the
-hand leaving the mouse doesn't end it, and then any input ends it everywhere. `tess-shell unsaver`
+hand leaving the mouse doesn't end it, and then any input ends it everywhere. Until then it stays on:
+the session still locks below it, but no monitor dims or turns off, whatever its times are. `tess-shell unsaver`
 does too. A second Hypridle with a config of its own notices the input, as it also does so on the lock
 screen.
 `tess-wallpaper --saver --window` shows it in a window.

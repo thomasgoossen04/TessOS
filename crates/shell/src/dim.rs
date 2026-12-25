@@ -143,20 +143,29 @@ fn watches(cmdline: &[u8], config: &Path) -> bool {
     cmdline.starts_with(b"hypridle\0") && cmdline.split(|b| *b == 0).any(|arg| arg == config)
 }
 
-/// Ends the screen saver that [`saver_everywhere`] shows, if it does.
-pub(crate) fn end_everywhere() -> Result<(), String> {
+/// The Hypridle that waits for input while [`saver_everywhere`] shows the screen saver.
+fn watch_of_everywhere() -> Result<Option<u32>, String> {
     let path = everywhere()?;
     let config = path.with_added_extension("conf");
     let pid = std::fs::read_to_string(&path).unwrap_or_default();
-    match pid.trim().parse::<u32>() {
-        Ok(pid)
-            if std::fs::read(format!("/proc/{pid}/cmdline"))
-                .is_ok_and(|cmdline| watches(&cmdline, &config)) =>
-        {
-            finish(Command::new("kill").arg(pid.to_string()))
-        }
-        _ => Ok(()),
+    Ok(pid.trim().parse().ok().filter(|pid: &u32| {
+        std::fs::read(format!("/proc/{pid}/cmdline"))
+            .is_ok_and(|cmdline| watches(&cmdline, &config))
+    }))
+}
+
+/// Ends the screen saver that [`saver_everywhere`] shows, if it does.
+pub(crate) fn end_everywhere() -> Result<(), String> {
+    match watch_of_everywhere()? {
+        Some(pid) => finish(Command::new("kill").arg(pid.to_string())),
+        None => Ok(()),
     }
+}
+
+/// Whether the owner had the screen saver shown on every monitor. It then stays until there is
+/// input: nothing that idling does may cover it or turn a monitor off.
+pub(crate) fn kept_on() -> bool {
+    watch_of_everywhere().is_ok_and(|watch| watch.is_some())
 }
 
 pub(crate) fn dim(monitor: &str) -> Result<(), String> {
@@ -216,6 +225,12 @@ pub(crate) fn switch(monitor: &str, on: bool) -> Result<(), String> {
     check(monitor)?;
     let action = if on { "enable" } else { "disable" };
     finish(Command::new("hyprctl").args(["dispatch", &power(monitor, action)]))
+}
+
+/// Turns all monitors off.
+pub(crate) fn displays_off() -> Result<(), String> {
+    let off = "hl.dsp.dpms({ action = \"disable\" })";
+    finish(Command::new("hyprctl").args(["dispatch", off]))
 }
 
 fn finish(command: &mut Command) -> Result<(), String> {
