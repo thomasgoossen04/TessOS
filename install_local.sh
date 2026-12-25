@@ -37,6 +37,20 @@ if (($# == 0)); then
     done
 fi
 
+# A change may need a TessOS package that isn't installed, which pacman only finds once it is released.
+unmet() (
+    source "pkg/$1/PKGBUILD"
+    pacman -T "${depends[@]}" | sed 's/[<>=].*//'
+)
+for ((i = 0; i < ${#names[@]}; i++)); do
+    [[ -f pkg/${names[i]}/PKGBUILD ]] || continue
+    while read -r name; do
+        [[ $name == tess-* && -f pkg/$name/PKGBUILD && " ${names[*]} " != *" $name "* ]] || continue
+        echo "${names[i]} needs $name, so it is installed too."
+        names+=("$name")
+    done < <(unmet "${names[i]}")
+done
+
 cargo xtask local "${names[@]}"
 
 export PKGDEST="$PWD/out/local" SRCDEST="$PWD/work/makepkg" BUILDDIR="$PWD/work/makepkg"
