@@ -114,7 +114,7 @@ pub(crate) struct BarView {
     hover_hit: Cell<bool>,
     /// The module under the mouse in the last frame, which the wheel goes to.
     hovered_module: Option<String>,
-    /// The window to focus next in each app group of the dock, for cycling.
+    /// The window to focus next in each app group, for cycling.
     cycle: HashMap<String, usize>,
     pub(crate) protection: Protection,
     presence: Presence,
@@ -237,6 +237,16 @@ fn next_in_group(group: &AppGroup, cursor: usize) -> Option<&WindowItem> {
         Some(focused) => group.windows.get((focused + 1) % group.windows.len()),
         None => group.windows.get(cursor % group.windows.len()),
     }
+}
+
+/// How many windows of a group have a dot.
+const DOTS: usize = 3;
+
+/// The windows of a group that have a dot: the first ones, or those up to the focused one.
+fn dotted(windows: &[WindowItem]) -> &[WindowItem] {
+    let focused = windows.iter().position(|w| w.focused).unwrap_or(0);
+    let start = (focused + 1).saturating_sub(DOTS);
+    &windows[start..windows.len().min(start + DOTS)]
 }
 
 impl BarView {
@@ -894,7 +904,7 @@ impl BarView {
         let grouped = cfg
             .extra
             .get("group")
-            .map_or(p.dock, |v| matches!(v.as_str(), "true" | "yes" | "1"));
+            .is_none_or(|v| matches!(v.as_str(), "true" | "yes" | "1"));
         let windows: Vec<WindowItem> = self
             .hypr
             .windows
@@ -951,9 +961,9 @@ impl BarView {
             };
             let mut stack = column().align(Align::Center).gap(3.0);
             stack = stack.child(Self::content(icon, text, fg, p));
-            // Dots under the icon: one per window up to three, wide and accented when focused.
+            // Dots under the icon, wide and accented when focused.
             let mut dots = row().gap(3.0).height(4.0).justify(Justify::Center);
-            for win in group.windows.iter().take(3) {
+            for win in dotted(&group.windows) {
                 let (width, color) = if win.focused {
                     (12.0, c.accent)
                 } else if win.minimized {
@@ -1900,6 +1910,46 @@ mod tests {
             next_in_group(&unfocused, 1).map(|w| w.address.as_str()),
             Some("0x2")
         );
+    }
+
+    #[test]
+    fn the_focused_window_always_has_a_dot() {
+        let dots = |focused: usize| -> Vec<String> {
+            let windows: Vec<WindowItem> = (0..5)
+                .map(|i| win(&i.to_string(), "steam", i == focused))
+                .collect();
+            dotted(&windows).iter().map(|w| w.address.clone()).collect()
+        };
+        assert_eq!(dots(1), ["0", "1", "2"]);
+        assert_eq!(dots(4), ["2", "3", "4"]);
+        assert_eq!(dots(9), ["0", "1", "2"]);
+        assert!(dotted(&[]).is_empty());
+        assert_eq!(dotted(&[win("0", "steam", true)]).len(), 1);
+    }
+
+    #[test]
+    fn windows_of_one_app_share_a_button_in_the_bar() {
+        use g1::ui::{Size, Theme, Ui};
+        let mut view = simulated("bar");
+        view.bar.start = vec!["windows".into()];
+        view.hypr.windows = vec![win("0x1", "steam", true), win("0x2", "steam", false)];
+        for w in &mut view.hypr.windows {
+            w.monitor = "sim-1".into();
+        }
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, 44.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.frame(&mut view, size, 1.0, 0.016);
+        let (rect, zoom) = button_rect(&mut view, &mut ui, size, "app-steam");
+        let at = g1::ui::Point::new(
+            (rect.x + rect.width / 2.0) * zoom,
+            (rect.y + rect.height / 2.0) * zoom,
+        );
+        for second in [true, false] {
+            click(&mut ui, at);
+            ui.frame(&mut view, size, 1.0, 0.016);
+            assert_eq!(view.hypr.windows[1].focused, second);
+        }
     }
 
     fn simulated(section: &str) -> BarView {
