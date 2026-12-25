@@ -26,6 +26,8 @@ What it does and who asks through it: [the docs](../../../docs/auth/index.md).
 - Only messages of polkit's own connection are answered; `serve` looks up its address.
 - `serve` never opens a window: the graphics driver's memory would stay with it. The window closes when
   its input ends, which is when `serve` does.
+- The title is a `tess_ui::section_header`: the window has no title bar, and the window buttons of
+  `card_header` would do nothing.
 - polkit has one agent for each session. `take_over` ends `hyprpolkitagent`, which the `hyprland.lua` of
   older installs starts.
 - The file has `sudo = yes` and `ssh = yes` in that form, as the scripts look for whole lines. A test

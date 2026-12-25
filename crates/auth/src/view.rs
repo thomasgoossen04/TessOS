@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 use g1::gpu::{KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{AppOptions, Cx, Element, Key, TextField, column, label, row, spacer};
 use g1::uic::{
-    btn_outline, btn_primary, card, card_header, current_theme, muted, ornate, segmented,
-    text_field,
+    btn_outline, btn_primary, card, current_theme, muted, ornate, segmented, text_field,
 };
 use tess_ui::Appearance;
 
@@ -279,7 +278,7 @@ impl View {
             .full_size()
             .gap(12.0)
             .background(tess_ui::panel_fill(&self.look.theme()))
-            .child(card_header(&self.title, ""))
+            .child(tess_ui::section_header(&self.title, ""))
             .child(body)
             .child(spacer())
             .child(buttons.child(cancel).child(next))
