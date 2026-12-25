@@ -123,43 +123,20 @@ pub(crate) fn build_only(root: &Path, names: &[String]) -> Result<(), String> {
     finish(root, &out)
 }
 
-/// Builds those of the named packages that are stale into `out/local/`, for `install_local.sh`. They
-/// stay unsigned: pacman refuses a file whose signature is from a key it doesn't trust.
-pub(crate) fn build_local(root: &Path, names: &[&str]) -> Result<(), String> {
-    let out = root.join("out").join("local");
-    let work = root.join("work").join("makepkg");
-    std::fs::create_dir_all(&out).map_err(|e| format!("can't create {}: {e}", out.display()))?;
-    std::fs::create_dir_all(&work).map_err(|e| format!("can't create {}: {e}", work.display()))?;
-    let g1_mtime = g1_newest_mtime(root);
-    for (at, name) in names.iter().enumerate() {
-        let pkg_dir = root.join("pkg").join(name);
-        if !pkg_dir.join("PKGBUILD").is_file() {
-            return Err(format!("no PKGBUILD found at {}", pkg_dir.display()));
-        }
-        let archives = expected_archives(&pkg_dir, &out, &work)?;
-        if is_stale(root, name, &pkg_dir, &archives, g1_mtime) {
-            println!("== {name} ({} of {})", at + 1, names.len());
-            clean_dir(&work.join(name))?;
-            run_makepkg(&pkg_dir, &out, &work)?;
-        }
-        for existing in packages(&out)? {
-            let file = existing.file_name().and_then(|n| n.to_str());
-            if file.and_then(archive_pkg_name) == Some(*name) && !archives.contains(&existing) {
-                let _ = std::fs::remove_file(&existing);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn run_makepkg(package: &Path, out: &Path, work: &Path) -> Result<(), String> {
-    let status = Command::new("makepkg")
+pub(crate) fn makepkg(package: &Path, out: &Path, work: &Path) -> Command {
+    let mut command = Command::new("makepkg");
+    command
         // The dependencies belong to the system that installs the package.
         .args(["--force", "--nodeps"])
         .current_dir(package)
         .env("PKGDEST", out)
         .env("SRCDEST", work)
-        .env("BUILDDIR", work)
+        .env("BUILDDIR", work);
+    command
+}
+
+pub(crate) fn run_makepkg(package: &Path, out: &Path, work: &Path) -> Result<(), String> {
+    let status = makepkg(package, out, work)
         .status()
         .map_err(|e| format!("can't run makepkg: {e}"))?;
     if !status.success() {
@@ -168,7 +145,11 @@ fn run_makepkg(package: &Path, out: &Path, work: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn expected_archives(package: &Path, out: &Path, work: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn expected_archives(
+    package: &Path,
+    out: &Path,
+    work: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let output = Command::new("makepkg")
         .arg("--packagelist")
         .current_dir(package)
@@ -387,7 +368,7 @@ fn local_tess_deps(manifest: &str) -> Vec<String> {
     deps
 }
 
-fn walk_newest_mtime(path: &Path, newest: &mut Option<SystemTime>) {
+pub(crate) fn walk_newest_mtime(path: &Path, newest: &mut Option<SystemTime>) {
     let Ok(meta) = std::fs::metadata(path) else {
         return;
     };
@@ -429,7 +410,7 @@ fn bump(newest: &mut Option<SystemTime>, candidate: Option<SystemTime>) {
 }
 
 /// Extracts `<pkgname>` from `<pkgname>-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst`.
-fn archive_pkg_name(filename: &str) -> Option<&str> {
+pub(crate) fn archive_pkg_name(filename: &str) -> Option<&str> {
     let stem = filename.strip_suffix(".pkg.tar.zst")?;
     let mut parts = stem.rsplitn(4, '-');
     let _arch = parts.next()?;

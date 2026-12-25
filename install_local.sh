@@ -2,6 +2,7 @@
 # Replaces the TessOS packages of this system with builds of this checkout, without a release:
 #   ./install_local.sh                     every installed one that this checkout has changed
 #   ./install_local.sh tess-bar tess-disks only these, installed so far or not
+#   ./install_local.sh --all               builds and installs them whether they changed or not
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -10,7 +11,18 @@ if ((EUID == 0)); then
     exit 1
 fi
 
-names=("$@")
+all=() names=()
+for arg in "$@"; do
+    case $arg in
+        --all) all=(--all) ;;
+        -*)
+            echo "usage: ./install_local.sh [--all] [<package>...]" >&2
+            exit 1
+            ;;
+        *) names+=("$arg") ;;
+    esac
+done
+named=${#names[@]}
 if ((${#names[@]} == 0)); then
     # The programs of others (yay, mpvpaper, ...) are the same in a release.
     while read -r name version; do
@@ -28,7 +40,7 @@ if ((${#names[@]} == 0)); then
 fi
 
 # Settings and the App Store install plugins with pacman, which only finds released ones.
-if (($# == 0)); then
+if ((named == 0)); then
     for plugin in pkg/*/plugin.conf; do
         name=$(basename "$(dirname "$plugin")")
         if ! pacman -Qq "$name" &>/dev/null && ! pacman -Si "$name" &>/dev/null; then
@@ -51,16 +63,15 @@ for ((i = 0; i < ${#names[@]}; i++)); do
     done < <(unmet "${names[i]}")
 done
 
-cargo xtask local "${names[@]}"
+cargo xtask local "${all[@]}" "${names[@]}"
 
-export PKGDEST="$PWD/out/local" SRCDEST="$PWD/work/makepkg" BUILDDIR="$PWD/work/makepkg"
 build_date() { { LC_ALL=C pacman "$@" 2>/dev/null || true; } | sed -n 's/^Build Date *: //p'; }
 
 archives=()
 updated=" "
 for name in "${names[@]}"; do
-    # makepkg may also list a debug package, which it only makes when there is something for it.
-    archive=$(cd "pkg/$name" && makepkg --packagelist | grep -v "/$name-debug-")
+    # The build leaves one version of each.
+    archive=$(compgen -G "$PWD/out/local/$name-[0-9]*.pkg.tar.zst")
     # The version alone doesn't tell: it stays the same between two builds of a change.
     if [[ $(build_date -Qi "$name") != "$(build_date -Qip "$archive")" ]]; then
         archives+=("$archive")

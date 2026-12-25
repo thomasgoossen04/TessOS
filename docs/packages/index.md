@@ -64,9 +64,11 @@ from empty. It needs `base-devel` on the build machine, installs nothing there (
 so build tools such as Rust must already be present) and needs no root.
 
 `./install_local.sh` puts the packages of a checkout on the system it runs on, for trying a change
-without a release. It builds the installed `tess-*` packages whose source is newer than their last
-build (`cargo xtask local`, into `out/local/`), and has pacman install those that differ from what the
-system has. Names as arguments choose the packages instead. Either way it adds the `tess-*` packages they need
+without a release. It builds the installed `tess-*` packages that changed since their last
+build (`cargo xtask local`, into `out/local/`), four at a time, and has pacman install those that differ
+from what the system has. An app changed when a file did that Cargo compiled into it, one that its
+PKGBUILD installs, or its dependencies; a new version of another crate alone doesn't count. `--all`
+builds and installs every one, as after an update of Rust. Names as arguments choose the packages instead. Either way it adds the `tess-*` packages they need
 and the system doesn't have. It leaves forks alone unless they are named.
 The next update from the channel replaces such a build once it has a higher version.
 

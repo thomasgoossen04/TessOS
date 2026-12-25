@@ -6,7 +6,8 @@
 //! - `versions`  only the check that changed crates have a new version
 //! - `skills`    only the check that every app has its skill
 //! - `repo`      build the packages in `pkg/` into the pacman repository `out/repo`
-//! - `local`     build the named packages into `out/local`, for `install_local.sh`
+//! - `local`     build the named packages that changed into `out/local`, for `install_local.sh`;
+//!   `--all` builds them whether they changed or not
 //! - `dev`       build packages into `out/repo` and serve them over HTTP for the VM
 //! - `iso`       build the live ISO into `out/` (needs no root); `--thin` also writes the thin ISO
 //!   for `tess-creator`, `--release` signs the packages with the release key (for the human)
@@ -21,6 +22,7 @@
 mod dev;
 mod gpu;
 mod iso;
+mod local;
 mod release;
 mod repo;
 mod signing;
@@ -48,7 +50,7 @@ fn main() -> ExitCode {
         ["skills"] => report("skill check", audit_skills(&root)),
         ["repo"] => succeeded(repo::build(&root)),
         ["repo", "--clean"] => succeeded(repo::build_clean(&root)),
-        ["local", names @ ..] if !names.is_empty() => succeeded(repo::build_local(&root, names)),
+        ["local", names @ ..] if !names.is_empty() => succeeded(local::build(&root, names)),
         ["dev", extra @ ..] => succeeded(dev::run(&root, extra)),
         ["iso"] => succeeded(iso::command(&root, Channel::Development, false)),
         ["iso", "--thin"] => succeeded(iso::command(&root, Channel::Development, true)),
@@ -59,7 +61,7 @@ fn main() -> ExitCode {
         ["vm", extra @ ..] => succeeded(vm::boot(&root, extra)),
         _ => {
             eprintln!(
-                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | local <package>... | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso [--thin | --release] | key [--nightly] | release [--nightly] [--key-from-stdin] [--creators <folder>] | vm [--fresh] [--gpu | --two-monitors | qemu args]"
+                "usage: cargo xtask check | deps | versions | skills | repo [--clean] | local [--all] <package>... | dev [--pkg <name>...] [--clean] [--port <port>] [--no-build] | iso [--thin | --release] | key [--nightly] | release [--nightly] [--key-from-stdin] [--creators <folder>] | vm [--fresh] [--gpu | --two-monitors | qemu args]"
             );
             false
         }
