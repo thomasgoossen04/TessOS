@@ -630,6 +630,9 @@ impl Vault {
         let ssh = switch_toggle("SSH keys from the vault", &mut self.conf.ssh);
         let ssh_changed = ssh.changed();
         changed |= ssh_changed;
+        let passkeys = switch_toggle("Passkeys from the vault", &mut self.conf.passkeys);
+        let passkeys_changed = passkeys.changed();
+        changed |= passkeys_changed;
         if changed {
             self.save_conf();
         }
@@ -638,6 +641,13 @@ impl Vault {
             self.run("Saving…", Done::Nothing, move |_| {
                 agent::set_ssh(on)?;
                 reload_desktop();
+                Ok(Done::Nothing)
+            });
+        }
+        if passkeys_changed && self.idle() {
+            let on = self.conf.passkeys;
+            self.run("Saving…", Done::Nothing, move |_| {
+                agent::set_passkeys(on)?;
                 Ok(Done::Nothing)
             });
         }
@@ -653,6 +663,11 @@ impl Vault {
                 "Programs opened from now on use them for ssh and git.",
                 ssh,
             ),
+            settings_row(
+                "",
+                "Browsers find them as a security key while the vault is open.",
+                passkeys,
+            ),
         ]
     }
 
@@ -663,11 +678,11 @@ impl Vault {
         }
         let hint = match self.conf.server {
             Server::Own | Server::Local => format!(
-                "Fills in logins on websites and handles passkeys. When it asks where to log in, choose self-hosted and enter {}",
+                "Fills in logins and passkeys on websites. When it asks where to log in, choose self-hosted and enter {}",
                 self.conf.url
             ),
             _ => format!(
-                "Fills in logins on websites and handles passkeys. When it asks where to log in, choose {}.",
+                "Fills in logins and passkeys on websites. When it asks where to log in, choose {}.",
                 self.conf.place()
             ),
         };
@@ -693,7 +708,7 @@ impl Vault {
                 "Press Super + Shift + P in any window to type or copy a login.",
                 Tone::Success,
             ))
-            .child(settings_section("Locking and SSH", "", rows))
+            .child(settings_section("Locking, SSH and passkeys", "", rows))
             .child(self.extension())
             .child(row().child(spacer()).child(done))
     }
@@ -779,7 +794,7 @@ impl Vault {
                     .child(back),
             )
             .child(settings_section("Account", "", account))
-            .child(settings_section("Locking and SSH", "", rows))
+            .child(settings_section("Locking, SSH and passkeys", "", rows))
             .child(self.extension())
     }
 

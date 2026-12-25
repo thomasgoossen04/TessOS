@@ -59,6 +59,8 @@ pub(crate) struct Conf {
     pub(crate) lock_with_screen: bool,
     /// Whether `ssh` gets its keys from the vault.
     pub(crate) ssh: bool,
+    /// Whether browsers find a security key with the passkeys of the vault.
+    pub(crate) passkeys: bool,
 }
 
 impl Default for Conf {
@@ -70,6 +72,7 @@ impl Default for Conf {
             lock_after: 12 * 3600,
             lock_with_screen: false,
             ssh: true,
+            passkeys: true,
         }
     }
 }
@@ -105,6 +108,7 @@ impl Conf {
                 }
                 "lock_with_screen" => conf.lock_with_screen = value == "yes",
                 "ssh" => conf.ssh = value == "yes",
+                "passkeys" => conf.passkeys = value == "yes",
                 _ => {}
             }
         }
@@ -115,13 +119,15 @@ impl Conf {
         let yes = |on: bool| if on { "yes" } else { "no" };
         format!(
             "# Written by Passwords. lock_after is in seconds.\n\
-             server = {}\nurl = {}\nemail = {}\nlock_after = {}\nlock_with_screen = {}\nssh = {}\n",
+             server = {}\nurl = {}\nemail = {}\nlock_after = {}\nlock_with_screen = {}\nssh = {}\n\
+             passkeys = {}\n",
             self.server.name(),
             self.url,
             self.email,
             self.lock_after,
             yes(self.lock_with_screen),
             yes(self.ssh),
+            yes(self.passkeys),
         )
     }
 
@@ -215,6 +221,7 @@ mod tests {
             lock_after: 900,
             lock_with_screen: true,
             ssh: false,
+            passkeys: false,
         };
         assert_eq!(Conf::parse(&conf.text()), conf);
         assert_eq!(

@@ -1,5 +1,6 @@
 hl.bind("SUPER + SHIFT + P", hl.dsp.exec_cmd("tess-vault"))
 hl.window_rule({ match = { class = "^tess-vault$", title = "^Passwords$" }, float = true, center = true })
+hl.window_rule({ match = { class = "^tess-vault$", title = "^Passkey$" }, float = true, center = true })
 hl.on("hyprland.start", function()
     hl.exec_cmd("tess-vault start")
 end)
