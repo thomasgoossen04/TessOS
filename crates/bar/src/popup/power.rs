@@ -125,7 +125,7 @@ impl PowerPanel {
             body = body.child(error.text_color(colors.danger));
         }
         let mut rows = column().gap(1.0);
-        for action in &power::ACTIONS {
+        for action in power::actions() {
             let item = menu_row(
                 &format!("power-{}", action.label),
                 Some(glyph(action.icon, 16.0, colors.text)),

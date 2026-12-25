@@ -5,6 +5,7 @@
 mod cards;
 mod view;
 mod virt;
+mod windows;
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
