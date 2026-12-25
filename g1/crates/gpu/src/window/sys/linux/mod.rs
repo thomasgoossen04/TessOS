@@ -157,6 +157,12 @@ impl Window {
         }
     }
 
+    pub(crate) fn set_input_region(&mut self, region: Option<[i32; 4]>) {
+        if let Backend::Wayland(w) = &mut self.backend {
+            w.set_input_region(region);
+        }
+    }
+
     pub(crate) fn portal_handle(&mut self) -> Option<String> {
         match &mut self.backend {
             Backend::Wayland(w) => w.portal_handle(),

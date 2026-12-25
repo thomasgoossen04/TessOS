@@ -30,9 +30,9 @@ pub use resource::{
 pub use shader::{BindingInfo, BindingKind, EntryPoint, ShaderModule, Stage, TextureUnit};
 pub use types::*;
 pub use window::{
-    Anchor, Cursor, Event, Key, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions,
-    LockEvent, LockId, Margin, Monitor, MonitorEvent, Monitors, MouseButton, SessionLock, Waker,
-    Window, WindowOptions,
+    Anchor, Cursor, Event, FocusGrab, Key, KeyboardInteractivity, Layer, LayerOptions,
+    LinuxOptions, LockEvent, LockId, Margin, Monitor, MonitorEvent, Monitors, MouseButton,
+    SessionLock, Waker, Window, WindowOptions,
 };
 
 #[doc(hidden)]

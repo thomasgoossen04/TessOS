@@ -48,6 +48,8 @@ impl Window {
 
     pub(crate) fn set_blur_behind(&mut self, _: bool) {}
 
+    pub(crate) fn set_input_region(&mut self, _: Option<[i32; 4]>) {}
+
     pub(crate) fn waker(&self) -> Waker {
         Waker
     }

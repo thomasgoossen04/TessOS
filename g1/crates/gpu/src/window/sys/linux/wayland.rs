@@ -19,8 +19,8 @@ use super::{close, wait_readable};
 use crate::error::{Error, Result};
 use crate::sys::Library;
 use crate::window::{
-    Cursor, Event, Key, KeyboardInteractivity, Layer, LayerOptions, MouseButton, NativeHandle,
-    NativeWindow, WindowOptions,
+    Cursor, Event, FocusGrab, Key, KeyboardInteractivity, Layer, LayerOptions, MouseButton,
+    NativeHandle, NativeWindow, WindowOptions,
 };
 
 mod clipboard;
@@ -64,6 +64,7 @@ pub(super) struct Lib {
     pub(super) registry: *const WlInterface,
     compositor: *const WlInterface,
     surface: *const WlInterface,
+    region: *const WlInterface,
     callback: *const WlInterface,
     seat: *const WlInterface,
     pointer: *const WlInterface,
@@ -121,6 +122,7 @@ impl Lib {
             registry: interface!(c"wl_registry_interface"),
             compositor: interface!(c"wl_compositor_interface"),
             surface: interface!(c"wl_surface_interface"),
+            region: interface!(c"wl_region_interface"),
             callback: interface!(c"wl_callback_interface"),
             seat: interface!(c"wl_seat_interface"),
             pointer: interface!(c"wl_pointer_interface"),
@@ -210,6 +212,8 @@ struct Interfaces {
     cursor_device: Described,
     blur_manager: Described,
     blur: Described,
+    grab_manager: Described,
+    grab: Described,
     exporter: Described,
     exported: Described,
 }
@@ -350,6 +354,23 @@ fn interfaces() -> Interfaces {
             &[(c"commit", c""), (c"set_region", c"?o"), (c"release", c"")],
             &[],
         ),
+        grab_manager: describe(
+            c"hyprland_focus_grab_manager_v1",
+            1,
+            &[(c"create_grab", c"n"), (c"destroy", c"")],
+            &[],
+        ),
+        grab: describe(
+            c"hyprland_focus_grab_v1",
+            1,
+            &[
+                (c"add_surface", c"o"),
+                (c"remove_surface", c"o"),
+                (c"commit", c""),
+                (c"destroy", c""),
+            ],
+            &[(c"cleared", c"")],
+        ),
         exporter: describe(
             c"zxdg_exporter_v2",
             1,
@@ -435,6 +456,13 @@ struct Inner {
     blur_manager_proxy: *mut c_void,
     /// The surface's `org_kde_kwin_blur`; null while the blur is off.
     blur: *mut c_void,
+    grab_manager: Option<(u32, u32)>,
+    /// Null without the protocol or a grab in the options.
+    grab_manager_proxy: *mut c_void,
+    grab: *mut c_void,
+    /// The grab waits for the first frame, as only a surface on the screen can have the focus.
+    grab_waits: bool,
+    grab_kind: FocusGrab,
     exporter: Option<(u32, u32)>,
     /// Null without the protocol.
     exporter_proxy: *mut c_void,
@@ -504,6 +532,11 @@ impl Inner {
             blur_manager: None,
             blur_manager_proxy: std::ptr::null_mut(),
             blur: std::ptr::null_mut(),
+            grab_manager: None,
+            grab_manager_proxy: std::ptr::null_mut(),
+            grab: std::ptr::null_mut(),
+            grab_waits: false,
+            grab_kind: FocusGrab::None,
             exporter: None,
             exporter_proxy: std::ptr::null_mut(),
             exported: std::ptr::null_mut(),
@@ -688,6 +721,8 @@ unsafe impl Sync for Connection {}
 pub(crate) struct Window {
     connection: Arc<Connection>,
     transparent: bool,
+    /// Input regions are ignored; see `Window::set_input_region`.
+    whole_input: bool,
 }
 
 pub(super) unsafe fn marshal(
@@ -747,6 +782,7 @@ unsafe extern "C" fn registry_global(
         b"zwlr_layer_shell_v1" => inner.layer_shell = Some((name, version.min(4))),
         b"wp_cursor_shape_manager_v1" => inner.cursor_manager = Some((name, 1)),
         b"org_kde_kwin_blur_manager" => inner.blur_manager = Some((name, 1)),
+        b"hyprland_focus_grab_manager_v1" => inner.grab_manager = Some((name, 1)),
         b"zxdg_exporter_v2" => inner.exporter = Some((name, 1)),
         b"ext_session_lock_manager_v1" => inner.lock_manager = Some((name, 1)),
         _ => {}
@@ -804,6 +840,18 @@ unsafe extern "C" fn frame_done(data: *mut c_void, callback: *mut c_void, _time:
     inner.frame_callback = std::ptr::null_mut();
     // SAFETY: a wl_callback is done after its one event and has no destructor request.
     unsafe { ((*inner.lib).proxy_destroy)(callback) };
+    if std::mem::take(&mut inner.grab_waits) {
+        // SAFETY: `commit` is request 2 of the grab, which lives as long as the connection.
+        unsafe { ((*inner.lib).marshal_flags)(inner.grab, 2, std::ptr::null(), 1, 0) };
+    }
+}
+
+unsafe extern "C" fn grab_cleared(data: *mut c_void, _grab: *mut c_void) {
+    // SAFETY: `data` is our `Inner`.
+    let inner = unsafe { &mut *data.cast::<Inner>() };
+    if inner.grab_kind == FocusGrab::CloseOnClick {
+        inner.events.push(Event::CloseRequested);
+    }
 }
 
 unsafe extern "C" fn exported_handle(data: *mut c_void, _: *mut c_void, handle: *const c_char) {
@@ -1295,6 +1343,7 @@ impl Window {
             layer_closed as *const c_void,
         ]);
         inner.frame_listener = keep(vec![frame_done as *const c_void]);
+        let grab_listener = keep(vec![grab_cleared as *const c_void]);
         inner.exported_listener = keep(vec![exported_handle as *const c_void]);
         let seat_listener = input_listeners(&mut inner, &mut keep);
         clipboard::listeners(&mut inner.clipboard, &mut keep);
@@ -1424,6 +1473,22 @@ impl Window {
                 add_listener(&lib, toplevel, toplevel_listener, data);
             }
         }
+        let grab = layer.map_or(FocusGrab::None, |layer| layer.grab);
+        if let Some((name, version)) = inner.grab_manager
+            && grab != FocusGrab::None
+        {
+            inner.grab_kind = grab;
+            inner.grab_manager_proxy = bind(name, &*interfaces.grab_manager.interface, version);
+            // SAFETY: `create_grab` is request 0 of the manager (new id) and `add_surface` request 0
+            // of the grab (wl_surface); the listener has the grab's one entry.
+            unsafe {
+                let interface = &*interfaces.grab.interface;
+                inner.grab = marshal(&lib, inner.grab_manager_proxy, 0, interface, version);
+                add_listener(&lib, inner.grab, grab_listener, data);
+                (lib.marshal_flags)(inner.grab, 0, std::ptr::null(), version, 0, surface);
+            }
+            inner.grab_waits = true;
+        }
         drop(outputs);
         // A scaled buffer needs the viewport to keep the window's size, so both or neither.
         let mut viewport = std::ptr::null_mut();
@@ -1497,6 +1562,7 @@ impl Window {
         }
         // SAFETY: `commit` is request 6 of wl_surface.
         unsafe { (lib.marshal_flags)(surface, 6, std::ptr::null(), lib.version(surface), 0) };
+        let grabs = !inner.grab.is_null();
         let connection = Connection {
             lib,
             display,
@@ -1517,7 +1583,31 @@ impl Window {
         Ok(Window {
             connection: Arc::new(connection),
             transparent: options.transparent,
+            whole_input: grab == FocusGrab::CloseOnClick && !grabs,
         })
+    }
+
+    pub(crate) fn set_input_region(&mut self, region: Option<[i32; 4]>) {
+        if self.whole_input {
+            return;
+        }
+        let connection = &self.connection;
+        let lib = &connection.lib;
+        // SAFETY: `create_region` is request 1 of wl_compositor; `add` (four ints) and the
+        // destructor are requests 1 and 0 of wl_region; `set_input_region` is request 5 of
+        // wl_surface with a region or null, which it copies.
+        unsafe {
+            let version = lib.version(connection.surface);
+            let mut proxy = std::ptr::null_mut();
+            if let Some([x, y, width, height]) = region {
+                proxy = marshal(lib, connection.compositor, 1, lib.region, version);
+                (lib.marshal_flags)(proxy, 1, std::ptr::null(), version, 0, x, y, width, height);
+            }
+            (lib.marshal_flags)(connection.surface, 5, std::ptr::null(), version, 0, proxy);
+            if !proxy.is_null() {
+                (lib.marshal_flags)(proxy, 0, std::ptr::null(), version, 1);
+            }
+        }
     }
 
     pub(crate) fn set_clipboard(&mut self, text: &str) {
@@ -1737,6 +1827,8 @@ impl Drop for Connection {
             };
             destroy((*self.inner).exported, 0);
             destroy((*self.inner).exporter_proxy, 0);
+            destroy((*self.inner).grab, 3);
+            destroy((*self.inner).grab_manager_proxy, 1);
             destroy(self.fractional_scale, 0);
             destroy(self.viewport, 0);
             destroy(self.decoration, 0);

@@ -210,6 +210,13 @@ Invariants:
   so repeating a value sends nothing. It is state of the surface's next commit, which presenting
   makes: nothing here commits the surface, as a driver thread may be presenting. The manager is bound
   only at open and has no destructor request. X11 and lock surfaces ignore the setting.
+- `LayerOptions::grab` makes a `hyprland_focus_grab_v1` with the surface at open and commits it in the
+  first `frame_done`, since a surface that isn't mapped can't be focused; it needs a driver that calls
+  `request_frame`. `cleared` comes once, after which the grab is spent. Hyprland gives the press that
+  ends it to the window below, except to the one that was focused before the grab, which only gets
+  the focus.
+- `Window::set_input_region` is state of the next commit, like the blur. It does nothing for a
+  `CloseOnClick` surface without the protocol (`whole_input`).
 - `Window::portal_handle` exports the toplevel once through `zxdg_exporter_v2` and waits a roundtrip
   for its name. `Inner::exported` lives until the connection drops, so callers hold only a string.
   Exporting a surface without `xdg_toplevel` is a protocol error, hence the check for a layer.

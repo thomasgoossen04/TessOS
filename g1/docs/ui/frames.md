@@ -101,6 +101,10 @@ The view fills the surface, and `Cx::close` closes it. `LayerOptions::monitor` c
 from [`Monitors`](../gpu/windows.md#monitors); `run` blocks, so a surface per monitor is a thread
 per monitor, as in `examples/ui`.
 
+A menu or popover is a transparent layer over the monitor with `FocusGrab::CloseOnClick`, which draws
+its panel anywhere and passes the panel's place to `Cx::set_input_region`. It also closes itself when
+something around the panel is clicked, for compositors without a focus grab.
+
 The window comes from `g1-gpu`, so `run` works where `g1-gpu` windows do: on Linux (Wayland or X11).
 On other systems it returns the window error `g1-gpu` reports.
 In a web page `run` is [another driver](web.md).

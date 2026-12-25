@@ -1,7 +1,7 @@
 //! Views driven through `Ui` with synthetic input, as a platform driver would.
 
 use g1_ui::{
-    Action, Cx, DrawCommand, Element, ElementId, InputEvent, Key, MouseButton, Point, Size,
+    Action, Cx, DrawCommand, Element, ElementId, InputEvent, Key, MouseButton, Point, Rect, Size,
     TextField, Theme, Ui, View, button, checkbox, column, div, label, row, scroll_rows, scroll_y,
     slider, tabs, text_input,
 };
@@ -799,6 +799,30 @@ fn the_blur_behind_the_window_is_left_alone_until_the_view_chooses() {
     for blur in [None, Some(true), Some(false)] {
         ui.frame(&mut Blurred(blur), Size::new(300.0, 200.0), 1.0, 0.0);
         assert_eq!(ui.blur_behind(), blur);
+    }
+}
+
+#[test]
+fn an_input_region_is_in_the_windows_pixels() {
+    struct Panel(Option<Rect>);
+    impl View for Panel {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            cx.set_zoom(2.0);
+            cx.set_input_region(self.0);
+            label("panel")
+        }
+    }
+    let mut ui = Ui::new(Theme::dark());
+    for (region, set) in [
+        (
+            Some(Rect::new(1.0, 2.0, 30.0, 40.0)),
+            Some(Rect::new(2.0, 4.0, 60.0, 80.0)),
+        ),
+        (None, None),
+    ] {
+        ui.frame(&mut Panel(region), Size::new(300.0, 200.0), 1.0, 0.0);
+        ui.frame(&mut Panel(region), Size::new(300.0, 200.0), 1.0, 0.0);
+        assert_eq!(ui.input_region(), set);
     }
 }
 

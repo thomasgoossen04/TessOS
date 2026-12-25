@@ -12,7 +12,7 @@ use crate::desktop::renderer::Renderer;
 use crate::desktop::shown::Shown;
 use crate::desktop::{AppOptions, forced_scale, translate};
 use crate::event::{Cursor, InputEvent};
-use crate::geom::Size;
+use crate::geom::{Rect, Size};
 use crate::ui::{Ui, View};
 
 /// How often the view of a window that the compositor shows no frames of is still built, so that it
@@ -58,6 +58,7 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
     let mut frames = 0u64;
     let mut cursor = Cursor::default();
     let mut blur = None;
+    let mut region = None;
     // A frame is owed for something other than input, which `ui` keeps track of.
     let mut owed = true;
     // The latest frame was built while nothing could be shown.
@@ -128,6 +129,7 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         unseen = options.vsync && !window.frame_ready();
         same = options.frame_limit.is_none()
             && ui.blur_behind() == blur
+            && ui.input_region() == region
             && shown.is(list, ui.animating());
         if !unseen && !same {
             let frame = surface.acquire()?;
@@ -136,6 +138,11 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
                 window.set_blur_behind(blur);
             }
             blur = ui.blur_behind();
+            if ui.input_region() != region {
+                region = ui.input_region();
+                // The view's pixels differ from the window's when the scale is forced.
+                window.set_input_region(region.map(|r| outwards(r, scale / window.scale())));
+            }
             if options.vsync {
                 window.request_frame();
             }
@@ -178,6 +185,14 @@ fn next_frame(now: Instant, last: Instant, ready: bool, same: bool, news: bool) 
     (last + apart).max(now)
 }
 
+/// The whole pixels `rect` touches once scaled, as `[x, y, width, height]`.
+fn outwards(rect: Rect, scale: f32) -> [i32; 4] {
+    let (left, top) = ((rect.x * scale).floor(), (rect.y * scale).floor());
+    let right = ((rect.x + rect.width) * scale).ceil();
+    let bottom = ((rect.y + rect.height) * scale).ceil();
+    [left, top, right - left, bottom - top].map(|v| v as i32)
+}
+
 fn finish(device: &Device) -> Result<(), Error> {
     device.wait_idle()?;
     Ok(())
@@ -213,6 +228,13 @@ mod tests {
             count += 1;
         }
         count
+    }
+
+    #[test]
+    fn an_input_region_covers_every_pixel_it_touches() {
+        let rect = Rect::new(10.4, 20.0, 30.2, 5.0);
+        assert_eq!(outwards(rect, 1.0), [10, 20, 31, 5]);
+        assert_eq!(outwards(rect, 2.0), [20, 40, 62, 10]);
     }
 
     #[test]

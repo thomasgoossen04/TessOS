@@ -68,6 +68,7 @@ pub struct LayerOptions {
     /// Distance from the anchored edges.
     pub margin: Margin,
     pub keyboard: KeyboardInteractivity,
+    pub grab: FocusGrab,
     /// The name compositor rules match the surface by; `"g1"` when empty.
     pub namespace: String,
     /// The [`Monitor::name`] to show the surface on. `None` leaves the choice to the compositor.
@@ -113,6 +114,19 @@ pub enum KeyboardInteractivity {
     /// Gets the keyboard when the user focuses it, as a window does. Compositors with a
     /// layer-shell older than version 4 treat it as `None`.
     OnDemand,
+}
+
+/// Whether a layer-shell surface that opens holds on to the focus until the user presses a mouse
+/// button outside it. It goes with [`KeyboardInteractivity::OnDemand`]. It takes a Wayland compositor
+/// with `hyprland_focus_grab_v1`; others give the focus as `keyboard` says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FocusGrab {
+    #[default]
+    None,
+    /// The surface stays open and is focused as `keyboard` says from then on: panels.
+    UntilClick,
+    /// The surface then reports [`Event::CloseRequested`]: menus and popovers.
+    CloseOnClick,
 }
 
 impl Default for WindowOptions {
@@ -396,6 +410,14 @@ impl Window {
     /// Turns [`WindowOptions::blur_behind`] on or off. It shows with the next frame presented.
     pub fn set_blur_behind(&mut self, blur: bool) {
         self.sys.set_blur_behind(blur);
+    }
+
+    /// Limits the part of the surface that takes the mouse to `[x, y, width, height]` in logical
+    /// pixels; a press elsewhere goes to what is below. `None` is all of it. It takes effect with
+    /// the next frame presented, on Wayland only. A surface with [`FocusGrab::CloseOnClick`] keeps
+    /// all of it where the compositor has no focus grab, so that it sees the presses outside itself.
+    pub fn set_input_region(&mut self, region: Option<[i32; 4]>) {
+        self.sys.set_input_region(region);
     }
 
     pub fn waker(&self) -> Waker {

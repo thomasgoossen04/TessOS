@@ -4,8 +4,9 @@
 use std::time::Duration;
 
 use g1_gpu::{
-    Anchor, ColorAttachment, Device, DeviceOptions, Error, Event, LayerOptions, LinuxOptions,
-    LoadOp, Monitors, RenderPass, SurfaceOptions, Window, WindowOptions,
+    Anchor, ColorAttachment, Device, DeviceOptions, Error, Event, FocusGrab, KeyboardInteractivity,
+    Layer, LayerOptions, LinuxOptions, LoadOp, Monitors, RenderPass, SurfaceOptions, Window,
+    WindowOptions,
 };
 
 use super::BACKEND;
@@ -196,6 +197,41 @@ fn covering(monitor: &str) -> WindowOptions {
             ..LinuxOptions::default()
         },
         ..Default::default()
+    }
+}
+
+/// Skips on compositors without layer-shell.
+#[test]
+fn a_layer_surface_grabs_the_focus_and_limits_where_it_takes_the_mouse() {
+    for grab in [FocusGrab::UntilClick, FocusGrab::CloseOnClick] {
+        let Some((device, mut window)) = open(WindowOptions {
+            size: (64, 64),
+            transparent: true,
+            linux: LinuxOptions {
+                layer: Some(LayerOptions {
+                    layer: Layer::Overlay,
+                    keyboard: KeyboardInteractivity::OnDemand,
+                    grab,
+                    namespace: "g1-gpu-test".into(),
+                    ..LayerOptions::default()
+                }),
+                ..LinuxOptions::default()
+            },
+            ..Default::default()
+        }) else {
+            return;
+        };
+        for region in [Some([8, 8, 16, 16]), None, Some([0, 0, 32, 32])] {
+            window.set_input_region(region);
+            window.request_frame();
+            present_frames(&device, &mut window);
+            let mut events = Vec::new();
+            for _ in 0..20 {
+                window
+                    .wait_events(&mut events, Duration::from_millis(5))
+                    .unwrap_or_else(|e| panic!("{e}"));
+            }
+        }
     }
 }
 

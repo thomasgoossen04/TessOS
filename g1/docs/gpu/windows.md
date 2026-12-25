@@ -138,8 +138,21 @@ without one the compositor picks. Opening on a name no monitor has fails with `E
 | `exclusive_zone` | how far from its edge windows stay out: `0` reserves nothing, `-1` also covers what others reserve |
 | `margin` | distance from the anchored edges |
 | `keyboard` | `None` (the default), `Exclusive` (takes the keyboard, for a launcher) or `OnDemand` (focused like a window; `None` below layer-shell version 4) |
+| `grab` | what happens to the focus until the user presses the mouse elsewhere, see below; `None` by default |
 | `namespace` | the name compositor rules match, such as Hyprland's `layerrule`; `"g1"` when empty |
 | `monitor` | the `Monitor::name` to show the surface on; `None` leaves it to the compositor |
+
+An `OnDemand` surface loses the keyboard as soon as the mouse is over a window, where the focus follows
+the mouse, and `Exclusive` keeps it from every window for as long as the surface is open. `grab` is what
+lies between: the surface has the keyboard until the user presses a mouse button outside it. With
+`FocusGrab::UntilClick`, for a panel, it then stays open and is focused like a window; with
+`FocusGrab::CloseOnClick`, for a menu, it reports `CloseRequested`. The focus goes to what was pressed.
+This takes `hyprland_focus_grab_v1`, which Hyprland has.
+
+`Window::set_input_region` lets the mouse through a transparent surface everywhere but in one
+rectangle, so that a menu can cover the whole monitor and still leave presses beside it to the windows
+there. Without the focus grab protocol a `CloseOnClick` surface keeps all of itself, so it can close itself
+for a press outside its menu.
 
 When the compositor closes the surface, as when its monitor goes away, the window reports
 `CloseRequested`. Opening fails with `Error::Window` when there is no layer-shell (another

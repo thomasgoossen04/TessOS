@@ -45,7 +45,7 @@ pub use event::{
     MouseButton, Shortcut,
 };
 pub use g1_gpu::{
-    Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, Margin, Monitor,
+    Anchor, FocusGrab, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, Margin, Monitor,
     MonitorEvent, Monitors, WindowOptions,
 };
 pub use geom::{Edges, Point, Rect, Size};

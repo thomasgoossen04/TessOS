@@ -154,6 +154,12 @@ impl Ui {
         self.state.blur_behind
     }
 
+    /// The part of the window that takes the mouse, for the driver to set before it shows the frame;
+    /// `None` is all of it.
+    pub fn input_region(&self) -> Option<Rect> {
+        self.state.input_region
+    }
+
     /// What the mouse pointer looks like over the latest frame, for the driver to show.
     pub fn cursor(&self) -> Cursor {
         self.state.cursor()

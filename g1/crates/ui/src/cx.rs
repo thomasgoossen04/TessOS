@@ -120,6 +120,8 @@ pub(crate) struct State {
     window_title: String,
     /// What the view chose; `None` leaves the window as it was opened.
     pub(crate) blur_behind: Option<bool>,
+    /// In the pixels `Ui::frame` is given sizes in.
+    pub(crate) input_region: Option<Rect>,
     pub(crate) waker: Waker,
     /// What file dialogs are told to stay over; empty when the window has no such name.
     #[cfg(feature = "dialog")]
@@ -914,6 +916,17 @@ impl Cx {
     /// `WindowOptions::blur_behind` does when it opens. Calling it every frame costs nothing.
     pub fn set_blur_behind(&mut self, blur: bool) {
         self.state(|s| s.blur_behind = Some(blur));
+    }
+
+    /// Limits the part of the window that takes the mouse, from this frame on; a press elsewhere
+    /// goes to what is below. `None`, the default, is all of it. For a panel on a transparent surface
+    /// that is larger than it; see `g1_gpu::Window::set_input_region` for where it works.
+    pub fn set_input_region(&mut self, region: Option<Rect>) {
+        self.state(|s| {
+            let zoom = s.zoom;
+            s.input_region =
+                region.map(|r| Rect::new(r.x * zoom, r.y * zoom, r.width * zoom, r.height * zoom));
+        });
     }
 
     /// A handle other threads use to ask for a frame.
