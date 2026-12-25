@@ -41,7 +41,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `resize`, `snap` and `join` are the geometry, on `Area`s in logical pixels: monitors always touch
   and never overlap.
 - `src/oled.rs`: `OledRows`, the OLED protection of each monitor on the Displays page. It saves at
-  once through `tess_bar::oled::save`, apart from the page's **Apply**. Hold `hypr::writing` while
+  once through `tess_bar::oled::save`, apart from the page's **Apply**. `saver_hint` says when
+  the screen saver never shows, for which the page also reads the Power page's time. Hold `hypr::writing` while
   changing `desktop.lua`.
 - `src/sound.rs`: the Sound page over `tess_bar::audio`, whose `worker` runs changes in order on a
   thread and drops volume changes a later one replaces.

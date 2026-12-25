@@ -224,8 +224,8 @@ fn sample() -> Vec<Display> {
     ]
 }
 
-/// The monitors and their protection, as the page reads them.
-type Found = (Vec<Display>, Oled);
+/// The displays, their protection, and when the Power page turns them all off.
+type Found = (Vec<Display>, Oled, u32);
 
 enum Stage {
     Idle,
@@ -276,7 +276,11 @@ impl DisplaysPage {
             return;
         }
         let home = work.home.clone().unwrap_or_default();
-        self.reading = Some(work.spawn(move || Ok((read()?, Oled::load(&home)))));
+        self.reading = Some(work.spawn(move || {
+            let idle = tess_shell::idle::read(&home).unwrap_or_default();
+            let off = tess_shell::idle::Times::parse(&idle).displays;
+            Ok((read()?, Oled::load(&home), off))
+        }));
     }
 
     fn set(&mut self, displays: Vec<Display>) {
@@ -288,9 +292,10 @@ impl DisplaysPage {
 
     pub(crate) fn poll(&mut self, cx: &mut Cx, work: &Work) {
         match self.reading.poll() {
-            Some(Ok((displays, oled))) => {
+            Some(Ok((displays, oled, displays_off))) => {
                 self.set(displays);
                 self.oled.read(oled);
+                self.oled.displays_off = displays_off;
             }
             Some(Err(e)) => {
                 self.error = e;

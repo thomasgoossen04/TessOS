@@ -36,9 +36,30 @@ fn with<T: Copy + PartialOrd>(values: &[T], value: T) -> Vec<T> {
     values
 }
 
+/// What the screen saver is, or why one with this wait is never seen.
+fn saver_hint(protection: &Protection, displays_off: u32) -> String {
+    let Protection { saver, standby, .. } = *protection;
+    let off = [
+        (standby, "this monitor turns"),
+        (displays_off, "the Power page turns it"),
+    ]
+    .into_iter()
+    .filter(|(seconds, _)| *seconds > 0)
+    .min_by_key(|(seconds, _)| *seconds);
+    match off {
+        Some((seconds, what)) if saver >= seconds => format!(
+            "Never shows: {what} off after {}. Choose a shorter time here.",
+            wait_name(seconds).to_lowercase()
+        ),
+        _ => "Lines in your theme's colors that keep moving over black.".into(),
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct OledRows {
     pub(crate) oled: Oled,
+    /// When the Power page turns every display off, in seconds; 0 is never.
+    pub(crate) displays_off: u32,
     /// The dropdowns that are open, by their ids.
     open: BTreeMap<String, bool>,
     /// There are changes that no job has saved.
@@ -187,7 +208,7 @@ impl OledRows {
             ),
             settings_row(
                 "Screen saver when idle",
-                "Lines in your theme's colors that keep moving over black.",
+                &saver_hint(&new, self.displays_off),
                 self.choice(id("saver"), &saver, wait, &mut new.saver),
             ),
             settings_row(
@@ -269,6 +290,23 @@ mod tests {
         assert_eq!(page.0.oled.of("DP-2"), Preset::Maximum.protection());
         assert_eq!(page.0.oled.of("DP-1"), Protection::default());
         assert!(page.0.changed);
+    }
+
+    #[test]
+    fn a_screen_saver_that_never_shows_says_why() {
+        let hint = |saver, standby, displays_off| {
+            let protection = Protection {
+                saver,
+                standby,
+                ..Protection::default()
+            };
+            saver_hint(&protection, displays_off)
+        };
+        assert!(hint(600, 0, 600).starts_with("Never shows: the Power page turns it off after 10"));
+        assert!(hint(600, 300, 600).starts_with("Never shows: this monitor turns off after 5"));
+        for (saver, standby, displays_off) in [(0, 300, 600), (300, 0, 600), (600, 900, 0)] {
+            assert!(hint(saver, standby, displays_off).starts_with("Lines"));
+        }
     }
 
     #[test]

@@ -61,7 +61,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
 - `src/desktop.rs`: `tess-bar apply-look` and `start-ai`, processes of their own for what has to
   outlive the popup that asked for it. They report failures with `notify-send`.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
-  with `1`–`5` keyboard shortcuts for Lock, Log out, Suspend, Restart and Shut down; its
+  with `1`–`6` keyboard shortcuts for Lock, Log out, Suspend, Restart, Shut down and Screen saver; its
   `ACTIONS` are shared with the start menu and the power popup. Actions run on a thread; the menu closes on success
   and shows the command's error otherwise. `systemctl` power actions need polkit, which is why
   the package depends on it. Lock and Suspend go through `tess-shell` so Suspend waits for

@@ -25,8 +25,8 @@ use tess_ui::Appearance;
 const TICK: Duration = Duration::from_millis(200);
 
 const USAGE: &str = "usage: tess-shell [toggle <widget> | lock | suspend | suspend-on-battery | idle |\n     \
-     fill-width | dim <monitor> | undim <monitor> | saver <monitor> |\n     \
-     unsaver <monitor> | standby <monitor> | wake <monitor>]";
+     fill-width | dim <monitor> | undim <monitor> | saver [<monitor>] |\n     \
+     unsaver [<monitor>] | standby <monitor> | wake <monitor>]";
 
 /// What ends the main loop's wait.
 enum Wake {
@@ -214,6 +214,8 @@ fn main() -> ExitCode {
         ["fill-width"] => fill::run(),
         ["dim", monitor] => dim::dim(monitor),
         ["undim", monitor] => dim::end(dim::DIM, monitor),
+        ["saver"] => dim::saver_everywhere(),
+        ["unsaver"] => dim::end_everywhere(),
         ["saver", monitor] => dim::saver(monitor),
         ["unsaver", monitor] => dim::end(dim::SAVER, monitor),
         // Off first, so that the desktop doesn't show for a moment.

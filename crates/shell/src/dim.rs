@@ -1,11 +1,11 @@
 //! An idle OLED monitor: `tess-shell dim` darkens it, `saver` shows the screen saver, `standby` turns
 //! it off, and `undim`, `unsaver` and `wake` undo that. Hypridle runs them, so programs that
-//! hold off idling hold these off too.
+//! hold off idling hold these off too. `saver` without a monitor shows it on all of them at once.
 
 use g1::fs::{FileLock, write_atomic};
-use g1::gpu::{Anchor, KeyboardInteractivity, Layer, Margin};
+use g1::gpu::{Anchor, KeyboardInteractivity, Layer, Margin, Monitors};
 use g1::ui::{Color, Cursor, Cx, Element, View, div};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tess_ui::oled::is_connector;
@@ -72,6 +72,91 @@ pub(crate) fn saver(monitor: &str) -> Result<(), String> {
         .success()
         .then_some(())
         .ok_or_else(|| format!("tess-wallpaper failed: {status}"))
+}
+
+/// The config of a Hypridle that ends the screen saver on every monitor with the first input after
+/// a second without any, on the lock screen too. Programs that hold off idling don't matter to it,
+/// as the owner asked for the screen saver.
+const UNTIL_INPUT: &str = "general {
+    inhibit_sleep = 0
+}
+
+listener {
+    timeout = 1
+    on-timeout = true
+    on-resume = tess-shell unsaver
+    ignore_inhibit = true
+}
+";
+
+fn everywhere() -> Result<PathBuf, String> {
+    crate::lock::runtime("saver-everywhere")
+}
+
+/// Shows the screen saver on every monitor until there is input.
+pub(crate) fn saver_everywhere() -> Result<(), String> {
+    let path = everywhere()?;
+    let guard =
+        FileLock::try_exclusive(path.with_added_extension("lock")).map_err(|e| e.to_string())?;
+    let Some(_guard) = guard else {
+        return Ok(());
+    };
+    let monitors = Monitors::open().map_err(|e| format!("can't list the monitors: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let config = path.with_added_extension("conf");
+    write_atomic(&config, UNTIL_INPUT.as_bytes()).map_err(|e| e.to_string())?;
+    let mut watch = Command::new("hypridle")
+        .arg("--quiet")
+        .arg("-c")
+        .arg(&config)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("can't run hypridle: {e}"))?;
+    let mut savers = Vec::new();
+    let mut result =
+        write_atomic(&path, watch.id().to_string().as_bytes()).map_err(|e| e.to_string());
+    if result.is_ok() {
+        for monitor in monitors.list() {
+            match Command::new(&exe).args([SAVER, &monitor.name]).spawn() {
+                Ok(saver) => savers.push(saver),
+                Err(e) => result = Err(format!("can't start the screen saver: {e}")),
+            }
+        }
+    }
+    if savers.is_empty() {
+        let _ = watch.kill();
+    }
+    // Whatever ends it, no screen saver may stay without something that notices input.
+    let _ = watch.wait();
+    for mut saver in savers {
+        let _ = saver.kill();
+        let _ = saver.wait();
+    }
+    let _ = std::fs::remove_file(&path);
+    result
+}
+
+/// Whether this `/proc/<pid>/cmdline` is the Hypridle that watches for input with `config`.
+fn watches(cmdline: &[u8], config: &Path) -> bool {
+    let config = config.as_os_str().as_encoded_bytes();
+    cmdline.starts_with(b"hypridle\0") && cmdline.split(|b| *b == 0).any(|arg| arg == config)
+}
+
+/// Ends the screen saver that [`saver_everywhere`] shows, if it does.
+pub(crate) fn end_everywhere() -> Result<(), String> {
+    let path = everywhere()?;
+    let config = path.with_added_extension("conf");
+    let pid = std::fs::read_to_string(&path).unwrap_or_default();
+    match pid.trim().parse::<u32>() {
+        Ok(pid)
+            if std::fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|cmdline| watches(&cmdline, &config)) =>
+        {
+            finish(Command::new("kill").arg(pid.to_string()))
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn dim(monitor: &str) -> Result<(), String> {
@@ -157,6 +242,21 @@ mod tests {
         assert!(!does(b"/usr/bin/tess-shell\0dim\0DP-10\0", DIM, "DP-1"));
         assert!(!does(b"/usr/bin/tess-shell\0", DIM, "DP-1"));
         assert!(!does(b"vim\0dim\0", DIM, "DP-1"));
+    }
+
+    #[test]
+    fn only_the_watch_of_the_screen_saver_is_ended() {
+        let config = Path::new("/run/user/1000/tess-saver-everywhere-wayland-1.conf");
+        let own = b"hypridle\0--quiet\0-c\0/run/user/1000/tess-saver-everywhere-wayland-1.conf\0";
+        assert!(watches(own, config));
+        assert!(!watches(
+            b"hypridle\0-c\0/etc/tessos/hypridle.conf\0",
+            config
+        ));
+        assert!(!watches(
+            b"vim\0/run/user/1000/tess-saver-everywhere-wayland-1.conf\0",
+            config
+        ));
     }
 
     #[test]

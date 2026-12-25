@@ -1,5 +1,5 @@
-//! Centered, themed power menu overlay with 1-5 keyboard shortcuts (Lock, Log out, Suspend,
-//! Restart, Shut down).
+//! Centered, themed power menu overlay with 1-6 keyboard shortcuts (Lock, Log out, Suspend,
+//! Restart, Shut down, Screen saver).
 
 use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{
@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use tess_ui::Appearance;
 
-const SIZE: (u32, u32) = (600, 176);
+const SIZE: (u32, u32) = (700, 176);
 
 pub(crate) struct PowerAction {
     key: Key,
@@ -25,7 +25,7 @@ pub(crate) struct PowerAction {
     danger: bool,
 }
 
-pub(crate) const ACTIONS: [PowerAction; 5] = [
+pub(crate) const ACTIONS: [PowerAction; 6] = [
     PowerAction {
         key: Key::Num1,
         shortcut: "1",
@@ -65,6 +65,15 @@ pub(crate) const ACTIONS: [PowerAction; 5] = [
         icon: UiIcon::Power,
         command: "systemctl poweroff",
         danger: true,
+    },
+    PowerAction {
+        key: Key::Num6,
+        shortcut: "6",
+        label: "Screen saver",
+        icon: UiIcon::Monitor,
+        // It runs until there is input, and the menu waits for its action to end.
+        command: "setsid --fork tess-shell saver >/dev/null 2>&1",
+        danger: false,
     },
 ];
 
@@ -244,7 +253,7 @@ impl View for PowerMenuView {
                 .shrink(0.0)
                 .align(Align::Center)
                 .gap(8.0)
-                .child(kbd("1–5"))
+                .child(kbd("1–6"))
                 .child(label("Select").text_size(11.0).text_color(p.muted).nowrap())
                 .child(kbd("Esc"))
                 .child(label("Cancel").text_size(11.0).text_color(p.muted).nowrap())
@@ -326,7 +335,7 @@ mod tests {
     fn number_keys_select_and_trigger_actions() {
         let mut view = PowerMenuView::new(true);
         let mut ui = Ui::new(Theme::default());
-        let size = Size::new(600.0, 176.0);
+        let size = Size::new(700.0, 176.0);
 
         ui.frame(&mut view, size, 1.0, 0.0);
         ui.push_event(key_down(Key::Num3));

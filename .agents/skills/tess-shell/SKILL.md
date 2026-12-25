@@ -22,7 +22,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/battery.rs`: the charge of the computer's own batteries, for `suspend-on-battery`,
   `tess-notifications` and `tess-wallpaper`.
 - `src/dim.rs`: `dim`, `undim`, `saver`, `unsaver`, `standby` and `wake` for one [OLED monitor](../../../docs/oled/index.md#when-idle),
-  which Hypridle runs. `saver` holds the input of `tess-wallpaper --saver`, which ends with it, so
+  which Hypridle runs. `saver` without a monitor covers all of them until a Hypridle of its own, with
+  `UNTIL_INPUT`, runs `unsaver`; whatever ends that Hypridle ends the screen savers. `saver` holds the input of `tess-wallpaper --saver`, which ends with it, so
   ending the `tess-shell` process is enough. `idle::set_monitors` writes their listeners and `Times` leaves them alone.
 - `src/fill.rs`: `tess-shell fill-width`, which widens the active column in Hyprland's scrolling
   layout to fill the remaining space on screen without pushing other fully visible columns off

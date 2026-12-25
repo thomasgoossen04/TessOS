@@ -112,6 +112,13 @@ goes to the lock screen. That is a layer rule in `session.lua`.
 
 It has to start before the monitor turns off to be seen. With a `saver` that isn't shorter than
 `standby` it never starts, and the displays' time on the Power page also turns the monitor off.
+Settings says so beside a time that is too long.
+
+**Screen saver** in the [power menu](../bar/index.md#power) (`tess-shell saver`) shows it on every monitor at
+once, protected or not. It starts to wait for input after a second without any, so that the
+hand leaving the mouse doesn't end it, and then any input ends it everywhere. `tess-shell unsaver`
+does too. A second Hypridle with a config of its own notices the input, as it also does so on the lock
+screen.
 `tess-wallpaper --saver --window` shows it in a window.
 
 ## What follows from the file

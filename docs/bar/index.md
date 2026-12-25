@@ -184,10 +184,11 @@ The battery and the power button open the same popup:
   everything the computer does. Several batteries count as one, and those of mice and headsets don't
   count. A computer without a battery has no such part.
 - **The power profile**: the profiles of power-profiles-daemon, while it is installed.
-- **Lock, Log out, Suspend, Restart and Shut down**.
+- **Lock, Log out, Suspend, Restart, Shut down and Screen saver**, which shows the
+  [screen saver](../oled/index.md#screen-saver) on every monitor until there is input.
 
 **Super+P** (`tess-bar power-menu`) opens the actions as a centered menu for the keyboard, with the
-shortcuts `1`–`5`. It closes once an action went through and otherwise shows why it failed. Lock and
+shortcuts `1`–`6`. It closes once an action went through and otherwise shows why it failed. Lock and
 Suspend use [the shell's session lock](../shell/index.md#locking-and-idle), and Suspend requires
 confirmation that the session is locked. Suspend, Restart and Shut down ask logind, which lets the
 active session do them through polkit (a dependency of the package).
