@@ -160,8 +160,12 @@ fn read(folder: &Path, program: &Path) -> Option<Result<Wallpaper, ()>> {
         _ => return Some(Err(())),
     };
     let file = match kind {
-        // A scene of the Workshop is packed, and only its package is there.
-        Kind::Scene => inside(folder, &project.file).or_else(|| inside(folder, "scene.pkg")),
+        // A scene of the Workshop is packed, and only its package is there, named after the scene:
+        // `gifscene.pkg` for `gifscene.json`.
+        Kind::Scene => inside(folder, &project.file).or_else(|| {
+            let package = Path::new(&project.file).with_extension("pkg");
+            inside(folder, package.to_str()?)
+        }),
         Kind::Video => inside(folder, &project.file).filter(|file| is_video(file)),
     };
     let Some(file) = file else {
@@ -298,15 +302,27 @@ mod tests {
             )],
         );
 
+        put(
+            &workshop.join("105"),
+            &[
+                (
+                    "project.json",
+                    r#"{"title":"River","type":"scene","file":"gifscene.json"}"#,
+                ),
+                ("gifscene.pkg", ""),
+            ],
+        );
+
         let all = library(&home);
         assert!(all.installed);
         assert_eq!(all.left_out, 2);
         let titles: Vec<&str> = all.wallpapers.iter().map(|w| w.title.as_str()).collect();
-        assert_eq!(titles, ["102", "a sea", "Beach"]);
+        assert_eq!(titles, ["102", "a sea", "Beach", "River"]);
         assert!(all.wallpapers[0].file.ends_with("102/scene.pkg"));
         assert_eq!(all.wallpapers[0].preview, None);
         assert_eq!(all.wallpapers[1].kind, Kind::Video);
         assert!(all.wallpapers[2].preview.is_some());
+        assert!(all.wallpapers[3].file.ends_with("105/gifscene.pkg"));
         assert_eq!(all.wallpapers[2].assets, program.join("assets"));
         assert_eq!(find(&home, "beach").as_ref(), Some(&all.wallpapers[2]));
         assert_eq!(find(&home, "103"), None);
