@@ -75,7 +75,7 @@ fn send(name: &str) -> Result<(), String> {
         }
         if !started {
             started = true;
-            let program = std::env::current_exe().map_err(|e| e.to_string())?;
+            let program = g1::current_exe().map_err(|e| e.to_string())?;
             Command::new(program)
                 .arg("serve")
                 .stdin(Stdio::null())
@@ -105,7 +105,7 @@ impl Shower {
             // What follows is for another one, also while this one closes.
             self.0 = None;
         } else if !sent {
-            let mut child = Command::new(std::env::current_exe()?)
+            let mut child = Command::new(g1::current_exe()?)
                 .arg("show")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())

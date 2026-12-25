@@ -15,7 +15,7 @@ fn home() -> Result<PathBuf, String> {
 }
 
 fn spawn(args: &[&str]) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = g1::current_exe().map_err(|e| e.to_string())?;
     Command::new(exe)
         .args(args)
         .stdin(Stdio::null())

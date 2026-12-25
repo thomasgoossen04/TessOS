@@ -135,7 +135,7 @@ fn unless_locked(answer: Result<Answer, Stop>) -> Result<(), Stop> {
 /// Starts the agent with the key and waits until the vault is open.
 pub(crate) fn start(session: &str) -> Result<(), Stop> {
     let failed = |e: std::io::Error| Stop::Failed(format!("can't keep the vault open: {e}"));
-    let program = std::env::current_exe().map_err(failed)?;
+    let program = g1::current_exe().map_err(failed)?;
     let mut child = Command::new(program)
         .arg("agent")
         .stdin(Stdio::piped())
@@ -490,7 +490,7 @@ impl Desk for Agent {
 
 /// Shows the question in a window, which closes when the browser gives up.
 fn ask_owner(question: &Question, progress: &Progress) -> Result<usize, Refusal> {
-    let program = std::env::current_exe().map_err(|_| Refusal::Other)?;
+    let program = g1::current_exe().map_err(|_| Refusal::Other)?;
     let mut child = Command::new(program)
         .arg("passkey")
         .stdin(Stdio::piped())

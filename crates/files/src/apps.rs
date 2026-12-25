@@ -416,7 +416,7 @@ fn ghostty(dir: Option<&Path>, command: &[String]) -> Command {
 
 /// Another window on `dir`.
 pub fn window(dir: &Path) -> Result<(), String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = g1::current_exe().map_err(|e| e.to_string())?;
     start(Command::new(program).arg(dir), None)
 }
 
@@ -430,7 +430,7 @@ pub fn wallpaper() -> Result<(), String> {
 
 /// A window with `files` selected in their folder.
 pub fn show(files: &[PathBuf]) -> Result<(), String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = g1::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command.arg("--select");
     match files.first() {

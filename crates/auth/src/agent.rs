@@ -266,7 +266,7 @@ fn close(window: &mut Option<Child>) {
 /// Runs [`ask`] in a process of its own.
 fn open(request: &Request) -> Result<Child, String> {
     let failed = |e: std::io::Error| format!("can't open the window: {e}");
-    let program = std::env::current_exe().map_err(failed)?;
+    let program = g1::current_exe().map_err(failed)?;
     let mut child = Command::new(program)
         .arg("polkit")
         .stdin(Stdio::piped())

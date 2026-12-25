@@ -329,7 +329,7 @@ pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: R
         },
         item,
     };
-    let Ok(exe) = std::env::current_exe() else {
+    let Ok(exe) = g1::current_exe() else {
         return;
     };
     let mut command = Command::new(exe);

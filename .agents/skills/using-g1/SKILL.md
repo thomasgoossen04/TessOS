@@ -47,6 +47,9 @@ Give panels of your own `surface_fill` and `surface_blur`, so a theme's material
 Draw icons as `UiIcon` with `ui_icon`, `ui_icon_muted`, `ui_icon_styled`, `ui_icon_button` or
 `sidebar_item_ui_icon`, never `LucideIcon`, so they follow the owner's icon set, and set the theme each frame with `tess_ui::use_theme`.
 
+A program that starts itself again uses `g1::current_exe()`: std's path is wrong once an update has
+replaced the program while it runs.
+
 Password inputs are `TextField::default().with_secret()` drawn with `text_field`; a "Show" button
 switches the field's `secret`.
 

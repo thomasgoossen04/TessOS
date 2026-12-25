@@ -247,7 +247,7 @@ impl Daemon {
         *lock(&self.path) = search_path();
         let path = lock(&self.path).clone();
         let processors = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);
-        let executor = std::env::current_exe().map_err(|e| e.to_string())?;
+        let executor = g1::current_exe().map_err(|e| e.to_string())?;
         Ok(Info {
             version: env!("CARGO_PKG_VERSION").into(),
             os: std::env::consts::OS.into(),

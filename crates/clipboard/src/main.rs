@@ -47,7 +47,7 @@ fn toggle() -> Result<(), String> {
     if tell("toggle").is_ok() {
         return Ok(());
     }
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = g1::current_exe().map_err(|e| e.to_string())?;
     Command::new(program)
         .arg("serve")
         .stdin(Stdio::null())
@@ -74,7 +74,7 @@ fn show_or_close(open: &mut Option<Open>) -> Result<(), String> {
         // Dropping its input closes it.
         return Ok(());
     }
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = g1::current_exe().map_err(|e| e.to_string())?;
     let mut child = Command::new(program)
         .arg("show")
         .stdin(Stdio::piped())

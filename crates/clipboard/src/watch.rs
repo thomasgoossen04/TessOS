@@ -24,7 +24,7 @@ pub(crate) fn keeps(state: &str) -> bool {
 
 /// Runs `tess-clipboard changed` at each change, for as long as this process lives.
 pub(crate) fn watch() {
-    let Ok(program) = std::env::current_exe() else {
+    let Ok(program) = g1::current_exe() else {
         return;
     };
     loop {

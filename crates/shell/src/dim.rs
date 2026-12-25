@@ -102,7 +102,7 @@ pub(crate) fn saver_everywhere() -> Result<(), String> {
         return Ok(());
     };
     let monitors = Monitors::open().map_err(|e| format!("can't list the monitors: {e}"))?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = g1::current_exe().map_err(|e| e.to_string())?;
     let config = path.with_added_extension("conf");
     write_atomic(&config, UNTIL_INPUT.as_bytes()).map_err(|e| e.to_string())?;
     let mut watch = Command::new("hypridle")

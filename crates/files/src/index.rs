@@ -123,7 +123,7 @@ pub(crate) fn wake() -> Result<(), String> {
         return Ok(());
     }
     use std::os::unix::process::CommandExt;
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = g1::current_exe().map_err(|e| e.to_string())?;
     let mut child = Command::new(program)
         .arg("--index")
         .stdin(Stdio::null())

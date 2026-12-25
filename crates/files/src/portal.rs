@@ -221,7 +221,7 @@ struct Picker {
 }
 
 fn open(request: &Request) -> std::io::Result<Child> {
-    let mut window = Command::new(std::env::current_exe()?)
+    let mut window = Command::new(g1::current_exe()?)
         .arg("--picker")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
