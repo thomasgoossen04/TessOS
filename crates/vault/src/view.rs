@@ -14,7 +14,7 @@ use g1::uic::{
 use tess_ui::{Appearance, section_header};
 
 use crate::bw::{Client, Item, Kind, NewLogin, Part, Proof, Stop};
-use crate::conf::{self, Conf, LOCK_AFTER, Server};
+use crate::conf::{self, Conf, LOCK_AFTER, NEVER, Server};
 use crate::hand::{self, Window};
 use crate::{TITLE, agent, local};
 
@@ -247,8 +247,13 @@ impl Vault {
     }
 
     fn load(&mut self) {
-        self.run("Opening your vault…", Done::Nothing, |_| {
-            agent::list().map(Done::Items)
+        self.run("Opening your vault…", Done::Nothing, |home| {
+            let mut items = agent::list();
+            // With a key that no longer works the vault is as good as locked.
+            if matches!(items, Err(Stop::Locked)) && agent::resume(&home).is_ok() {
+                items = agent::list();
+            }
+            items.map(Done::Items)
         });
     }
 
@@ -618,6 +623,9 @@ impl Vault {
             && self.idle()
         {
             self.conf.lock_after = LOCK_AFTER[index].0;
+            if self.conf.lock_after == NEVER {
+                self.conf.lock_with_screen = false;
+            }
             self.save_conf();
             let seconds = self.conf.lock_after;
             self.run("Saving…", Done::Nothing, move |_| {
@@ -651,12 +659,20 @@ impl Vault {
                 Ok(Done::Nothing)
             });
         }
+        let never = (self.conf.lock_after == NEVER).then(|| {
+            callout(
+                "Less secure",
+                "You are not asked for the master password again, also after a restart. The key to your vault is kept in a file on this computer, so whoever can read your files can open it. Encrypt the disk if others can get at the computer. Lock still locks the vault until you enter the password.",
+                Tone::Warning,
+            )
+        });
         vec![
             column()
                 .full_width()
                 .gap(8.0)
                 .child(body_text("Lock when not used for"))
-                .child(row().child(after)),
+                .child(row().child(after))
+                .children(never),
             settings_row("", "Whenever the lock screen appears.", screen),
             settings_row(
                 "",
@@ -1005,8 +1021,8 @@ impl Vault {
             self.page = Page::Settings;
         } else if lock.clicked() {
             self.show_locked();
-            self.run("", Done::Nothing, |_| {
-                agent::lock()?;
+            self.run("", Done::Nothing, |home| {
+                agent::lock_up(&home)?;
                 Ok(Done::Nothing)
             });
         }

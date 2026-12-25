@@ -3,7 +3,7 @@
 //! unlocking gives.
 
 use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -11,7 +11,7 @@ use g1::app::{DeJson, SerJson};
 use g1::ipc::Message;
 
 use crate::agent;
-use crate::conf::Conf;
+use crate::conf::{Conf, NEVER};
 use crate::passkey::{self, Passkey};
 
 const PROGRAM: &str = "/usr/lib/tessos/bw";
@@ -193,6 +193,47 @@ impl Client {
         let mut args = vec!["unlock", "--raw"];
         args.extend(PASSWORD);
         key(self.run(&args, &format!("{password}\n"))?)
+    }
+
+    /// Where the session key is while the owner never wants to be asked for the password. It goes
+    /// with the account.
+    fn key_file(&self) -> PathBuf {
+        self.folder.join("session-key")
+    }
+
+    /// Keeps the key if the vault is to stay open for longer than this session.
+    pub(crate) fn keep_or_forget(&self, session: &str, lock_after: u64) -> Result<(), String> {
+        if lock_after == NEVER {
+            self.keep_key(session)
+        } else {
+            self.forget_key()
+        }
+    }
+
+    fn keep_key(&self, session: &str) -> Result<(), String> {
+        self.forget_key()?;
+        let path = self.key_file();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut file| file.write_all(session.as_bytes()))
+            .map_err(|e| format!("can't keep the vault open: {}: {e}", path.display()))
+    }
+
+    pub(crate) fn kept_key(&self) -> Option<String> {
+        std::fs::read_to_string(self.key_file()).ok()
+    }
+
+    pub(crate) fn forget_key(&self) -> Result<(), String> {
+        let path = self.key_file();
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("can't remove {}: {e}", path.display()))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Forgets the account and its copy of the vault on this computer.
@@ -629,6 +670,25 @@ mod tests {
         assert_eq!(explain("Code is required.\n"), Stop::Code);
         assert_eq!(explain("You are not logged in."), Stop::LoggedOut);
         assert_eq!(explain("Odd."), Stop::Failed("Odd.".into()));
+    }
+
+    #[test]
+    fn a_kept_key_is_only_for_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("tess-vault-key-{}", std::process::id()));
+        let client = Client::new(&home);
+        std::fs::create_dir_all(&client.folder).expect("a folder");
+        assert_eq!(client.kept_key(), None);
+        for key in ["a longer one", "b"] {
+            client.keep_key(key).expect("kept");
+            assert_eq!(client.kept_key().as_deref(), Some(key));
+        }
+        let mode = std::fs::metadata(client.key_file()).expect("the file");
+        assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+        client.forget_key().expect("forgotten");
+        client.forget_key().expect("nothing to forget");
+        assert_eq!(client.kept_key(), None);
+        std::fs::remove_dir_all(home).expect("remove scratch");
     }
 
     #[test]

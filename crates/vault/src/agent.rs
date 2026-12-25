@@ -16,7 +16,7 @@ use g1::app::SerJson;
 use g1::ipc::{Conn, Listener, Message};
 
 use crate::bw::{Client, Entry, Item, NewLogin, Part, Stop};
-use crate::conf::Conf;
+use crate::conf::{Conf, NEVER};
 use crate::ctap::Refusal;
 use crate::hand;
 use crate::hid::{self, Progress};
@@ -93,7 +93,22 @@ pub(crate) fn sync() -> Result<(), Stop> {
     ask(&Ask::Sync).map(drop)
 }
 
-/// Locks the vault, if it is open.
+/// Opens the vault without the password, if the owner wants that and it was open before.
+pub(crate) fn resume(home: &Path) -> Result<(), Stop> {
+    let kept = Client::new(home).kept_key();
+    let kept = kept.filter(|_| Conf::load(home).lock_after == NEVER);
+    start(&kept.ok_or(Stop::Locked)?)
+}
+
+/// Locks the vault so that only the password opens it.
+pub(crate) fn lock_up(home: &Path) -> Result<(), Stop> {
+    // Both have to be tried, whatever happens to the other.
+    let forgotten = Client::new(home).forget_key();
+    lock()?;
+    Ok(forgotten?)
+}
+
+/// Ends the agent, if the vault is open.
 pub(crate) fn lock() -> Result<(), Stop> {
     unless_locked(ask(&Ask::Lock))
 }
@@ -319,6 +334,7 @@ impl Agent {
             Ask::Add(new) => self.change(|| self.client.add(&self.session, &new))?,
             Ask::Sync => self.sync()?,
             Ask::LockAfter(seconds) => {
+                self.client.keep_or_forget(&self.session, seconds)?;
                 self.state().lock_after = Duration::from_secs(seconds);
             }
             Ask::Ssh(on) => self.state().set_ssh(on)?,
@@ -560,6 +576,7 @@ fn open(home: &Path) -> Result<(Agent, Listener), String> {
     let client = Client::new(home);
     let conf = Conf::load(home);
     let entries = client.list(&session).map_err(text)?;
+    client.keep_or_forget(&session, conf.lock_after)?;
     lock().map_err(text)?;
     let folder = folder()?;
     std::fs::DirBuilder::new()

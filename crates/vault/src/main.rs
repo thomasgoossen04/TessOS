@@ -48,7 +48,7 @@ enum Action {
     Enable,
     /// Turn it off again. The plugin does this.
     Disable,
-    /// Begin a session with a locked vault. The desktop does this.
+    /// Begin a session, with a locked vault unless it never locks. The desktop does this.
     Start,
     /// Lock the vault if it follows the screen. The lock screen does this.
     ScreenLocked,
@@ -130,10 +130,11 @@ fn run(cli: Cli) -> Result<(), String> {
             if conf.server == Server::Local && conf.ready() {
                 local::stop()?;
             }
-            agent::lock()
+            agent::lock_up(&home)
         }
-        Some(Action::Start | Action::Lock) => agent::lock(),
-        Some(Action::ScreenLocked) if conf.lock_with_screen => agent::lock(),
+        Some(Action::Start) => agent::lock().and_then(|()| agent::resume(&home)),
+        Some(Action::Lock) => agent::lock_up(&home),
+        Some(Action::ScreenLocked) if conf.lock_with_screen => agent::lock_up(&home),
         Some(Action::ScreenLocked) => Ok(()),
     };
     match done {

@@ -51,10 +51,15 @@ haven't opened it for 12 hours. The time goes on while the computer sleeps. **Se
 from 15 minutes to a week, and can lock the vault whenever the screen locks. `tess-vault lock` locks
 it at once.
 
+With **Never** the vault opens by itself, also after a restart. Its key is then in a file in
+`~/.local/share/tessos/vault-client` that only your account can read, so whoever gets at your files can
+open the vault, as with the same choice in Bitwarden's extension. Encrypt the disk if others can get
+at the computer. Locking the vault yourself deletes the key, and so does another time in Settings.
+
 An agent holds the open vault in memory, so that the window opens at once. It ends to lock the vault,
-and nothing of the vault is on the disk unencrypted. It fetches changes from other devices when it
-starts and every hour. Without a connection you can open the vault as it was last fetched, but not
-save to it.
+and nothing of the vault is on the disk unencrypted, except for the key with **Never**. It fetches
+changes from other devices when it starts and every hour. Without a connection you can open the vault
+as it was last fetched, but not save to it.
 
 While the vault is open, any program you run can ask the agent for its passwords, as with every
 password manager that has a command line. Choose a shorter time if that worries you. The shell

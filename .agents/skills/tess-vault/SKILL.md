@@ -33,6 +33,8 @@ What it offers and why it works this way: `docs/vault/index.md`. It is a
 - No password or key in a command's arguments, a file or a log. They go through pipes, and what `bw`
   only takes from its environment goes there. The code of a two-step login is an argument, as `bw` has
   no other way; it works once and only with the password.
+- The one key in a file is the session key while `lock_after` is `never` (`Client::keep_or_forget`).
+  `agent::lock_up` deletes it when the owner locks the vault; `agent::lock` only ends the agent.
 - The agent running means the vault is open. Locking ends the process, so keep nothing secret
   elsewhere. `ssh-agent` ends with it, also when it is killed.
 - A login goes to `vault-client.new` and replaces `vault-client` once it has worked.

@@ -39,13 +39,17 @@ impl Server {
     }
 }
 
+/// The vault stays open, also after a restart: its key is kept in a file.
+pub(crate) const NEVER: u64 = u64::MAX;
+
 /// How long the vault stays open without being used, in seconds.
-pub(crate) const LOCK_AFTER: [(u64, &str); 5] = [
+pub(crate) const LOCK_AFTER: [(u64, &str); 6] = [
     (15 * 60, "15 minutes"),
     (3600, "1 hour"),
     (4 * 3600, "4 hours"),
     (12 * 3600, "12 hours"),
     (7 * 24 * 3600, "A week"),
+    (NEVER, "Never"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +105,7 @@ impl Conf {
                 }
                 "url" => conf.url = value.into(),
                 "email" => conf.email = value.into(),
+                "lock_after" if value == "never" => conf.lock_after = NEVER,
                 "lock_after" => {
                     if let Some(seconds) = value.parse().ok().filter(|s| *s > 0) {
                         conf.lock_after = seconds;
@@ -118,13 +123,16 @@ impl Conf {
     fn text(&self) -> String {
         let yes = |on: bool| if on { "yes" } else { "no" };
         format!(
-            "# Written by Passwords. lock_after is in seconds.\n\
+            "# Written by Passwords. lock_after is in seconds, or never.\n\
              server = {}\nurl = {}\nemail = {}\nlock_after = {}\nlock_with_screen = {}\nssh = {}\n\
              passkeys = {}\n",
             self.server.name(),
             self.url,
             self.email,
-            self.lock_after,
+            match self.lock_after {
+                NEVER => "never".into(),
+                seconds => seconds.to_string(),
+            },
             yes(self.lock_with_screen),
             yes(self.ssh),
             yes(self.passkeys),
@@ -224,6 +232,12 @@ mod tests {
             passkeys: false,
         };
         assert_eq!(Conf::parse(&conf.text()), conf);
+        let never = Conf {
+            lock_after: NEVER,
+            ..conf
+        };
+        assert!(never.text().contains("\nlock_after = never\n"));
+        assert_eq!(Conf::parse(&never.text()), never);
         assert_eq!(
             Conf::parse("lock_after = 0\nserver = x\n?"),
             Conf::default()
