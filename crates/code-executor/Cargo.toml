@@ -1,7 +1,7 @@
 [package]
 name = "tess-code-executor"
 description = "Runs commands and coding agents of the Code app on another device."
-version = "0.1.3"
+version = "0.1.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
