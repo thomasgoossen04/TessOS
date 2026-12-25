@@ -39,8 +39,8 @@ TessOS's own apps don't take typed logins; `Enter` copies the password there.
 Nothing is typed without your choice: the title of a window is only used for the order, as a website
 can give itself any title.
 
-Websites are easier with Bitwarden's own browser extension, which also does passkeys. The settings
-have a button for it and show the address to enter.
+Websites are easier with Bitwarden's own browser extension, which fills in logins. The settings have a
+button for it and show the address to enter.
 
 Items for which Bitwarden's apps ask the master password again are handed over here without it.
 
@@ -51,10 +51,15 @@ haven't opened it for 12 hours. The time goes on while the computer sleeps. **Se
 from 15 minutes to a week, and can lock the vault whenever the screen locks. `tess-vault lock` locks
 it at once.
 
+With **Never** the vault opens by itself, also after a restart. Its key is then in a file in
+`~/.local/share/tessos/vault-client` that only your account can read, so whoever gets at your files can
+open the vault, as with the same choice in Bitwarden's extension. Encrypt the disk if others can get
+at the computer. Locking the vault yourself deletes the key, and so does another time in Settings.
+
 An agent holds the open vault in memory, so that the window opens at once. It ends to lock the vault,
-and nothing of the vault is on the disk unencrypted. It fetches changes from other devices when it
-starts and every hour. Without a connection you can open the vault as it was last fetched, but not
-save to it.
+and nothing of the vault is on the disk unencrypted, except for the key with **Never**. It fetches
+changes from other devices when it starts and every hour. Without a connection you can open the vault
+as it was last fetched, but not save to it.
 
 While the vault is open, any program you run can ask the agent for its passwords, as with every
 password manager that has a command line. Choose a shorter time if that worries you. The shell
@@ -66,6 +71,29 @@ SSH keys in the vault work for `ssh` and `git` in programs opened after the setu
 points to an `ssh-agent` that has them while the vault is open. While it is locked, `ssh` goes on with
 the keys in `~/.ssh`. Connections don't count as using the vault. An agent you have set up yourself
 stays, and **Settings** turns this off.
+
+## Passkeys
+
+While the vault is open, browsers find a security key with its passkeys, without an extension. When a
+website asks for a passkey, choose the security key if the browser offers more than one way. A window
+then asks:
+
+- **Signing in**: which account to use, if the vault has more than one for the website.
+- **Saving a passkey**: which login gets it, or a new one. Logins that have a passkey aren't offered,
+  because Bitwarden's apps use only one per login.
+
+The passkeys are ordinary ones of Bitwarden, so its apps on other devices have them too, and the ones
+made there work here. Nothing is signed or saved before you agree in that window. It counts as proof
+that it is you, as the vault only opens with the master password, so websites ask for no PIN.
+
+While the vault is locked there is no key. Open it with **Super+Shift+P**, also when the browser is
+already waiting for one. **Settings** turns the key off. If you use Bitwarden's extension as well, it
+answers first.
+
+The key is a virtual USB device. Only root can add one, so the system service `tess-vault-key` does it
+for administrators of the computer. It can add nothing but a security key, passes on what the browser
+and the vault say to each other, and never sees a private key. OpenSSL makes the keys and signs.
+Security keys of the older U2F kind and passkeys on another curve than P-256 are left out.
 
 ## A vault on this computer
 

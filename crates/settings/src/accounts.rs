@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::mpsc::Receiver;
 
 use g1::ui::{
@@ -10,8 +11,9 @@ use g1::ui::{
 };
 use g1::uic::{
     Size, Tone, UiIcon, Variant, btn, callout, current_theme, heading, muted, settings_row,
-    settings_section, text_field, ui_icon, ui_icon_muted,
+    settings_section, switch_toggle, text_field, ui_icon, ui_icon_muted,
 };
+use tess_auth::Conf;
 use tess_files::picker::{self, Filter, Request};
 
 use crate::admin::{Admin, Outcome, Sudo};
@@ -54,6 +56,7 @@ pub(crate) struct AccountsPage {
     /// The account to show once the job has succeeded.
     then: Option<String>,
     notice: Option<(Tone, String)>,
+    asks: Option<Conf>,
 }
 
 fn secret(placeholder: &str) -> TextField {
@@ -107,6 +110,7 @@ impl AccountsPage {
             job: None,
             then: None,
             notice: None,
+            asks: None,
         }
     }
 
@@ -274,10 +278,49 @@ impl AccountsPage {
         if may {
             page = page.child(self.permissions(&person, &people, admin));
         }
+        if person.login == people.me {
+            page = page.child(self.password_window(work));
+        }
         if may && person.login != people.me {
             page = page.child(self.deleting(&person, &people, admin));
         }
         page.child(self.others(&person, &people, may, admin))
+    }
+
+    /// Which programs of the owner ask for passwords in the window of `tess-auth`.
+    fn password_window(&mut self, work: &Work) -> Element {
+        let conf = self.asks.get_or_insert_with(|| {
+            let home = work.home.as_deref();
+            home.map(Conf::load).unwrap_or_default()
+        });
+        let before = *conf;
+        let sudo = switch_toggle("sudo in the terminal", &mut conf.sudo);
+        let ssh = switch_toggle("SSH and Git", &mut conf.ssh);
+        let conf = *conf;
+        if conf != before
+            && let Some(home) = &work.home
+        {
+            match conf.save(home) {
+                Err(error) => self.notice = Some((Tone::Danger, error)),
+                // Hyprland tells the programs it starts from then on.
+                Ok(()) if conf.ssh != before.ssh => drop(work.spawn(|| {
+                    drop(Command::new("hyprctl").arg("reload").output());
+                })),
+                Ok(()) => {}
+            }
+        }
+        settings_section(
+            "Password window",
+            "Apps that need an administrator ask for your password in a window of the desktop. Other programs can use it too.",
+            vec![
+                settings_row("", "Instead of asking in the terminal.", sudo),
+                settings_row(
+                    "",
+                    "For keys and servers with a password, in programs opened from now on.",
+                    ssh,
+                ),
+            ],
+        )
     }
 
     /// The large picture with the name under it.

@@ -4,10 +4,14 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod agent;
+mod ask;
 mod bw;
 mod conf;
+mod ctap;
 mod hand;
+mod hid;
 mod local;
+mod passkey;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -44,12 +48,14 @@ enum Action {
     Enable,
     /// Turn it off again. The plugin does this.
     Disable,
-    /// Begin a session with a locked vault. The desktop does this.
+    /// Begin a session, with a locked vault unless it never locks. The desktop does this.
     Start,
     /// Lock the vault if it follows the screen. The lock screen does this.
     ScreenLocked,
     /// Hold the open vault, for which the key is on stdin. The window does this.
     Agent,
+    /// Ask before a passkey is used, with the question on stdin. The agent does this.
+    Passkey,
 }
 
 pub(crate) const TITLE: &str = "Passwords";
@@ -88,6 +94,7 @@ fn run(cli: Cli) -> Result<(), String> {
         return match cli.command {
             None => window(None, false),
             Some(Action::Setup) => window(None, true),
+            Some(Action::Passkey) => ask::run(true).map(drop),
             Some(_) => Err("--simulate shows only the windows".into()),
         };
     }
@@ -97,6 +104,12 @@ fn run(cli: Cli) -> Result<(), String> {
         None => return window(Some(&home), false),
         Some(Action::Setup) => return window(Some(&home), true),
         Some(Action::Agent) => return agent::run(&home),
+        Some(Action::Passkey) => {
+            if let Some(chosen) = ask::run(false)? {
+                println!("{chosen}");
+            }
+            return Ok(());
+        }
         Some(Action::Backup { folder }) => {
             if conf.server != Server::Local {
                 return Err(format!("your vault is on {}", conf.place()));
@@ -117,10 +130,11 @@ fn run(cli: Cli) -> Result<(), String> {
             if conf.server == Server::Local && conf.ready() {
                 local::stop()?;
             }
-            agent::lock()
+            agent::lock_up(&home)
         }
-        Some(Action::Start | Action::Lock) => agent::lock(),
-        Some(Action::ScreenLocked) if conf.lock_with_screen => agent::lock(),
+        Some(Action::Start) => agent::lock().and_then(|()| agent::resume(&home)),
+        Some(Action::Lock) => agent::lock_up(&home),
+        Some(Action::ScreenLocked) if conf.lock_with_screen => agent::lock_up(&home),
         Some(Action::ScreenLocked) => Ok(()),
     };
     match done {

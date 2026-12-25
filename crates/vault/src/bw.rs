@@ -3,7 +3,7 @@
 //! unlocking gives.
 
 use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -11,7 +11,8 @@ use g1::app::{DeJson, SerJson};
 use g1::ipc::Message;
 
 use crate::agent;
-use crate::conf::Conf;
+use crate::conf::{Conf, NEVER};
+use crate::passkey::{self, Passkey};
 
 const PROGRAM: &str = "/usr/lib/tessos/bw";
 /// The authorities the computer trusts. The client only knows its own without this, and not the one
@@ -194,6 +195,47 @@ impl Client {
         key(self.run(&args, &format!("{password}\n"))?)
     }
 
+    /// Where the session key is while the owner never wants to be asked for the password. It goes
+    /// with the account.
+    fn key_file(&self) -> PathBuf {
+        self.folder.join("session-key")
+    }
+
+    /// Keeps the key if the vault is to stay open for longer than this session.
+    pub(crate) fn keep_or_forget(&self, session: &str, lock_after: u64) -> Result<(), String> {
+        if lock_after == NEVER {
+            self.keep_key(session)
+        } else {
+            self.forget_key()
+        }
+    }
+
+    fn keep_key(&self, session: &str) -> Result<(), String> {
+        self.forget_key()?;
+        let path = self.key_file();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut file| file.write_all(session.as_bytes()))
+            .map_err(|e| format!("can't keep the vault open: {}: {e}", path.display()))
+    }
+
+    pub(crate) fn kept_key(&self) -> Option<String> {
+        std::fs::read_to_string(self.key_file()).ok()
+    }
+
+    pub(crate) fn forget_key(&self) -> Result<(), String> {
+        let path = self.key_file();
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("can't remove {}: {e}", path.display()))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Forgets the account and its copy of the vault on this computer.
     pub(crate) fn remove(&self) -> Result<(), String> {
         match std::fs::remove_dir_all(&self.folder) {
@@ -221,6 +263,67 @@ impl Client {
     pub(crate) fn add(&self, session: &str, new: &NewLogin) -> Result<(), Stop> {
         let json = base64(new.json()?.as_bytes());
         self.open(session, &["create", "item"], &json).map(drop)
+    }
+
+    fn item(&self, session: &str, id: &str) -> Result<(String, Entry), Stop> {
+        let json = self.open(session, &["get", "item", "--", id], "")?;
+        let entry = read(&json)?;
+        Ok((json, entry))
+    }
+
+    fn set_passkeys(
+        &self,
+        session: &str,
+        (json, entry): (String, Entry),
+        passkeys: &Vec<Passkey>,
+    ) -> Result<(), Stop> {
+        let changed = passkey::with_passkeys(&json, passkeys)
+            .ok_or_else(|| "This item is no login.".to_owned())?;
+        let changed = base64(changed.as_bytes());
+        self.open(session, &["edit", "item", "--", &entry.id], &changed)
+            .map(drop)
+    }
+
+    /// Saves a passkey in the login `id`, or in a new one.
+    pub(crate) fn add_passkey(
+        &self,
+        session: &str,
+        passkey: &Passkey,
+        id: Option<&str>,
+    ) -> Result<(), Stop> {
+        let passkeys = vec![passkey.clone()];
+        let Some(id) = id else {
+            let login = NewLogin::for_passkey(passkey).entry().serialize_json();
+            let json = passkey::with_passkeys(&login, &passkeys)
+                .ok_or_else(|| "can't write the login".to_owned())?;
+            let json = base64(json.as_bytes());
+            return self.open(session, &["create", "item"], &json).map(drop);
+        };
+        let item = self.item(session, id)?;
+        if !item.1.passkeys().is_empty() {
+            // Bitwarden's apps show and use only the first one of a login.
+            return Err(Stop::Failed("This login has a passkey already.".into()));
+        }
+        self.set_passkeys(session, item, &passkeys)
+    }
+
+    /// Counts a signature of a passkey in the login `id`, and returns how many there are.
+    pub(crate) fn count_passkey(
+        &self,
+        session: &str,
+        passkey: &Passkey,
+        id: &str,
+    ) -> Result<u32, Stop> {
+        let item = self.item(session, id)?;
+        let mut passkeys = item.1.passkeys().to_vec();
+        let mut found = passkeys.iter_mut().filter(|p| p.id == passkey.id);
+        let one = found
+            .next()
+            .ok_or_else(|| "This passkey is gone.".to_owned())?;
+        let count = one.count().saturating_add(1);
+        one.counter = count.to_string();
+        self.set_passkeys(session, item, &passkeys)?;
+        Ok(count)
     }
 
     /// A new random password. The client makes it, because it has a cryptographic source of
@@ -263,7 +366,7 @@ fn key(output: String) -> Result<String, Stop> {
     }
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::new();
     for chunk in bytes.chunks(3) {
@@ -351,6 +454,8 @@ pub struct Login {
     pub password: Option<String>,
     pub totp: Option<String>,
     pub uris: Option<Vec<Uri>>,
+    #[nserde(rename = "fido2Credentials")]
+    pub passkeys: Option<Vec<Passkey>>,
 }
 
 #[derive(Default, DeJson)]
@@ -426,6 +531,13 @@ impl Entry {
         found.ok_or_else(|| format!("This item has no {what}."))
     }
 
+    pub(crate) fn passkeys(&self) -> &[Passkey] {
+        let login = self.login.as_ref();
+        login
+            .and_then(|login| login.passkeys.as_deref())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn private_key(&self) -> Option<&str> {
         self.ssh_key.as_ref()?.private.as_deref()
     }
@@ -465,13 +577,28 @@ struct NewUri {
 }
 
 impl NewLogin {
+    /// A login that has only a passkey.
+    fn for_passkey(passkey: &Passkey) -> NewLogin {
+        let filled = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
+        NewLogin {
+            name: filled(&passkey.site_name).unwrap_or_else(|| passkey.site.clone()),
+            user: filled(&passkey.user_name).unwrap_or_default(),
+            website: format!("https://{}", passkey.site),
+            password: String::new(),
+        }
+    }
+
     fn json(&self) -> Result<String, String> {
-        let trimmed = |text: &str| text.trim().to_owned();
         if self.name.trim().is_empty() || self.password.is_empty() {
             return Err("Enter a name and a password.".into());
         }
+        Ok(self.entry().serialize_json())
+    }
+
+    fn entry(&self) -> NewEntry {
+        let trimmed = |text: &str| text.trim().to_owned();
         let website = Some(trimmed(&self.website)).filter(|uri| !uri.is_empty());
-        let entry = NewEntry {
+        NewEntry {
             kind: 1,
             name: trimmed(&self.name),
             favorite: false,
@@ -480,8 +607,7 @@ impl NewLogin {
                 password: self.password.clone(),
                 uris: website.into_iter().map(|uri| NewUri { uri }).collect(),
             },
-        };
-        Ok(entry.serialize_json())
+        }
     }
 }
 
@@ -494,7 +620,10 @@ mod tests {
         let list = r#"[
             {"passwordHistory":[],"object":"item","id":"1","type":1,"reprompt":0,"name":"GitHub",
              "notes":null,"fields":[],"login":{"uris":[{"uri":"https://github.com"},{"uri":null}],
-             "fido2Credentials":[],"username":"alex","password":"p@ss \"w\\örd $1","totp":"A",
+             "fido2Credentials":[{"credentialId":"00112233-4455-6677-8899-aabbccddeeff",
+             "keyType":"public-key","keyAlgorithm":"ECDSA","keyCurve":"P-256","keyValue":"AA",
+             "rpId":"github.com","counter":"0","discoverable":"true","userDisplayName":null,
+             "creationDate":"2026-01-02T03:04:05.000Z"}],"username":"alex","password":"p@ss \"w\\örd $1","totp":"A",
              "passwordRevisionDate":null},"collectionIds":[]},
             {"id":"2","type":2,"name":"Door code","notes":"4711","secureNote":{"type":0}},
             {"id":"3","type":5,"name":"","notes":null,"sshKey":{"privateKey":"P","publicKey":"K"}},
@@ -508,6 +637,7 @@ mod tests {
             [Kind::Login, Kind::Note, Kind::SshKey, Kind::Card]
         );
         assert_eq!(items[2].name, "Without a name");
+        assert!(entries[0].passkeys()[0].usable() && entries[1].passkeys().is_empty());
 
         let part = |n: usize, part: Part| entries[n].part(part).ok();
         assert_eq!(part(0, Part::Password).as_deref(), Some("p@ss \"w\\örd $1"));
@@ -543,6 +673,25 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_key_is_only_for_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("tess-vault-key-{}", std::process::id()));
+        let client = Client::new(&home);
+        std::fs::create_dir_all(&client.folder).expect("a folder");
+        assert_eq!(client.kept_key(), None);
+        for key in ["a longer one", "b"] {
+            client.keep_key(key).expect("kept");
+            assert_eq!(client.kept_key().as_deref(), Some(key));
+        }
+        let mode = std::fs::metadata(client.key_file()).expect("the file");
+        assert_eq!(mode.permissions().mode() & 0o777, 0o600);
+        client.forget_key().expect("forgotten");
+        client.forget_key().expect("nothing to forget");
+        assert_eq!(client.kept_key(), None);
+        std::fs::remove_dir_all(home).expect("remove scratch");
+    }
+
+    #[test]
     fn a_new_login_becomes_json() {
         let mut new = NewLogin {
             name: " Forum ".into(),
@@ -555,6 +704,16 @@ mod tests {
         assert_eq!(entry.part(Part::Login).as_deref(), Ok("me\ta\"b\\c "));
         new.password.clear();
         assert!(new.json().is_err());
+        let passkey = Passkey {
+            site: "forum.example".into(),
+            user_name: Some("me".into()),
+            ..Default::default()
+        };
+        let json = NewLogin::for_passkey(&passkey).entry().serialize_json();
+        let json = passkey::with_passkeys(&json, &vec![passkey.clone()]).expect("json");
+        let entry: Entry = read(&json).expect("an entry");
+        assert_eq!(entry.item().name, "forum.example");
+        assert_eq!(entry.passkeys(), [passkey]);
         for (text, encoded) in [("", ""), ("a", "YQ=="), ("ab", "YWI="), ("abc", "YWJj")] {
             assert_eq!(base64(text.as_bytes()), encoded);
         }

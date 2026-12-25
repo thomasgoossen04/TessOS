@@ -1,0 +1,22 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-auth
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/auth/Cargo.toml")
+pkgrel=1
+pkgdesc="The password window of TessOS, for administrator rights, sudo, SSH and Git"
+arch=('x86_64')
+license=('MIT')
+depends=('coreutils' 'gcc-libs' 'glibc' 'grep' 'libglvnd' 'libxkbcommon' 'polkit' 'procps-ng' 'sudo' 'vulkan-icd-loader' 'wayland')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-auth \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    local files="$_root/crates/auth/files"
+    install -Dm755 "$_root/target/release/tess-auth" -t "$pkgdir/usr/bin"
+    install -Dm755 "$files/tess-askpass" -t "$pkgdir/usr/lib/tessos"
+    install -Dm755 "$files/sudo" -t "$pkgdir/usr/lib/tessos/auth"
+}

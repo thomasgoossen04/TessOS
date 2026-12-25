@@ -1,0 +1,14 @@
+[Unit]
+Description=Virtual security key for the passkeys of Passwords
+Documentation=file:///usr/share/tessos/source/docs/vault/index.md
+
+[Socket]
+ListenStream=/run/tess-vault-key.sock
+# A key that somebody else put here could keep the passkeys that you make.
+SocketGroup=wheel
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

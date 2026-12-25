@@ -3,6 +3,7 @@
 //! Without it the vault is locked.
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -11,15 +12,25 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use g1::app::SerJson;
 use g1::ipc::{Conn, Listener, Message};
 
 use crate::bw::{Client, Entry, Item, NewLogin, Part, Stop};
-use crate::conf::Conf;
+use crate::conf::{Conf, NEVER};
+use crate::ctap::Refusal;
+use crate::hand;
+use crate::hid::{self, Progress};
+use crate::passkey::{self, Desk, Login, Passkey, Question};
 
 /// How often it looks whether it is time to lock.
 const TICK: Duration = Duration::from_secs(5);
 /// How often changes from other devices are fetched.
 const SYNC: Duration = Duration::from_secs(3600);
+/// Where `tess-vault-key` adds a virtual security key to the computer, for as long as the
+/// connection lasts.
+const KEY: &str = "/run/tess-vault-key.sock";
+/// How long a question about a passkey stays on the screen. Browsers give up sooner.
+const QUESTION: Duration = Duration::from_secs(180);
 
 #[derive(Debug, Message)]
 enum Ask {
@@ -29,6 +40,7 @@ enum Ask {
     Sync,
     LockAfter(u64),
     Ssh(bool),
+    Passkeys(bool),
     Lock,
 }
 
@@ -81,7 +93,22 @@ pub(crate) fn sync() -> Result<(), Stop> {
     ask(&Ask::Sync).map(drop)
 }
 
-/// Locks the vault, if it is open.
+/// Opens the vault without the password, if the owner wants that and it was open before.
+pub(crate) fn resume(home: &Path) -> Result<(), Stop> {
+    let kept = Client::new(home).kept_key();
+    let kept = kept.filter(|_| Conf::load(home).lock_after == NEVER);
+    start(&kept.ok_or(Stop::Locked)?)
+}
+
+/// Locks the vault so that only the password opens it.
+pub(crate) fn lock_up(home: &Path) -> Result<(), Stop> {
+    // Both have to be tried, whatever happens to the other.
+    let forgotten = Client::new(home).forget_key();
+    lock()?;
+    Ok(forgotten?)
+}
+
+/// Ends the agent, if the vault is open.
 pub(crate) fn lock() -> Result<(), Stop> {
     unless_locked(ask(&Ask::Lock))
 }
@@ -92,6 +119,10 @@ pub(crate) fn set_lock_after(seconds: u64) -> Result<(), Stop> {
 
 pub(crate) fn set_ssh(on: bool) -> Result<(), Stop> {
     unless_locked(ask(&Ask::Ssh(on)))
+}
+
+pub(crate) fn set_passkeys(on: bool) -> Result<(), Stop> {
+    unless_locked(ask(&Ask::Passkeys(on)))
 }
 
 fn unless_locked(answer: Result<Answer, Stop>) -> Result<(), Stop> {
@@ -212,6 +243,9 @@ struct State {
     used: Used,
     lock_after: Duration,
     ssh: Option<Ssh>,
+    passkeys: bool,
+    /// The connection of the virtual security key, while there is one.
+    key: Option<UnixStream>,
 }
 
 impl State {
@@ -300,9 +334,17 @@ impl Agent {
             Ask::Add(new) => self.change(|| self.client.add(&self.session, &new))?,
             Ask::Sync => self.sync()?,
             Ask::LockAfter(seconds) => {
+                self.client.keep_or_forget(&self.session, seconds)?;
                 self.state().lock_after = Duration::from_secs(seconds);
             }
             Ask::Ssh(on) => self.state().set_ssh(on)?,
+            Ask::Passkeys(on) => {
+                let mut state = self.state();
+                state.passkeys = on;
+                if let Some(key) = state.key.take_if(|_| !on) {
+                    drop(key.shutdown(Shutdown::Both));
+                }
+            }
             // `serve` ends the process for it.
             Ask::Lock => {}
         }
@@ -358,6 +400,139 @@ impl Agent {
     }
 }
 
+/// Keeps a virtual security key in the computer while the vault is open and the owner wants it.
+fn offer_key(agent: &Arc<Agent>) {
+    loop {
+        if agent.state().passkeys
+            && let Ok(stream) = UnixStream::connect(KEY)
+        {
+            {
+                let mut state = agent.state();
+                // It may have been turned off since.
+                state.key = stream.try_clone().ok().filter(|_| state.passkeys);
+                if state.key.is_none() {
+                    continue;
+                }
+            }
+            let desk = Arc::clone(agent);
+            drop(hid::serve(stream, move |message, progress| {
+                passkey::answer(&*desk, message, progress)
+            }));
+            agent.state().key = None;
+        }
+        std::thread::sleep(TICK);
+    }
+}
+
+impl Desk for Agent {
+    fn passkeys(&self, site: &str) -> Vec<(String, Passkey)> {
+        let state = self.state();
+        let all = state.entries.iter().flat_map(|entry| {
+            let name = entry.item().name;
+            entry.passkeys().iter().map(move |p| (name.clone(), p))
+        });
+        all.filter(|(_, passkey)| passkey.site == site && passkey.usable())
+            .map(|(name, passkey)| (name, passkey.clone()))
+            .collect()
+    }
+
+    fn logins(&self, site: &str) -> Vec<Login> {
+        let state = self.state();
+        let free = state.entries.iter().filter(|e| e.passkeys().is_empty());
+        free.map(Entry::item)
+            .filter(|item| item.uris.iter().any(|uri| passkey::belongs(uri, site)))
+            .map(|item| Login {
+                id: item.id,
+                name: item.name,
+                user: item.user,
+            })
+            .collect()
+    }
+
+    fn choose(&self, question: Question, progress: &Progress) -> Result<usize, Refusal> {
+        progress.asking(true);
+        let chosen = ask_owner(&question, progress);
+        progress.asking(false);
+        let chosen = chosen?;
+        self.state().used = Used::now();
+        Ok(chosen)
+    }
+
+    fn save(&self, passkey: &Passkey, login: Option<&str>) -> Result<(), String> {
+        self.change(|| self.client.add_passkey(&self.session, passkey, login))
+            .map_err(text)
+    }
+
+    fn count(&self, passkey: &Passkey) -> Result<u32, String> {
+        let login = {
+            let state = self.state();
+            let mut entries = state.entries.iter();
+            let entry = entries.find(|e| e.passkeys().iter().any(|p| p.id == passkey.id));
+            entry.ok_or("This passkey is gone.")?.id.clone()
+        };
+        let mut count = 0;
+        self.change(|| {
+            count = self.client.count_passkey(&self.session, passkey, &login)?;
+            Ok(())
+        })
+        .map_err(text)?;
+        Ok(count)
+    }
+
+    fn folder(&self) -> Result<PathBuf, String> {
+        folder()
+    }
+
+    fn failed(&self, error: &str) {
+        hand::notify("The passkey didn't work", error);
+    }
+}
+
+/// Shows the question in a window, which closes when the browser gives up.
+fn ask_owner(question: &Question, progress: &Progress) -> Result<usize, Refusal> {
+    let program = std::env::current_exe().map_err(|_| Refusal::Other)?;
+    let mut child = Command::new(program)
+        .arg("passkey")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| Refusal::Other)?;
+    // The window also closes when this input ends, so it stays open until there is an answer.
+    let mut stdin = child.stdin.take();
+    if let Some(stdin) = &mut stdin {
+        drop(writeln!(stdin, "{}", question.serialize_json()));
+    }
+    let end = Instant::now() + QUESTION;
+    let stopped = loop {
+        if !matches!(child.try_wait(), Ok(None)) {
+            break None;
+        }
+        if progress.cancelled() {
+            break Some(Refusal::Cancelled);
+        }
+        if Instant::now() > end {
+            break Some(Refusal::Denied);
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    if let Some(refusal) = stopped {
+        drop(child.kill());
+        drop(child.wait());
+        return Err(refusal);
+    }
+    let mut said = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        drop(stdout.read_to_string(&mut said));
+    }
+    let chosen = said.trim().parse().map_err(|_| Refusal::Denied)?;
+    if chosen < question.choices.len().max(1) {
+        Ok(chosen)
+    } else {
+        Err(Refusal::Denied)
+    }
+}
+
 /// The socket of the desktop the owner is logged in to.
 fn desktop() -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
@@ -378,6 +553,8 @@ pub(crate) fn run(home: &Path) -> Result<(), String> {
     let agent = Arc::new(agent);
     let watcher = Arc::clone(&agent);
     std::thread::spawn(move || watcher.watch());
+    let keyed = Arc::clone(&agent);
+    std::thread::spawn(move || offer_key(&keyed));
     let owner = std::fs::metadata(folder()?).map(|m| m.uid()).ok();
     loop {
         let conn = listener.accept().map_err(|e| e.to_string())?;
@@ -399,6 +576,7 @@ fn open(home: &Path) -> Result<(Agent, Listener), String> {
     let client = Client::new(home);
     let conf = Conf::load(home);
     let entries = client.list(&session).map_err(text)?;
+    client.keep_or_forget(&session, conf.lock_after)?;
     lock().map_err(text)?;
     let folder = folder()?;
     std::fs::DirBuilder::new()
@@ -411,6 +589,8 @@ fn open(home: &Path) -> Result<(Agent, Listener), String> {
         used: Used::now(),
         lock_after: Duration::from_secs(conf.lock_after),
         ssh: None,
+        passkeys: conf.passkeys,
+        key: None,
     };
     // The passwords are worth opening the vault for without the keys.
     drop(state.set_ssh(conf.ssh));

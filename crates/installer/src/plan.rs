@@ -824,12 +824,12 @@ mod tests {
             assert_eq!(pam, format!("auth include login\n{added}"));
         }
         std::fs::remove_file(&file).expect("clean");
-        let agent = "/usr/lib/hyprpolkitagent/hyprpolkitagent";
-        assert!(include_str!("../files/hyprland.lua").contains(agent));
+        let session = include_str!("../../shell/files/session.lua");
+        assert!(session.contains("tess-auth serve"));
         // Chosen by name, or pacman picks JACK's own server, which excludes PipeWire's.
         // Laptops with a sound DSP are silent without its firmware.
         for package in [
-            "hyprpolkitagent",
+            "tess-auth",
             "gnome-keyring",
             "pipewire-jack",
             "sof-firmware",

@@ -7,7 +7,7 @@ pkgdesc="TessOS plugin: Bitwarden and Vaultwarden passwords in every program"
 arch=('x86_64')
 license=('MIT')
 depends=('ca-certificates-utils' 'coreutils' 'curl' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'hyprland' 'libglvnd' 'libnotify'
-    'libxkbcommon' 'openssh' 'polkit' 'tess-plugins' 'tessos-bw' 'vulkan-icd-loader' 'wayland'
+    'libxkbcommon' 'openssh' 'openssl' 'polkit' 'tess-plugins' 'tessos-bw' 'vulkan-icd-loader' 'wayland'
     'wl-clipboard' 'wtype' 'xdg-utils')
 optdepends=('vaultwarden: keep the vault on this computer, which the setup installs'
     'vaultwarden-web: its web page')
@@ -22,7 +22,10 @@ build() {
 package() {
     local files="$_root/crates/vault/files" plugin="$_root/pkg/tess-vault"
     install -Dm755 "$_root/target/release/tess-vault" -t "$pkgdir/usr/bin"
-    install -Dm755 "$files/tess-vault-local" -t "$pkgdir/usr/lib/tessos"
+    install -Dm755 "$files/tess-vault-local" "$_root/target/release/tess-vault-key" \
+        -t "$pkgdir/usr/lib/tessos"
+    install -Dm644 "$files/tess-vault-key.socket" "$files/tess-vault-key@.service" \
+        -t "$pkgdir/usr/lib/systemd/system"
     install -Dm644 "$files/org.tessos.vault.policy" -t "$pkgdir/usr/share/polkit-1/actions"
     install -Dm644 "$files/tess-vault-server.service" -t "$pkgdir/usr/lib/systemd/user"
     install -Dm644 "$files/tess-vault.desktop" -t "$pkgdir/usr/share/applications"

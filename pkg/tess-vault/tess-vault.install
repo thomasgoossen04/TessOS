@@ -1,3 +1,10 @@
+# The app that installs a plugin turns on its services. Updating from 0.1.3 or older adds this one.
+post_upgrade() {
+    if [ "$(vercmp "$2" 0.1.4)" -lt 0 ]; then
+        systemctl enable --now tess-vault-key.socket
+    fi
+}
+
 # Takes back the trust in the certificates of vaults that were on this computer.
 post_remove() {
     rm -f /etc/ca-certificates/trust-source/anchors/tess-vault-*.crt

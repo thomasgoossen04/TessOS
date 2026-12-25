@@ -22,6 +22,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-greeter` | [The login screen](../greeter/index.md) |
 | `tess-models` | [The model store](../models/index.md) |
 | `tess-aur` | [The AUR check](../aur/index.md) |
+| `tess-auth` | [The password window](../auth/index.md) |
 | `oh-my-bash` | Optional [Bash prompts](../setup/index.md#bash-prompt) from a pinned upstream commit |
 | `yay` | The AUR helper, from a pinned release |
 | `tess-strata` | [The model on this computer](../strata/index.md) |
