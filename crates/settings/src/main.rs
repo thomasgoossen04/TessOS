@@ -13,6 +13,8 @@ mod channel;
 mod datetime;
 mod default_apps;
 mod displays;
+mod fan_chart;
+mod fan_page;
 mod graphics;
 mod hardware;
 mod hypr;
@@ -51,7 +53,7 @@ struct Cli {
     /// Show the app with sample data and change nothing on this computer.
     simulate: bool,
     /// The page to open: accounts, appearance, wallpaper, bar, displays, graphics, sound, network, bluetooth, input,
-    /// power, keybinds, default-apps, widgets, updates, ai or about.
+    /// power, fans, memory, keybinds, default-apps, widgets, updates, ai or about.
     page: Option<Page>,
 }
 

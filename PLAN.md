@@ -61,6 +61,13 @@ System Monitor and About run `nvidia-smi`, which wakes one.
 - **Done when:** on a laptop with an NVIDIA card, `tess-gpu` shows it asleep on an idle desktop, also
   with System Monitor and Settings open.
 
+### Control the fans of newer AMD cards and ThinkPads
+The [Fans page](docs/settings/fans.md) sets fans through `pwm` files. Radeon cards from the RX 7000 series
+take a curve in `gpu_od/fan_ctrl/fan_curve` instead, and `thinkpad_acpi` refuses speeds unless it is
+loaded with `fan_control=1`.
+- **Done when:** on such a card and such a laptop, a curve on the Fans page changes the fan's speed, and
+  turning fan control off gives it back.
+
 ## Blocked
 
 ### Publish the first release from GitHub

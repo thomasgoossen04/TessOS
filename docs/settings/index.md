@@ -39,6 +39,7 @@ computer. On an installed system, run `tess-settings`.
 | Bluetooth | Bluetooth on or off, searching, pairing, connecting and removing devices, and which adapter is used |
 | Keyboard & mouse | The keyboard layout, key repeat, pointer speed and acceleration, scrolling and the touchpad |
 | Power | The power profile, and when the computer locks, turns its displays off and suspends |
+| Fans | [How fast each fan runs](fans.md): fixed, by curves over one or more temperatures, or left to the hardware |
 | Memory | How full the memory is, [swap in compressed memory and in a page file](memory.md), and closing the largest program before the memory runs out |
 | Keybinds | The keys of the desktop's shortcuts, and shortcuts of the owner's own |
 | Date & time | [The time zone](#date--time), whether the time comes from the internet, the date and time, and how the clocks write them |

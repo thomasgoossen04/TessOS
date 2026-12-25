@@ -1,0 +1,24 @@
+# Turned on from the Fans page of Settings. See docs/settings/fans.md.
+[Unit]
+Description=Fan control
+After=systemd-modules-load.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/tess-fans run
+# Also when it crashed or was killed, so that no fan stays at its last speed.
+ExecStopPost=/usr/bin/tess-fans release
+Restart=always
+RestartSec=2
+WatchdogSec=20
+RuntimeDirectory=tess-fans
+RuntimeDirectoryPreserve=restart
+ConfigurationDirectory=tessos
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
