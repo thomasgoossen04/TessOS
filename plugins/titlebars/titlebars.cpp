@@ -32,8 +32,10 @@
 #include <hyprland/src/state/MonitorState.hpp>
 
 #include <cairo/cairo.h>
+#include <lua.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -49,6 +51,10 @@ constexpr double BUTTON  = 18;
 constexpr double GAP     = 8;
 constexpr double PADDING = 10;
 enum Button { CLOSE, MAXIMIZE, MINIMIZE, BUTTON_COUNT };
+
+// The tag of windows that draw their own bar. tess-shell's session.lua gives it to known programs.
+constexpr const char* OWN_BAR = "tess-own-bar";
+constexpr uint32_t    LEFT    = 0x110;
 
 struct SImage {
     std::string          file;
@@ -83,6 +89,7 @@ SStyle                       style;
 std::vector<std::string>     dimMonitors;
 std::vector<WP<CTitleBar>>   bars;
 std::vector<CHyprSignalListener> listeners;
+bool                         leftHeld = false;
 
 std::string styleDir() {
     const char* home = std::getenv("HOME");
@@ -175,8 +182,19 @@ SP<Render::ITexture> texture(SImage& image) {
     return image.texture;
 }
 
+bool drawsOwnBar(PHLWINDOW window) {
+    return window && window->m_ruleApplicator->m_tagKeeper.isTagged(OWN_BAR);
+}
+
 bool decorated(PHLWINDOW window) {
-    return validMapped(window) && window->m_ruleApplicator->decorate().valueOrDefault();
+    return validMapped(window) && window->m_ruleApplicator->decorate().valueOrDefault() && !drawsOwnBar(window);
+}
+
+void minimize(PHLWINDOW window) {
+    if (!validMapped(window) || !window->m_workspace)
+        return;
+    if (const auto id = window->m_workspace->numberedID())
+        (void)Config::Actions::moveToWorkspace("special:tess-minimized-" + std::to_string(*id), true, window);
 }
 
 // Whether CTopCorners squares this window's top corners, and not the bar's pass. A window that is
@@ -189,9 +207,15 @@ bool cornersGoOver(Render::CRenderContext& ctx, PHLWINDOW window, float a, const
 
 class CTitleBar : public IHyprWindowDecoration {
   public:
-    CTitleBar(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {
+    CTitleBar(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window), m_ownBar(drawsOwnBar(window)) {
         listeners_[0] = Event::bus()->m_events.input.mouse.button.listen([this](IPointer::SButtonEvent e, Event::SCallbackInfo& info) { onButton(info, e); });
         listeners_[1] = Event::bus()->m_events.input.mouse.move.listen([this](Vector2D, Event::SCallbackInfo&) { onMove(); });
+        // Hyprland drops these. Only a program with buttons of its own is known to mean it: games
+        // ask when they lose focus.
+        listeners_[2] = window->backend().m_events.stateRequest.listen([this](const Desktop::View::SBackendStateRequest& request) {
+            if (m_ownBar && request.minimized.value_or(false))
+                minimize(m_window.lock());
+        });
         if (const auto monitor = window->m_monitor.lock())
             monitor->m_scheduledRecalc = true;
     }
@@ -208,7 +232,7 @@ class CTitleBar : public IHyprWindowDecoration {
         // together, like the outline of the theme's cards.
         info.priority       = 10005;
         info.reserved       = true;
-        info.desiredExtents = {{0, style.height}, {0, 0}};
+        info.desiredExtents = {{0, m_ownBar ? 0 : style.height}, {0, 0}};
         return info;
     }
 
@@ -244,6 +268,15 @@ class CTitleBar : public IHyprWindowDecoration {
         m_titleTexture = nullptr;
         g_pDecorationPositioner->repositionDeco(this);
         damageEntire();
+    }
+
+    void rulesChanged() {
+        const bool ownBar = drawsOwnBar(m_window.lock());
+        if (ownBar == m_ownBar)
+            return;
+        damageEntire();
+        m_ownBar = ownBar;
+        reload();
     }
 
     PHLWINDOW owner() {
@@ -334,8 +367,7 @@ class CTitleBar : public IHyprWindowDecoration {
         }
 
         // Left button only; Super with a drag stays Hyprland's.
-        constexpr uint32_t LEFT = 0x110;
-        if (e.button != LEFT || !reachable())
+        if (m_ownBar || e.button != LEFT || !reachable())
             return;
 
         const auto window = m_window.lock();
@@ -373,12 +405,7 @@ class CTitleBar : public IHyprWindowDecoration {
         switch (buttonAt(at)) {
             case CLOSE: (void)Config::Actions::closeWindow(window); return;
             case MAXIMIZE: toggleMaximize(); return;
-            case MINIMIZE:
-                if (window->m_workspace) {
-                    if (const auto id = window->m_workspace->numberedID())
-                        (void)Config::Actions::moveToWorkspace("special:tess-minimized-" + std::to_string(*id), true, window);
-                }
-                return;
+            case MINIMIZE: minimize(window); return;
         }
 
         const auto now = std::chrono::steady_clock::now();
@@ -393,7 +420,7 @@ class CTitleBar : public IHyprWindowDecoration {
 
     void onMove() {
         const auto window = m_window.lock();
-        if (!validMapped(window))
+        if (!validMapped(window) || m_ownBar)
             return;
         if (m_dragPending) {
             m_dragPending = false;
@@ -417,7 +444,8 @@ class CTitleBar : public IHyprWindowDecoration {
     bool                 m_pressed = false, m_dragPending = false, m_dragging = false;
     int                  m_hover = -1;
     std::chrono::steady_clock::time_point m_lastPress{};
-    CHyprSignalListener  listeners_[2];
+    bool                 m_ownBar = false;
+    CHyprSignalListener  listeners_[3];
 };
 
 class CTitleBarPass : public IPassElement {
@@ -742,6 +770,30 @@ void addBar(PHLWINDOW window) {
     HyprlandAPI::addWindowDecoration(handle, window, makeShared<CTopCorners>(window));
 }
 
+// `hl.plugin.tess_titlebars.drag(window, direction)`: an X11 program asks to be moved or resized with
+// the button that is down, as _NET_WM_MOVERESIZE says it. Hyprland offers that message to programs
+// and then ignores it, so tess-shell passes it on. Hyprland's own handlers do the rest.
+int dragX11(lua_State* lua) {
+    using enum Desktop::View::eBackendResizeEdge;
+    constexpr std::array EDGES = {BACKEND_RESIZE_EDGE_TOP_LEFT,     BACKEND_RESIZE_EDGE_TOP,    BACKEND_RESIZE_EDGE_TOP_RIGHT,   BACKEND_RESIZE_EDGE_RIGHT,
+                                  BACKEND_RESIZE_EDGE_BOTTOM_RIGHT, BACKEND_RESIZE_EDGE_BOTTOM, BACKEND_RESIZE_EDGE_BOTTOM_LEFT, BACKEND_RESIZE_EDGE_LEFT};
+    constexpr lua_Integer MOVE = EDGES.size();
+
+    const auto id = lua_tointeger(lua, 1), direction = lua_tointeger(lua, 2);
+    // The button may be up again by now, and then nothing would end the drag.
+    if (!leftHeld || direction < 0 || direction > MOVE)
+        return 0;
+    const auto window = Desktop::focusState()->window();
+    if (!validMapped(window) || !window->backend().isX11() || window->backend().clientID().id != static_cast<uint64_t>(id))
+        return 0;
+    auto& events = window->backend().m_events;
+    if (direction == MOVE)
+        events.moveRequest.emit();
+    else
+        events.resizeRequest.emit(EDGES[direction]);
+    return 0;
+}
+
 } // namespace
 
 // Hyprland looks for these three by name.
@@ -758,6 +810,17 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
 
     loadStyle();
     listeners.emplace_back(Event::bus()->m_events.window.open.listen([](PHLWINDOW window) { addBar(window); }));
+    listeners.emplace_back(Event::bus()->m_events.window.updateRules.listen([](PHLWINDOW window) {
+        for (const auto& bar : bars) {
+            if (bar && bar->owner() == window)
+                bar->rulesChanged();
+        }
+    }));
+    listeners.emplace_back(Event::bus()->m_events.input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo&) {
+        if (e.button == LEFT)
+            leftHeld = e.state == WL_POINTER_BUTTON_STATE_PRESSED;
+    }));
+    HyprlandAPI::addLuaFunction(handle, "tess_titlebars", "drag", dragX11);
     // tess-ui writes the style and then reloads Hyprland.
     listeners.emplace_back(Event::bus()->m_events.config.reloaded.listen([] {
         loadStyle();
@@ -771,7 +834,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE pluginHandle) {
             addBar(window);
     }
 
-    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.12"};
+    return {"tess-titlebars", "Title bars for floating windows.", "TessOS", "0.1.13"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

@@ -1,11 +1,12 @@
-//! The little of the X11 protocol that telling programs their scale takes: atoms, properties and
-//! owning a selection. Spoken over the server's socket, so that nothing links to Xlib.
+//! The little of the X11 protocol that telling programs their scale and hearing their requests to be
+//! dragged take: atoms, properties, owning a selection and messages to the root window. Spoken over the server's socket, so that nothing links to Xlib.
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 const CHANGE_PROPERTY: u8 = 18;
+const CHANGE_WINDOW_ATTRIBUTES: u8 = 2;
 const CREATE_WINDOW: u8 = 1;
 const GET_PROPERTY: u8 = 20;
 const GET_SELECTION_OWNER: u8 = 23;
@@ -14,8 +15,13 @@ const SEND_EVENT: u8 = 25;
 const SET_SELECTION_OWNER: u8 = 22;
 
 const CLIENT_MESSAGE: u8 = 33;
+const EVENT_MASK: u32 = 1 << 11;
+const GENERIC_EVENT: u8 = 35;
 const INPUT_ONLY: u16 = 2;
 const STRUCTURE_NOTIFY: u32 = 1 << 17;
+const SUBSTRUCTURE_NOTIFY: u32 = 1 << 19;
+/// The bit of an event's code that says another program sent it.
+const SENT: u8 = 0x80;
 
 /// Atoms every server has.
 pub(crate) const RESOURCE_MANAGER: u32 = 23;
@@ -26,6 +32,30 @@ pub(crate) struct Connection {
     pub(crate) root: u32,
     /// The first id this client may give a window.
     pub(crate) window: u32,
+}
+
+/// What a program tells the window manager about `window`.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Message {
+    pub(crate) window: u32,
+    pub(crate) kind: u32,
+    pub(crate) data: [u32; 5],
+}
+
+/// The message in an event, if it is one of 32-bit words.
+fn message(event: &[u8]) -> Option<Message> {
+    if event.first()? & !SENT != CLIENT_MESSAGE || *event.get(1)? != 32 {
+        return None;
+    }
+    let mut data = [0; 5];
+    for (i, word) in data.iter_mut().enumerate() {
+        *word = u32_at(event, 12 + 4 * i).ok()?;
+    }
+    Some(Message {
+        window: u32_at(event, 4).ok()?,
+        kind: u32_at(event, 8).ok()?,
+        data,
+    })
 }
 
 fn bad(what: &str) -> io::Error {
@@ -185,6 +215,33 @@ impl Connection {
         self.send(SEND_EVENT, 0, &body)
     }
 
+    /// Asks for the messages that programs send to the window manager, for [`Self::next_message`].
+    pub(crate) fn hear_messages(&mut self) -> io::Result<()> {
+        let body = words(&[self.root, EVENT_MASK, SUBSTRUCTURE_NOTIFY]);
+        self.send(CHANGE_WINDOW_ATTRIBUTES, 0, &body)?;
+        self.stream.set_read_timeout(None)
+    }
+
+    /// Waits for the next message; fails when the server ends.
+    pub(crate) fn next_message(&mut self) -> io::Result<Message> {
+        loop {
+            let mut event = [0; 32];
+            self.stream.read_exact(&mut event)?;
+            match event[0] & !SENT {
+                0 => return Err(bad(&format!("the X server reports error {}", event[1]))),
+                GENERIC_EVENT => {
+                    let more = 4 * u64::from(u32_at(&event, 4)?);
+                    io::copy(&mut (&self.stream).take(more), &mut io::sink())?;
+                }
+                _ => {
+                    if let Some(message) = message(&event) {
+                        return Ok(message);
+                    }
+                }
+            }
+        }
+    }
+
     /// Another handle that waits, without a limit, for the server to end.
     pub(crate) fn end(&self) -> io::Result<impl FnOnce() + Send + 'static> {
         let mut stream = self.stream.try_clone()?;
@@ -213,6 +270,22 @@ mod tests {
         let sent = request(INTERN_ATOM, 0, b"abcde").expect("request");
         assert_eq!(sent, b"\x10\0\x03\0abcde\0\0\0");
         assert!(request(CHANGE_PROPERTY, 0, &vec![0; 1 << 20]).is_err());
+    }
+
+    #[test]
+    fn messages_are_told_from_other_events() {
+        let mut event = vec![CLIENT_MESSAGE | SENT, 32, 9, 9];
+        event.extend(words(&[0x2a_0043, 77, 10, 20, 8, 1, 0]));
+        let expected = Message {
+            window: 0x2a_0043,
+            kind: 77,
+            data: [10, 20, 8, 1, 0],
+        };
+        assert_eq!(message(&event), Some(expected));
+        event[1] = 8;
+        assert_eq!(message(&event), None);
+        event[..2].copy_from_slice(&[22, 32]);
+        assert_eq!(message(&event), None);
     }
 
     #[test]

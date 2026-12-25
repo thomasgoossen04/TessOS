@@ -98,6 +98,14 @@ hl.on("input.keyboard.key", function(code, _, pressed)
     end
 end)
 
+-- Programs that draw a bar with window buttons of their own, by class. Their windows get no title
+-- bar, or they would have every button twice. In desktop.lua, a rule with this tag adds a program
+-- and one with "-tess-own-bar" takes it off.
+local OWN_BARS = { "steam", "discord", "discord-canary", "discord-ptb" }
+for _, class in ipairs(OWN_BARS) do
+    hl.window_rule({ match = { class = "^" .. class .. "$" }, tag = "+tess-own-bar" })
+end
+
 -- Room left at the edges, and above for a title bar.
 local EDGE, TOP = 8, 36
 -- A browser that was never sized opens at this part of the screen.

@@ -32,6 +32,11 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   which Hyprland blurs with what was behind the window before it was drawn. A translucent `fill` with `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
 - A press on a maximized window's bar calls `tess_raise` of `crates/shell/files/stacking.lua`,
   because the plugin takes the press before Hyprland's mouse shortcuts, which call it elsewhere.
+- Windows with the tag `tess-own-bar` get [no bar](../../../docs/titlebars/index.md#programs-with-their-own-bar):
+  `m_ownBar` reserves no room and `decorated` is false, so the corners stay round. The list of
+  programs is `OWN_BARS` in `crates/shell/files/session.lua`. Add one only when its window has
+  buttons of its own that can't be hidden, with the class from `hyprctl clients`. `dragX11` is
+  called by `crates/shell/src/x11_drag.rs`; keep its name and arguments the same there.
 - The frame around windows (`tess_ui::WindowFrame`: rounding, border, shadows off) is Hyprland
   config in setup's `desktop.lua`, not plugin code.
 - Check the top corners with Firefox and a terminal, in Glass and in an opaque theme.
@@ -47,5 +52,6 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   as root: it builds from the shipped source only, never from a folder a user can write.
 
 Build with `cargo xtask repo`. Test in the VM, never on the host: `hyprctl plugin load` the built
-library, then drag, minimize, restore, maximize, resize and close a floating window, `hyprctl reload` and
+library, then drag, minimize, restore, maximize, resize and close a floating window, and Steam and Discord by
+their own bars, `hyprctl reload` and
 `hyprctl plugin unload`.
