@@ -9,6 +9,7 @@ mod hash;
 mod jobs;
 mod parallel;
 mod pool;
+mod program;
 mod rng;
 mod sync;
 mod time;
@@ -20,6 +21,7 @@ pub use parallel::{
     parallel_chunks, parallel_chunks_mut, parallel_for_each, parallel_for_each_mut, parallel_map,
 };
 pub use pool::{Handle, Pool};
+pub use program::current_exe;
 pub use rng::{RangeValue, Rng};
 pub use sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 pub use time::Stopwatch;
@@ -112,6 +114,10 @@ struct DocsTiming;
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/core/errors.md")]
 struct DocsErrors;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/core/program.md")]
+struct DocsProgram;
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/core/bitflags.md")]

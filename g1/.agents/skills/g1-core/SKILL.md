@@ -25,6 +25,7 @@ about using it from g1 code and changing it.
 | `Stopwatch`, `time!` | measuring code | `core/src/time.rs` | `timing.md` |
 | `error!` | error enums with messages, `From` and `source` | `core/src/error.rs` | `errors.md` |
 | `bitflags!` | named bit flags | `core/src/bitflags.rs` | `bitflags.md` |
+| `current_exe` | starting the program again after an update replaced its file | `core/src/program.rs` | `program.md` |
 
 ## Use it instead of
 
@@ -38,6 +39,7 @@ about using it from g1 code and changing it.
 | `parking_lot`, `std::sync::Mutex` + `.lock().unwrap()` | `g1_core::Mutex` / `RwLock` |
 | `thiserror`, hand-written `Display`/`Error`/`From` | `error!` |
 | `bitflags` | `bitflags!` |
+| `std::env::current_exe` to start the program again | `current_exe` |
 | `Instant::now()` + `eprintln!` | `Stopwatch`, `time!` |
 
 Inside g1's own crates, depend on `g1-core` and use these; don't add the crates above.

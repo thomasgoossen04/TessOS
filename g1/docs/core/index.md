@@ -18,3 +18,4 @@ Every item of `g1-core` is re-exported at the root of the `g1` crate, so users w
 - [timing.md](timing.md): `Stopwatch` and `time!`, for measuring how long code takes.
 - [errors.md](errors.md): `error!`, which declares an error enum with its messages.
 - [bitflags.md](bitflags.md): `bitflags!`, named bit flags with set operations.
+- [program.md](program.md): `current_exe`, for starting the program again after an update replaced it.
