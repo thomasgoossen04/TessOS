@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "tess-code"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "g1",
  "tess-code-executor",
