@@ -19,6 +19,29 @@ Linux.
 **Shut down** asks the system in the machine to, which an installer ignores; **Force off** is
 pulling the plug. **Delete** removes the machine and its disk and leaves the ISO.
 
+## The Windows of this computer
+
+A Windows installed on a disk of its own appears as **Windows on** that disk. **Run in a window** makes
+a machine of it, with its programs and files. [Boot Windows](../bar/index.md#power) in the power menu
+starts the same Windows by itself, with the whole computer.
+
+It is one Windows and not a copy, so what happens in the machine stays. Before the first time:
+
+- **Turn off Fast Startup** in Windows (`powercfg /h off` as administrator). With it, a Windows that was
+  shut down is asleep, and expects to wake up on the hardware it went to sleep on.
+- **Know the password of the account.** The PIN is tied to the TPM of the computer, and the machine has
+  another one. Don't set up a PIN in the machine, which would replace it.
+
+Windows sees other hardware in the machine, so it installs drivers at the first start and may say that
+it isn't activated. Do its large yearly updates outside the machine, because they also change the boot
+loader, of which the machine can have a copy.
+
+The disk can't be open here meanwhile. Files and Disks hide it while the machine runs, and the machine
+doesn't start while a part of it is mounted. A Windows that shares its disk with another system, or is
+encrypted with BitLocker, isn't offered.
+
+**Delete** removes the machine and leaves Windows.
+
 ## A graphics card for a machine
 
 A machine can have a second graphics card for itself, for games and 3D programs at nearly full
@@ -60,7 +83,7 @@ flush-devices` on a console (Ctrl+Alt+F3).
 The app runs `virt-install`, `virsh` and `virt-viewer`, so the machines are ordinary
 [libvirt](https://libvirt.org) ones and `virsh --connect qemu:///session` manages them too.
 
-- **They belong to the owner's session**, not to the system, unless they have a graphics card. That takes no root, service or group,
+- **They belong to the owner's session**, not to the system, unless they have a graphics card or the installed Windows. That takes no root, service or group,
   and QEMU reads an ISO in the owner's home without changing its permissions. The network is QEMU's
   user mode: a machine reaches the internet, and nothing outside reaches it.
 - **Every machine has UEFI**, and Windows 11 also gets the TPM 2.0 it asks for. `virt-install` picks
@@ -68,11 +91,26 @@ The app runs `virt-install`, `virsh` and `virt-viewer`, so the machines are ordi
 - **Disks** are in `~/.local/share/libvirt/images`, in the home subvolume, which root snapshots
   leave out.
 
+### Machines with the installed Windows
+
+The machine gets the whole disk by its name in `/dev/disk/by-id`, as SATA or NVMe like the real one,
+because Windows only loads the driver of the disk it starts from. Only the system's libvirt may open
+it, so these machines have the description `tess-vm-installed` there and need the group `libvirt`.
+
+Windows often has its boot loader on the EFI partition of another disk, the one of TessOS, which a
+machine must not write to. Then the app copies `EFI/Microsoft` to `NAME-boot.img`, a small disk beside
+the others that the machine starts from. The files name the partition of Windows by its ID and find it
+from there. Reading the originals takes root, hence the password dialog.
+
+Two systems writing to one file system destroy it. So the libvirt hook described below writes a udev
+rule to `/run/udev/rules.d` that hides the disk from udisks, and then refuses the start if anything of
+the disk is mounted or in use. The rule goes when the machine stops. A `mount` by root isn't stopped.
+
 ### Machines with a graphics card
 
 Only the system's libvirt (`qemu:///system`) can hand over a card, so the plugin starts its socket
 and adds the owner to the group `libvirt`. That group has as much control as an administrator. The app
-shows only the machines of the system it made, which it knows by their shared memory `tess-vm-NAME`.
+shows only the machines of the system it made, which it knows by their shared memory `tess-vm-NAME` or that description.
 Their disks are with the others: the app lets QEMU's user pass through the folders on the way to the
 disk and the ISO, without letting it list them, and libvirt lends it the files while the machine runs.
 

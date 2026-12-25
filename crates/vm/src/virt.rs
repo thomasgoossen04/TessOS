@@ -1,9 +1,12 @@
 //! The machines, as commands of libvirt's own tools. They run in the owner's session, except the
-//! ones with a graphics card, which only the system's libvirt can hand over.
+//! ones with a graphics card or a disk of this computer, which only the system's libvirt can hand
+//! over.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+use crate::windows::{self, Installed};
 
 const SESSION: &str = "qemu:///session";
 const SYSTEM: &str = "qemu:///system";
@@ -11,6 +14,9 @@ const SYSTEM: &str = "qemu:///system";
 const QEMU_USER: &str = "libvirt-qemu";
 /// Two frames of 4K fit in it.
 const SHARED_MB: u32 = 128;
+
+/// The description of the machines that run a [`Installed`] Windows. The hook knows them by it.
+const INSTALLED: &str = "tess-vm-installed";
 
 /// The memory through which Looking Glass gets a machine's screen. The hook knows it by its start.
 fn shared_memory(name: &str) -> String {
@@ -51,15 +57,22 @@ impl System {
     }
 }
 
+/// What a new machine runs.
+#[derive(Debug, Clone)]
+pub(crate) enum Source {
+    /// An ISO, which installs to a new disk that can grow to so many GB.
+    Iso(PathBuf, u32),
+    Installed(Installed),
+}
+
 /// A machine to create.
 #[derive(Debug, Clone)]
 pub(crate) struct NewVm {
     pub name: String,
-    pub iso: PathBuf,
+    pub source: Source,
     pub system: System,
     pub memory_gb: u32,
     pub cpus: u32,
-    pub disk_gb: u32,
     /// The PCI functions of the graphics card it gets, if any.
     pub card: Vec<String>,
 }
@@ -71,6 +84,11 @@ fn images(home: &Path) -> PathBuf {
 
 fn disk(home: &Path, name: &str) -> PathBuf {
     images(home).join(format!("{name}.qcow2"))
+}
+
+/// The disk with the boot loader for an installed Windows.
+fn loader(home: &Path, name: &str) -> PathBuf {
+    images(home).join(format!("{name}-boot.img"))
 }
 
 /// A comma ends an option of virt-install unless it is doubled.
@@ -92,19 +110,12 @@ impl NewVm {
         if !valid_name(&self.name) {
             return Err("Name it with letters, numbers, - and _.".into());
         }
-        let iso = self
-            .iso
-            .to_str()
-            .filter(|_| self.iso.is_absolute())
-            .ok_or("Enter the whole path of the ISO, from /.")?;
-        let (connect, disk, graphics) = if self.card.is_empty() {
-            (SESSION, format!("size={}", self.disk_gb), "spice")
+        let system = !self.card.is_empty() || matches!(self.source, Source::Installed(_));
+        // Looking Glass can't connect to a machine that listens nowhere.
+        let (connect, graphics) = if system {
+            (SYSTEM, "spice,listen=127.0.0.1")
         } else {
-            let path = disk(home, &self.name);
-            let path = path.to_str().ok_or("The home folder has an odd name.")?;
-            // Looking Glass can't connect to a machine that listens nowhere.
-            let graphics = "spice,listen=127.0.0.1";
-            (SYSTEM, format!("path={}", escaped(path)), graphics)
+            (SESSION, "spice")
         };
         let mut arguments: Vec<String> = [
             "--connect",
@@ -122,13 +133,7 @@ impl NewVm {
             "host-passthrough",
             "--boot",
             "uefi",
-            // The empty disk doesn't boot, so the first start falls through to the ISO, and every
-            // restart of the installer finds the disk.
             "--import",
-            "--disk",
-            &format!("{disk},format=qcow2,boot.order=1"),
-            "--disk",
-            &format!("path={},device=cdrom,boot.order=2", escaped(iso)),
             "--network",
             "user",
             "--graphics",
@@ -136,6 +141,12 @@ impl NewVm {
         ]
         .map(str::to_owned)
         .to_vec();
+        for disk in self.disks(home)? {
+            arguments.extend(["--disk".into(), disk]);
+        }
+        if let Source::Installed(_) = self.source {
+            arguments.extend(["--metadata".into(), format!("description={INSTALLED}")]);
+        }
         if self.system == System::Windows11 {
             arguments.extend(["--tpm".into(), "emulator,model=tpm-crb,version=2.0".into()]);
         }
@@ -153,6 +164,51 @@ impl NewVm {
             ]);
         }
         Ok(arguments)
+    }
+
+    /// The disks as virt-install's options, in the order they boot.
+    fn disks(&self, home: &Path) -> Result<Vec<String>, String> {
+        let odd = "The home folder has an odd name.";
+        match &self.source {
+            Source::Iso(iso, size) => {
+                let iso = iso
+                    .to_str()
+                    .filter(|_| iso.is_absolute())
+                    .ok_or("Enter the whole path of the ISO, from /.")?;
+                let disk = if self.card.is_empty() {
+                    format!("size={size}")
+                } else {
+                    let path = disk(home, &self.name);
+                    format!("path={}", escaped(path.to_str().ok_or(odd)?))
+                };
+                // The empty disk doesn't boot, so the first start falls through to the ISO, and
+                // every restart of the installer finds the disk.
+                Ok(vec![
+                    format!("{disk},format=qcow2,boot.order=1"),
+                    format!("path={},device=cdrom,boot.order=2", escaped(iso)),
+                ])
+            }
+            Source::Installed(windows) => {
+                let mut disks = Vec::new();
+                if !windows.own_loader {
+                    let path = loader(home, &self.name);
+                    let path = escaped(path.to_str().ok_or(odd)?);
+                    disks.push(format!("path={path},format=raw,bus=sata,boot.order=1"));
+                }
+                // The kind of disk it is, for which Windows loads a driver at its start.
+                let bus = if windows.nvme {
+                    "bus=nvme,target.dev=nvme0n1,serial=tess-vm"
+                } else {
+                    "bus=sata"
+                };
+                disks.push(format!(
+                    "path={},format=raw,{bus},cache=none,driver.discard=unmap,boot.order={}",
+                    escaped(&windows.device.to_string_lossy()),
+                    disks.len() + 1
+                ));
+                Ok(disks)
+            }
+        }
     }
 }
 
@@ -172,6 +228,8 @@ pub(crate) struct Vm {
     pub name: String,
     pub running: bool,
     pub screen: Screen,
+    /// The disk of this computer whose Windows it runs.
+    pub installed: Option<PathBuf>,
 }
 
 impl Vm {
@@ -179,8 +237,12 @@ impl Vm {
         self.screen != Screen::Window
     }
 
+    fn in_system(&self) -> bool {
+        self.has_card() || self.installed.is_some()
+    }
+
     fn connect(&self) -> &'static str {
-        if self.has_card() { SYSTEM } else { SESSION }
+        if self.in_system() { SYSTEM } else { SESSION }
     }
 
     fn virsh(&self, arguments: &[&str]) -> Result<String, String> {
@@ -236,22 +298,32 @@ fn names(list: &str) -> Vec<String> {
         .collect()
 }
 
-/// How the machine `name` of the system is shown, by its XML. `None` for one that this app didn't
-/// make, which is left to whatever did.
-fn screen(name: &str, xml: &str) -> Option<Screen> {
-    let quoted = |text: &str| xml.contains(&format!("'{text}'"));
-    if !quoted(&shared_memory(name)) {
-        return None;
-    }
-    let video = xml.split_once("<video>")?.1.split_once("</video>")?.0;
-    Some(if video.contains("type='none'") {
-        Screen::LookingGlass
+/// The machine `name` of the system, stopped, by its XML. `None` for one that this app didn't make,
+/// which is left to whatever did.
+fn of_system(name: &str, xml: &str) -> Option<Vm> {
+    let described = xml.contains(&format!("<description>{INSTALLED}</description>"));
+    let disk = xml.split_once("<source dev='").filter(|_| described);
+    let installed = disk.and_then(|(_, rest)| Some(rest.split_once('\'')?.0.into()));
+    let screen = if xml.contains(&format!("'{}'", shared_memory(name))) {
+        let video = xml.split_once("<video>")?.1.split_once("</video>")?.0;
+        if video.contains("type='none'") {
+            Screen::LookingGlass
+        } else {
+            Screen::Setup
+        }
     } else {
-        Screen::Setup
+        installed.as_ref()?;
+        Screen::Window
+    };
+    Some(Vm {
+        name: name.to_owned(),
+        running: false,
+        screen,
+        installed,
     })
 }
 
-/// The machines of the session, and the ones with a card if this program may see them.
+/// The machines of the session, and those of the system if this program may see them.
 pub(crate) fn list(system: bool) -> Result<Vec<Vm>, String> {
     let both = |connect| -> Result<(Vec<String>, Vec<String>), String> {
         let running = names(&virsh(connect, &["list", "--name"])?);
@@ -261,21 +333,24 @@ pub(crate) fn list(system: bool) -> Result<Vec<Vm>, String> {
         ))
     };
     let (all, running) = both(SESSION)?;
-    let vm = |name: String, running: &[String], screen| Vm {
-        running: running.contains(&name),
-        name,
-        screen,
-    };
     let mut vms: Vec<Vm> = all
         .into_iter()
-        .map(|name| vm(name, &running, Screen::Window))
+        .map(|name| Vm {
+            running: running.contains(&name),
+            name,
+            screen: Screen::Window,
+            installed: None,
+        })
         .collect();
     if system {
         let (all, running) = both(SYSTEM)?;
         for name in all {
             let xml = virsh(SYSTEM, &["dumpxml", "--domain", &name])?;
-            if let Some(screen) = screen(&name, &xml) {
-                vms.push(vm(name, &running, screen));
+            if let Some(vm) = of_system(&name, &xml) {
+                vms.push(Vm {
+                    running: running.contains(&name),
+                    ..vm
+                });
             }
         }
     }
@@ -306,11 +381,13 @@ fn let_through(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Creates the machine and starts it from its ISO.
+/// Creates the machine and starts it.
 pub(crate) fn create(new: &NewVm, home: &Path) -> Result<Vm, String> {
     let arguments = new.arguments(home)?;
-    if !new.iso.is_file() {
-        return Err(format!("There is no file {}.", new.iso.display()));
+    if let Source::Iso(iso, _) = &new.source
+        && !iso.is_file()
+    {
+        return Err(format!("There is no file {}.", iso.display()));
     }
     let vm = Vm {
         name: new.name.clone(),
@@ -320,32 +397,51 @@ pub(crate) fn create(new: &NewVm, home: &Path) -> Result<Vm, String> {
         } else {
             Screen::Setup
         },
+        installed: match &new.source {
+            Source::Iso(..) => None,
+            Source::Installed(windows) => Some(windows.device.clone()),
+        },
     };
-    if !vm.has_card() {
+    if !vm.in_system() {
         output("/usr/bin/virt-install", &arguments)?;
         return Ok(vm);
     }
     if vm.virsh(&["dominfo", "--domain", &vm.name]).is_ok() {
         return Err(format!("There is a machine called {} already.", vm.name));
     }
-    let disk = disk(home, &vm.name);
-    if disk.exists() {
-        return Err(format!("There is a disk {} already.", disk.display()));
+    let file = own_file(&vm, home);
+    if file.exists() {
+        return Err(format!("There is a disk {} already.", file.display()));
     }
     std::fs::create_dir_all(images(home)).map_err(|e| format!("can't make a folder: {e}"))?;
-    let_through(&disk)?;
-    let_through(&new.iso)?;
-    let size = format!("{}G", new.disk_gb);
-    let file = disk.to_string_lossy().into_owned();
-    let made = ["create", "-q", "-f", "qcow2", &file, &size].map(str::to_owned);
-    output("/usr/bin/qemu-img", &made)?;
+    let_through(&file)?;
+    match &new.source {
+        Source::Iso(iso, size) => {
+            let_through(iso)?;
+            let (path, size) = (file.to_string_lossy(), format!("{size}G"));
+            let made = ["create", "-q", "-f", "qcow2", &path, &size].map(str::to_owned);
+            output("/usr/bin/qemu-img", &made)?;
+        }
+        Source::Installed(windows) if !windows.own_loader => windows::make_loader(&file)?,
+        Source::Installed(_) => {}
+    }
     if let Err(error) = output("/usr/bin/virt-install", &arguments) {
-        // A start that failed may leave the machine behind. Its disk is empty.
+        // A start that failed may leave the machine behind. Nothing of worth is in its file.
         drop(vm.virsh(&["undefine", "--nvram", "--tpm", "--domain", &vm.name]));
-        drop(std::fs::remove_file(&disk));
+        drop(std::fs::remove_file(&file));
         return Err(error);
     }
     Ok(vm)
+}
+
+/// The file of a machine of the system that goes with it: its disk, or only the one with the boot
+/// loader when it runs an installed Windows.
+fn own_file(vm: &Vm, home: &Path) -> PathBuf {
+    if vm.installed.is_some() {
+        loader(home, &vm.name)
+    } else {
+        disk(home, &vm.name)
+    }
 }
 
 pub(crate) fn start(vm: &Vm) -> Result<(), String> {
@@ -430,14 +526,17 @@ fn parse_disks(details: &str) -> Vec<String> {
         .collect()
 }
 
-/// Deletes the machine and its own disks, and leaves the ISO.
+/// Deletes the machine and its own disks, and leaves the ISO and an installed Windows.
 pub(crate) fn delete(vm: &Vm, home: &Path) -> Result<(), String> {
     let mut arguments = vec!["undefine", "--nvram", "--tpm", "--domain", &vm.name];
-    if vm.has_card() {
+    if vm.in_system() {
         vm.virsh(&arguments)?;
-        let disk = disk(home, &vm.name);
-        return std::fs::remove_file(&disk)
-            .map_err(|e| format!("can't delete {}: {e}", disk.display()));
+        let file = own_file(vm, home);
+        if vm.installed.is_some() && !file.exists() {
+            return Ok(());
+        }
+        return std::fs::remove_file(&file)
+            .map_err(|e| format!("can't delete {}: {e}", file.display()));
     }
     let details = vm.virsh(&["domblklist", "--details", "--domain", &vm.name])?;
     let disks = parse_disks(&details).join(",");
@@ -469,11 +568,10 @@ mod tests {
     fn windows() -> NewVm {
         NewVm {
             name: "work".into(),
-            iso: "/home/alex/Downloads/Win11, x64.iso".into(),
+            source: Source::Iso("/home/alex/Downloads/Win11, x64.iso".into(), 128),
             system: System::Windows11,
             memory_gb: 8,
             cpus: 4,
-            disk_gb: 128,
             card: Vec::new(),
         }
     }
@@ -509,7 +607,7 @@ mod tests {
             assert!(bad.arguments(home()).is_err(), "{name}");
         }
         let relative = NewVm {
-            iso: "win.iso".into(),
+            source: Source::Iso("win.iso".into(), 128),
             ..windows()
         };
         assert!(relative.arguments(home()).is_err());
@@ -549,9 +647,49 @@ mod tests {
                  <model type='ivshmem-plain'/></shmem>"
             )
         };
-        assert_eq!(screen("work", &xml("qxl")), Some(Screen::Setup));
-        assert_eq!(screen("work", &xml("none")), Some(Screen::LookingGlass));
-        assert_eq!(screen("win11", &xml("none")), None);
+        let screen = |name, video| of_system(name, &xml(video)).map(|vm| vm.screen);
+        assert_eq!(screen("work", "qxl"), Some(Screen::Setup));
+        assert_eq!(screen("work", "none"), Some(Screen::LookingGlass));
+        assert_eq!(screen("win11", "none"), None);
+    }
+
+    fn installed(nvme: bool, own_loader: bool) -> NewVm {
+        NewVm {
+            source: Source::Installed(Installed {
+                device: "/dev/disk/by-id/ata-Disk_1".into(),
+                name: "Disk".into(),
+                nvme,
+                own_loader,
+            }),
+            ..windows()
+        }
+    }
+
+    #[test]
+    fn an_installed_windows_starts_from_its_own_disk_or_a_copy_of_its_loader() {
+        let text = |new: NewVm| new.arguments(home()).expect("arguments").join(" ");
+        let copied = text(installed(false, false));
+        assert!(copied.starts_with("--connect qemu:///system "));
+        assert!(copied.contains("--metadata description=tess-vm-installed"));
+        assert!(copied.contains("images/work-boot.img,format=raw,bus=sata,boot.order=1"));
+        assert!(copied.contains("path=/dev/disk/by-id/ata-Disk_1,format=raw,bus=sata,"));
+        assert!(copied.contains("unmap,boot.order=2"));
+        let own = text(installed(true, true));
+        assert!(!own.contains("boot.img") && own.contains("bus=nvme,"));
+        assert!(own.contains("unmap,boot.order=1"));
+    }
+
+    #[test]
+    fn deleting_an_installed_windows_spares_its_disk() {
+        let xml = "<description>tess-vm-installed</description><disk type='file'>\
+                   <source file='/a/work-boot.img'/></disk><disk type='block'>\
+                   <source dev='/dev/disk/by-id/ata-Disk_1' index='1'/></disk>";
+        let vm = of_system("work", xml).expect("ours");
+        assert_eq!(vm.installed, Some("/dev/disk/by-id/ata-Disk_1".into()));
+        assert_eq!((vm.screen, vm.connect()), (Screen::Window, SYSTEM));
+        let file = own_file(&vm, home());
+        assert!(file.ends_with("images/work-boot.img"));
+        assert_eq!(of_system("work", &xml.replace("tess-vm-", "")), None);
     }
 
     #[test]
@@ -560,6 +698,7 @@ mod tests {
             name: "work".into(),
             running: true,
             screen: Screen::LookingGlass,
+            installed: None,
         };
         let command = viewer(&vm, "spice://127.0.0.1:5901\n").expect("viewer");
         assert!(command.contains(&"app:shmFile=/dev/shm/tess-vm-work".into()));

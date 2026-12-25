@@ -13,7 +13,8 @@ use g1::uic::{
 use tess_ui::{Appearance, section_header};
 
 use crate::cards::{self, Card, Stage};
-use crate::virt::{self, NewVm, Screen, System, Vm};
+use crate::virt::{self, NewVm, Screen, Source, System, Vm};
+use crate::windows::{self, Installed};
 
 const MEMORY_GB: [u32; 4] = [4, 8, 16, 32];
 const CPUS: [u32; 4] = [2, 4, 8, 12];
@@ -26,6 +27,8 @@ struct Form {
     name: TextField,
     iso: TextField,
     found: Vec<PathBuf>,
+    /// The Windows it runs instead of an ISO.
+    installed: Option<Installed>,
     system: usize,
     memory: usize,
     cpus: usize,
@@ -40,6 +43,7 @@ impl Form {
             name: TextField::default().with_placeholder("windows"),
             iso: TextField::default().with_placeholder("/home/alex/Downloads/Win11.iso"),
             found,
+            installed: None,
             system: 0,
             memory: 1,
             cpus: 1,
@@ -51,11 +55,13 @@ impl Form {
     fn vm(&self, card: Option<&Card>) -> NewVm {
         NewVm {
             name: self.name.text.trim().into(),
-            iso: self.iso.text.trim().into(),
+            source: match &self.installed {
+                Some(windows) => Source::Installed(windows.clone()),
+                None => Source::Iso(self.iso.text.trim().into(), DISK_GB[self.disk]),
+            },
             system: System::ALL[self.system],
             memory_gb: MEMORY_GB[self.memory],
             cpus: CPUS[self.cpus],
-            disk_gb: DISK_GB[self.disk],
             card: card
                 .filter(|_| self.card)
                 .map(|card| card.functions.clone())
@@ -85,10 +91,24 @@ fn second(home: Option<&PathBuf>) -> Second {
     }))
 }
 
+fn installed(home: Option<&PathBuf>) -> Vec<Result<Installed, String>> {
+    if home.is_some() {
+        return windows::find();
+    }
+    vec![Ok(Installed {
+        device: "/dev/disk/by-id/ata-Samsung_SSD_870_EVO".into(),
+        name: "Samsung SSD 870 EVO".into(),
+        nvme: false,
+        own_loader: false,
+    })]
+}
+
 pub(crate) struct Machines {
     home: Option<PathBuf>,
     look: Appearance,
     second: Second,
+    /// The Windows on disks of this computer, or why a machine can't have one.
+    installed: Vec<Result<Installed, String>>,
     vms: Vec<Vm>,
     form: Option<Form>,
     /// The machine that is asked about before it is deleted.
@@ -107,6 +127,7 @@ impl Machines {
                 name: name.into(),
                 running,
                 screen: Screen::Window,
+                installed: None,
             };
             vec![vm("arch-test", false), vm("windows", true)]
         } else {
@@ -114,6 +135,7 @@ impl Machines {
         };
         Machines {
             second: second(home.as_ref()),
+            installed: installed(home.as_ref()),
             home,
             look,
             vms,
@@ -161,6 +183,7 @@ impl Machines {
                     }
                     if !self.busy.is_empty() {
                         self.second = second(self.home.as_ref());
+                        self.installed = installed(self.home.as_ref());
                     }
                 }
             }
@@ -255,6 +278,9 @@ impl Machines {
             .child(ui_icon(UiIcon::Monitor, 20.0))
             .child(heading(&vm.name, 3))
             .child(state);
+        if vm.installed.is_some() {
+            line = line.child(badge("Installed Windows", Tone::Accent));
+        }
         if vm.has_card() {
             line = line.child(badge("Graphics card", Tone::Accent));
         }
@@ -280,7 +306,18 @@ impl Machines {
     fn confirm_delete(&mut self, vm: &Vm) -> Element {
         let name = vm.name.as_str();
         let cancel = btn_outline("Keep it");
-        let delete = btn_primary("Delete the machine and its disk");
+        let (button, lost) = if vm.installed.is_some() {
+            (
+                "Delete the machine",
+                "Windows stays on its disk with everything in it.",
+            )
+        } else {
+            (
+                "Delete the machine and its disk",
+                "Everything on its disk is lost. The ISO stays.",
+            )
+        };
+        let delete = btn_primary(button);
         if cancel.clicked() {
             self.deleting = None;
         } else if delete.clicked() {
@@ -298,10 +335,7 @@ impl Machines {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(section_header(
-                &format!("Delete {name}?"),
-                "Everything on its disk is lost. The ISO stays.",
-            ))
+            .child(section_header(&format!("Delete {name}?"), lost))
             .child(row().gap(8.0).child(cancel).child(delete))
     }
 
@@ -371,6 +405,48 @@ impl Machines {
         Some(field("Graphics card", &hint, control))
     }
 
+    /// Offers the Windows on a disk of this computer, unless a machine runs it already.
+    fn offers(&mut self) -> Vec<Element> {
+        let allowed = self.home.is_none() || cards::in_group();
+        let mut offers = Vec::new();
+        for found in self.installed.clone() {
+            let windows = match found {
+                Ok(windows) => windows,
+                Err(why) => {
+                    offers.push(muted(&why));
+                    continue;
+                }
+            };
+            let device = Some(&windows.device);
+            if self.vms.iter().any(|vm| vm.installed.as_ref() == device) {
+                continue;
+            }
+            let title = format!("Windows on {}", windows.name);
+            let hint = if allowed {
+                "The Windows of this computer can run in a window here, with its programs and files."
+            } else {
+                "To run it in a window here, run `tess-plugins install vm` in a terminal, then log out and in."
+            };
+            let run = btn_primary("Run in a window")
+                .id(ElementId::new(&format!("run {}", windows.name)))
+                .disabled(!allowed || self.form.is_some() || !self.idle());
+            if run.clicked() {
+                let mut form = Form::new(Vec::new());
+                form.name.set_text("windows");
+                form.installed = Some(windows);
+                self.form = Some(form);
+            }
+            let line = row().gap(12.0).align_center();
+            offers.push(
+                card().full_width().shrink(0.0).child(
+                    line.child(column().grow(1.0).child(section_header(&title, hint)))
+                        .child(run),
+                ),
+            );
+        }
+        offers
+    }
+
     fn new_machine(&mut self) -> Option<Element> {
         self.form.as_ref()?;
         let graphics = self.graphics();
@@ -398,7 +474,12 @@ impl Machines {
             }
             row().child(control)
         };
-        let system = choose("vm-system", &System::NAMES, &mut form.system);
+        let systems = if form.installed.is_some() {
+            &System::NAMES[..2]
+        } else {
+            &System::NAMES[..]
+        };
+        let system = choose("vm-system", systems, &mut form.system);
         let memory = choose(
             "vm-memory",
             &["4 GB", "8 GB", "16 GB", "32 GB"],
@@ -435,6 +516,10 @@ impl Machines {
                         } else {
                             Screen::Setup
                         },
+                        installed: match &vm.source {
+                            Source::Installed(windows) => Some(windows.device.clone()),
+                            Source::Iso(..) => None,
+                        },
                     });
                 }
                 self.run(format!("Creating {}…", vm.name), move || {
@@ -443,33 +528,45 @@ impl Machines {
                 });
             }
         }
+        let mut body = card().full_width().shrink(0.0).gap(12.0);
+        let mut size = None;
+        body = if let Some(windows) = &self.form.as_ref()?.installed {
+            body.child(section_header(
+                &format!("Windows on {}", windows.name),
+                "A password dialog may ask to copy its boot files.",
+            ))
+            .child(callout(
+                "It is the same Windows, not a copy",
+                "What you change or delete in the window is changed when it starts by itself too. Turn off Fast Startup in Windows first, and sign in with your password in the window, since the PIN belongs to this computer's TPM.",
+                Tone::Warning,
+            ))
+            .child(field("Name", "", name))
+        } else {
+            size = Some(field(
+                "Disk",
+                "The most it can grow to. It starts small.",
+                disk,
+            ));
+            body.child(section_header(
+                "New machine",
+                "It starts from the ISO, and its window opens for the installer.",
+            ))
+            .child(field("Name", "", name))
+            .child(field(
+                "ISO of the system",
+                "Microsoft offers the one of Windows on its website.",
+                files,
+            ))
+        };
         Some(
-            card()
-                .full_width()
-                .shrink(0.0)
-                .gap(12.0)
-                .child(section_header(
-                    "New machine",
-                    "It starts from the ISO, and its window opens for the installer.",
-                ))
-                .child(field("Name", "", name))
-                .child(field(
-                    "ISO of the system",
-                    "Microsoft offers the one of Windows on its website.",
-                    files,
-                ))
-                .child(field("System", "", system))
+            body.child(field("System", "", system))
                 .child(field(
                     "Memory",
                     "Taken from this computer while it runs.",
                     memory,
                 ))
                 .child(field("Processor cores", "", cpus))
-                .child(field(
-                    "Disk",
-                    "The most it can grow to. It starts small.",
-                    disk,
-                ))
+                .children(size)
                 .children(graphics)
                 .child(row().gap(8.0).child(cancel).child(create)),
         )
@@ -508,6 +605,9 @@ impl Machines {
             body = body.child(callout("That didn't work", &self.error, Tone::Danger));
         }
         body = body.children(self.new_machine());
+        if self.form.is_none() {
+            body = body.children(self.offers());
+        }
         let vms = self.vms.clone();
         if let Some(vm) = vms
             .iter()
@@ -647,6 +747,25 @@ mod tests {
         click(&mut ui, &mut app, "Give it back to the desktop");
         let (_, stage) = app.second.clone().expect("a card").expect("fits");
         assert_eq!(stage, Stage::Desktop);
+    }
+
+    #[test]
+    fn the_windows_of_this_computer_gets_one_machine() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = Machines::new(None, Appearance::default());
+        click(&mut ui, &mut app, "run Samsung SSD 870 EVO");
+        click(&mut ui, &mut app, "Create and start");
+        assert_eq!(app.error, "There is a machine called windows already.");
+        let form = app.form.as_mut().expect("form stays");
+        form.name.set_text("mine");
+        click(&mut ui, &mut app, "Create and start");
+        let vm = app.vms.iter().find(|vm| vm.name == "mine").expect("made");
+        assert!(vm.installed.is_some());
+        assert!(app.offers().is_empty());
+        click(&mut ui, &mut app, "Shut down mine");
+        click(&mut ui, &mut app, "Delete mine");
+        click(&mut ui, &mut app, "Delete the machine");
+        assert_eq!(app.vms.len(), 2);
     }
 
     #[test]

@@ -7,8 +7,8 @@ pkgrel=1
 pkgdesc="TessOS plugin: virtual machines in a few clicks"
 arch=('x86_64')
 license=('MIT')
-depends=('acl' 'edk2-ovmf' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'hwdata' 'kmod' 'libglvnd' 'libvirt' 'libxkbcommon'
-    'looking-glass' 'osinfo-db' 'qemu-desktop' 'swtpm' 'systemd' 'tess-plugins' 'virt-install' 'virt-viewer' 'vulkan-icd-loader' 'wayland')
+depends=('acl' 'dosfstools' 'edk2-ovmf' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'hwdata' 'kmod' 'libglvnd' 'libvirt' 'libxkbcommon'
+    'looking-glass' 'mtools' 'osinfo-db' 'polkit' 'qemu-desktop' 'swtpm' 'systemd' 'tar' 'tess-plugins' 'util-linux' 'virt-install' 'virt-viewer' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
 
 build() {

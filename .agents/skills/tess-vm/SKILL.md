@@ -12,18 +12,26 @@ What it offers and how the machines are set up: `docs/vm/index.md`. It is a
 
 - `src/virt.rs`: the commands of `virt-install`, `virsh` and `virt-viewer`, and reading their output.
 - `src/cards.rs`: finds the second card and why it can't be used, sets it aside and gives it back.
-- `src/bin/tess-vm-hook.rs`: the libvirt hook that frees the card and puts its driver back. Root runs it.
+- `src/windows.rs`: finds the Windows installed on a disk, and makes the disk with a copy of its boot loader.
+- `src/bin/tess-vm-hook.rs`: the libvirt hook that frees the card and puts its driver back, and keeps
+  the disk of an installed Windows from being used here meanwhile. Root runs it.
 - `src/view.rs`: `Machines`, the window. Commands run on a thread, one at a time, and each is
   followed by a fresh list. Without a home it is a simulation.
 - `src/main.rs`: the options and the window.
 
 ## Invariants
 
-- Machines use `qemu:///session` and need no root. Only one with a card is in `qemu:///system`.
+- Machines use `qemu:///session` and need no root. Only one with a card or an
+  installed Windows is in `qemu:///system`.
 - Never ask `qemu:///system` anything unless `cards::in_group`: polkit would show a password dialog
   at each refresh.
 - The hook knows a machine's card by `managed='yes'` and its memory by `tess-vm-` in the name. The app
   knows its machines of the system by the same name. Keep them equal in both programs.
+- Both also know a machine with an installed Windows by the description `tess-vm-installed`. Its disk is
+  the owner's real one: never delete, format or resize it, and name it by `/dev/disk/by-id`, as
+  `/dev/sda` can be another disk after a restart.
+- The hook hides that disk from udisks before it looks at the mounts, so nothing is mounted in between.
+  It waits for udev, which resets the owner of the device, before libvirt sets it.
 - The hook never calls libvirt, which waits for it. The last line it writes with `tess-vm: ` is what
   the owner reads. `release` also runs after a start that failed, so it may only undo what is
   written in `/run/tess-vm`.
