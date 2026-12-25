@@ -7,13 +7,15 @@
 //! keeps that for each USB port or slot and restores it at start, so no setting is saved here.
 
 use crate::props::{self, Object, flag, string};
-use g1::dbus::Value;
+use g1::dbus::{Error, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
 const DEVICE: &str = "org.bluez.Device1";
+/// Pairing and connecting wait for the device.
+const WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
@@ -219,8 +221,7 @@ pub fn read() -> Result<Option<Bluetooth>, String> {
 
 fn call(path: &str, interface: &str, member: &str, body: &[Value]) -> Result<(), String> {
     let mut bus = props::system()?;
-    // Pairing and connecting wait for the device.
-    bus.call_timeout = Duration::from_secs(60);
+    bus.call_timeout = WAIT;
     bus.call(BLUEZ, path, interface, member, body)
         .map(drop)
         .map_err(|e| props::said(&e))
@@ -313,8 +314,41 @@ pub fn search(adapter: &str, time: Duration) -> Result<(), String> {
 
 /// Pairs `device`, trusts it so it may connect again by itself, and connects it.
 pub fn pair(device: &str) -> Result<(), String> {
-    call(device, DEVICE, "Pair", &[])?;
+    let (adapter, _) = device.rsplit_once('/').ok_or("That is not a device.")?;
     let mut bus = props::system()?;
+    let was = bus
+        .call(
+            BLUEZ,
+            adapter,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            &[
+                Value::String(ADAPTER.into()),
+                Value::String("Pairable".into()),
+            ],
+        )
+        .map_err(|e| props::said(&e))?;
+    let was = matches!(was.first(), Some(Value::Variant(v)) if **v == Value::Bool(true));
+    if was {
+        return pair_and_connect(device);
+    }
+    // Without an agent BlueZ leaves this off. The device then pairs too, but only until it
+    // disconnects: the kernel asks for a pairing that neither side keeps.
+    let mut set = |on| {
+        let on = Value::Bool(on);
+        props::set(&mut bus, BLUEZ, adapter, ADAPTER, "Pairable", on).map_err(|e| props::said(&e))
+    };
+    set(true)?;
+    let result = pair_and_connect(device);
+    drop(set(false));
+    result
+}
+
+fn pair_and_connect(device: &str) -> Result<(), String> {
+    let mut bus = props::system()?;
+    bus.call_timeout = WAIT;
+    bus.call(BLUEZ, device, DEVICE, "Pair", &[])
+        .map_err(|e| pairing_failed(&e))?;
     props::set(
         &mut bus,
         BLUEZ,
@@ -325,6 +359,20 @@ pub fn pair(device: &str) -> Result<(), String> {
     )
     .map_err(|e| props::said(&e))?;
     connect(device)
+}
+
+/// Why pairing failed, with what to do when the device didn't answer or refused.
+fn pairing_failed(error: &Error) -> String {
+    let said = props::said(error);
+    match error {
+        Error::Remote { name, .. }
+            if name.starts_with("org.bluez.Error.Authentication")
+                || name == "org.bluez.Error.ConnectionAttemptFailed" =>
+        {
+            format!("{said}. Put the device in pairing mode and try again.")
+        }
+        _ => said,
+    }
 }
 
 pub fn connect(device: &str) -> Result<(), String> {
@@ -430,6 +478,22 @@ mod tests {
         assert!(neighbours("f8:3d:c6:38:02:e2", "F8:3D:C6:38:02:E3"));
         assert!(!neighbours("f8:3d:c6:38:02:e2", "8C:68:8B:61:B4:88"));
         assert!(!neighbours("", ""));
+    }
+
+    #[test]
+    fn a_device_that_refuses_to_pair_needs_pairing_mode() {
+        let failed = |name: &str, message: &str| {
+            pairing_failed(&Error::Remote {
+                name: format!("org.bluez.Error.{name}"),
+                message: message.into(),
+            })
+        };
+        assert_eq!(
+            failed("AuthenticationFailed", "Authentication Failed"),
+            "Authentication Failed. Put the device in pairing mode and try again."
+        );
+        assert!(failed("ConnectionAttemptFailed", "Page Timeout").contains("pairing mode"));
+        assert_eq!(failed("InProgress", "In Progress"), "In Progress");
     }
 
     #[test]

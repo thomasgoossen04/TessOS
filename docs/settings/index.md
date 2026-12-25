@@ -202,7 +202,9 @@ BlueZ (`bluetooth.service`, `tess_bar::bluetooth`) over D-Bus, which anyone logg
 **Pair** pairs, trusts and connects a device; paired devices have **Connect** or **Disconnect** and
 **Remove**. No pairing agent is registered, so BlueZ pairs the way a device without a screen or keys
 does: headphones, speakers, mice and most keyboards pair, a device that insists on a typed code
-doesn't.
+doesn't. Without an agent BlueZ also leaves the adapter's `Pairable` off, and then a pairing is lost when
+the device disconnects. **Pair** turns it on until the device is connected, and off again after that, so
+that no other device can pair by itself.
 
 With more than one adapter, the page shows one that is on, and **Advanced** chooses whether all are used
 or only one. An adapter on the Wi-Fi card shares its antennas, so Bluetooth there can slow the internet

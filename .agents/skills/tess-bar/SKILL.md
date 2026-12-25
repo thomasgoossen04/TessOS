@@ -22,7 +22,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   losing what they customized), the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers. The library also
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a
   passphrase agent on a second connection while the join waits), `bluetooth` (BlueZ over D-Bus, no
-  pairing agent), `wired` (`/sys/class/net` and `ip`), `profiles`
+  pairing agent, so `pair` turns the adapter's `Pairable` on meanwhile, or the pairing isn't kept), `wired` (`/sys/class/net` and `ip`), `profiles`
   (power-profiles-daemon), `battery` (`/sys/class/power_supply`, with the time left), `audio` (`wpctl`), `backlight` (`brightnessctl`), `quiet` (do not
   disturb, held by `tess-notifications`), `theme` (gives the desktop a look) and `props` (reading `GetManagedObjects` and
   properties). Their calls block; callers run them off the UI thread. Each has a `sample` for
