@@ -14,7 +14,8 @@ use crate::agent::Request;
 use crate::helper::{Said, Talk};
 
 const SIZE: (u32, u32) = (480, 340);
-/// Keys meant for the window that was in front don't agree to anything.
+/// Keys meant for the window that was in front don't agree to anything, and don't count as a wrong
+/// password, after a few of which the account is locked for a while.
 const SETTLE: Duration = Duration::from_millis(600);
 /// The part of a long command that is shown.
 const DETAIL: usize = 160;
@@ -212,7 +213,10 @@ impl View {
             }
         }
         let settled = self.opened.is_some_and(|at| at.elapsed() >= SETTLE);
-        submit &= self.kind != Kind::Confirm || settled;
+        if submit && !settled {
+            submit = false;
+            self.field.set_text("");
+        }
         let mut body = column()
             .full_width()
             .gap(10.0)
@@ -348,9 +352,13 @@ mod tests {
     }
 
     #[test]
-    fn enter_hands_over_what_was_typed() {
+    fn enter_hands_over_what_was_typed_for_this_window() {
         let mut ui = Ui::new(Theme::dark());
         let mut view = View::sample();
+        view.field.set_text("ls");
+        enter(&mut ui, &mut view);
+        assert_eq!((view.answer.as_deref(), &*view.field.text), (None, ""));
+        view.opened = Some(Instant::now() - SETTLE);
         view.field.set_text(" pass word ");
         enter(&mut ui, &mut view);
         assert_eq!(view.answer.as_deref(), Some(" pass word "));

@@ -2,7 +2,8 @@
 
 `tess-auth` is the window that asks for a password, in the theme of the desktop. It says which program
 asks and why. It lies above every other window and has the keyboard to itself, so nothing you type
-ends up elsewhere. `Enter` confirms and `Esc` cancels.
+ends up elsewhere. `Enter` confirms and `Esc` cancels. In the first moment
+`Enter` only clears the field, as it was meant for the window you were typing in.
 
 ## Who asks through it
 

@@ -84,7 +84,8 @@ then asks:
 
 The passkeys are ordinary ones of Bitwarden, so its apps on other devices have them too, and the ones
 made there work here. Nothing is signed or saved before you agree in that window. It counts as proof
-that it is you, as the vault only opens with the master password, so websites ask for no PIN.
+that it is you, as the vault only opens with the master password, so websites ask for no PIN. With **Never** that
+proof is weaker: whoever sits at your unlocked desktop can use the passkeys.
 
 While the vault is locked there is no key. Open it with **Super+Shift+P**, also when the browser is
 already waiting for one. **Settings** turns the key off. If you use Bitwarden's extension as well, it
