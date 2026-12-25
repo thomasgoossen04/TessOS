@@ -31,7 +31,8 @@ The owner chooses from both lists on the [AI page of Settings](../settings/index
 
 The choice is written to `/etc/tessos/strata.conf`,
 [the agent](../agent/index.md#connection-settings) is pointed at `127.0.0.1:8080` with the model's
-name, and `tess-strata@<owner>.service` is enabled and started, which downloads the model.
+name, and `tess-strata@<owner>.service` is started, which downloads the model. The first choice also
+enables it; **Start with the computer** on the same page changes that.
 
 ## On the installed system
 
@@ -60,7 +61,8 @@ uses. The mount is recursive, so it follows the store when `tess-models` moves i
 |----|-----|
 | Follow the download | `journalctl -fu tess-strata@$USER` |
 | Try again now | `sudo systemctl restart tess-strata@$USER` |
-| Stop it, or start it again later | `sudo systemctl disable --now tess-strata@$USER`, `enable --now` |
+| Stop it, or start it again later | `sudo systemctl stop tess-strata@$USER`, `start` |
+| Keep it from starting with the computer, or undo that | `sudo systemctl disable tess-strata@$USER`, `enable` |
 
 A failed start is tried again each minute, and a download continues where it stopped.
 
@@ -73,7 +75,8 @@ runs. Every three seconds the service looks for a game among the owner's process
   [Windows programs](../proton/index.md) that are no games have it too, and `TESSOS_NO_GAME` beside it;
 - a game started with `gamemoderun`, which preloads `libgamemodeauto`;
 - the flag `/run/user/<uid>/tessos-games`, for any other game: `tess-strata --games on` sets it and
-  `tess-strata --games off` clears it. It is gone after a restart.
+  `tess-strata --games off` clears it, and **Free the graphics card now** in Settings does both. It counts
+  as a game for as long as it is set, whether or not one runs, and is gone after a restart.
 
 While one runs, `llama-server` is started again on the processor alone (`--device none`). It still
 answers, more slowly. Strata needs the card, so it is stopped (`strata launch --stop`) and started

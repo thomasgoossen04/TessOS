@@ -161,6 +161,6 @@ fn says(ai: &Ai) -> String {
         }
         Phase::Loading => "Loading the model into memory.".into(),
         Phase::Ready => "The model is running.".into(),
-        Phase::Paused => "Paused while a game uses the graphics card.".into(),
+        Phase::Paused => "Paused to keep the graphics card free.".into(),
     }
 }

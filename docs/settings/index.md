@@ -305,10 +305,15 @@ it is for. Strata has over a hundred, so only those that suit the computer show;
 others, marked *Slow here*. The search ignores spaces and dashes: `qwen 4` finds Qwen4-35B-A3B. Until
 Strata is installed, **Show them** installs it in the home folder and loads its list, which needs no
 password. **Use** asks for the password, installs `llama-cpp` and `ggml-vulkan` if there is no
-`llama-server`, as **Start** and **Restart** do, then writes `/etc/tessos/strata.conf` and `ai.conf`,
-enables and restarts `tess-strata@<user>.service`. The **Games** switch sets the flag that gives the
-graphics card to a game that Steam or `gamemoderun` didn't start; it needs no password, since the
-flag is the owner's own (see [the model on this computer](../strata/index.md#while-a-game-runs)).
+`llama-server`, as **Start** and **Restart** do, then writes `/etc/tessos/strata.conf` and `ai.conf`
+and restarts `tess-strata@<user>.service`. The first model chosen also enables the service; later
+ones leave that as the owner set it.
+
+**Start with the computer** enables or disables the service, with the password, and leaves a running
+model running. **Free the graphics card now** takes the model off the card at once, game or not, until
+it is turned off or the computer restarts. It is for games that Steam or `gamemoderun` didn't start,
+and needs no password, since the flag it sets is the owner's own (see
+[the model on this computer](../strata/index.md#while-a-game-runs)).
 
 Below it are the provider in `/etc/tessos/ai.conf` (`tess-agent::Strata`) with a connection test,
 and the models and location of the shared store (`tess-models list`).

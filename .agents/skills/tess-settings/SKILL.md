@@ -117,8 +117,9 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   lines of pacman from `Sudo::follow`. `src/channel.rs`: `Channel`, release or nightly builds, read from
   `/etc/pacman.conf` and changed by `files/tess-channel`, which the installer also runs (`trust`).
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
-  while shown) with the download's progress and speed, the model list (`src/models.rs`), the games
-  switch (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
+  while shown) with the download's progress and speed, the model list (`src/models.rs`), the switch
+  that starts the service with the computer (`Change::Startup`; choosing a model enables the service
+  only the first time), the switch that frees the graphics card (`tess_strata::games`), the provider (`/etc/tessos/ai.conf`, connection test) and the model
   store (`tess-models list`). Changes go through `Admin`; `install_llama` adds the packages of the
   installer's `SERVER` list when they are missing, so keep `LLAMA_PACKAGES` the same.
 - `src/models.rs`: `Picker`, the AI page's model list: `llama_models` and `tess_strata::catalog`, read

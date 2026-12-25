@@ -99,6 +99,8 @@ enum Change {
         server_model: String,
     },
     Service(&'static str),
+    /// Whether the model starts with the computer. It doesn't start or stop it now.
+    Startup(bool),
 }
 
 impl Change {
@@ -127,6 +129,8 @@ impl Change {
                     _ => "Restart",
                 }
             ),
+            Change::Startup(true) => "Start the local model with the computer.".into(),
+            Change::Startup(false) => "Don't start the local model with the computer.".into(),
         }
     }
 
@@ -148,9 +152,12 @@ impl Change {
                 strata.check().map_err(str::to_owned)?;
                 choice.check().map_err(str::to_owned)?;
                 install_llama(sudo, choice)?;
+                let first = saved_choice().is_none();
                 sudo.write_file(tess_strata::CHOICE, &choice.file())?;
                 sudo.write_file(tess_agent::CONFIG, &strata.file())?;
-                sudo.run("/usr/bin/systemctl", &["enable", &unit])?;
+                if first {
+                    sudo.run("/usr/bin/systemctl", &["enable", &unit])?;
+                }
                 sudo.run("/usr/bin/systemctl", &["restart", &unit])?;
                 Ok(format!(
                     "{} is set up. The status above follows its download.",
@@ -167,6 +174,15 @@ impl Change {
                 Ok(match *verb {
                     "stop" => "Stopped the local model.".into(),
                     _ => "Started the local model.".into(),
+                })
+            }
+            Change::Startup(on) => {
+                let verb = if *on { "enable" } else { "disable" };
+                sudo.run("/usr/bin/systemctl", &[verb, &unit])?;
+                Ok(if *on {
+                    "The local model starts with the computer.".into()
+                } else {
+                    "The local model no longer starts with the computer.".into()
                 })
             }
         }
@@ -286,9 +302,10 @@ impl AiPage {
                     Some(Ok(message)) => {
                         if work.simulated() {
                             self.simulate(change);
+                        } else {
+                            self.refresh(work);
                         }
                         self.notice = Some((Tone::Success, message));
-                        self.refresh(work);
                     }
                     Some(Err(e)) => self.notice = Some((Tone::Danger, e)),
                     None => {}
@@ -314,6 +331,11 @@ impl AiPage {
                 snapshot.local_choice = Some(choice);
             }
             Change::Service(_) => {}
+            Change::Startup(on) => {
+                if let Some(live) = &mut self.live {
+                    live.status.enabled = on;
+                }
+            }
         }
         let snapshot = snapshot.clone();
         self.apply_snapshot(snapshot);
@@ -440,6 +462,7 @@ impl AiPage {
             rows.push(progress);
         }
 
+        rows.extend(self.startup_row(admin));
         rows.push(self.games_row(work, llama));
         settings_section(
             "Local model",
@@ -508,6 +531,13 @@ impl AiPage {
                 Tone::Warning,
                 "Loading the model into memory.".to_string(),
             ),
+            Phase::Ready if live.flag => (
+                "Ready",
+                Tone::Success,
+                "You freed the graphics card, so the model runs on the processor alone and answers \
+                 more slowly."
+                    .to_string(),
+            ),
             Phase::Ready if playing => (
                 "Ready",
                 Tone::Success,
@@ -518,6 +548,12 @@ impl AiPage {
                 "Ready",
                 Tone::Success,
                 format!("Answering on 127.0.0.1:{PORT}."),
+            ),
+            Phase::Paused if live.flag => (
+                "Paused",
+                Tone::Neutral,
+                "You freed the graphics card. Turn the switch below off to start the model again."
+                    .to_string(),
             ),
             Phase::Paused => (
                 "Paused",
@@ -549,11 +585,6 @@ impl AiPage {
             .as_ref()
             .and_then(|s| s.local_choice.as_ref())
             .map_or_else(|| "No model".into(), |c| self.picker.name_of(c));
-        let hint = if live.status.enabled || matches!(live.status.phase, Phase::Unset) {
-            hint
-        } else {
-            format!("{hint} It doesn't start with the computer.")
-        };
         settings_row(&title, &hint, controls)
     }
 
@@ -589,10 +620,29 @@ impl AiPage {
         ))
     }
 
-    /// The switch that gives the graphics card to a game Steam and gamemoderun don't start.
+    /// The switch that starts the model with the computer, once there is one.
+    fn startup_row(&mut self, admin: &mut Admin) -> Option<Element> {
+        let status = &self.live.as_ref()?.status;
+        if status.phase == Phase::Unset {
+            return None;
+        }
+        let mut on = status.enabled;
+        let switch = switch_toggle("Start with the computer", &mut on);
+        if switch.changed() && !self.busy() {
+            self.request(Change::Startup(on), admin);
+        }
+        Some(settings_row(
+            "Startup",
+            "When off, the model runs only after you start it.",
+            switch,
+        ))
+    }
+
+    /// The switch that keeps the model off the graphics card, for games that aren't found by
+    /// themselves.
     fn games_row(&mut self, work: &Work, llama: bool) -> Element {
         let mut on = self.live.as_ref().is_some_and(|l| l.flag);
-        let switch = switch_toggle("Give the graphics card to a game", &mut on);
+        let switch = switch_toggle("Free the graphics card now", &mut on);
         if switch.changed() {
             if let Some(live) = &mut self.live {
                 live.flag = on;
@@ -603,15 +653,15 @@ impl AiPage {
             }
         }
         let what = if llama {
-            "While a game runs the model runs on the processor alone"
+            "moves the model to the processor"
         } else {
-            "While a game runs Strata stops"
+            "stops the model"
         };
         settings_row(
-            "Games",
+            "Graphics card",
             &format!(
-                "{what}. Steam's games and games started with gamemoderun are found by \
-                 themselves; this switch is for the others."
+                "This {what} until you turn it off again. Games from Steam or gamemoderun do it \
+                 by themselves; use the switch for other games."
             ),
             switch,
         )
