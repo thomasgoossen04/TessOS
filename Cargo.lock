@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "tess-installer"
-version = "0.1.52"
+version = "0.1.53"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "tess-settings"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "tess-shell"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "g1",
  "tess-gpu",
