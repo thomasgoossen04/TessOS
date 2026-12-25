@@ -76,8 +76,17 @@ pub struct Readings {
 #[derive(Debug, Clone, Copy)]
 pub enum Which<'a> {
     All,
-    /// These sensors, those of the processor, and NVIDIA's cards only if they are needed.
-    Only(&'a HashSet<&'a str>, bool),
+    Only {
+        sensors: &'a HashSet<&'a str>,
+        /// The chips in use, as in [`chip_of`]. The main sensor of these is read too, as the
+        /// processor's always is, and graphics cards that aren't here are left alone.
+        chips: &'a HashSet<&'a str>,
+    },
+}
+
+/// The chip in the id of a sensor or fan.
+pub fn chip_of(id: &str) -> &str {
+    id.rsplit_once('/').map_or(id, |(chip, _)| chip)
 }
 
 fn text(path: &Path) -> Option<String> {
@@ -156,7 +165,7 @@ fn describe(chip: &str, kind: Kind, model: &str, number: u32, label: &str) -> (S
             (name, main)
         }
         Kind::Gpu => match lower.as_str() {
-            "" | "edge" | "pkg" => ("Graphics card".into(), number == 1 || lower == "edge"),
+            "" | "edge" | "pkg" => ("Graphics card".into(), number == 1 || !lower.is_empty()),
             "junction" => ("Graphics card hotspot".into(), false),
             "mem" | "vram" => ("Graphics card memory".into(), false),
             _ => (or_number("Graphics card"), false),
@@ -198,23 +207,42 @@ fn numbers(files: &[String], prefix: &str, suffix: &str) -> Vec<u32> {
     numbers
 }
 
-fn chip(dir: &Path, id: &str, name: &str, which: Which, readings: &mut Readings) {
+fn chip(dir: &Path, chip: &str, name: &str, which: Which, readings: &mut Readings) {
+    let kind = kind_of(name);
+    let in_use = match which {
+        Which::All => true,
+        Which::Only { chips, .. } => chips.contains(chip),
+    };
+    if kind == Kind::Gpu && !in_use {
+        return;
+    }
     let files: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
-    let kind = kind_of(name);
     let label = |of: String| text(&dir.join(of)).unwrap_or_default();
     let model = text(&dir.join("device/model")).unwrap_or_default();
-    for number in numbers(&files, "temp", "_input") {
-        let id = format!("{id}/temp{number}");
-        let label = label(format!("temp{number}_label"));
-        let (name, main) = describe(name, kind, &model, number, &label);
-        if let Which::Only(ids, _) = which
-            && !ids.contains(id.as_str())
-            && !(main && kind == Kind::Cpu)
+    let mut temperatures: Vec<(u32, String, bool)> = numbers(&files, "temp", "_input")
+        .into_iter()
+        .map(|number| {
+            let label = label(format!("temp{number}_label"));
+            let (name, main) = describe(name, kind, &model, number, &label);
+            (number, name, main)
+        })
+        .collect();
+    // Old processors only have a sensor for each core.
+    if kind == Kind::Cpu && !temperatures.iter().any(|(_, _, main)| *main) {
+        temperatures
+            .iter_mut()
+            .for_each(|(_, _, main)| *main = true);
+    }
+    for (number, name, main) in temperatures {
+        let id = format!("{chip}/temp{number}");
+        if let Which::Only { sensors, .. } = which
+            && !sensors.contains(id.as_str())
+            && !(main && (in_use || kind == Kind::Cpu))
         {
             continue;
         }
@@ -246,7 +274,7 @@ fn chip(dir: &Path, id: &str, name: &str, which: Which, readings: &mut Readings)
             (label, _) => label.to_owned(),
         };
         readings.fans.push(FanReading {
-            id: format!("{id}/fan{number}"),
+            id: format!("{chip}/fan{number}"),
             name,
             rpm: self::number(&dir.join(format!("fan{number}_input"))),
             percent: Some((level.min(255) * 100 + 127) / 255),
@@ -281,7 +309,11 @@ pub fn read(hwmon: &Path, which: Which) -> Readings {
     for (id, (dir, name)) in &chips {
         chip(dir, id, name, which, &mut readings);
     }
-    if !matches!(which, Which::Only(_, false)) {
+    let nvidia = match which {
+        Which::All => true,
+        Which::Only { chips, .. } => chips.iter().any(|chip| chip.starts_with("nvidia@")),
+    };
+    if nvidia {
         cards(nvidia::cards(), &mut readings);
     }
     tell_apart(&mut readings);
@@ -379,13 +411,14 @@ pub fn set(place: &Place, percent: u32) -> Result<(), String> {
 pub fn release(place: &Place, (enable, pwm): (&str, &str)) -> Result<(), String> {
     match place {
         Place::Hwmon(dir, number) => {
-            if !pwm.is_empty() {
-                write(&dir.join(format!("pwm{number}")), pwm)?;
-            }
-            if !enable.is_empty() {
-                write(&dir.join(format!("pwm{number}_enable")), enable)?;
-            }
-            Ok(())
+            let put = |file: String, value: &str| match value {
+                "" => Ok(()),
+                value => write(&dir.join(file), value),
+            };
+            // Who controls the fan matters most, so it is given back whatever the speed does.
+            let level = put(format!("pwm{number}"), pwm);
+            let control = put(format!("pwm{number}_enable"), enable);
+            control.and(level)
         }
         Place::Nvidia(slot, fan) => nvidia::set(slot, *fan, None),
     }
@@ -448,7 +481,13 @@ mod tests {
             ],
         );
         let ids = HashSet::from(["nct6799/temp1", "k10temp/temp3"]);
-        let all = read(&folder.0, Which::Only(&ids, false));
+        let all = read(
+            &folder.0,
+            Which::Only {
+                sensors: &ids,
+                chips: &HashSet::new(),
+            },
+        );
         let names: Vec<_> = all
             .sensors
             .iter()
@@ -470,7 +509,13 @@ mod tests {
             ("nct6799/fan2", "Fan 2")
         );
         assert_eq!((fan.rpm, fan.percent), (Some(840), Some(50)));
-        let few = read(&folder.0, Which::Only(&HashSet::new(), false));
+        let few = read(
+            &folder.0,
+            Which::Only {
+                sensors: &HashSet::new(),
+                chips: &HashSet::new(),
+            },
+        );
         assert_eq!(few.sensors.len(), 1, "only the processor");
         assert_eq!(few.fans.len(), 1);
     }
@@ -490,6 +535,124 @@ mod tests {
         is("255", "1");
         release(&place, (&was.0, &was.1)).expect("released");
         is("90", "2");
+    }
+
+    #[test]
+    fn control_is_given_back_when_the_speed_is_refused() {
+        let folder = Folder::new("refused");
+        let dir = folder.chip("hwmon0", &[("pwm1_enable", "1")]);
+        // A folder can't be written like a file.
+        std::fs::create_dir(dir.join("pwm1")).expect("a folder");
+        assert!(release(&Place::Hwmon(dir.clone(), 1), ("2", "90")).is_err());
+        assert_eq!(text(&dir.join("pwm1_enable")).as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn old_processors_are_as_hot_as_their_cores() {
+        let folder = Folder::new("cores");
+        folder.chip(
+            "hwmon0",
+            &[
+                ("name", "coretemp"),
+                ("temp2_label", "Core 0"),
+                ("temp2_input", "50000"),
+                ("temp3_label", "Core 1"),
+                ("temp3_input", "60000"),
+            ],
+        );
+        let none = HashSet::new();
+        let which = Which::Only {
+            sensors: &none,
+            chips: &none,
+        };
+        let read = read(&folder.0, which);
+        assert_eq!(read.sensors.len(), 2);
+        assert!(read.sensors.iter().all(|sensor| sensor.main));
+    }
+
+    /// The fan of an AMD card with these choices, while the card is at 97 °C.
+    fn on_a_hot_card(name: &str, change: impl Fn(&mut super::super::Config)) -> Option<u32> {
+        let folder = Folder::new(name);
+        for (chip, temperature) in [("hwmon0", "97000"), ("hwmon1", "99000")] {
+            folder.chip(
+                chip,
+                &[
+                    ("name", "amdgpu"),
+                    ("temp1_label", "edge"),
+                    ("temp1_input", temperature),
+                    ("temp2_label", "junction"),
+                    ("temp2_input", "60000"),
+                    ("pwm1", "90"),
+                    ("pwm1_enable", "2"),
+                ],
+            );
+        }
+        folder.chip(
+            "hwmon2",
+            &[
+                ("name", "k10temp"),
+                ("temp1_label", "Tctl"),
+                ("temp1_input", "50000"),
+            ],
+        );
+        folder.chip("hwmon3", &[("name", "nct6799"), ("pwm1", "90")]);
+        let mut config = super::super::Config::default();
+        change(&mut config);
+        config.check().expect("a config");
+        let sensors = super::super::engine::sensors_of(&config);
+        let chips = super::super::engine::chips_of(&config);
+        let read = read(
+            &folder.0,
+            Which::Only {
+                sensors: &sensors,
+                chips: &chips,
+            },
+        );
+        let cards = read
+            .sensors
+            .iter()
+            .filter(|s| s.kind == Kind::Gpu && s.main);
+        assert!(cards.count() <= 1, "a card nobody uses is left alone");
+        super::super::engine::Engine::default()
+            .step(&config, &read.sensors, &read.fans, 1.0)
+            .first()
+            .and_then(|order| order.speed)
+    }
+
+    #[test]
+    fn a_hot_card_is_noticed_whatever_its_fan_follows() {
+        use super::super::{Curve, Mode, Point};
+
+        let curve = |sensor: &str| Curve {
+            sensor: sensor.into(),
+            points: vec![Point { at: 20, speed: 30 }],
+            steps: false,
+            conditions: Vec::new(),
+        };
+        let fixed = on_a_hot_card("fixed", |config| {
+            config.fan_mut("amdgpu/fan1").mode = Mode::Fixed;
+        });
+        let processor = on_a_hot_card("processor", |config| {
+            let fan = config.fan_mut("amdgpu/fan1");
+            fan.mode = Mode::Curves;
+            fan.curves = vec![curve("k10temp/temp1")];
+        });
+        let same = on_a_hot_card("same", |config| {
+            let fan = config.fan_mut("amdgpu/fan1");
+            fan.mode = Mode::Same;
+            fan.same_as = "nct6799/fan1".into();
+            config.fan_mut("nct6799/fan1").mode = Mode::Fixed;
+        });
+        let junction = on_a_hot_card("junction", |config| {
+            let fan = config.fan_mut("nct6799/fan1");
+            fan.mode = Mode::Curves;
+            fan.curves = vec![curve("amdgpu/temp2")];
+        });
+        assert_eq!([fixed, processor, same, junction], [Some(100); 4]);
+        let elsewhere = on_a_hot_card("elsewhere", |config| {
+            config.fan_mut("nct6799/fan1").mode = Mode::Fixed;
+        });
+        assert_eq!(elsewhere, Some(50), "that card isn't in use");
     }
 
     #[test]

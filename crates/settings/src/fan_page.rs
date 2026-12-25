@@ -243,10 +243,10 @@ impl Known<'_> {
     /// The curve a fan starts with: a graphics card's follows that card.
     fn first_curve(&self, fan: &str) -> Option<Curve> {
         let sensors = &self.readings.sensors;
-        let chip = fan.rsplit_once('/').map_or(fan, |(chip, _)| chip);
-        let own = sensors.iter().find(|s| {
-            s.main && s.kind == Kind::Gpu && s.id.rsplit_once('/').is_some_and(|(at, _)| at == chip)
-        });
+        let chip = hardware::chip_of(fan);
+        let own = sensors
+            .iter()
+            .find(|s| s.main && s.kind == Kind::Gpu && hardware::chip_of(&s.id) == chip);
         let sensor = own
             .or_else(|| sensors.iter().find(|s| s.main))
             .or_else(|| sensors.first())?;

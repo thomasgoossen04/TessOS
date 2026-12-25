@@ -14,8 +14,8 @@ use g1::app::{Notice, Signal, Signals, log_error, log_info, log_warn, notify};
 use g1::cli::{Args, Commands};
 use g1::ipc::{Conn, Listener};
 
-use tess_settings::fans::engine::{Engine, Order, sensors_of};
-use tess_settings::fans::hardware::{self, HWMON, Place, Which};
+use tess_settings::fans::engine::{Engine, Order, chips_of, sensors_of};
+use tess_settings::fans::hardware::{self, HWMON, Place, Which, chip_of};
 use tess_settings::fans::{
     Config, FILE, FIND_SECONDS, FanReading, HOT, Mode, Readings, Request, SOCKET, TROUBLE,
 };
@@ -229,14 +229,14 @@ fn read_for(config: &Config, taken: &BTreeMap<String, (String, String)>) -> Read
     if !chosen && taken.is_empty() {
         return Readings::default();
     }
-    let ids = sensors_of(config);
-    let nvidia = ids.iter().any(|id| id.starts_with("nvidia@"))
-        || taken.keys().any(|id| id.starts_with("nvidia@"))
-        || config
-            .fans
-            .iter()
-            .any(|fan| fan.mode != Mode::Automatic && fan.id.starts_with("nvidia@"));
-    hardware::read(Path::new(HWMON), Which::Only(&ids, nvidia))
+    let sensors = sensors_of(config);
+    let mut chips = chips_of(config);
+    chips.extend(taken.keys().map(|id| chip_of(id)));
+    let which = Which::Only {
+        sensors: &sensors,
+        chips: &chips,
+    };
+    hardware::read(Path::new(HWMON), which)
 }
 
 fn service() -> Result<(), String> {

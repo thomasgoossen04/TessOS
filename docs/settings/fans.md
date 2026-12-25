@@ -53,13 +53,15 @@ while it is cool.
 
 ## Safety
 
-- When the processor or a graphics card in use by the choices reaches the limit under **Protection** (95 °C
-  unless changed), every fan that isn't automatic runs at full speed until it is 5 °C cooler.
+- When the processor or a graphics card in use reaches the limit under **Protection** (95 °C
+  unless changed), every fan that isn't automatic runs at full speed until it is 5 °C cooler. A
+  card is in use when one of its fans isn't automatic or a curve or condition names one of its sensors.
 - When a temperature that a fan follows can't be read for ten seconds, the fan runs at full speed, and the
-  page says why.
+  page says why. So does every fan that isn't automatic when the processor's can't be read, since the limit
+  depends on it.
 - The service writes down how each fan was before it takes it. When the service stops, crashes or hangs,
   systemd runs `tess-fans release`, which gives the fans back to the hardware.
-- Drives, and graphics cards that could sleep, are only read when a curve needs them.
+- Drives, and graphics cards that could sleep, are only read when they are in use.
 
 ## Fans that aren't listed
 

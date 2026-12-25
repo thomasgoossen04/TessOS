@@ -2,7 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Combine, Config, Curve, Fan, FanReading, Mode, Sensor};
+use super::hardware::chip_of;
+use super::{Combine, Config, Curve, Fan, FanReading, Kind, Mode, Sensor};
 
 /// How long a temperature may be missing before its fans run at full speed.
 const PATIENCE: f32 = 10.0;
@@ -73,6 +74,21 @@ pub fn sensors_of(config: &Config) -> HashSet<&str> {
     ids
 }
 
+/// The chips of the sensors that decide a speed, and of the fans that aren't automatic. How hot
+/// these are counts for the limit.
+pub fn chips_of(config: &Config) -> HashSet<&str> {
+    let fans = config
+        .fans
+        .iter()
+        .filter(|fan| !matches!(config.rule(fan).mode, Mode::Automatic | Mode::Same))
+        .map(|fan| fan.id.as_str());
+    sensors_of(config)
+        .into_iter()
+        .chain(fans)
+        .map(chip_of)
+        .collect()
+}
+
 #[derive(Default)]
 struct State {
     speed: Option<f32>,
@@ -97,6 +113,8 @@ pub struct Order {
 pub struct Engine {
     states: HashMap<String, State>,
     hot: bool,
+    /// For how many seconds the processor's temperature has been missing.
+    blind: f32,
 }
 
 impl Engine {
@@ -119,7 +137,13 @@ impl Engine {
             .map(|sensor| sensor.value)
             .fold(0.0, f32::max);
         let limit = config.limit as f32;
-        self.hot = hottest >= limit || (self.hot && hottest > limit - RELIEF);
+        let seen = sensors
+            .iter()
+            .any(|sensor| sensor.main && sensor.kind == Kind::Cpu);
+        self.blind = if seen { 0.0 } else { self.blind + passed };
+        self.hot = hottest >= limit || (self.hot && (!seen || hottest > limit - RELIEF));
+        // Without it the limit protects nothing.
+        let blind = self.blind >= PATIENCE;
         let mut orders = Vec::new();
         for fan in &config.fans {
             let Some(there) = fans.iter().find(|reading| reading.id == fan.id) else {
@@ -137,7 +161,13 @@ impl Engine {
                 continue;
             }
             let state = self.states.entry(fan.id.clone()).or_default();
-            orders.push(state.step(rule, there, sensors, self.hot, passed));
+            let mut order = state.step(rule, there, sensors, self.hot || blind, passed);
+            if blind && order.trouble.is_empty() {
+                order.trouble = "Runs at full speed, because the processor's temperature can't be \
+                                 read."
+                    .into();
+            }
+            orders.push(order);
         }
         self.states.retain(|id, _| config.fan(id).is_some());
         orders
@@ -150,7 +180,7 @@ impl State {
         rule: &Fan,
         there: &FanReading,
         sensors: &[Sensor],
-        hot: bool,
+        full: bool,
         passed: f32,
     ) -> Order {
         let felt = &mut self.felt;
@@ -176,7 +206,7 @@ impl State {
             }
             Err(Missing(id)) => {
                 self.missing += passed;
-                if self.missing < PATIENCE && !hot {
+                if self.missing < PATIENCE && !full {
                     // As it is, which at the start is automatic.
                     return order(self.speed, String::new());
                 }
@@ -187,7 +217,7 @@ impl State {
                 );
             }
         };
-        if hot {
+        if full {
             self.speed = Some(100.0);
             return order(self.speed, String::new());
         }
@@ -377,6 +407,24 @@ mod tests {
         assert_eq!(order.speed, Some(100));
         assert!(order.trouble.contains("gpu"));
         assert_eq!(speed(&mut engine, &config, &at(30.0, 30.0)), Some(0));
+    }
+
+    #[test]
+    fn without_the_processors_temperature_fans_end_in_full_speed() {
+        let mut config = config(Combine::Highest);
+        config.fan_mut("case").mode = Mode::Fixed;
+        let mut engine = Engine::default();
+        for second in 1..12 {
+            let order = engine.step(&config, &[], &fans(), 1.0).remove(0);
+            let full = second >= 10;
+            assert_eq!(order.speed, Some(if full { 100 } else { 50 }), "{second}");
+            assert_eq!(order.trouble.contains("processor"), full);
+        }
+        assert!(!engine.hot());
+        assert_eq!(speed(&mut engine, &config, &at(40.0, 40.0)), Some(50));
+        // Heat isn't over because it can't be seen.
+        engine.step(&config, &at(96.0, 40.0), &fans(), 1.0);
+        assert_eq!(speed(&mut engine, &config, &[]), Some(100));
     }
 
     #[test]
