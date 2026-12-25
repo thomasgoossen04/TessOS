@@ -237,17 +237,17 @@ fn text_area_edits_and_wraps() {
         key: Key::Ctrl,
         repeat: false,
     });
-    ui.push_event(InputEvent::KeyDown {
-        key: Key::A,
-        repeat: false,
-    });
+    for key in [Key::A, Key::X, Key::V] {
+        ui.push_event(InputEvent::KeyDown { key, repeat: false });
+    }
     ui.push_event(InputEvent::KeyUp(Key::Ctrl));
-    ui.push_event(InputEvent::KeyDown {
-        key: Key::Backspace,
-        repeat: false,
-    });
     ui.frame(&mut view, vp, 1.0, 0.016);
     assert_eq!(view.0.text, "");
+    assert_eq!(ui.take_clipboard().as_deref(), Some("hi\nworld"));
+    assert!(ui.take_paste_request());
+    ui.push_event(InputEvent::Paste("a\r\nb".into()));
+    ui.frame(&mut view, vp, 1.0, 0.016);
+    assert_eq!(view.0.text, "a\nb");
 }
 
 #[test]

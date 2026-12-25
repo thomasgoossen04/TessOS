@@ -11,7 +11,6 @@ mod bootstrap_icons;
 mod button;
 mod card;
 mod chart;
-mod clipboard;
 mod colors;
 mod data;
 mod diff;

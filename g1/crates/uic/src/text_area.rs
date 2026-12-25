@@ -3,9 +3,8 @@
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use g1_ui::{Element, ElementId, Font, Key, Overflow, Visual, div, label, with_cx};
+use g1_ui::{ClipboardEdit, Element, ElementId, Font, Key, Overflow, Visual, div, label, with_cx};
 
-use crate::clipboard;
 use crate::theme::current_theme;
 
 /// View-owned state for a [`text_area`].
@@ -252,31 +251,28 @@ pub fn text_area(area: &mut TextArea, height: f32) -> Element {
         for kp in &keys {
             let ctrl = kp.modifiers.ctrl || kp.modifiers.meta;
             let shift = kp.modifiers.shift;
+            match kp.clipboard_edit() {
+                Some(ClipboardEdit::Paste) => {
+                    with_cx(|cx| cx.request_paste());
+                    continue;
+                }
+                Some(edit) => {
+                    let sel = area.selection();
+                    if !sel.is_empty() {
+                        with_cx(|cx| cx.set_clipboard(&area.text[sel]));
+                        if edit == ClipboardEdit::Cut {
+                            area.replace_selection("");
+                            changed = true;
+                        }
+                    }
+                    continue;
+                }
+                None => {}
+            }
             match kp.key {
                 Key::A if ctrl => {
                     area.anchor = 0;
                     area.cursor = area.text.len();
-                }
-                Key::C if ctrl => {
-                    let sel = area.selection();
-                    if !sel.is_empty() {
-                        clipboard::set(&area.text[sel]);
-                    }
-                }
-                Key::X if ctrl => {
-                    let sel = area.selection();
-                    if !sel.is_empty() {
-                        clipboard::set(&area.text[sel]);
-                        area.replace_selection("");
-                        changed = true;
-                    }
-                }
-                Key::V if ctrl => {
-                    let clip = normalize_newlines(&clipboard::get());
-                    if !clip.is_empty() {
-                        area.replace_selection(&clip);
-                        changed = true;
-                    }
                 }
                 Key::Enter => {
                     area.replace_selection("\n");

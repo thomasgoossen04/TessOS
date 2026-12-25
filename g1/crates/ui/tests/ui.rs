@@ -181,6 +181,42 @@ fn a_focused_text_input_takes_typing_and_enter() {
 }
 
 #[test]
+fn a_text_input_copies_cuts_and_pastes() {
+    let mut h = Harness::new();
+    h.click(h.view.name.id());
+    h.view.name.set_text("hello");
+    let ctrl = |h: &mut Harness, key| {
+        h.ui.push_event(InputEvent::KeyDown {
+            key: Key::Ctrl,
+            repeat: false,
+        });
+        h.key(key);
+        h.ui.push_event(InputEvent::KeyUp(Key::Ctrl));
+        h.frame();
+    };
+    ctrl(&mut h, Key::C);
+    assert_eq!(h.ui.take_clipboard(), None);
+    ctrl(&mut h, Key::A);
+    ctrl(&mut h, Key::C);
+    assert_eq!(h.ui.take_clipboard().as_deref(), Some("hello"));
+    assert_eq!(h.view.name.text, "hello");
+    ctrl(&mut h, Key::X);
+    assert_eq!(h.ui.take_clipboard().as_deref(), Some("hello"));
+    assert_eq!(h.view.name.text, "");
+    ctrl(&mut h, Key::V);
+    assert!(h.ui.take_paste_request());
+    h.ui.push_event(InputEvent::Paste("from elsewhere\n".into()));
+    h.frame();
+    assert_eq!(h.view.name.text, "from elsewhere");
+
+    h.view.name.secret = true;
+    ctrl(&mut h, Key::A);
+    ctrl(&mut h, Key::X);
+    assert_eq!(h.ui.take_clipboard(), None);
+    assert_eq!(h.view.name.text, "from elsewhere");
+}
+
+#[test]
 fn text_without_focus_goes_nowhere() {
     let mut h = Harness::new();
     h.ui.push_event(InputEvent::Text("ignored".into()));

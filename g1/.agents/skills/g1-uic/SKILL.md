@@ -34,7 +34,6 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
 | Rich text | `code_block`, `code_block_highlighted`, `code_view`, `markdown`, `diff_viewer`, `log_viewer` | `src/rich_text.rs` |
 | Diffs | `Diff` (`parse`, `file`), `DiffLine`, `DiffKind`, `diff_view` | `src/diff.rs` |
 | Translation | `Catalog`, `set_catalog`, `untranslated`, `tr!`, `trn!` (`translate`, `translate_plural`) | `src/i18n.rs` |
-| Clipboard | internal process-local buffer shared by `text_area` and `code_block` | `src/clipboard.rs` |
 
 ## How it's built
 

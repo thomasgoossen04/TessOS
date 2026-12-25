@@ -11,7 +11,6 @@ use g1_ui::{
 
 use crate::badge::badge;
 use crate::card::separator;
-use crate::clipboard;
 use crate::theme::{UicTheme, current_theme};
 use crate::tokens::Tone;
 use crate::typography::{blockquote, heading, inline_code};
@@ -205,7 +204,7 @@ fn code_frame(id: &str, lang: &str, lines: &[&str], body: Element, t: &UicTheme)
     let mut copied_until = with_cx(|cx| cx.get_state(copied_key, 0.0)).unwrap_or(0.0);
 
     if with_cx(|cx| cx.is_clicked(copy_id)).unwrap_or(false) {
-        clipboard::set(&lines.join("\n"));
+        with_cx(|cx| cx.set_clipboard(lines.join("\n")));
         copied_until = now as f32 + 1.5;
         with_cx(|cx| cx.set_state(copied_key, copied_until));
     }

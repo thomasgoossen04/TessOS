@@ -270,7 +270,8 @@ impl State {
             InputEvent::Scroll { y, .. } => self.scroll_by(y * LINE_SCROLL),
             InputEvent::KeyDown { key, repeat } => self.key_down(key, repeat),
             InputEvent::KeyUp(key) => self.set_modifier(key, false),
-            InputEvent::Text(text) => {
+            // A pasted text lands where a typed one would.
+            InputEvent::Text(text) | InputEvent::Paste(text) => {
                 if self.hit(self.ids.focused).is_some_and(|h| h.takes_text) {
                     self.input.push(TypedInput::Text(text));
                 }
@@ -285,7 +286,6 @@ impl State {
                     self.modifiers = Modifiers::default();
                 }
             }
-            InputEvent::Paste(_) => {}
         }
     }
 
@@ -811,7 +811,8 @@ impl Cx {
         });
     }
 
-    /// Text strings typed since the previous frame, in order.
+    /// Text strings typed or pasted since the previous frame, in order. Pasted ones can have line
+    /// breaks.
     pub fn text_inputs(&self) -> Vec<String> {
         self.state(|s| {
             s.input

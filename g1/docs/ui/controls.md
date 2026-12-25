@@ -61,7 +61,8 @@ A `TextField` holds the text (`text`, public), a placeholder, the cursor and the
 keeps it between frames. `text_input` edits it while it has focus: typing replaces the selection,
 Backspace and Delete remove a character (a word with Ctrl), Left and Right move by character (by
 word with Ctrl), Home and End go to the ends, Shift extends the selection, Ctrl+A selects everything,
-and Enter makes `submitted()` true. The mouse places the cursor and drags a selection. Long text
+and Enter makes `submitted()` true. Ctrl+C, Ctrl+X and Ctrl+V (or Cmd, or Ctrl+Insert, Shift+Delete and
+Shift+Insert) copy, cut and paste through the system clipboard; pasted lines are joined by spaces. The mouse places the cursor and drags a selection. Long text
 scrolls horizontally to keep the cursor visible.
 
 ### Secret fields
@@ -70,5 +71,5 @@ For passwords and passphrases, `TextField::default().with_secret()`, or the `sec
 a "show password" box. `text_input` then draws one mark per character in place of the text, with the
 same cursor, selection and mouse handling. None of the text reaches the `DrawList`, only how many
 characters there are, and `Debug` leaves it out. Ctrl+arrows and Ctrl+Backspace treat the text as one
-word, so the cursor doesn't show where words are. There is nothing to turn off for copying: text
-inputs have no clipboard access. `g1_uic::text_field` draws a secret field in the theme's style.
+word, so the cursor doesn't show where words are. Copying and cutting do nothing in a secret field;
+pasting works. `g1_uic::text_field` draws a secret field in the theme's style.

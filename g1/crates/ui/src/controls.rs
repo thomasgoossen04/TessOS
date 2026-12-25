@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::color::Color;
 use crate::cx::{self, FrameIds, TypedInput};
 use crate::element::{Element, div, label, row};
-use crate::event::{ElementId, Key, KeyPress};
+use crate::event::{ClipboardEdit, ElementId, Key, KeyPress};
 use crate::geom::{Point, Rect};
 use crate::style::{Align, Justify, Length, Visual};
 use crate::text::Sized;
@@ -462,11 +462,36 @@ impl TextField {
         self.anchor = self.clamp(self.anchor);
         let press = match input {
             TypedInput::Text(text) => {
-                self.replace_selection(text);
+                // Pasted text can have several lines, often with a break after the last.
+                let lines: Vec<&str> = text.trim_end_matches(['\r', '\n']).lines().collect();
+                if lines.is_empty() {
+                    return (false, false);
+                }
+                self.replace_selection(&lines.join(" "));
                 return (true, false);
             }
             TypedInput::Key(press) => *press,
         };
+        match press.clipboard_edit() {
+            Some(ClipboardEdit::Paste) => {
+                cx::with(|s| s.paste_requested = true);
+                return (false, false);
+            }
+            Some(edit) => {
+                let range = self.selection();
+                if self.secret || range.is_empty() {
+                    return (false, false);
+                }
+                let text = self.text[range].to_owned();
+                cx::with(|s| s.clipboard = Some(text));
+                let cut = edit == ClipboardEdit::Cut;
+                if cut {
+                    self.replace_selection("");
+                }
+                return (cut, false);
+            }
+            None => {}
+        }
         let (shift, word) = (press.modifiers.shift, press.modifiers.ctrl);
         let selected = !self.selection().is_empty();
         let at = self.cursor;
@@ -511,7 +536,7 @@ impl TextField {
             }
             Key::Home | Key::Up => self.move_to(0, shift),
             Key::End | Key::Down => self.move_to(self.text.len(), shift),
-            Key::A if press.modifiers.ctrl => self.select_all(),
+            Key::A if press.modifiers.ctrl || press.modifiers.meta => self.select_all(),
             _ => return (false, false),
         }
         let changed = matches!(press.key, Key::Backspace | Key::Delete);
@@ -748,6 +773,13 @@ mod tests {
         assert_eq!(field.text, "one ");
         field.apply(&with(Key::A, ctrl()));
         assert_eq!(field.selection(), 0..4);
+    }
+
+    #[test]
+    fn pasted_lines_are_joined() {
+        let mut field = TextField::default();
+        field.apply(&TypedInput::Text("one\r\ntwo\n".into()));
+        assert_eq!(field.text, "one two");
     }
 
     #[test]

@@ -231,7 +231,9 @@ answers `Unsupported` elsewhere.
 `Element::capture_input` marks a `Hit` as `captures`: `key_down` then skips focus cycling and
 Enter/Space clicks, and `scroll_by` leaves the wheel alone. `State::events` records raw events for
 `Cx::events`; `set_window_title` queues a title only when it changes; `KeyDown` is pushed only after the shortcut check. Clipboard text and paste requests
-wait in `State` until a driver takes them from `Ui`; `run` does so after presenting. `run` gives
+wait in `State` until a driver takes them from `Ui`; `run` does so after presenting. The
+`InputEvent::Paste` that answers becomes a `TypedInput::Text` of the focused element when it takes text,
+which is how `TextField` and g1-uic's `TextArea` paste. `run` gives
 `Ui` a `Waker` that sets a flag and wakes the window.
 
 ## Changing it

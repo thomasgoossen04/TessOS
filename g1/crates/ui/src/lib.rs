@@ -41,7 +41,8 @@ pub use element::{
     shader_static, spacer,
 };
 pub use event::{
-    Action, Cursor, Drag, ElementId, InputEvent, Key, KeyPress, Modifiers, MouseButton, Shortcut,
+    Action, ClipboardEdit, Cursor, Drag, ElementId, InputEvent, Key, KeyPress, Modifiers,
+    MouseButton, Shortcut,
 };
 pub use g1_gpu::{
     Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, Margin, Monitor,

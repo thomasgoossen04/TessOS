@@ -123,7 +123,9 @@ which events are its own.
 [transparent window](frames.md#transparent-windows).
 
 `Cx::set_clipboard` puts text on the system clipboard. `Cx::request_paste` asks for its text, which
-arrives as `InputEvent::Paste` in a later frame.
+arrives as `InputEvent::Paste` in a later frame. An element with `takes_text` that has the focus also
+gets it from `Cx::text_inputs`, like typed text. `KeyPress::clipboard_edit` says whether a key press
+stands for copy, cut or paste.
 
 `Cx::open_dialog` opens a [file dialog](dialogs.md) of the desktop.
 

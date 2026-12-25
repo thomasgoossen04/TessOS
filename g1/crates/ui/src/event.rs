@@ -283,6 +283,31 @@ pub struct KeyPress {
     pub repeat: bool,
 }
 
+/// What a key press asks of the clipboard; see `KeyPress::clipboard_edit`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardEdit {
+    Copy,
+    Cut,
+    Paste,
+}
+
+impl KeyPress {
+    /// Whether the press stands for copy, cut or paste in a text: Ctrl or Cmd with C, X or V, or
+    /// Ctrl+Insert, Shift+Delete and Shift+Insert.
+    pub fn clipboard_edit(&self) -> Option<ClipboardEdit> {
+        let m = self.modifiers;
+        let command = (m.ctrl || m.meta) && !m.alt;
+        match self.key {
+            Key::C | Key::Insert if command => Some(ClipboardEdit::Copy),
+            Key::X if command => Some(ClipboardEdit::Cut),
+            Key::V if command => Some(ClipboardEdit::Paste),
+            Key::Delete if m.shift && !command && !m.alt => Some(ClipboardEdit::Cut),
+            Key::Insert if m.shift && !m.alt => Some(ClipboardEdit::Paste),
+            _ => None,
+        }
+    }
+}
+
 /// What the mouse pointer looks like over an element; see `Element::cursor`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cursor {
