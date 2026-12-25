@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "g1-gpu"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "g1-core",
  "g1-gpu-macros",
