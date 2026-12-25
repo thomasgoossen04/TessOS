@@ -112,7 +112,7 @@ enter the same characters with your desktop layout for sudo and subsequent login
 | Graphics | Mesa, the Vulkan loader and the Vulkan driver of each GPU: found by the installer, adjustable in the wizard |
 | Packages | Arch packages from the ISO and the [TessOS repository](../packages/index.md), which is copied to `/var/lib/tessos/repo` |
 | AI | [tess-agent](../agent/index.md) runs from the owner’s terminal |
-| Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks |
+| Network | systemd-networkd, resolved and iwd, with the live system's Wi-Fi networks; wireless-regdb gives the kernel each country's Wi-Fi channels and power limits |
 | Desktop services | [Sound, password prompts, the keyring, fonts, swap and apps for files](../desktop/index.md) |
 | Bluetooth | BlueZ, with `bluetooth.service` enabled |
 | Power | power-profiles-daemon, with `power-profiles-daemon.service` enabled |

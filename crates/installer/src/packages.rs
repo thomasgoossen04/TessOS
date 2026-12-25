@@ -81,6 +81,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "tessos-keyring",
     "ttf-dejavu",
     "vulkan-icd-loader",
+    "wireless-regdb",
     "yay",
     "zram-generator",
 ];

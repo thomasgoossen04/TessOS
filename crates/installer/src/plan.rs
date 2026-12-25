@@ -828,11 +828,13 @@ mod tests {
         assert!(session.contains("tess-auth serve"));
         // Chosen by name, or pacman picks JACK's own server, which excludes PipeWire's.
         // Laptops with a sound DSP are silent without its firmware.
+        // Without the regulatory database Wi-Fi keeps to the most restrictive channels and power.
         for package in [
             "tess-auth",
             "gnome-keyring",
             "pipewire-jack",
             "sof-firmware",
+            "wireless-regdb",
         ] {
             assert!(PACKAGES.contains(&package), "{package}");
         }
