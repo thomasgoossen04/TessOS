@@ -2,12 +2,13 @@
 # lists them.
 pkgname=tess-wallpaper-engine
 _root=$(realpath "${BASH_SOURCE[0]%/*}")
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="TessOS plugin: the wallpapers of Steam's Wallpaper Engine"
 arch=('any')
 license=('MIT')
-depends=('linux-wallpaperengine' 'steam' 'tess-plugins' 'tess-settings>=0.1.32' 'tess-wallpaper>=0.1.6')
+depends=('linux-wallpaperengine>=0.r20261030-2' 'steam' 'tess-plugins' 'tess-settings>=0.1.33'
+    'tess-wallpaper>=0.1.7')
 
 package() {
     install -Dm644 "$_root/plugin.conf" -t "$pkgdir/usr/share/tessos/plugins/wallpaper-engine"

@@ -8,8 +8,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use tess_wallpaper::Source;
-use tess_wallpaper::config::is_video;
-use tess_wallpaper::engine::{self, Kind};
+use tess_wallpaper::config::{Changes, Playback, Scaling, is_video};
+use tess_wallpaper::engine::{self, Control, Kind, Property};
 
 /// How long the last wallpaper stays under a new one, which needs a moment to draw.
 pub(crate) const OVERLAP: Duration = Duration::from_millis(1200);
@@ -27,7 +27,12 @@ pub(crate) struct Spec {
 }
 
 /// The player of `source` on `monitor`, or none when its picture is missing.
-pub(crate) fn spec(source: &Source, monitor: &str, fps: u32, runtime: &Path) -> Option<Spec> {
+pub(crate) fn spec(
+    source: &Source,
+    monitor: &str,
+    play: &Playback,
+    runtime: &Path,
+) -> Option<Spec> {
     if let Source::Live(scene) = source {
         return Some(Spec {
             program: "tess-wallpaper".into(),
@@ -37,7 +42,9 @@ pub(crate) fn spec(source: &Source, monitor: &str, fps: u32, runtime: &Path) -> 
                 "--monitor",
                 monitor,
                 "--fps",
-                &fps.to_string(),
+                &play.fps.to_string(),
+                "--speed",
+                &play.speed.to_string(),
             ]
             .map(String::from)
             .into(),
@@ -55,49 +62,92 @@ pub(crate) fn spec(source: &Source, monitor: &str, fps: u32, runtime: &Path) -> 
             socket: None,
         });
     }
-    Some(video(path, monitor, runtime))
+    Some(video(path, monitor, play, runtime))
 }
 
-/// The player of a wallpaper of Wallpaper Engine.
+/// The player of a wallpaper of Wallpaper Engine with these `properties`.
 pub(crate) fn engine(
     wallpaper: &engine::Wallpaper,
+    properties: &[Property],
     monitor: &str,
-    fps: u32,
+    play: &Playback,
+    changes: Option<&Changes>,
     runtime: &Path,
 ) -> Option<Spec> {
     if wallpaper.kind == Kind::Video {
-        return Some(video(wallpaper.file.to_str()?.into(), monitor, runtime));
+        return Some(video(
+            wallpaper.file.to_str()?.into(),
+            monitor,
+            play,
+            runtime,
+        ));
     }
-    let args = [
+    let mut args = [
         "--screen-root",
         monitor,
         "--bg",
         wallpaper.folder.to_str()?,
         "--scaling",
-        "fill",
+        play.scaling.slug(),
         "--layer",
         "background",
         "--fps",
-        &fps.to_string(),
-        "--silent",
+        &play.fps.to_string(),
         // The service knows better when to pause, and says so on the standard input.
         "--no-fullscreen-pause",
         "--control",
         "--assets-dir",
         wallpaper.assets.to_str()?,
+    ]
+    .map(String::from)
+    .to_vec();
+    for (name, percent) in [("--speed", play.speed), ("--resolution", play.resolution)] {
+        if percent != 100 {
+            args.extend([name.into(), percent.to_string()]);
+        }
+    }
+    if play.volume == 0 {
+        args.push("--silent".into());
+    } else {
+        // Its loudest is 128.
+        let volume = (play.volume * 128).div_ceil(100);
+        args.extend(["--volume".into(), volume.to_string()]);
+    }
+    let off = [
+        (play.particles, "--disable-particles"),
+        (play.mouse, "--disable-mouse"),
+        (play.parallax, "--disable-parallax"),
     ];
+    args.extend(off.iter().filter(|(on, _)| !on).map(|(_, a)| (*a).into()));
+    for property in properties {
+        let now = property.now(changes);
+        // Colors always, since the renderer misreads those an author wrote in whole numbers.
+        if now != property.value || property.control == Control::Color {
+            args.extend(["--set-property".into(), format!("{}={now}", property.name)]);
+        }
+    }
     Some(Spec {
         program: engine::RENDERER.into(),
-        args: args.map(String::from).into(),
+        args,
         socket: None,
     })
 }
 
-fn video(path: String, monitor: &str, runtime: &Path) -> Spec {
+fn video(path: String, monitor: &str, play: &Playback, runtime: &Path) -> Spec {
     let socket = runtime.join(format!("tess-wallpaper-{monitor}.sock"));
-    // `panscan` fills the monitor, and no script or config of the owner's own mpv is read.
+    let sound = match play.volume {
+        0 => "no-audio".into(),
+        volume => format!("volume={volume}"),
+    };
+    let scaling = match play.scaling {
+        Scaling::Fill => "panscan=1.0",
+        Scaling::Fit => "panscan=0.0",
+        Scaling::Stretch => "keepaspect=no",
+    };
+    let speed = f64::from(play.speed) / 100.0;
+    // No script or config of the owner's own mpv is read.
     let options = format!(
-        "no-config no-audio loop-file=inf hwdec=auto-safe panscan=1.0 load-scripts=no \
+        "no-config {sound} speed={speed} loop-file=inf hwdec=auto-safe {scaling} load-scripts=no \
          no-osc no-osd-bar no-input-default-bindings input-ipc-server={}",
         socket.display()
     );
@@ -229,7 +279,7 @@ mod tests {
     #[test]
     fn each_kind_of_wallpaper_has_its_player() {
         let runtime = Path::new("/run/user/1000");
-        let spec = |source| spec(&source, "DP-1", 30, runtime).expect("a player");
+        let spec = |source| spec(&source, "DP-1", &Playback::default(), runtime).expect("a player");
         let picture = spec(Source::File("/me/a b.png".into()));
         assert_eq!(picture.program, "swaybg");
         assert_eq!(picture.args.last().map(String::as_str), Some("/me/a b.png"));
@@ -252,14 +302,19 @@ mod tests {
             preview: None,
             assets: "/steam/assets".into(),
         };
-        let spec = |w: &engine::Wallpaper| {
-            super::engine(w, "DP-1", 60, Path::new("/run/user/1000")).expect("a player")
+        let mut play = Playback {
+            fps: 60,
+            ..Playback::default()
         };
-        let video = spec(&wallpaper);
+        let spec = |w: &engine::Wallpaper, play: &Playback| {
+            super::engine(w, &[], "DP-1", play, None, Path::new("/run/user/1000"))
+                .expect("a player")
+        };
+        let video = spec(&wallpaper, &play);
         assert_eq!(video.program, "mpvpaper");
         assert_eq!(video.args[2..], ["DP-1", "/steam/101/sea.mp4"]);
         wallpaper.kind = Kind::Scene;
-        let scene = spec(&wallpaper);
+        let scene = spec(&wallpaper, &play);
         assert_eq!(scene.program, engine::RENDERER);
         // The renderer applies what follows a monitor to that monitor.
         assert_eq!(
@@ -267,6 +322,13 @@ mod tests {
             ["--screen-root", "DP-1", "--bg", "/steam/101"]
         );
         assert!(scene.args.contains(&"60".into()) && scene.socket.is_none());
+        assert!(scene.args.contains(&"--silent".into()));
+        play.volume = 50;
+        play.particles = false;
+        let loud = spec(&wallpaper, &play).args;
+        assert!(!loud.contains(&"--silent".into()));
+        assert!(loud.windows(2).any(|a| a == ["--volume", "64"]));
+        assert!(loud.contains(&"--disable-particles".into()));
     }
 
     #[test]

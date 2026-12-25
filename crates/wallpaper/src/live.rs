@@ -30,6 +30,8 @@ struct Live {
     look: Appearance,
     theme: ThemeWatch,
     frame: Duration,
+    /// How much faster than the clock it moves.
+    speed: f32,
     paused: Arc<AtomicBool>,
     /// How long it has been moving.
     seconds: f32,
@@ -38,12 +40,13 @@ struct Live {
 }
 
 impl Live {
-    fn new(picture: Picture, fps: u32) -> Live {
+    fn new(picture: Picture, fps: u32, speed: u32) -> Live {
         Live {
             picture,
             look: Appearance::default(),
             theme: ThemeWatch::default(),
             frame: Duration::from_secs(1) / fps.clamp(5, 240),
+            speed: speed.clamp(10, 400) as f32 / 100.0,
             paused: Arc::default(),
             // Past the start, where every star and wave is in step.
             seconds: 40.0,
@@ -58,7 +61,7 @@ impl Live {
         if self.paused.load(Ordering::Relaxed) {
             self.last = None;
         } else if let Some(since) = since {
-            self.seconds = (self.seconds + since.as_secs_f32().min(0.5)) % ROUND;
+            self.seconds = (self.seconds + since.as_secs_f32().min(0.5) * self.speed) % ROUND;
         }
     }
 }
@@ -99,9 +102,10 @@ pub(crate) fn show(
     picture: Picture,
     monitor: Option<String>,
     fps: u32,
+    speed: u32,
     window: bool,
 ) -> Result<(), String> {
-    let mut live = Live::new(picture, fps);
+    let mut live = Live::new(picture, fps, speed);
     live.look = Appearance::load();
     live.listening = !window;
     let (title, name, layer) = match picture {
@@ -142,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_paused_scene_goes_on_where_it_stopped() {
-        let mut live = Live::new(Picture::Wallpaper(Scene::Waves), 30);
+        let mut live = Live::new(Picture::Wallpaper(Scene::Waves), 30, 100);
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         live.step(at(0));

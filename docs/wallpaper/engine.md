@@ -12,8 +12,25 @@ This page covers how it is used, what can be shown and how it works.
    again for what Steam has downloaded since.
 
 The wallpapers that come with Wallpaper Engine and those of the owner's own in `projects/myprojects`
-are in the list too. They [pause](index.md#pausing) like every wallpaper that moves, have no sound, and
-scenes take the frame rate set in Settings.
+are in the list too, those that come with it at the end. They [pause](index.md#pausing) like every
+wallpaper that moves.
+
+## Changing a scene
+
+Settings has the [frame rate, speed, size, sound, resolution](index.md#settings), particles and mouse for all
+scenes. *This wallpaper* has what the author of the shown one made changeable, its properties: colors,
+switches, sliders and lists. They are kept for each wallpaper, by the names its `project.json` gives them:
+
+```ini
+[engine:1155502386]
+schemecolor = 1.0000 0.5000 0.0000
+```
+
+A value the property can't have is left out. Properties that are texts or files of the owner's aren't
+offered. The renderer starts a scene anew for every change, so Settings waits until one is settled.
+
+The resolution is that of the picture the scene is put together in. Effects on a single layer keep the
+size of that layer. Videos are always played at their own.
 
 ## What can be shown
 
@@ -46,9 +63,13 @@ What a `project.json` names is only used when it is inside its folder.
 
 Scenes are drawn by [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine), one process
 for each monitor, on the background layer. `pkg/linux-wallpaperengine` builds it from a pinned commit
-with two patches:
+with three patches:
 
 - `no-browser.patch` takes out Chromium.
 - `control.patch` adds `--control`: the lines `pause` and `play` on the standard input stop and start the
   drawing, and its end ends the program. While paused it still answers the compositor, which would
   close the connection of a program that was merely frozen.
+- `playback.patch` adds `--speed` and `--resolution`, and makes a paused scene silent.
+
+The renderer takes a color in whole numbers for one from 0 to 255, while authors write `1 0 0` for red. The
+service therefore gives it every color with decimals.

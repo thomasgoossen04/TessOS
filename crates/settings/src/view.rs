@@ -290,7 +290,7 @@ impl Page {
                 "theme dark light mode accent color colour colors colours palette scheme black white title bars style look"
             }
             Page::Wallpaper => {
-                "background picture image video animated moving live desktop icons files folders monitor pause battery"
+                "background picture image video animated moving live desktop icons files folders monitor pause battery speed frame rate fps resolution volume sound scaling wallpaper engine"
             }
             Page::Bar => {
                 "taskbar panel mode position edge top bottom left right open windows start menu"
@@ -1014,6 +1014,36 @@ mod tests {
             frames(&mut ui, &mut settings, 1);
             std::thread::yield_now();
         }
+    }
+
+    #[test]
+    fn every_wallpaper_of_wallpaper_engine_is_drawn_and_its_scene_changed() {
+        use tess_wallpaper::Source;
+
+        let (mut ui, mut settings) = wallpapers();
+        click_id(
+            &mut ui,
+            &mut settings,
+            ElementId::new("wallpaper-kind").child(4u64),
+        );
+        let library = settings.wallpaper.engine.as_mut().expect("a library");
+        let one = library.wallpapers[0].clone();
+        for i in 0..15 {
+            let mut more = one.clone();
+            more.id = format!("more-{i}");
+            library.wallpapers.push(more);
+        }
+        settings.wallpaper.config.all = Source::Engine("beach".into());
+        let switch = ElementId::new("wallpaper-property rays");
+        while ui.rect_of(switch).is_none() {
+            frames(&mut ui, &mut settings, 1);
+            std::thread::yield_now();
+        }
+        for i in 0..15 {
+            let id = format!("wallpaper-engine more-{i}");
+            assert!(ui.rect_of(ElementId::new(&id)).is_some(), "{id}");
+        }
+        assert!(settings.wallpaper.config.properties.is_empty());
     }
 
     #[test]

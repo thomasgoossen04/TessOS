@@ -10,13 +10,15 @@ mod live;
 mod player;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use g1::cli::Args;
 use g1::gpu::Monitors;
 use tess_ui::oled::{Backdrop, Oled};
-use tess_wallpaper::engine::{self, Wallpaper};
+use tess_wallpaper::engine::{self, Property, Wallpaper};
 use tess_wallpaper::scenes::Scene;
 use tess_wallpaper::{Config, Source};
 
@@ -28,27 +30,42 @@ const TICK: Duration = Duration::from_millis(250);
 const LOOK: Duration = Duration::from_secs(1);
 /// How often games are looked for, which reads every process.
 const GAMES: Duration = Duration::from_secs(5);
+/// How often it is checked whether an update replaced this program, and how long that may take to finish.
+const UPDATE: Duration = Duration::from_secs(10);
 /// How often Steam's folders are read for a wallpaper on a monitor, which can come and go.
 const STEAM: Duration = Duration::from_secs(10);
+
+type Found = (Wallpaper, Vec<Property>);
 
 /// The wallpapers of Wallpaper Engine that were asked for, read again now and then.
 #[derive(Default)]
 struct Engine {
-    known: BTreeMap<String, (Instant, Option<Wallpaper>)>,
+    known: BTreeMap<String, (Instant, Option<Found>)>,
 }
 
 impl Engine {
-    fn find(&mut self, home: &Path, id: &str) -> Option<&Wallpaper> {
+    fn find(&mut self, home: &Path, id: &str) -> Option<&Found> {
         if self
             .known
             .get(id)
             .is_none_or(|(at, _)| at.elapsed() >= STEAM)
         {
             let found = engine::find(home, id).filter(|_| engine::available());
+            // The labels aren't shown here.
+            let found = found.map(|w| {
+                let properties = w.properties(&Default::default());
+                (w, properties)
+            });
             self.known.insert(id.into(), (Instant::now(), found));
         }
         self.known.get(id)?.1.as_ref()
     }
+}
+
+/// The file that an update put in place of this program.
+fn replaced() -> Option<PathBuf> {
+    let new = g1::current_exe().ok()?;
+    (std::env::current_exe().ok()? != new && new.is_file()).then_some(new)
 }
 
 /// What `monitor` shows, its OLED protection included; none is black.
@@ -76,6 +93,8 @@ struct Cli {
     monitor: Option<String>,
     /// Frames a second of either.
     fps: Option<u32>,
+    /// How fast the live scene moves, in percent.
+    speed: Option<u32>,
     /// Show it in a window instead.
     window: bool,
 }
@@ -89,7 +108,14 @@ fn main() -> Result<(), String> {
         ),
         None => return serve(),
     };
-    live::show(picture, cli.monitor, cli.fps.unwrap_or(30), cli.window)
+    let speed = cli.speed.unwrap_or(100);
+    live::show(
+        picture,
+        cli.monitor,
+        cli.fps.unwrap_or(30),
+        speed,
+        cli.window,
+    )
 }
 
 fn serve() -> Result<(), String> {
@@ -123,7 +149,21 @@ fn serve() -> Result<(), String> {
     let mut steam = Engine::default();
     // The players that kept ending, which make way for the shipped picture.
     let mut broken: BTreeMap<String, Spec> = BTreeMap::new();
+    let mut checked = Instant::now();
+    let mut update = false;
     loop {
+        if checked.elapsed() >= UPDATE {
+            checked = Instant::now();
+            let new = replaced();
+            if let Some(program) = new.as_ref().filter(|_| update) {
+                // Those that take no orders would outlive this program.
+                players.clear();
+                leaving.clear();
+                let e = Command::new(program).exec();
+                eprintln!("tess-wallpaper: can't start the updated program: {e}");
+            }
+            update = new.is_some();
+        }
         let names: BTreeSet<String> = monitors.list().iter().map(|m| m.name.clone()).collect();
         players.retain(|name, _| names.contains(name));
         let sources: BTreeMap<&String, Option<Source>> = names
@@ -132,17 +172,30 @@ fn serve() -> Result<(), String> {
             .collect();
         let moves = |name: &String| sources[name].as_ref().is_some_and(Source::moves);
         for name in &names {
+            // The same wallpaper on several monitors sounds once.
+            let echo = sources
+                .iter()
+                .take_while(|(other, _)| **other != name)
+                .any(|(_, source)| *source == sources[name]);
+            let mut play = config.playback.clone();
+            if echo {
+                play.volume = 0;
+            }
+            let shipped = || player::spec(&Default::default(), name, &play, &runtime);
             let spec = match &sources[name] {
                 None => Some(player::black(name)),
                 Some(Source::Engine(id)) => steam
                     .find(&home, id)
-                    .and_then(|w| player::engine(w, name, config.fps, &runtime))
+                    .and_then(|(w, properties)| {
+                        let changes = config.properties.get(id);
+                        player::engine(w, properties, name, &play, changes, &runtime)
+                    })
                     .filter(|spec| broken.get(name) != Some(spec))
-                    .or_else(|| player::spec(&Default::default(), name, config.fps, &runtime)),
+                    .or_else(shipped),
                 // A file that went away leaves the shipped picture.
-                Some(source) => player::spec(source, name, config.fps, &runtime)
+                Some(source) => player::spec(source, name, &play, &runtime)
                     .filter(|_| source.file().is_none_or(|f| f.is_file()))
-                    .or_else(|| player::spec(&Default::default(), name, config.fps, &runtime)),
+                    .or_else(shipped),
             };
             let Some(spec) = spec else { continue };
             if players.get(name).is_some_and(|p| p.spec == spec) {

@@ -91,8 +91,6 @@ The [workflows](docs/repo/releasing.md) need keys and environments that only the
 - Search Pexels for video wallpapers from Settings, with the owner's own free key. Its API terms rule
   out wallpaper apps, so it needs Pexels' written approval for an operating system's picker first.
 - Show the Epic, GOG and Amazon games an owner has in `tess-proton`, and install them from there.
-- Change the properties of a [Wallpaper Engine](docs/wallpaper/engine.md) wallpaper in Settings, such as
-  its colors, and turn on its sound. The renderer lists them and takes them with `--set-property`.
 - `tess fix`: the AI from a TTY when the graphical session is broken. See [`g1-tui`](docs/g1-wishlist.md#g1-tui).
 - A safe-mode boot entry that starts a clean session.
 - Exporting the system (packages, configs, notes) to reproduce it on another machine.

@@ -9,7 +9,7 @@ the catalog downloads something.
 
 - **Pictures**: the [ones that ship with TessOS](../wallpapers.md) and PNG, JPEG and WebP files.
 - **Videos**: from the [catalog](#the-catalog) or files of the owner's own (MP4, WebM, MKV, MOV,
-  GIF). They fill the monitor, play without sound and start over at their end with a cut.
+  GIF). They fill the monitor and play without sound unless [told otherwise](#settings), and start over at their end with a cut.
 - **Wallpaper Engine**: the scenes and videos of [Wallpaper Engine](engine.md) on Steam, with its
   plugin.
 - **Live scenes**: Aurora, Waves, Drift, Stars and Rain, drawn by the graphics card in the colors of
@@ -28,10 +28,20 @@ pause-covered = true
 pause-battery = true
 pause-games = true
 fps = 30
+speed = 100
+volume = 0
+resolution = 100
+scaling = fill
+particles = true
+mouse = true
+parallax = true
 keep-gb = 5
 
 [DP-2]
 wallpaper = /home/me/Videos/sea.webm
+
+[engine:1155502386]
+schemecolor = 1.0000 0.5000 0.0000
 ```
 
 | Key | Values | Default |
@@ -41,12 +51,21 @@ wallpaper = /home/me/Videos/sea.webm
 | `pause-battery` | Pause while the computer runs on its battery | `true` |
 | `pause-games` | Pause everywhere while a game runs | `true` |
 | `fps` | Frames a second of live scenes and those of Wallpaper Engine, 5 to 240 | `30` |
+| `speed` | How fast scenes and videos move, 10 to 400 percent | `100` |
+| `volume` | The sound of videos and of Wallpaper Engine's scenes, 0 to 100 percent. A wallpaper on several monitors sounds on one | `0` |
+| `scaling` | How videos and Wallpaper Engine's scenes fit the monitor: `fill`, `fit` or `stretch` | `fill` |
+| `resolution` | The size a scene of Wallpaper Engine is drawn at, 10 to 200 percent of its own | `100` |
+| `particles`, `mouse`, `parallax` | Whether scenes of Wallpaper Engine show particles, react to the mouse and move their layers with it | `true` |
 | `keep-gb` | The space downloaded videos may take, in gigabytes | `5` |
 
-A section named after a monitor gives it a wallpaper of its own. [OLED protection](../oled/index.md#wallpaper) can show black or rotating pictures instead. Without the
+A section named after a monitor gives it a wallpaper of its own, and one named `engine:<id>` holds the
+[changed properties](engine.md#changing-a-scene) of a wallpaper of Wallpaper Engine. [OLED protection](../oled/index.md#wallpaper) can show black or rotating pictures instead. Without the
 file, the picture chosen
 in desktop setup is shown. When a file is missing, or a scene of
 Wallpaper Engine keeps failing, the monitor shows the Glass picture.
+
+An update of the package replaces the program while it runs. The service notices within half a minute and
+starts itself again, for which the wallpaper is gone for a moment.
 
 ## Pausing
 

@@ -1,6 +1,7 @@
 //! The Wallpaper page: a shipped picture, a live scene, a video of the catalog, a wallpaper of
-//! Wallpaper Engine or a file of the owner's for every monitor or one of them, when moving wallpapers pause, the space downloads
-//! take, and the icons on the desktop. `tess-wallpaper` shows what the page writes.
+//! Wallpaper Engine or a file of the owner's for every monitor or one of them, how moving wallpapers
+//! play and when they pause, what can be changed of a scene, the space downloads take, and the icons on
+//! the desktop. `tess-wallpaper` shows what the page writes.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -8,17 +9,18 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use g1::ui::{Color, Cx, Element, Image, TextField, column, div, image, label, row};
 use g1::uic::{
     Size, ThemePreset, Tone, Variant, btn, callout, current_theme, muted, progress_bar,
-    search_input, segmented, select_scrolling, settings_row, settings_section, text_field,
+    search_input, segmented, select_scrolling, settings_row, settings_section, slider, text_field,
 };
+use tess_files::picker::{self, Filter, Request};
 use tess_ui::Appearance;
 use tess_wallpaper::catalog::{self, Item, Progress};
-use tess_wallpaper::config::{check_path, is_video};
-use tess_wallpaper::engine::{self, Kind, Library};
+use tess_wallpaper::config::{IMAGES, Playback, Scaling, VIDEOS, check_path, is_video};
+use tess_wallpaper::engine::{self, Control, Kind, Library, Property};
 use tess_wallpaper::scenes::Scene;
 use tess_wallpaper::{Config, Source};
 
@@ -31,8 +33,13 @@ const PREVIEW: (u32, u32) = (320, 180);
 /// The last is there while the plugin of Wallpaper Engine is installed.
 const KINDS: [&str; 4] = ["Pictures", "Live", "Videos", "Wallpaper Engine"];
 const ENGINE: usize = 3;
-const RATES: [u32; 5] = [15, 24, 30, 60, 120];
+const RATES: [u32; 10] = [10, 15, 24, 30, 45, 60, 75, 120, 144, 240];
+const SPEEDS: [u32; 8] = [25, 50, 75, 100, 125, 150, 200, 400];
+const VOLUMES: [u32; 6] = [0, 10, 25, 50, 75, 100];
+const RESOLUTIONS: [u32; 5] = [25, 50, 75, 100, 200];
 const LIMITS: [u32; 6] = [1, 2, 5, 10, 20, 50];
+/// How long how wallpapers play has to stay the same before it is saved, since a scene starts anew then.
+const SETTLE: Duration = Duration::from_millis(500);
 
 /// The name a shipped picture's file has.
 pub(crate) fn slug(preset: ThemePreset) -> String {
@@ -75,7 +82,8 @@ pub(crate) struct WallpaperPage {
     pub(crate) search: TextField,
     group: usize,
     group_open: bool,
-    path: TextField,
+    /// The file dialog, and the monitor the file is for.
+    picking: Option<(Option<String>, Option<Receiver<Picked>>)>,
     download: Option<Download>,
     /// By the file they show.
     pictures: HashMap<PathBuf, Image>,
@@ -85,14 +93,23 @@ pub(crate) struct WallpaperPage {
     icons: bool,
     icons_applied: bool,
     icons_job: Option<Receiver<Result<(), String>>>,
-    rate_open: bool,
-    limit_open: bool,
+    /// The id of the list that is open.
+    menu: Option<String>,
+    /// A choice that isn't saved, and since when it is the same.
+    settling: Option<(Config, Instant)>,
+    /// What can be changed of the scene that is shown, by its id.
+    properties: Option<(String, Vec<Property>)>,
+    properties_job: Option<Receiver<(String, Vec<Property>)>>,
+    /// The fields of its colors, and what each last held.
+    colors: HashMap<String, (TextField, String)>,
     /// What the owner has of Wallpaper Engine; `None` without its plugin.
-    engine: Option<Library>,
+    pub(crate) engine: Option<Library>,
     pub(crate) engine_search: TextField,
     /// The one the renderer is trying, and the monitor it is for.
     trying: Option<Trying>,
 }
+
+type Picked = Result<Option<PathBuf>, String>;
 
 struct Trying {
     id: String,
@@ -117,7 +134,7 @@ impl WallpaperPage {
             search: TextField::default().with_placeholder("Search videos"),
             group: 0,
             group_open: false,
-            path: TextField::default().with_placeholder("/path/to/a picture or video"),
+            picking: None,
             download: None,
             pictures: HashMap::new(),
             presets: ThemePreset::ALL.into_iter().map(preset_file).collect(),
@@ -125,8 +142,11 @@ impl WallpaperPage {
             icons: false,
             icons_applied: false,
             icons_job: None,
-            rate_open: false,
-            limit_open: false,
+            menu: None,
+            settling: None,
+            properties: None,
+            properties_job: None,
+            colors: HashMap::new(),
             engine: None,
             engine_search: TextField::default().with_placeholder("Search your wallpapers"),
             trying: None,
@@ -185,7 +205,18 @@ impl WallpaperPage {
                 Err(e) => self.error = e,
             }
         }
-        if self.job.is_none() && self.applied.as_ref().is_some_and(|a| *a != self.config) {
+        if let Some((target, job)) = &mut self.picking
+            && let Some(result) = job.poll()
+        {
+            let target = target.take();
+            self.picking = None;
+            self.picked(target, result);
+        }
+        if self.picking.as_ref().is_some_and(|(_, job)| job.is_none()) {
+            self.picking = None;
+        }
+        self.read_properties(work);
+        if self.job.is_none() && self.settled() {
             self.applied = Some(self.config.clone());
             // Older than the choice.
             self.load = None;
@@ -201,6 +232,69 @@ impl WallpaperPage {
                 self.icons_job = Some(work.spawn(move || set_icons(&home, on)));
             }
         }
+    }
+
+    /// Whether there is a choice to save.
+    fn settled(&mut self) -> bool {
+        let Some(applied) = self.applied.as_ref().filter(|a| **a != self.config) else {
+            self.settling = None;
+            return false;
+        };
+        let at_once = applied.playback == self.config.playback
+            && applied.properties == self.config.properties;
+        if at_once {
+            return true;
+        }
+        match &self.settling {
+            Some((config, since)) if *config == self.config => since.elapsed() >= SETTLE,
+            _ => {
+                self.settling = Some((self.config.clone(), Instant::now()));
+                false
+            }
+        }
+    }
+
+    fn picked(&mut self, target: Option<String>, result: Picked) {
+        let checked = match result {
+            Ok(None) => return,
+            Ok(Some(file)) => file
+                .to_str()
+                .ok_or_else(|| "The name of the file can't be read.".to_owned())
+                .and_then(check_path),
+            Err(e) => Err(e),
+        };
+        match checked {
+            Ok(file) => self.show_on(target, Source::File(file)),
+            Err(e) => self.error = e,
+        }
+    }
+
+    /// Reads what can be changed of the scene that is shown, once for each.
+    fn read_properties(&mut self, work: &Work) {
+        if let Some(read) = self.properties_job.poll() {
+            self.properties = Some(read);
+            self.colors.clear();
+        }
+        let Source::Engine(id) = self.shown() else {
+            return;
+        };
+        let known = self.properties.as_ref().is_some_and(|(of, _)| of == id);
+        if known || self.properties_job.is_some() {
+            return;
+        }
+        let library = self.engine.iter().flat_map(|e| &e.wallpapers);
+        let Some(wallpaper) = library.clone().find(|w| w.id == *id).cloned() else {
+            return;
+        };
+        let simulated = work.simulated();
+        self.properties_job = Some(work.spawn(move || {
+            let properties = if simulated {
+                sample_properties()
+            } else {
+                wallpaper.properties(&wallpaper.words())
+            };
+            (wallpaper.id, properties)
+        }));
     }
 
     /// Decodes the pictures of the tiles that aren't there yet on one thread, each shown as soon as it is there.
@@ -260,6 +354,9 @@ impl WallpaperPage {
 
     /// Asks for frames while something on the page moves by itself.
     pub(crate) fn animate(&self, cx: &mut Cx) {
+        if self.settling.is_some() {
+            cx.request_redraw_after(Duration::from_millis(100));
+        }
         if self.kind == 1 {
             cx.request_redraw_after(Duration::from_millis(33));
         } else if self.download.is_some() {
@@ -351,7 +448,10 @@ impl WallpaperPage {
         };
         page.child(self.now())
             .child(column().gap(12.0).child(row().child(kind)).child(tiles))
-            .child(self.own_file())
+            .child(self.own_file(work))
+            .children(self.changes())
+            .child(self.playing())
+            .children(self.engine.is_some().then(|| self.scenes_of_engine()))
             .child(self.pausing())
             .child(self.storage(work))
             .child(settings_section(
@@ -729,21 +829,29 @@ impl WallpaperPage {
         )))
     }
 
-    fn own_file(&mut self) -> Element {
-        let input = text_field(&mut self.path).width(250.0);
-        let use_it = btn("Use", Variant::Secondary, Size::Sm);
-        if use_it.clicked() {
-            let checked = check_path(self.path.text.trim()).and_then(|path| {
-                if path.is_file() {
-                    Ok(path)
-                } else {
-                    Err("There is no such file.".into())
-                }
+    fn own_file(&mut self, work: &Work) -> Element {
+        let choose = btn("Choose file…", Variant::Secondary, Size::Sm).id("wallpaper-file");
+        if choose.clicked() && self.picking.is_none() && !work.simulated() {
+            self.error.clear();
+            let job = work.spawn(|| {
+                let globs = |known: &[&str]| known.iter().map(|e| format!("*.{e}")).collect();
+                let filter = |name: &str, known: &[&str]| Filter {
+                    name: name.into(),
+                    globs: globs(known),
+                    mimes: Vec::new(),
+                };
+                picker::pick_file(&Request {
+                    title: "Choose a wallpaper".into(),
+                    accept: "Use".into(),
+                    filters: vec![
+                        filter("Pictures and videos", &[&IMAGES[..], &VIDEOS[..]].concat()),
+                        filter("Pictures", &IMAGES),
+                        filter("Videos", &VIDEOS),
+                    ],
+                    ..Request::default()
+                })
             });
-            match checked {
-                Ok(path) => self.show(Source::File(path)),
-                Err(e) => self.error = e,
-            }
+            self.picking = Some((self.target.clone(), Some(job)));
         }
         settings_section(
             "Your own",
@@ -751,38 +859,200 @@ impl WallpaperPage {
             vec![settings_row(
                 "A file",
                 "A picture (PNG, JPEG, WebP) or a video (MP4, WebM, MKV, MOV, GIF).",
-                row().gap(8.0).align_center().child(input).child(use_it),
+                choose,
             )],
         )
     }
 
-    fn pausing(&mut self) -> Element {
-        let rates = RATES.map(|rate| format!("{rate} a second"));
-        let mut names: Vec<&str> = rates.iter().map(String::as_str).collect();
-        let own = format!("{} a second", self.config.fps);
-        let mut index = RATES
-            .iter()
-            .position(|rate| *rate == self.config.fps)
-            .unwrap_or_else(|| {
-                names.push(&own);
-                names.len() - 1
-            });
-        let rate = select_scrolling(
-            "wallpaper-fps",
-            &names,
-            &mut index,
-            &mut self.rate_open,
-            MENU_ROWS,
-        )
-        .width(150.0);
-        if rate.changed()
-            && let Some(rate) = RATES.get(index)
-        {
-            self.config.fps = *rate;
+    /// What the author of the scene that is shown lets an owner change.
+    fn changes(&mut self) -> Option<Element> {
+        let Source::Engine(id) = self.shown().clone() else {
+            return None;
+        };
+        let (_, properties) = self.properties.clone().filter(|(of, _)| *of == id)?;
+        if properties.is_empty() {
+            return None;
         }
+        let mut rows = Vec::new();
+        for property in &properties {
+            let before = property.now(self.config.properties.get(&id)).to_owned();
+            let now = self.control(property, &before);
+            let (now, control) = now;
+            if now != before && property.takes(&now) {
+                let changes = self.config.properties.entry(id.clone()).or_default();
+                changes.insert(property.name.clone(), now);
+                changes.retain(|name, value| *name != property.name || *value != property.value);
+            }
+            rows.push(settings_row(&property.label, "", control));
+        }
+        let reset = btn("Reset", Variant::Ghost, Size::Sm).id("wallpaper-property-reset");
+        if reset.clicked() {
+            self.config.properties.remove(&id);
+            self.colors.clear();
+        }
+        rows.push(settings_row(
+            "As the author made it",
+            "Undoes the changes above.",
+            reset,
+        ));
+        self.config
+            .properties
+            .retain(|_, changes| !changes.is_empty());
+        Some(settings_section(
+            "This wallpaper",
+            "What its author lets you change.",
+            rows,
+        ))
+    }
+
+    /// The control of `property`, and what it is set to after this frame.
+    fn control(&mut self, property: &Property, now: &str) -> (String, Element) {
+        let key = format!("wallpaper-property {}", property.name);
+        let muted_text = |text: String| {
+            label(text)
+                .text_size(13.0)
+                .text_color(current_theme().palette.muted)
+        };
+        match &property.control {
+            Control::Switch => {
+                let mut on = now == "true";
+                let control = switch(&key, &mut on);
+                (on.to_string(), control)
+            }
+            Control::Slider { min, max, step } => {
+                let mut value = now.parse().unwrap_or(*min);
+                let bar = slider(&key, &mut value, *min, *max).width(200.0);
+                let text = if bar.changed() {
+                    snap(value, *min, *max, *step)
+                } else {
+                    now.to_owned()
+                };
+                let shown = muted_text(text.clone()).width(48.0);
+                (text, row().gap(10.0).align_center().child(bar).child(shown))
+            }
+            Control::Choice(options) => {
+                let mut index = options.iter().position(|(_, v)| v == now).unwrap_or(0);
+                let names: Vec<&str> = options.iter().map(|(name, _)| name.as_str()).collect();
+                let list = menu(&mut self.menu, &key, &names, &mut index);
+                let value = options.get(index).filter(|_| list.changed());
+                (value.map_or(now, |(_, v)| v).to_owned(), list)
+            }
+            Control::Color => {
+                let [r, g, b] = engine::color(now).unwrap_or_default();
+                let shown = Color::rgb(r, g, b);
+                let (field, last) = self.colors.entry(property.name.clone()).or_insert_with(|| {
+                    let text = shown.to_hex();
+                    (TextField::new(text.clone()), text)
+                });
+                let mut value = now.to_owned();
+                if field.text != *last {
+                    last.clone_from(&field.text);
+                    if let Some(color) = from_hex(&field.text) {
+                        value = engine::color_text(color);
+                    }
+                }
+                let swatch = div().size(24.0, 24.0).rounded(6.0).background(shown);
+                let control = row()
+                    .gap(8.0)
+                    .align_center()
+                    .child(swatch)
+                    .child(text_field(field).width(110.0));
+                (value, control)
+            }
+        }
+    }
+
+    fn playing(&mut self) -> Element {
+        let play = &mut self.config.playback;
+        let open = &mut self.menu;
+        let percent = |n: u32| format!("{n}%");
+        let rate = number_menu(open, "wallpaper-fps", &RATES, &mut play.fps, |n| {
+            format!("{n} a second")
+        });
+        let speed = number_menu(open, "wallpaper-speed", &SPEEDS, &mut play.speed, percent);
+        let volume = number_menu(open, "wallpaper-volume", &VOLUMES, &mut play.volume, |n| {
+            if n == 0 { "Off".into() } else { percent(n) }
+        });
+        let mut index = Scaling::ALL
+            .iter()
+            .position(|s| *s == play.scaling)
+            .unwrap_or(0);
+        let names = ["Fill", "Fit", "Stretch"];
+        let scaling = menu(open, "wallpaper-scaling", &names, &mut index);
+        play.scaling = Scaling::ALL[index];
         settings_section(
             "Live wallpapers and videos",
-            "They always pause while the screen is locked or off.",
+            "How everything that moves is played.",
+            vec![
+                settings_row(
+                    "Frame rate",
+                    "Of live scenes and those of Wallpaper Engine. More is smoother and takes more power. Videos have their own.",
+                    rate,
+                ),
+                settings_row("Speed", "How fast they move.", speed),
+                settings_row(
+                    "Size",
+                    "Fill covers the monitor and cuts off the edges, Fit shows everything with bars beside it.",
+                    scaling,
+                ),
+                settings_row(
+                    "Sound",
+                    "Of videos and Wallpaper Engine. The same wallpaper on several monitors sounds once.",
+                    volume,
+                ),
+            ],
+        )
+    }
+
+    fn scenes_of_engine(&mut self) -> Element {
+        let play = &mut self.config.playback;
+        let resolution = number_menu(
+            &mut self.menu,
+            "wallpaper-resolution",
+            &RESOLUTIONS,
+            &mut play.resolution,
+            |n| format!("{n}%"),
+        );
+        let mut rows = vec![
+            settings_row(
+                "Resolution",
+                "Of the size its author gave a scene. Less takes less of the graphics card.",
+                resolution,
+            ),
+            settings_row(
+                "Particles",
+                "Such as snow, sparks and dust.",
+                switch("wallpaper-particles", &mut play.particles),
+            ),
+            settings_row(
+                "React to the mouse",
+                "In scenes that follow it.",
+                switch("wallpaper-mouse", &mut play.mouse),
+            ),
+            settings_row(
+                "Depth",
+                "Moves the layers of a scene against each other with the mouse.",
+                switch("wallpaper-parallax", &mut play.parallax),
+            ),
+        ];
+        if *play != Playback::default() {
+            let reset = btn("Reset", Variant::Ghost, Size::Sm).id("wallpaper-playback-reset");
+            if reset.clicked() {
+                *play = Playback::default();
+            }
+            rows.push(settings_row(
+                "Defaults",
+                "Of these settings and those of live wallpapers and videos.",
+                reset,
+            ));
+        }
+        settings_section("Scenes of Wallpaper Engine", "", rows)
+    }
+
+    fn pausing(&mut self) -> Element {
+        settings_section(
+            "Pausing",
+            "What moves always pauses while the screen is locked or off.",
             vec![
                 settings_row(
                     "Pause behind windows",
@@ -799,39 +1069,18 @@ impl WallpaperPage {
                     "Saves power while the charger is out.",
                     switch("wallpaper-battery", &mut self.config.pause_battery),
                 ),
-                settings_row(
-                    "Frames of live scenes",
-                    "More is smoother and takes more power. Videos have their own.",
-                    rate,
-                ),
             ],
         )
     }
 
     fn storage(&mut self, work: &Work) -> Element {
-        let limits = LIMITS.map(|gb| format!("{gb} GB"));
-        let mut names: Vec<&str> = limits.iter().map(String::as_str).collect();
-        let own = format!("{} GB", self.config.keep_gb);
-        let mut index = LIMITS
-            .iter()
-            .position(|gb| *gb == self.config.keep_gb)
-            .unwrap_or_else(|| {
-                names.push(&own);
-                names.len() - 1
-            });
-        let limit = select_scrolling(
+        let limit = number_menu(
+            &mut self.menu,
             "wallpaper-limit",
-            &names,
-            &mut index,
-            &mut self.limit_open,
-            MENU_ROWS,
-        )
-        .width(110.0);
-        if limit.changed()
-            && let Some(gb) = LIMITS.get(index)
-        {
-            self.config.keep_gb = *gb;
-        }
+            &LIMITS,
+            &mut self.config.keep_gb,
+            |gb| format!("{gb} GB"),
+        );
         let used: u64 = self.downloads.iter().map(|(_, bytes)| bytes).sum();
         let mut rows = vec![settings_row(
             "Space for downloads",
@@ -873,6 +1122,55 @@ impl WallpaperPage {
         }
         settings_section("Downloaded videos", "", rows)
     }
+}
+
+/// A list of which `open` says whether its menu is shown.
+fn menu(open: &mut Option<String>, id: &str, names: &[&str], index: &mut usize) -> Element {
+    let was = open.as_deref() == Some(id);
+    let mut is = was;
+    let list = select_scrolling(id, names, index, &mut is, MENU_ROWS).width(150.0);
+    if is != was {
+        *open = is.then(|| id.to_owned());
+    }
+    list
+}
+
+/// A list of `offered` numbers, with `value` at its end when it is another.
+fn number_menu(
+    open: &mut Option<String>,
+    id: &str,
+    offered: &[u32],
+    value: &mut u32,
+    text: impl Fn(u32) -> String,
+) -> Element {
+    let mut numbers = offered.to_vec();
+    if !numbers.contains(value) {
+        numbers.push(*value);
+    }
+    let names: Vec<String> = numbers.iter().map(|n| text(*n)).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut index = numbers.iter().position(|n| n == value).unwrap_or(0);
+    let list = menu(open, id, &names, &mut index);
+    *value = numbers.get(index).copied().unwrap_or(*value);
+    list
+}
+
+/// `value` on the nearest of a slider's steps, without the noise of its arithmetic.
+fn snap(value: f32, min: f32, max: f32, step: f32) -> String {
+    let near = min + ((value - min) / step).round() * step;
+    let near = (f64::from(near) * 1e4).round() / 1e4;
+    (near as f32).clamp(min, max).to_string()
+}
+
+/// `#rrggbb`, with or without its sign.
+fn from_hex(text: &str) -> Option<[f32; 3]> {
+    let text = text.trim();
+    let digits = text.strip_prefix('#').unwrap_or(text);
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let color = Color::hex(u32::from_str_radix(digits, 16).ok()?);
+    Some([color.r, color.g, color.b])
 }
 
 /// Tiles side by side, as many as fit.
@@ -1026,6 +1324,32 @@ fn read(home: &Path) -> Loaded {
     }
 }
 
+fn sample_properties() -> Vec<Property> {
+    let property = |name: &str, label: &str, control, value: &str| Property {
+        name: name.into(),
+        label: label.into(),
+        control,
+        value: value.into(),
+    };
+    let glow = Control::Slider {
+        min: 0.0,
+        max: 5.0,
+        step: 0.1,
+    };
+    let sizes = [("Large", "0"), ("Small", "1")].map(|(a, b)| (a.into(), b.into()));
+    vec![
+        property(
+            "schemecolor",
+            "Scheme color",
+            Control::Color,
+            "0.8000 0.4000 0.0000",
+        ),
+        property("glow", "Glow", glow, "2"),
+        property("style", "Style", Control::Choice(sizes.into()), "0"),
+        property("rays", "Rays of light", Control::Switch, "true"),
+    ]
+}
+
 fn sample() -> Loaded {
     const CATALOG: &str = include_str!("../../../assets/live-wallpapers/catalog.json");
     let items = catalog::parse(CATALOG).unwrap_or_default();
@@ -1120,6 +1444,33 @@ mod tests {
         page.target = None;
         page.show(Source::Live(Scene::Waves));
         assert_eq!(page.config.of("DP-1"), &Source::Live(Scene::Waves));
+    }
+
+    #[test]
+    fn numbers_and_colors_are_written_plainly() {
+        assert_eq!(snap(0.7400001, 0.1, 5.0, 0.1), "0.7");
+        assert_eq!(snap(9.0, 0.0, 2.0, 0.5), "2");
+        assert_eq!(
+            from_hex(" #ff0080").map(engine::color_text).as_deref(),
+            Some("1.0000 0.0000 0.5020")
+        );
+        assert_eq!(from_hex("#ff00"), None);
+        assert_eq!(from_hex("ü0ff00"), None);
+    }
+
+    #[test]
+    fn what_starts_a_scene_anew_waits_until_it_settles() {
+        let mut page = page();
+        assert!(!page.settled());
+        page.config.playback.speed = 50;
+        assert!(!page.settled());
+        page.settling = page.settling.take().map(|(c, t)| (c, t - SETTLE));
+        assert!(page.settled());
+        page.config.playback.speed = 75;
+        assert!(!page.settled());
+        page.config.playback.speed = 100;
+        page.show(Source::Live(Scene::Rain));
+        assert!(page.settled());
     }
 
     #[test]

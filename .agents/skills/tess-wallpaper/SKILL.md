@@ -13,7 +13,8 @@ Engine plugin: [its page](../../../docs/wallpaper/engine.md).
 The library is what `tess-setup` and `tess-settings` share with the service:
 
 - `src/lib.rs`: `start()` starts the service; a second one ends at once.
-- `src/config.rs`: `Config` (`wallpaper.conf`) and `Source`, what a monitor shows. `Config::load`
+- `src/config.rs`: `Config` (`wallpaper.conf`), `Source`, what a monitor shows, and `Playback`, how it is
+  played. `Config::load`
   falls back to the picture in setup's `completed.json`.
 - `src/scenes.rs`: `Scene` and its shaders in one `g1::gpu::shader!` module. `Scene::draw` gives an
   element with one still frame, so whoever shows it sets the pace. `saver` draws the
@@ -21,7 +22,8 @@ The library is what `tess-setup` and `tess-settings` share with the service:
   isn't offered as a wallpaper.
 - `src/catalog.rs`: `Item`, `parse`, `Item::download` (curl, then `sha256sum` or `sha1sum`), `tidy`.
 - `src/engine.rs`: `library` and `find`, the wallpapers of Wallpaper Engine in Steam's folders, and
-  `Wallpaper::check`, which has the renderer read one.
+  `Wallpaper::check`, which has the renderer read one. `Property` is what can be changed of a scene, and
+  `Property::now` its value with the owner's changes.
 
 The program:
 
@@ -42,6 +44,8 @@ The program:
 - The last player stays 1.2 seconds under a new one, which needs a moment to draw.
 - A video is paused over mpv's socket `$XDG_RUNTIME_DIR/tess-wallpaper-<monitor>.sock`, a scene and
   `linux-wallpaperengine` with `pause` and `play` on the standard input. The end of that input ends them.
+- An update is noticed by `replaced`, and the service executes the new program in its place after closing
+  its players. It waits for a second look, so pacman is done.
 - Only one service runs per Wayland display, through a file lock in `$XDG_RUNTIME_DIR`.
 - Under another compositor than Hyprland nothing counts as covered or locked.
 
@@ -53,9 +57,12 @@ The program:
   seams between the cells of the noise.
 - A new key of the config goes into `parse`, `text`, their test, the docs and the Wallpaper page of
   `tess-settings`.
-- Scenes of Wallpaper Engine need `--control` in the renderer, which `pkg/linux-wallpaperengine` patches
-  in. After raising its `_commit`, check that both patches apply and that it still pauses.
-- `project.json` is written by strangers: paths from it go through `inside`, ids through `is_id`.
+- Scenes of Wallpaper Engine need `--control`, `--speed` and `--resolution` in the renderer, which
+  `pkg/linux-wallpaperengine` patches in. After raising its `_commit`, check that all patches apply and that
+  it still pauses.
+- A packed scene is named after its scene file (`gifscene.pkg` for `gifscene.json`).
+- `project.json` is written by strangers: paths from it go through `inside`, ids through `is_id`,
+  names of properties through `is_property`, and values through `Property::takes`.
 - mpv reads none of the owner's config (`no-config`), so options belong in `player::spec`.
 - Wikimedia turns away clients that ask too much with status 429 and a long wait, which
   `--retry-max-time` keeps short.
