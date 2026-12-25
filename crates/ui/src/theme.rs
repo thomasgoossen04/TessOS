@@ -22,6 +22,8 @@ pub struct Appearance {
     /// named here.
     pub hue: Option<Hue>,
     pub titlebar: Titlebar,
+    /// The side of the title bars' buttons; `None` is the side of the title bars' theme.
+    pub buttons: Option<ButtonSide>,
     /// The icon set of every TessOS interface; `None` is the theme's own.
     pub icons: Option<IconSet>,
     /// How opaque windows are, in percent, in a theme that lets the desktop through them;
@@ -66,6 +68,32 @@ pub enum Titlebar {
     /// In the style of another theme.
     Preset(ThemePreset),
     Off,
+}
+
+/// The side of a title bar its buttons are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonSide {
+    Left,
+    Right,
+}
+
+impl ButtonSide {
+    pub const ALL: [ButtonSide; 2] = [ButtonSide::Left, ButtonSide::Right];
+
+    /// The name in [`THEME_FILE`] and in the title bar plugin's `style`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ButtonSide::Left => "left",
+            ButtonSide::Right => "right",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ButtonSide::Left => "Left",
+            ButtonSide::Right => "Right",
+        }
+    }
 }
 
 impl Appearance {
@@ -183,6 +211,9 @@ impl Appearance {
             Titlebar::Preset(preset) => format!("titlebars={}\n", preset.name()),
             Titlebar::Off => "titlebars=off\n".to_owned(),
         };
+        let buttons = self
+            .buttons
+            .map_or(String::new(), |side| format!("buttons={}\n", side.name()));
         let icons = ICON_SETS
             .iter()
             .find(|(set, _)| Some(*set) == self.icons)
@@ -191,7 +222,7 @@ impl Appearance {
             .opacity
             .map_or(String::new(), |percent| format!("opacity={percent}\n"));
         format!(
-            "theme={}\nmode={mode}\nseed={}\n{scheme}{hue}{titlebar}{icons}{opacity}",
+            "theme={}\nmode={mode}\nseed={}\n{scheme}{hue}{titlebar}{buttons}{icons}{opacity}",
             self.preset.name(),
             seed
         )
@@ -224,6 +255,9 @@ impl Appearance {
                         .iter()
                         .find(|(_, known)| *known == name)
                         .map(|(set, _)| *set);
+                }
+                Some(("buttons", name)) => {
+                    look.buttons = ButtonSide::ALL.into_iter().find(|side| side.name() == name);
                 }
                 Some(("titlebars", "off")) => look.titlebar = Titlebar::Off,
                 Some(("titlebars", name)) => {
@@ -324,6 +358,14 @@ mod tests {
             assert_eq!(look.theme().style.icon_set, set);
         }
         assert_eq!(Appearance::parse("icons=nonsense\n").icons, None);
+        for side in ButtonSide::ALL {
+            let look = Appearance {
+                buttons: Some(side),
+                ..Default::default()
+            };
+            assert_eq!(Appearance::parse(&look.file()), look);
+        }
+        assert_eq!(Appearance::parse("buttons=nonsense\n").buttons, None);
     }
 
     #[test]

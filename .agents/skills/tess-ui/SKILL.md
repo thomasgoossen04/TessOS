@@ -29,7 +29,7 @@ What it offers and why: `docs/ui/index.md`.
 - `src/titlebar.rs`: the setup preview and files of the [title bar plugin](../tess-titlebars/SKILL.md),
   and `WindowFrame`, the shape of a theme's cards (radius, outline, shadow) as Hyprland config for
   `desktop.lua` and around setup's sample window. Its border widths mirror `g1::uic::card`'s.
-  Keep the three window controls in sync with the plugin, including the Glass order.
+  Keep the three window controls in sync with the plugin, including their order on each side.
 - `src/keyboard.rs`: the keyboard layouts that the installer and the settings app offer, with their
   console and XKB names, and the line that sets one in the system's Hyprland configs (`set_in`). It
   goes above the line that loads `desktop.lua`, which may choose another.

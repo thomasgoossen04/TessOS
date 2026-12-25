@@ -18,7 +18,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 use tess_bar::{Edge, Preset};
 use tess_ui::oled::{Oled, Preset as Protect};
-use tess_ui::{Appearance, Packages, Titlebar, custom_seed};
+use tess_ui::{Appearance, ButtonSide, Packages, Titlebar, custom_seed};
 
 const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.rs"));
 
@@ -479,7 +479,28 @@ impl Wizard {
                 .into_iter()
                 .chain(ThemePreset::ALL.map(|preset| (preset.name(), Titlebar::Preset(preset))))
                 .collect();
-        let mut body = column().gap(6.0).child(heading("Title bars", 3));
+        let mut head = row()
+            .gap(6.0)
+            .align_center()
+            .child(heading("Title bars", 3))
+            .child(div().grow(1.0));
+        if self.look.titlebar != Titlebar::Off {
+            head = head.child(label("Buttons").text_size(12.0));
+            for side in [None, Some(ButtonSide::Left), Some(ButtonSide::Right)] {
+                let name = side.map_or("As theme", ButtonSide::label);
+                let item = pick(
+                    &format!("titlebar buttons {name}"),
+                    self.look.buttons == side,
+                    label(name).text_size(12.0),
+                )
+                .padding(6.0);
+                if item.clicked() {
+                    self.look.buttons = side;
+                }
+                head = head.child(item);
+            }
+        }
+        let mut body = column().gap(6.0).child(head);
         for group in choices.chunks(7) {
             let mut line = row().gap(6.0);
             for &(name, titlebar) in group {
@@ -1781,6 +1802,15 @@ mod tests {
             );
             assert_eq!(current_theme(), wizard.look.theme());
         }
+        for (side, left) in [("Right", false), ("Left", true)] {
+            click(&mut ui, &mut wizard, &format!("titlebar buttons {side}"));
+            let bar = ui.rect_of("titlebar-preview").expect("preview");
+            let close = ui.rect_of("preview-close").expect("close");
+            assert_eq!(close.x < bar.x + bar.width / 2., left, "{side}");
+            let saved = Appearance::parse(&wizard.choices.theme);
+            assert_eq!(saved.buttons.map(ButtonSide::label), Some(side));
+        }
+        click(&mut ui, &mut wizard, "titlebar buttons As theme");
         click(&mut ui, &mut wizard, "titlebar Off");
         assert!(ui.rect_of("titlebar-preview").is_none());
         click(&mut ui, &mut wizard, "titlebar As theme");

@@ -7,6 +7,10 @@ other layouts have none.
 The owner picks the style under **Windows** in [desktop setup](../setup/index.md): the desktop
 theme's, another theme's, or no title bars. The choice is the `titlebars=` line of `theme.conf`.
 
+Every style can have its buttons on either side, chosen there or under **Settings → Appearance →
+Window buttons**. That is the `buttons=` line, `left` or `right`; without it Glass has them on the
+left and the other themes on the right.
+
 Windows take the shape of the theme's cards: Hyprland draws them with the card's corner radius and
 outline (with drop shadows disabled), and the title bar sits inside that outline with the same
 rounded corners, so bar and window read as one card. Translucent materials (Glass, Fluent) give the
@@ -25,7 +29,8 @@ layouts. The window stays open on a hidden Hyprland workspace. Click its
 [taskbar or dock](../bar/index.md) button to restore it on its original workspace, or open
 [Spotlight](../search/index.md) with **Alt+Space**, type `/win` and select the window.
 
-The Glass controls run left to right in red, yellow and green. Hover over the yellow dot to see
+Buttons on the left start with close, those on the right end with it. Glass has them in red (close),
+yellow (minimize) and green (maximize). Hover over the yellow dot to see
 the minus sign. Windows pinned across workspaces by Hyprland stay visible.
 
 If the theme files lack a usable minimize image, the plugin draws a minus in the title text

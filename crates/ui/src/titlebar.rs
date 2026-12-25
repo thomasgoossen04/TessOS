@@ -9,7 +9,7 @@ use g1::uic::{
     current_theme, ornate, tone_text, ui_icon_styled,
 };
 
-use crate::{Appearance, Titlebar};
+use crate::{Appearance, ButtonSide, Titlebar};
 
 /// The side of a button, in logical pixels, as the plugin draws it.
 const BUTTON: f32 = 18.;
@@ -27,6 +27,7 @@ enum Kind {
 struct Bar {
     theme: UicTheme,
     family: &'static str,
+    buttons: ButtonSide,
 }
 
 impl Bar {
@@ -66,11 +67,7 @@ impl Bar {
         // The fill keeps its alpha: a translucent material's bar is frosted glass.
         let blur = fill.a < 1. && self.theme.surface_blur() > 0.;
         let align = if self.centered() { "center" } else { "left" };
-        let buttons = if self.theme.style.material == Material::Glass {
-            "left"
-        } else {
-            "right"
-        };
+        let buttons = self.buttons.name();
         let style = self.theme.style;
         format!(
             "height={}\nfill={}\nblur={blur}\ntext={}\ninactive_text={}\nfont={}\ntext_size={}\nweight={}\nitalic={}\nalign={align}\nbuttons={buttons}\n",
@@ -197,7 +194,7 @@ impl Bar {
 
     fn preview(self, title: &str) -> Element {
         let style = self.theme.style;
-        let glass = style.material == Material::Glass;
+        let left = self.buttons == ButtonSide::Left;
         let mut line = row().full_size().align_center().padding_xy(10., 0.).gap(8.);
         let control = |kind, id: &'static str| {
             let hit = div().id(id).size(BUTTON, BUTTON).interactive();
@@ -207,7 +204,7 @@ impl Bar {
         let close = || control(Kind::Close, "preview-close");
         let minimize = || control(Kind::Minimize, "preview-minimize");
         let maximize = || control(Kind::Maximize, "preview-maximize");
-        if glass {
+        if left {
             line = line.child(close()).child(minimize()).child(maximize());
         }
         if let Some(size) = self.ornament_size() {
@@ -235,7 +232,7 @@ impl Bar {
         } else {
             line = line.child(text().grow(1.));
         }
-        if !glass {
+        if !left {
             line = line.child(minimize()).child(maximize()).child(close());
         }
         let mut bar = self
@@ -382,6 +379,11 @@ impl Appearance {
             }
             .theme(),
             family,
+            buttons: self.buttons.unwrap_or(if preset == Glass {
+                ButtonSide::Left
+            } else {
+                ButtonSide::Right
+            }),
         })
     }
 
@@ -467,7 +469,20 @@ mod tests {
             titlebar: Titlebar::Preset(ThemePreset::Glass),
             ..Default::default()
         };
-        assert!(look.bar().expect("on").style().contains("buttons=left"));
+        let style = |look: Appearance| look.bar().expect("on").style();
+        assert!(style(look).contains("buttons=left"));
+        assert!(style(Appearance::default()).contains("buttons=right"));
+        for side in ButtonSide::ALL {
+            for preset in ThemePreset::ALL {
+                let look = Appearance {
+                    preset,
+                    buttons: Some(side),
+                    ..Default::default()
+                };
+                let line = format!("buttons={}\n", side.name());
+                assert!(style(look).contains(&line), "{preset:?}");
+            }
+        }
         let off = Appearance {
             titlebar: Titlebar::Off,
             ..look

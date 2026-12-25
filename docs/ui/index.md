@@ -13,6 +13,8 @@ each app, so it has no package.
   `icons=` (`lucide`, `thin`, `bold`, `filled`, `pixel`, `phosphor`, `heroicons`, `bootstrap` or
   `octicons`, the names in `ICON_SETS`) gives every TessOS interface and the title bars that g1-uic
   icon set; without it each theme has its own.
+  `buttons=` (`left` or `right`) is the side of the [title bars' buttons](../titlebars/index.md);
+  without it their theme chooses.
   `opacity=` (30 to 100, 80 without it) is how opaque windows are in a see-through theme (Glass);
   an app with a transparent window paints `Appearance::window_fill` behind it. Hyprland blurs what
   shows through on its own. KWin does it only for windows that ask, so these apps also pass

@@ -13,7 +13,7 @@ use g1::uic::{
     select_scrolling, settings_row, settings_section, slider, text_field, ui_icon,
 };
 use tess_bar::theme;
-use tess_ui::{Appearance, ICON_SETS, OPACITY_RANGE, Titlebar, custom_seed};
+use tess_ui::{Appearance, ButtonSide, ICON_SETS, OPACITY_RANGE, Titlebar, custom_seed};
 
 use crate::admin::{Admin, Outcome};
 use crate::work::{Job, Work};
@@ -446,14 +446,32 @@ impl AppearancePage {
         if list.changed() {
             self.look.titlebar = choices[index].1;
         }
+        let mut rows = vec![settings_row(
+            "Title bars",
+            "Shown on floating windows.",
+            list,
+        )];
+        if self.look.titlebar != Titlebar::Off {
+            let sides = [None, Some(ButtonSide::Left), Some(ButtonSide::Right)];
+            let active = sides.iter().position(|side| *side == self.look.buttons);
+            let control = segmented(
+                "titlebar-buttons",
+                &sides.map(|side| side.map_or("As theme", ButtonSide::label)),
+                active.unwrap_or(0),
+            );
+            if let Some(index) = control.selected() {
+                self.look.buttons = sides[index];
+            }
+            rows.push(settings_row(
+                "Window buttons",
+                "The side of the close, minimize and maximize buttons.",
+                control,
+            ));
+        }
         settings_section(
             "Windows",
             "Floating windows can carry a title bar in the style of any theme.",
-            vec![settings_row(
-                "Title bars",
-                "Shown on floating windows.",
-                list,
-            )],
+            rows,
         )
     }
 }

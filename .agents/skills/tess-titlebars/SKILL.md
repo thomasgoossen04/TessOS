@@ -14,7 +14,8 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   `tess_bar::oled` writes it. The plugin draws them as if black lay over them.
 - `write_titlebar` reuses one `ImageRenderer` across all image sizes in a theme.
   The background stretches horizontally. Keep ornaments and controls at their logical sizes and match the preview padding (10) and gap (8).
-- Keep close, minimize and maximize in the same order as the setup preview. Minimize moves
+- The buttons can be on either side in every theme (`Appearance::buttons`, the style's `buttons` key).
+  Keep close, minimize and maximize in the same order as the setup preview. Minimize moves
   the window silently to `special:tess-minimized-<id>`. Keep the name aligned with
   `crates/shell/src/windows.rs` and the installer binding.
   Keep the minus visible at the same hit target when older artwork lacks a minimize image.

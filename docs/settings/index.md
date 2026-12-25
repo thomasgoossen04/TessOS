@@ -28,7 +28,7 @@ computer. On an installed system, run `tess-settings`.
 | Page | What it changes |
 |------|-----------------|
 | Accounts | [Who can log in](#accounts): their picture, name, password and permissions, and adding or deleting accounts |
-| Appearance | The theme, light or dark, the icon set, window opacity, the accent color and the title bars |
+| Appearance | The theme, light or dark, the icon set, window opacity, the accent color, the title bars and the side of their buttons |
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
 | Displays | [How the monitors are arranged](#displays), and each one's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |

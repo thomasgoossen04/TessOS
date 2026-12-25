@@ -28,6 +28,7 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
    **Floating** is selected by default and previews [title bars](../titlebars/index.md) on a sample terminal.
    Hover over the buttons to see their highlights. **As theme** follows the desktop, a named
    preset changes only the bar, and **Off** leaves the terminal without a bar.
+   **Buttons** puts the window buttons on the left or right in any style.
    Use Super and the arrow keys to move focus. Super with a left or right drag moves or resizes.
 4. **Bars** enables or disables the [bar and taskbar](../bar/index.md). Pick a preset (**Top bar +
    bottom dock**, **Bottom taskbar**, **Top bar only**, or **Off**) or toggle the bar and taskbar
