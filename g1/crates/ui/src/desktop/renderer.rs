@@ -923,6 +923,9 @@ struct Ring {
 
 /// Frames an image may go unused before its texture is freed.
 const IMAGE_FRAMES: u64 = 120;
+/// Bytes of textures that unused images may keep. A view that makes an image for every frame would
+/// otherwise hold on to all of the last `IMAGE_FRAMES`.
+const IMAGE_BYTES: u64 = 64 << 20;
 
 pub(crate) struct Renderer {
     device: Device,
@@ -1490,8 +1493,25 @@ fn upload_images(
             images.insert(image.id(), (texture, frame));
         }
     }
-    images.retain(|_, (_, used)| frame.saturating_sub(*used) < IMAGE_FRAMES);
+    let bytes = |texture: &Texture| u64::from(texture.width()) * u64::from(texture.height()) * 4;
+    let unused = images.iter().filter(|(_, (_, used))| *used != frame);
+    let unused = unused.map(|(id, (texture, used))| (*used, *id, bytes(texture)));
+    for id in stale_images(frame, unused.collect()) {
+        images.remove(&id);
+    }
     Ok(())
+}
+
+/// Which of the images that `frame` doesn't show give up their texture, from the frame each was last
+/// used in, its id and its size: the old ones, and the least recent beyond `IMAGE_BYTES`.
+fn stale_images(frame: u64, mut unused: Vec<(u64, u64, u64)>) -> Vec<u64> {
+    unused.sort_unstable_by_key(|image| std::cmp::Reverse(*image));
+    let mut kept = 0;
+    unused.retain(|(used, _, bytes)| {
+        kept += bytes;
+        frame.saturating_sub(*used) >= IMAGE_FRAMES || kept > IMAGE_BYTES
+    });
+    unused.into_iter().map(|(_, id, _)| id).collect()
 }
 
 fn atlas_texture(device: &Device, size: u32) -> Result<Texture, g1_gpu::Error> {
@@ -1549,6 +1569,20 @@ mod tests {
         assert_eq!(out.quads.len(), 1);
         assert_eq!(&out.quads[0][0..4], &[10.0, 0.0, 20.0, 20.0]);
         assert_eq!(out.quads[0][20], 4.0, "corner radius in pixels");
+    }
+
+    #[test]
+    fn unused_images_go_when_they_are_old_or_too_many() {
+        let half = IMAGE_BYTES / 2;
+        assert!(stale_images(9, vec![(7, 1, half), (8, 2, half)]).is_empty());
+        assert_eq!(
+            stale_images(9, vec![(6, 1, half), (8, 3, half), (7, 2, half)]),
+            [1]
+        );
+        assert_eq!(
+            stale_images(IMAGE_FRAMES + 5, vec![(5, 1, 4), (6, 2, 4)]),
+            [1]
+        );
     }
 
     #[test]
