@@ -44,7 +44,7 @@ each app, so it has no package.
 
 | Program | What is written | When a running program changes |
 |---------|-----------------|--------------------------------|
-| GTK 3 | A theme for GTK 3 and 4 in `~/.local/share/themes/tessos-a` or `tessos-b`: [adw-gtk3](https://github.com/lassekongo83/adw-gtk3) with the theme's colors, selected with `gsettings` | At once |
+| GTK 3 | A theme for GTK 3 and 4 in `~/.local/share/themes/tessos-a` or `tessos-b`: [adw-gtk3](https://github.com/lassekongo83/adw-gtk3) with the theme's colors, selected with `gsettings`, which the shell passes on to [X11 programs](../desktop/x11.md#the-theme) | At once |
 | GTK 4 and libadwaita | The same colors in `~/.config/gtk-4.0/tessos.css`, imported by `gtk.css`, and light or dark in `gsettings` | When it is started again |
 | Qt 5 and 6 | A qt5ct and a qt6ct color scheme, chosen in `~/.config/qt5ct/qt5ct.conf` and `~/.config/qt6ct/qt6ct.conf`, with Breeze icons for light or dark and GTK's fonts | At once |
 | KDE's apps | The colors in `~/.config/kdeglobals`, with the same icons, and as the scheme `TessOS` in `~/.local/share/color-schemes` | When it is started again |

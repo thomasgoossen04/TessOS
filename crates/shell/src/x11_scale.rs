@@ -1,6 +1,6 @@
 //! Tells X11 programs the scale, which Hyprland leaves to them with `force_zero_scaling`: in the
-//! X resources, as the XSETTINGS manager, and in the environment of what starts next. Which program
-//! reads what is in `docs/desktop/x11.md`.
+//! X resources, as the XSETTINGS manager, and in the environment of what starts next. As that manager
+//! it also tells GTK its theme (`x11_look`). Which program reads what is in `docs/desktop/x11.md`.
 
 use std::io;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -11,21 +11,25 @@ use tess_gpu::{dpi, set_x11_scale, whole_scale, x11_environment};
 
 use crate::fill::{parse_json, request};
 use crate::x11::{Connection, RESOURCE_MANAGER, STRING};
+use crate::x11_look::{self, Look};
 
 /// How long Xwayland gets to start again after it ended.
 const RESTART: Duration = Duration::from_secs(2);
 
 enum Event {
     Scale(f32),
+    Look(Look),
     /// The X server ended, and with it what it was told.
     Ended,
 }
 
-/// Starts telling X11 programs the scale sent last.
+/// Starts telling X11 programs the scale sent last, and GTK's theme.
 pub(crate) fn follow() -> Sender<f32> {
     let (send, scales) = channel();
     let (events, inbox) = channel();
     let ended = events.clone();
+    let looks = events.clone();
+    std::thread::spawn(move || x11_look::follow(|look| looks.send(Event::Look(look)).is_ok()));
     std::thread::spawn(move || {
         while let Ok(scale) = scales.recv() {
             if events.send(Event::Scale(scale)).is_err() {
@@ -41,31 +45,32 @@ fn serve(inbox: &Receiver<Event>, ended: &Sender<Event>) {
     let display = std::env::var("DISPLAY").unwrap_or_default();
     let mut manager = None;
     let mut told = None;
+    let mut look = Look::default();
     while let Ok(event) = inbox.recv() {
-        let scale = match event {
+        match event {
             Event::Scale(monitor) => {
                 let scale = if left_to_programs() { monitor } else { 1.0 };
                 if told == Some(scale) {
                     continue;
                 }
                 tell_launchers(scale);
-                scale
+                told = Some(scale);
             }
+            Event::Look(new) => look = new,
             Event::Ended => {
                 manager = None;
                 std::thread::sleep(RESTART);
-                match told {
-                    Some(scale) => scale,
-                    None => continue,
-                }
             }
+        }
+        // The look goes out with the first scale.
+        let Some(scale) = told else {
+            continue;
         };
-        told = Some(scale);
         if display.is_empty() {
             continue;
         }
-        if let Err(e) = tell_programs(&display, &mut manager, scale, ended) {
-            eprintln!("tess-shell: can't tell X11 programs their scale: {e}");
+        if let Err(e) = tell_programs(&display, &mut manager, scale, &look, ended) {
+            eprintln!("tess-shell: can't tell X11 programs their scale and theme: {e}");
         }
     }
 }
@@ -101,6 +106,7 @@ fn tell_programs(
     display: &str,
     manager: &mut Option<Manager>,
     scale: f32,
+    look: &Look,
     ended: &Sender<Event>,
 ) -> io::Result<()> {
     let mut x = Connection::open(display)?;
@@ -113,7 +119,7 @@ fn tell_programs(
         *manager = Manager::start(display, ended)?;
     }
     match manager {
-        Some(manager) => manager.publish(scale),
+        Some(manager) => manager.publish(scale, look),
         None => Ok(()),
     }
 }
@@ -166,24 +172,24 @@ impl Manager {
         }))
     }
 
-    fn publish(&mut self, scale: f32) -> io::Result<()> {
+    fn publish(&mut self, scale: f32, look: &Look) -> io::Result<()> {
         self.serial += 1;
         let pointer = std::env::var("XCURSOR_SIZE")
             .ok()
             .and_then(|size| size.parse().ok())
             .unwrap_or(24);
-        let value = settings(scale, pointer, self.serial);
+        let value = settings(scale, pointer, look, self.serial);
         let window = self.x.window;
         self.x
             .set_property(window, self.settings, self.settings, &value)
     }
 }
 
-/// The settings for `scale` as the XSETTINGS specification lays them out.
-fn settings(scale: f32, pointer: u32, serial: u32) -> Vec<u8> {
+/// The settings for `scale` and `look` as the XSETTINGS specification lays them out.
+fn settings(scale: f32, pointer: u32, look: &Look, serial: u32) -> Vec<u8> {
     let whole = whole_scale(scale);
     let dpi = dpi(scale) * 1024;
-    let all = [
+    let numbers = [
         // GTK multiplies this by the whole scale.
         ("Gdk/UnscaledDPI", dpi / whole),
         // Hyprland scales the pointer, also that of X11 programs. GTK 4 divides this by its scale.
@@ -193,14 +199,23 @@ fn settings(scale: f32, pointer: u32, serial: u32) -> Vec<u8> {
     ];
     let mut out = vec![0; 4];
     out.extend(serial.to_le_bytes());
-    out.extend((all.len() as u32).to_le_bytes());
-    for (name, value) in all {
-        out.extend([0, 0]);
+    out.extend(((numbers.len() + look.len()) as u32).to_le_bytes());
+    let start = |out: &mut Vec<u8>, kind: u8, name: &str| {
+        out.extend([kind, 0]);
         out.extend((name.len() as u16).to_le_bytes());
         out.extend(name.as_bytes());
         out.resize(out.len().next_multiple_of(4), 0);
         out.extend(serial.to_le_bytes());
+    };
+    for (name, value) in numbers {
+        start(&mut out, 0, name);
         out.extend(value.to_le_bytes());
+    }
+    for (name, text) in look {
+        start(&mut out, 1, name);
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend(text.as_bytes());
+        out.resize(out.len().next_multiple_of(4), 0);
     }
     out
 }
@@ -219,7 +234,7 @@ mod tests {
 
     #[test]
     fn settings_are_laid_out_as_specified() {
-        let all = settings(2.5, 24, 7);
+        let all = settings(2.5, 24, &Look::new(), 7);
         assert_eq!(all[..12], [0, 0, 0, 0, 7, 0, 0, 0, 4, 0, 0, 0]);
         let mut first = vec![0, 0, 15, 0];
         first.extend(b"Gdk/UnscaledDPI\0");
@@ -228,6 +243,14 @@ mod tests {
         assert_eq!(all[12..12 + first.len()], first);
         assert!(all.ends_with(&(240u32 * 1024).to_le_bytes()));
         assert_eq!(all.len() % 4, 0);
+
+        let themed = settings(2.5, 24, &vec![("Net/ThemeName", "tessos-a".into())], 7);
+        assert_eq!(themed[8], 5);
+        let mut last = vec![1, 0, 13, 0];
+        last.extend(b"Net/ThemeName\0\0\0");
+        last.extend([7, 0, 0, 0, 8, 0, 0, 0]);
+        last.extend(b"tessos-a");
+        assert_eq!(themed[all.len()..], last);
     }
 
     #[test]

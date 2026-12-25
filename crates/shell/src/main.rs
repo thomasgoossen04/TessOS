@@ -10,6 +10,7 @@ mod lock;
 mod supervisor;
 mod x11;
 mod x11_drag;
+mod x11_look;
 mod x11_scale;
 
 use g1::gpu::Monitors;
