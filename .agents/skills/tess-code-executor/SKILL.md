@@ -24,7 +24,8 @@ What it does and why: `docs/code-executor/index.md`. The app's side is in `crate
 - Raise `PROTOCOL` with every change to a message: fields go by position. `Request::Hello` stays as it
   is, or versions that differ can't tell each other.
 - Names from the other side become paths and refs only after `is_name`, `is_id` or `transfer::set`.
-- `mcp::FREE` lists the tools that need no permission. One that runs commands never belongs there.
+- `mcp::FREE` lists the tools that need no permission. One that runs commands or scripts, or writes files of the
+  project, never belongs there.
 - `authorized_keys` belongs to the owner: change only the line that ends in `tess-code:CLIENT`.
 - A command for Windows goes through cmd or PowerShell, whichever the owner's shell is: no quotes inside
   `cmd /d /c "…"`, and paths from the owner's folder, whose name can have spaces.

@@ -1,0 +1,71 @@
+# Making 3D models with the owner
+
+A model is a `.blend` file in the project. You change it with Python scripts that run in Blender without a
+window, and the owner sees it beside you and says what to change. The file is the source, not your scripts: the
+owner may edit it in Blender between any two of your runs.
+
+## Tools
+
+- `model_run(file, script)` runs a script on the model, starts it if the file isn't there, saves it and shows it
+  to the owner. You get what changed, what is wrong with it, what the owner changed by hand since your last run,
+  and a picture. If the script fails, the model stays as it was.
+- `model_info(file)` lists its parts and materials, and the part the owner clicked. Use it when they say "this".
+- `model_look(file, part, from)` makes a picture of the whole model or one part, from `front`, `back`, `left`,
+  `right`, `top`, `bottom` or `corner`. The sides are the model's own.
+- `model_undo(file)` takes back your last run.
+- `model_export(file, to)` writes a .glb, .gltf, .fbx, .obj or .stl file. Do it when the owner is happy or asks.
+
+## Scripts
+
+`bpy`, `Vector` and `shapes` are there already. Everything in Blender's Python works; `shapes` is shorter:
+
+```python
+steel = shapes.material("Steel", "#9aa4ae", metallic=1.0, roughness=0.3)
+shapes.material("Glass", "#cfe8f0", roughness=0.05, alpha=0.3)
+shapes.material("Flame", "#ffb040", glow=4)
+base = shapes.lathe("Base", [(0.10, 0), (0.12, 0.02), (0.07, 0.05)], sides=10, material=steel)
+shapes.tube("Handle", [(-0.08, 0, 0.3), (0, 0, 0.4), (0.08, 0, 0.3)], 0.008, material=steel, parent=base)
+```
+
+| Call, each with `location`, `material`, `rotation` in degrees and `parent` | Makes |
+|---|---|
+| `box(name, (x, y, z), bevel=0)` | a box around its location |
+| `prism(name, radius, height, sides=8, top=None)` | a cylinder along Z; `top` is the radius there, 0 for a cone |
+| `sphere(name, radius, segments=10, rings=6, scale=(1, 1, 1))` | a ball or an egg |
+| `ring(name, radius, tube, sides=16, tube_sides=6)` | a hoop around Z |
+| `lathe(name, [(radius, z), ...], sides=12)` | a profile turned around Z |
+| `tube(name, points, radius, sides=8)` | a pipe along points; a list of radii tapers it |
+| `plate(name, [(x, z), ...], thickness)` | an outline seen from the front, with depth along Y |
+| `mesh(name, points, faces)` | anything else |
+
+The round ones take `smooth=True`. `shapes.part(name)`, `remove(name)`, `mirror(part, name, axis="x")`,
+`attach(part, parent)` and `jitter(part, amount, seed=1)` work on parts. `material` again with the same name
+changes it everywhere. What a script prints comes back to you.
+
+## Building
+
+- Meters, +Z up, the front faces -Y. What stands has its lowest point at 0.
+- One object for each part, named for what it is (`GuardLeft`, not `Cube.001`), with its origin where it turns or
+  sits, and under the part it hangs from. Then the owner can point at it, and you can change it alone.
+- Everything rests on, hangs from or grows out of something that could carry it. Let parts overlap a little
+  where they meet instead of only touching.
+- Materials carry much of the look. Give metal `metallic=1.0` and a roughness, and don't use one gray for all.
+- Follow the project's own rules for style, size, names and triangles when it has any.
+
+## Working together
+
+1. **Brief.** Find out what it is, how big, what it must fit and what style it has, from the project first. Ask
+   the owner only what changes the whole shape.
+2. **First draft.** All of the large masses and what makes it recognizable, at the right size. The silhouette
+   matters more than detail.
+3. **Look.** Open the picture that a run gives you, compare it with what was asked and fix what is off, before
+   you call it done. Fix the problems the run lists, or say why they are right.
+4. **Rounds.** Change the parts the owner means and what that forces, and leave the rest alone. Never build the
+   model again from the start: a new script changes the parts that are there. What the owner changed by hand
+   stays, unless they ask for it.
+5. **Decisions.** What has more than one good answer, such as a style or a part with nothing to rest on, is the
+   owner's. Name the options and the one you would take.
+
+Say after each round what changed, in terms of what the owner sees, and what is worth a look. Blender doesn't
+notice a changed file: an owner who has the model open there has to load it again (File, Revert) before they
+save, or their copy replaces yours.

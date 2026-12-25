@@ -55,6 +55,8 @@ pub(crate) struct Project {
     pub devices: Vec<String>,
     /// The ids of the plugins its agents may use.
     pub plugins: Vec<String>,
+    /// Its agents get no pictures of the 3D models they make.
+    pub unseen_models: bool,
 }
 
 /// `text` as a name for a file, a branch and a line in `project.conf`.
@@ -104,6 +106,8 @@ impl Project {
                 project.devices = value.split_whitespace().map(str::to_owned).collect();
             } else if key == "plugins" {
                 project.plugins = value.split_whitespace().map(str::to_owned).collect();
+            } else if key == "unseen-models" {
+                project.unseen_models = value == "yes";
             } else if let Some(name) = key.strip_prefix("agent-device.") {
                 // It follows the line of its agent.
                 if let Some((device, id)) = value.split_once(' ')
@@ -173,6 +177,9 @@ impl Project {
         }
         if !self.plugins.is_empty() {
             text += &format!("plugins = {}\n", self.plugins.join(" "));
+        }
+        if self.unseen_models {
+            text += "unseen-models = yes\n";
         }
         text
     }
@@ -719,6 +726,7 @@ mod tests {
             ],
             devices: vec!["mac".into(), "pc".into()],
             plugins: vec!["preview".into(), "gone".into()],
+            unseen_models: true,
         };
         assert_eq!(Project::parse("p", &project.file()), project);
         let mut settings = Settings {

@@ -1,6 +1,6 @@
 ---
 name: tess-code
-description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, messages and merges between them, pages that agents show beside them (plugins), and commands and agents on other devices. Use when using or changing anything in crates/code or pkg/tess-code.
+description: The Code app of the development plugin - coding agent CLIs side by side in terminals, a view of what each changed with diffs, previews and git, their files kept out of the repositories, a worktree for each agent, messages and merges between them, pages that agents show beside them (plugins), 3D models they make with Blender, and commands and agents on other devices. Use when using or changing anything in crates/code or pkg/tess-code.
 ---
 
 # tess-code
@@ -30,6 +30,10 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - `src/pane.rs`: one open agent with the owner's `Shell` below it, and announcing messages in its prompt.
 - `src/plugin.rs`: `Plugin` and `PLUGINS`, the open `Pages` of an agent, which `Team` holds, and `Beside`, which
   draws them. `src/preview.rs`: the first plugin, for HTML, Markdown and pictures.
+- `src/model/`: the plugin for 3D models (`docs/code/models.md`). `mod.rs` answers agents (`Desk`) and keeps
+  `Versions`; `blender.rs` runs `run.py` in Blender with a `Job`; `shapes.py` is what scripts import and
+  `guide.md` what agents read about it all; `scene.rs` reads glTF, OBJ and STL; `draw.rs` draws a `Scene` on
+  the processor; `view.rs` is the page; `png.rs` writes the pictures for agents.
 - `src/tidy.rs`: `survey` measures build folders and worktrees of closed agents, `clean` and `empty` delete
   them. `Code::poll_survey` has when.
 - `src/strip.rs`: where the columns are.
@@ -75,6 +79,11 @@ What it does and why: `docs/code/index.md`. It is installed by the
   deletes those of one agent when it closes or starts a new conversation. Nothing else may be put there.
 - Claude Code gets that folder as rules for `Read` and `Edit`: with `--add-dir` it asks at each start whether to
   trust it.
+- A run of a script saves to a file beside the model and moves it over the model at the end, so a script that fails
+  changes nothing. It is refused when the owner saved the model meanwhile, and `Versions::undo` when anybody
+  changed it since the last run.
+- Blender runs with `--factory-startup --disable-autoexec`: a `.blend` can hold scripts that start by themselves.
+- `Pane::mention` counts as a draft, and is refused while an announcement waits for its Enter.
 - `Question` also goes between this program and the executor: see `PROTOCOL` in its skill.
 
 - An agent's kind in `project.conf` that nothing knows is a `Kind::Own` without an `Own`. It stays in
@@ -93,6 +102,17 @@ switch, the tools, the tabs and what agents are told about it follow from that.
 - `open` makes a `Viewer`, which is drawn in every frame. It notices changes of the file itself and reads on a
   thread, as `Preview::follow` does with `Loaded`, and keeps what the owner did, such as where they scrolled.
 - `hint` tells agents what works in such a file.
+
+## Changing the models
+
+`shapes.py` and the table in `guide.md` have to agree, and so do the tools in `mcp.rs`, the commands in `main.rs`
+and `guide.md`. The studio in `draw.rs` lights metal by what it mirrors; a test turns steel around to see that it
+stands out from the backdrop. `a_model_is_made_changed_and_exported` needs Blender and passes without doing
+anything where it isn't installed. How long a frame takes:
+
+```sh
+TESS_CODE_MODEL=FILE cargo test --release -p tess-code how_long -- --ignored --nocapture
+```
 
 ## Changing it
 

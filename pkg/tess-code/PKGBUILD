@@ -8,7 +8,7 @@ arch=('x86_64')
 license=('MIT')
 depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'hicolor-icon-theme' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'openssh'
     'vulkan-icd-loader' 'wayland' 'xdg-utils')
-optdepends=('openai-codex: Codex' 'opencode: OpenCode'
+optdepends=('blender: 3D models made by agents' 'openai-codex: Codex' 'opencode: OpenCode'
     'xdg-desktop-portal: choosing folders in a dialog')
 options=('!debug' '!lto')
 

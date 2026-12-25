@@ -9,6 +9,7 @@ mod git;
 mod keys;
 mod kind;
 mod loaded;
+mod model;
 mod pane;
 mod plugin;
 mod preview;
@@ -31,6 +32,7 @@ use tess_ui::Appearance;
 
 use team::Question;
 use tess_code_executor::mcp;
+use tess_code_executor::protocol::ModelTask;
 
 /// Run coding agents side by side. The commands are for the agents, which run them to reach each
 /// other.
@@ -70,6 +72,41 @@ enum Action {
         #[arg(positional)]
         file: Option<String>,
     },
+    /// Say how to make 3D models with the commands for them.
+    ModelGuide,
+    /// Run a Blender script on a 3D model, or start one with it.
+    ModelRun {
+        #[arg(positional)]
+        file: String,
+        /// The Python file.
+        #[arg(positional)]
+        script: PathBuf,
+    },
+    /// List the parts and materials of a model, and what the owner chose.
+    ModelInfo {
+        #[arg(positional)]
+        file: String,
+    },
+    /// Make a picture of a model, or of one part.
+    ModelLook {
+        #[arg(positional)]
+        file: String,
+        part: Option<String>,
+        /// front, back, left, right, top, bottom or corner.
+        from: Option<String>,
+    },
+    /// Take back the last script that ran on a model.
+    ModelUndo {
+        #[arg(positional)]
+        file: String,
+    },
+    /// Export a model to a .glb, .gltf, .fbx, .obj or .stl file.
+    ModelExport {
+        #[arg(positional)]
+        file: String,
+        #[arg(positional)]
+        to: String,
+    },
     /// Show the owner's other devices this project may use.
     Devices,
     /// Run a command on another device, on a copy of this agent's files.
@@ -91,6 +128,8 @@ enum Action {
         devices: bool,
         /// Include the tools for pages.
         pages: bool,
+        /// Include the tools for 3D models.
+        models: bool,
     },
     /// For the owner: set up another device for agents and their commands, through ssh.
     AddDevice {
@@ -135,6 +174,12 @@ fn here(file: String) -> String {
     }
 }
 
+/// `file` in the folder the command runs in, also when it isn't there.
+fn placed(file: &str) -> String {
+    let path = std::env::current_dir().map(|dir| dir.join(file));
+    path.map_or(file.to_owned(), |path| path.to_string_lossy().into_owned())
+}
+
 fn command(action: Action) -> Result<(), String> {
     let question = match action {
         Action::Mcp {
@@ -142,10 +187,15 @@ fn command(action: Action) -> Result<(), String> {
             agent,
             devices,
             pages,
+            models,
         } => {
             return mcp::serve(
                 &|question, opened| team::ask(&socket, &agent, question, opened),
-                mcp::Offer { devices, pages },
+                mcp::Offer {
+                    devices,
+                    pages,
+                    models,
+                },
             );
         }
         Action::AddDevice { name, address } => {
@@ -158,6 +208,36 @@ fn command(action: Action) -> Result<(), String> {
         Action::RemoveDevice { name, only_here } => {
             return setup::remove(&store()?.devices(), &name, only_here);
         }
+        Action::ModelGuide => Question::Model {
+            file: String::new(),
+            task: ModelTask::Guide,
+        },
+        Action::ModelRun { file, script } => Question::Model {
+            file: placed(&file),
+            task: ModelTask::Run {
+                script: std::fs::read_to_string(&script)
+                    .map_err(|e| format!("can't read {}: {e}", script.display()))?,
+            },
+        },
+        Action::ModelInfo { file } => Question::Model {
+            file: here(file),
+            task: ModelTask::Info,
+        },
+        Action::ModelLook { file, part, from } => Question::Model {
+            file: here(file),
+            task: ModelTask::Look {
+                part: part.unwrap_or_default(),
+                from: from.unwrap_or_default(),
+            },
+        },
+        Action::ModelUndo { file } => Question::Model {
+            file: here(file),
+            task: ModelTask::Undo,
+        },
+        Action::ModelExport { file, to } => Question::Model {
+            file: here(file),
+            task: ModelTask::Export { to: placed(&to) },
+        },
         Action::Devices => Question::Devices,
         Action::Run {
             device,

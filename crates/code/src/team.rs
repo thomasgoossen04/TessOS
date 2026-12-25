@@ -1,7 +1,7 @@
 //! What the agents know about each other: who there is, their messages, and the boss's merges. Agents
 //! ask over a socket, through `tess-code mcp` or the commands of `tess-code`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -15,6 +15,7 @@ pub(crate) use tess_code_executor::protocol::{Ask, Question};
 
 use crate::away;
 use crate::devices::{Devices, Job, Running, State};
+use crate::model;
 use crate::plugin::{self, Page, Pages};
 use crate::project::Away;
 
@@ -63,6 +64,8 @@ pub(crate) struct Team {
     devices: BTreeMap<String, Vec<String>>,
     /// The ids of the plugins of each project.
     plugins: BTreeMap<String, Vec<String>>,
+    /// The projects whose agents get no pictures of the models they make.
+    unseen: BTreeSet<String>,
     /// The open pages by project and agent.
     pages: BTreeMap<(String, String), Pages>,
 }
@@ -95,6 +98,15 @@ impl Team {
             if of == project {
                 pages.close(|page| !ids.iter().any(|id| id == page.plugin.id));
             }
+        }
+    }
+
+    /// Whether the agents of a project get pictures of the models they make.
+    pub(crate) fn show_models(&mut self, project: &str, on: bool) {
+        if on {
+            self.unseen.remove(project);
+        } else {
+            self.unseen.insert(project.into());
         }
     }
 
@@ -487,6 +499,45 @@ impl Office {
                     _ => Ok(format!("Closed {closed} pages.")),
                 }
             }
+            Question::Model { .. } if me.away.is_some() => {
+                Err("Only agents on the owner's own computer make models.".into())
+            }
+            Question::Model { file, task } => {
+                let is_on = team
+                    .plugins(&me.project)
+                    .iter()
+                    .any(|id| id == model::PLUGIN.id);
+                let Some(kept) = me.pages.clone().filter(|_| is_on) else {
+                    return Err(
+                        "This project doesn't use models. The owner turns the Models plugin on under \
+                         \"Folders and files\", and starts you again."
+                            .into(),
+                    );
+                };
+                let desk = model::Desk {
+                    roots: me.places.iter().map(|place| place.path.clone()).collect(),
+                    kept,
+                    sees: !team.unseen.contains(&me.project),
+                };
+                // The page of the file knows what the owner chose in it.
+                let page = team.find_page(&me, &file).ok();
+                let pages = team.pages(&me.project, &me.name);
+                let open = pages
+                    .open
+                    .iter()
+                    .find(|open| page.as_ref().is_some_and(|page| page.path == open.path));
+                let chosen = open.map(Page::noted).unwrap_or_default();
+                drop(team);
+                let done = desk.answer(&file, &task, &chosen)?;
+                if let Some(path) = done.show {
+                    let mut team = self.team();
+                    let page = team.find_page(&me, &path.to_string_lossy())?;
+                    team.pages_mut(&me.project, &me.name).show(page);
+                    drop(team);
+                    self.wake();
+                }
+                Ok(done.text)
+            }
             Question::Merge { agent } => {
                 if team
                     .boss(&me.project)
@@ -586,6 +637,7 @@ pub(crate) fn ask(
 mod tests {
     use super::*;
     use crate::git::tests::{Scratch, commit};
+    use tess_code_executor::protocol::ModelTask;
 
     fn member(name: &str, places: Vec<Place>) -> Member {
         Member {
@@ -714,6 +766,55 @@ mod tests {
         assert!(ask("one", None, open(&folder.join("a.html").to_string_lossy())).is_ok());
         office.team().use_plugins("p", &[]);
         assert!(office.team().pages("p", "one").open.is_empty());
+    }
+
+    #[test]
+    fn models_need_their_plugin_and_an_agent_here() {
+        let scratch = Scratch::new("team-models");
+        let project = scratch.0.join("app");
+        std::fs::create_dir(&project).expect("folder");
+        std::fs::write(project.join("a.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3").expect("write");
+        let office = Office::default();
+        let place = Place {
+            name: "app".into(),
+            path: project,
+            origin: None,
+        };
+        let mut one = member("one", vec![place]);
+        one.pages = Some(scratch.0.clone());
+        office.team().join(one);
+        let mut two = member("two", Vec::new());
+        two.away = Some(Away {
+            device: "mac".into(),
+            id: "two-1".into(),
+        });
+        office.team().join(two);
+        let ask = |name: &str, device: Option<&str>, file: &str, task| {
+            let token = format!("token-{name}");
+            let file = file.to_owned();
+            let question = Question::Model { file, task };
+            office.answer(Ask { token, question }, device, &|| false)
+        };
+        office.team().use_plugins("p", &["preview".into()]);
+        assert!(ask("one", None, "", ModelTask::Guide).is_err());
+        office.team().use_plugins("p", &["models".into()]);
+        assert!(ask("two", Some("mac"), "", ModelTask::Guide).is_err());
+        let guide = ask("one", None, "", ModelTask::Guide).expect("a guide");
+        assert!(guide.contains("model_run") && !guide.contains("turned pictures off"));
+        office.team().show_models("p", false);
+        let guide = ask("one", None, "", ModelTask::Guide).expect("a guide");
+        assert!(guide.contains("turned pictures off"));
+
+        let open = Question::OpenPage {
+            file: "a.obj".into(),
+        };
+        let token = "token-one".to_owned();
+        let question = open;
+        let told = office.answer(Ask { token, question }, None, &|| false);
+        assert!(told.expect("a page").contains("1 triangle"));
+        office.team().pages("p", "one").open[0].note("Fin");
+        let info = ask("one", None, "a.obj", ModelTask::Info).expect("info");
+        assert!(info.contains("Fin chosen"), "{info}");
     }
 
     #[test]

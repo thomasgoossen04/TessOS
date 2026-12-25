@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use g1::ipc::Conn;
 use g1::llm::JsonValue;
 
-use crate::protocol::Question;
+use crate::protocol::{ModelTask, Question};
 
 /// The version that is offered to a client that names none.
 const VERSION: &str = "2025-06-18";
@@ -24,10 +24,12 @@ pub struct Offer {
     pub devices: bool,
     /// The ones for showing pages beside the agent.
     pub pages: bool,
+    /// The ones for making 3D models.
+    pub models: bool,
 }
 
-/// The tools that pass on messages, merge and show pages, which a program needs no permission for.
-pub const FREE: [&str; 7] = [
+/// The tools that pass on messages, merge, show pages and look at models, which a program needs no permission for.
+pub const FREE: [&str; 10] = [
     "list_agents",
     "send_message",
     "read_messages",
@@ -35,8 +37,12 @@ pub const FREE: [&str; 7] = [
     "list_devices",
     "open_page",
     "close_page",
+    "model_guide",
+    "model_info",
+    "model_look",
 ];
-/// The one that runs commands, for which the program asks as it does for its own.
+/// The one that runs commands on a device. For it, and for those that run scripts on models or write
+/// their files, the program asks as it does for its own.
 pub const RUN: &str = "run_on_device";
 /// The longest a command may take, and how long it may when the agent doesn't say.
 pub const MINUTES: std::ops::RangeInclusive<u64> = 1..=120;
@@ -145,7 +151,77 @@ fn tools(offer: Offer) -> JsonValue {
             1,
         ));
     }
+    if offer.models {
+        tools.extend(model_tools());
+    }
     JsonValue::Array(tools)
+}
+
+fn model_tools() -> [JsonValue; 6] {
+    const FILE: (&str, &str) = (
+        "file",
+        "The model: absolute, or relative to your first folder",
+    );
+    [
+        tool(
+            "model_guide",
+            "How to make 3D models with these tools and work on them with the owner. Read it before \
+             you make or change a model.",
+            &[],
+            0,
+        ),
+        tool(
+            "model_run",
+            "Run a Python script in Blender on a 3D model, and show the model to the owner. It starts \
+             the model if the file isn't there, and changes nothing if the script fails. Returns what \
+             changed, what is wrong with the model, what the owner changed by hand and a picture.",
+            &[
+                (
+                    "file",
+                    "The .blend file: absolute, or relative to your first folder",
+                ),
+                (
+                    "script",
+                    "The Python code; `bpy` and the helpers in `shapes` are there",
+                ),
+            ],
+            0,
+        ),
+        tool(
+            "model_info",
+            "List the parts and materials of a 3D model, and the part the owner clicked.",
+            &[FILE],
+            0,
+        ),
+        tool(
+            "model_look",
+            "Make a picture of a 3D model, or of one part among the others and by itself.",
+            &[
+                FILE,
+                ("part", "The part's name; the whole model if left out"),
+                (
+                    "from",
+                    "front, back, left, right, top, bottom, or corner if left out",
+                ),
+            ],
+            2,
+        ),
+        tool(
+            "model_undo",
+            "Take back your last model_run on a model.",
+            &[FILE],
+            0,
+        ),
+        tool(
+            "model_export",
+            "Export a 3D model for other programs.",
+            &[
+                FILE,
+                ("to", "The .glb, .gltf, .fbx, .obj or .stl file to write"),
+            ],
+            0,
+        ),
+    ]
 }
 
 fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> {
@@ -186,6 +262,26 @@ fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> 
         },
         Some("close_page") => Question::ClosePage {
             file: input("file").unwrap_or_default(),
+        },
+        Some("model_guide") => Question::Model {
+            file: String::new(),
+            task: ModelTask::Guide,
+        },
+        Some(name) if name.starts_with("model_") => Question::Model {
+            file: input("file")?,
+            task: match name {
+                "model_run" => ModelTask::Run {
+                    script: input("script")?,
+                },
+                "model_info" => ModelTask::Info,
+                "model_look" => ModelTask::Look {
+                    part: input("part").unwrap_or_default(),
+                    from: input("from").unwrap_or_default(),
+                },
+                "model_undo" => ModelTask::Undo,
+                "model_export" => ModelTask::Export { to: input("to")? },
+                _ => return Err("There is no such tool.".into()),
+            },
         },
         _ => return Err("There is no such tool.".into()),
     };
@@ -321,12 +417,14 @@ mod tests {
             } => Ok(format!("{device} {command} {folder} {minutes}")),
             Question::OpenPage { file } => Ok(format!("open {file}")),
             Question::ClosePage { file } => Ok(format!("close {file}")),
+            Question::Model { file, task } => Ok(format!("{file} {task:?}")),
             Question::Introduce => Ok("You are one.\nWelcome.".into()),
             _ => Err("no".into()),
         };
         let offer = Offer {
             devices: true,
             pages: true,
+            models: true,
         };
         answer(line, &ask, &mut |_| {}, offer)
     }
@@ -343,7 +441,7 @@ mod tests {
         assert!(talk(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
         let list = talk(r#"{"id":1,"method":"tools/list"}"#).expect("reply");
         let tools = list.get("result").and_then(|r| r.get("tools"));
-        assert_eq!(tools.expect("tools").items().len(), FREE.len() + 1);
+        assert_eq!(tools.expect("tools").items().len(), FREE.len() + 4);
         let unknown = talk(r#"{"id":2,"method":"server/discover"}"#).expect("reply");
         assert!(unknown.get("error").is_some());
     }
@@ -375,6 +473,14 @@ mod tests {
         assert_eq!(
             call(r#"{"name":"close_page"}"#),
             (Some("close ".into()), Some(false))
+        );
+        assert_eq!(
+            call(r#"{"name":"model_look","arguments":{"file":"a.blend","from":"top"}}"#).0,
+            Some(r#"a.blend Look { part: "", from: "top" }"#.into())
+        );
+        assert_eq!(
+            call(r#"{"name":"model_run","arguments":{"file":"a.blend"}}"#).1,
+            Some(true)
         );
         for minutes in ["3", "\"3\"", "2.5"] {
             let run = format!(

@@ -5,7 +5,7 @@
 use g1::ipc::Message;
 
 /// Raised with any change to the messages. Their fields go by position, so both sides have to agree.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// The most bytes of a stream in one message.
 pub const CHUNK: usize = 256 << 10;
@@ -40,6 +40,33 @@ pub enum Question {
     /// Takes one away, or all of the agent's when empty.
     ClosePage {
         file: String,
+    },
+    /// Works on a 3D model.
+    Model {
+        file: String,
+        task: ModelTask,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Message)]
+pub enum ModelTask {
+    /// How to make models, without a file.
+    Guide,
+    /// Runs a script on it, or starts it with one.
+    Run {
+        script: String,
+    },
+    /// What it is made of.
+    Info,
+    /// A picture of it, of one part and from one side when they aren't empty.
+    Look {
+        part: String,
+        from: String,
+    },
+    /// Takes back the last script.
+    Undo,
+    Export {
+        to: String,
     },
 }
 

@@ -2,12 +2,13 @@
 //! the owner chooses, and shows the files it takes. Agents open and close pages through the team.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use g1::ui::{Cx, Element, ElementId, column, label, row, spacer};
 use g1::uic::{Size, UiIcon, Variant, segmented, ui_icon, ui_icon_button};
 
 use crate::changes::tip;
-use crate::preview;
+use crate::{model, preview};
 
 /// How many pages an agent has open at most; another one closes the oldest.
 const MOST: usize = 4;
@@ -31,7 +32,7 @@ pub(crate) struct Plugin {
 }
 
 /// Every plugin there is.
-pub(crate) static PLUGINS: [Plugin; 1] = [preview::PLUGIN];
+pub(crate) static PLUGINS: [Plugin; 2] = [preview::PLUGIN, model::PLUGIN];
 
 /// What shows a file, for as long as its page is open.
 pub(crate) trait Viewer {
@@ -49,6 +50,8 @@ pub(crate) enum Link {
     /// An address for the browser.
     Web(String),
     File(PathBuf),
+    /// Something of the file that the owner wants to write to the agent about.
+    Mention(String),
 }
 
 /// The plugins with these ids.
@@ -65,9 +68,20 @@ pub(crate) struct Page {
     /// The folder that what the file refers to has to be in.
     pub root: PathBuf,
     pub path: PathBuf,
+    /// What the owner has chosen in it, which its agent can ask for. All copies share it.
+    pub noted: Arc<Mutex<String>>,
 }
 
 impl Page {
+    pub(crate) fn note(&self, what: &str) {
+        what.clone_into(&mut self.noted.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    pub(crate) fn noted(&self) -> String {
+        let noted = self.noted.lock();
+        noted.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Finds `file`, which can be relative to one of `roots`, for one of the plugins with `ids`.
     pub(crate) fn find(file: &str, roots: &[PathBuf], ids: &[String]) -> Result<Page, String> {
         // An absolute path replaces the root it is joined to.
@@ -86,7 +100,12 @@ impl Page {
             .find(|root| path.starts_with(root))
             .or_else(|| path.parent().map(Path::to_owned))
             .unwrap_or_default();
-        Ok(Page { plugin, root, path })
+        Ok(Page {
+            plugin,
+            root,
+            path,
+            noted: Arc::default(),
+        })
     }
 
     fn name(&self) -> String {
@@ -230,6 +249,7 @@ pub(crate) fn sample() -> Page {
         plugin: &PLUGINS[0],
         root: "/home/alex/poster".into(),
         path: "/home/alex/poster/plan.md".into(),
+        noted: Arc::default(),
     }
 }
 

@@ -302,6 +302,7 @@ fn samples() -> Vec<Project> {
             ],
             devices: vec!["mac".into()],
             plugins: Vec::new(),
+            unseen_models: false,
         },
         Project {
             id: "website".into(),
@@ -310,6 +311,7 @@ fn samples() -> Vec<Project> {
             agents: Vec::new(),
             devices: Vec::new(),
             plugins: Vec::new(),
+            unseen_models: false,
         },
         Project {
             id: "poster".into(),
@@ -318,6 +320,7 @@ fn samples() -> Vec<Project> {
             agents: vec![agent("claude", Kind::Claude)],
             devices: Vec::new(),
             plugins: vec!["preview".into()],
+            unseen_models: false,
         },
     ]
 }
@@ -477,6 +480,7 @@ impl Code {
             let mut team = self.office.team();
             team.allow(&project.id, &project.devices);
             team.use_plugins(&project.id, &project.plugins);
+            team.show_models(&project.id, !project.unseen_models);
         }
         if !self.projects.is_empty() {
             self.choose(0);
@@ -672,6 +676,13 @@ impl Code {
         }
         if pages.is_some() {
             tools.push("--pages".into());
+            if project
+                .plugins
+                .iter()
+                .any(|id| id == crate::model::PLUGIN.id)
+            {
+                tools.push("--models".into());
+            }
         }
         let config_dir = if agent.kind == Kind::Antigravity {
             let dir = system.store.agent_dir(&project.id, &agent.name);
@@ -1829,6 +1840,13 @@ impl Code {
             }
             Act::Outside(path) => open_outside(path.as_os_str()),
             Act::Follow(Link::Web(address)) => open_outside(address.as_ref()),
+            Act::Follow(Link::Mention(text)) => {
+                self.refocus = true;
+                let panes = self.projects.iter().find(|p| p.id == id);
+                let at = panes.and_then(|p| p.agents.iter().position(|a| a.name == agent));
+                let pane = at.and_then(|at| self.panes.get_mut(id)?.get_mut(at));
+                pane.map_or(Ok(()), |pane| pane.mention(&text, Instant::now()))
+            }
             Act::Follow(Link::File(path)) => {
                 let member = team.member(id, agent);
                 let page = member
@@ -2185,6 +2203,7 @@ impl Code {
                     agents: Vec::new(),
                     devices: Vec::new(),
                     plugins: Vec::new(),
+                    unseen_models: false,
                 }),
             };
             match made {
@@ -2515,12 +2534,27 @@ impl Code {
                 changed = true;
             }
             rows = rows.child(settings_row(plugin.name, plugin.about, toggle));
+            if plugin.id == crate::model::PLUGIN.id && on {
+                let project = &mut self.projects[at];
+                let mut sees = !project.unseen_models;
+                let toggle = switch_toggle("", &mut sees).id(ElementId::new("models seen"));
+                if toggle.clicked() {
+                    project.unseen_models = !project.unseen_models;
+                    changed = true;
+                }
+                rows = rows.child(settings_row(
+                    "Agents see their models",
+                    "They get pictures of what they make, and fix what looks wrong before you see it.",
+                    toggle,
+                ));
+            }
         }
         if changed {
             let project = &self.projects[at];
-            self.office
-                .team()
-                .use_plugins(&project.id, &project.plugins);
+            let mut team = self.office.team();
+            team.use_plugins(&project.id, &project.plugins);
+            team.show_models(&project.id, !project.unseen_models);
+            drop(team);
             self.note = "Agents see the change after they start again.".into();
             self.save(at);
         }

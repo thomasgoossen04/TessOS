@@ -97,6 +97,7 @@ they start again. The Code app's plugins are part of it, unlike the [plugins of 
 | Plugin | Shows |
 |--------|-------|
 | Preview | HTML with its CSS, Markdown, SVG and pictures, such as a design, a diagram or a plan |
+| [Models](models.md) | 3D models that agents make with Blender in the background, to turn around and point at |
 
 Ask for something to look at, or the agent decides that a page helps. The page is to the right of its terminal,
 and the line between them can be dragged. It shows the file again when the file changes, or a picture or style
@@ -214,6 +215,7 @@ their columns.
 | `run_on_device` | `tess-code run DEVICE COMMAND` | Runs a command on one of them |
 | `open_page` | `tess-code open-page FILE` | Shows a file as a [page](#plugins) beside the agent |
 | `close_page` | `tess-code close-page [FILE]` | Closes that page, or all of the agent's |
+| `model_…` | `tess-code model-…` | Makes and changes [3D models](models.md#tools) |
 
 Claude Code, Codex and OpenCode take the tools for one session, from `tess-code mcp`, a server for the
 [Model Context Protocol](https://modelcontextprotocol.io), which is JSON-RPC over the standard

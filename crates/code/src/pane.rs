@@ -245,6 +245,21 @@ impl Pane {
         }
     }
 
+    /// Puts `text` in the prompt as if the owner had typed it, for them to go on with.
+    pub(crate) fn mention(&mut self, text: &str, now: Instant) -> Result<(), String> {
+        // The Enter of an announcement that is on its way would send it.
+        if matches!(self.notice, Notice::Pasted { .. }) {
+            return Err("A message is being announced. Try again in a moment.".into());
+        }
+        let Some(terminal) = self.terminal.as_ref().filter(|_| self.ended.is_none()) else {
+            return Err("The agent doesn't run.".into());
+        };
+        let text = format!("{text} ");
+        terminal.paste(&text);
+        self.follow(&[InputEvent::Paste(text)], &[], now);
+        Ok(())
+    }
+
     /// Lets messages through although something was typed.
     pub(crate) fn forget_draft(&mut self) {
         self.draft.clear();
@@ -483,6 +498,29 @@ mod tests {
             pane.follow(&typed("1"), &[], start + Duration::from_secs(60 * minute));
         }
         assert!(!pane.has_draft(), "each answered a dialog");
+    }
+
+    #[test]
+    fn what_is_mentioned_is_a_draft_and_never_meets_an_enter() {
+        let mut pane = pane();
+        let now = pane.started + Duration::from_secs(60);
+        assert!(pane.mention("Lid", now).is_err(), "nothing runs");
+        let Some(terminal) = terminal(Command::new("cat")) else {
+            return;
+        };
+        pane.terminal = Some(terminal);
+        pane.notice = Notice::Pasted {
+            mark: "[msg-1]".into(),
+            at: now,
+        };
+        assert!(pane.mention("Lid", now).is_err());
+        pane.notice = Notice::Idle;
+        pane.mention("Lid", now).expect("mentioned");
+        assert!(pane.has_draft());
+        assert_eq!(
+            pane.announce(&[(7, "two".into())], &Kind::Codex, now, |_| false),
+            Step::Nothing
+        );
     }
 
     #[test]
