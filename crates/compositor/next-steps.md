@@ -41,7 +41,8 @@ to the workspace's dependencies and to `Cargo.toml`, and `g1` if title bar text 
 - `input.rs`: `Drag`, shortcuts, `start_drag`, `stop_drag`, `sync_pointer`, title bar clicks, and
   `hl.dispatch`. `impl Host for State` belongs beside it.
 - `ipc.rs`: `Ipc`, `address`, and Hyprland's two sockets in `$XDG_RUNTIME_DIR/hypr/<signature>/`.
-- `titlebar.rs` (`Titlebars`, `Bar`; reads `~/.config/tessos/titlebar/` as `plugins/titlebars` does),
+- `titlebar.rs` (`Titlebars`, `Bar`; reads `~/.config/tessos/titlebar/` as `plugins/titlebars` does,
+  and leaves out windows that a rule gives the tag `tess-own-bar`),
   `cursor.rs` (Xcursor themes), `x11.rs` (`XwmHandler`, `stack_x11`), and screencopy.
 - A `tracing` subscriber that writes warnings to stderr, the package, and the session file.
 

@@ -9,6 +9,7 @@ mod fill;
 mod lock;
 mod supervisor;
 mod x11;
+mod x11_drag;
 mod x11_scale;
 
 use g1::gpu::Monitors;
@@ -126,6 +127,7 @@ fn serve() -> Result<(), String> {
     let mut watcher = g1::fs::Watcher::new(&folder)
         .map_err(|e| format!("can't watch {}: {e}", folder.display()))?;
     watch_monitors(send);
+    x11_drag::follow();
     let mut names = match inbox.iter().find(|w| !matches!(w, Wake::Request(..))) {
         Some(Wake::Monitors(names)) => names,
         Some(Wake::Lost(e)) => return Err(e),

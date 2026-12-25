@@ -61,6 +61,11 @@ installed systems. It runs before the owner's `desktop.lua`, which wins.
 It also turns off Hyprland's logo, splash text, update news and donation reminder, and leaves scaling
 to [X11 programs](../desktop/x11.md), which the shell tells the scale.
 
+## Programs with their own bar
+
+`session.lua` lists the programs, such as Steam and Discord, whose windows get
+[no title bar](../titlebars/index.md#programs-with-their-own-bar).
+
 ## Window sizes
 
 `session.lua` does what follows too.

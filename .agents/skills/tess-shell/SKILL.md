@@ -51,6 +51,9 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
 - `src/x11_scale.rs`: tells [X11 programs the scale](../../../docs/desktop/x11.md) of the first monitor:
   the X resources, the XSETTINGS manager, `hl.env` and the file launchers read (`tess_gpu::x11_scale`).
   It publishes again when Xwayland ends and restarts. `src/x11.rs` is the X protocol it needs.
+- `src/x11_drag.rs`: passes the requests of X11 programs to be dragged by
+  [their own bar](../../../docs/titlebars/index.md#programs-with-their-own-bar) to the title bar plugin.
+  `files/session.lua` lists the programs that have one (`OWN_BARS`).
 - `src/main.rs`: the loop over monitors, file changes and `toggle` requests, which arrive on
   `$XDG_RUNTIME_DIR/tess-shell-$WAYLAND_DISPLAY.sock`. Monitors are watched on a thread of their
   own, so that a request ends the loop's wait at once.

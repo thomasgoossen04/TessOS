@@ -22,6 +22,31 @@ plugin. The preset supplies the height, typography and palette. The desktop’s 
 also apply to a separately chosen preset. Hyprland typesets the live window title with system
 fonts, so glyphs and spacing can vary slightly from the preview.
 
+## Programs with their own bar
+
+Some programs, such as Steam and Discord, always draw a bar with window buttons, and no setting hides
+them. Their windows get no title bar, so that every button is there once. They keep the frame and are
+dragged, minimized, maximized and closed with their own bar.
+
+The known ones are the list `OWN_BARS` in `/usr/share/tessos/session.lua`
+(`crates/shell/files/session.lua`), by window class, which `hyprctl clients` shows. A rule in
+`~/.config/tessos/desktop.lua` adds a program, or gives a listed one its title bar back:
+
+```lua
+hl.window_rule({ match = { class = "^obsidian$" }, tag = "+tess-own-bar" })
+hl.window_rule({ match = { class = "^steam$" }, tag = "-tess-own-bar" })
+```
+
+It is a list because programs don't say whether they draw buttons: X11 programs can ask for a window
+without decorations, but games and splash screens do so too.
+
+Hyprland drops two things such programs ask for, which the plugin does instead:
+
+- **Minimizing**, for windows with the tag only, since games ask for it when they lose focus.
+- **Dragging an X11 window by its own bar.** Hyprland ignores the message for it
+  (`_NET_WM_MOVERESIZE`). `tess-shell` hears it and calls the plugin's
+  `hl.plugin.tess_titlebars.drag(window, direction)`, for every X11 program.
+
 ## Minimizing a window
 
 Click the minus button or press **Super+M**. The shortcut also works in tiling and scrolling
