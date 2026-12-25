@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "tess-plugins"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "g1",
 ]
@@ -1262,7 +1262,7 @@ dependencies = [
 
 [[package]]
 name = "tess-settings"
-version = "0.1.31"
+version = "0.1.32"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "tess-wallpaper"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "g1",
  "tess-shell",
