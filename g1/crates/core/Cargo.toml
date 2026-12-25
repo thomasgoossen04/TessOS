@@ -1,7 +1,7 @@
 [package]
 name = "g1-core"
 description = "The foundation of g1: building blocks that make everyday Rust easier and faster."
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

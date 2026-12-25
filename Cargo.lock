@@ -257,7 +257,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "g1"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "g1-app",
  "g1-boot",
@@ -308,7 +308,7 @@ version = "0.1.0"
 
 [[package]]
 name = "g1-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "g1-core-macros",
 ]
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "tess-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "g1",
  "tess-ui",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "tess-bar"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "tess-clipboard"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "g1",
  "tess-ui",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "tess-code-executor"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "g1",
 ]
@@ -1172,7 +1172,7 @@ dependencies = [
 
 [[package]]
 name = "tess-files"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "g1",
  "tess-bar",
@@ -1295,7 +1295,7 @@ dependencies = [
 
 [[package]]
 name = "tess-shell"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "g1",
  "tess-gpu",
@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "tess-switch"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
  "tess-bar",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "tess-vault"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "g1",
  "tess-ui",
