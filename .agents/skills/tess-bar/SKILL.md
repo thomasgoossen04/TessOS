@@ -37,7 +37,8 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   at its start, after a change in `~/.config/tessos` and on Hyprland's `configreloaded`, which drops it;
   Settings does after changing the bars.
 - `src/preview.rs`: the picture of a bar mode on its tile in setup and settings.
-- `src/hypr.rs`: Hyprland IPC client. Requests go to `.socket.sock`; with the Lua config,
+- `src/hypr.rs`: Hyprland IPC client. `listed` decides which clients are windows of the bar: it leaves
+  out untitled X11 menus and sorts by age, so that dots and icons keep their place. Requests go to `.socket.sock`; with the Lua config,
   commands are Lua (`dispatch hl.dsp...`, `eval ...`), never the old `dispatch workspace 2` or
   `keyword` forms, which that Hyprland rejects. `.socket2.sock` streams the events. Switching the
   layout runs Lua for the live session, (un)loads the title bar plugin, calls `tess_ui::follow_titlebars` and rewrites
@@ -70,7 +71,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   the package depends on it. Lock and Suspend go through `tess-shell` so Suspend waits for
   [lock confirmation](../../../docs/shell/index.md#locking-and-idle).
 - `src/view.rs`: the `g1::ui::View` of a bar or dock: modules, hover and wheel handling, app
-  grouping for the dock, live reload of `bar.conf` and `theme.conf`, and the poll thread, which
+  grouping, live reload of `bar.conf` and `theme.conf`, and the poll thread, which
   reads the current config from a shared `Mutex`.
 - `src/presence.rs`: how a panel shows on an [OLED monitor](../../../docs/oled/index.md):
   `Presence` (the delays, a pure state machine), `Watch` (the thread that asks Hyprland about the

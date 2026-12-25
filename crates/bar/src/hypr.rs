@@ -99,6 +99,49 @@ struct RawClient {
     hidden: bool,
     #[nserde(default, rename = "focusHistoryID")]
     focus_history_id: i32,
+    #[nserde(default)]
+    pid: i32,
+    #[nserde(default)]
+    xwayland: bool,
+    /// Hexadecimal, and higher for a window that opened later.
+    #[nserde(default, rename = "stableId")]
+    stable_id: String,
+}
+
+impl RawClient {
+    /// Whether this is a menu of a program that has a real window, such as those Steam opens under
+    /// the mouse: X11 programs may show them as windows, which have no title.
+    fn is_menu(&self, clients: &[RawClient]) -> bool {
+        self.xwayland
+            && self.title.is_empty()
+            && clients
+                .iter()
+                .any(|c| c.mapped && c.pid == self.pid && !c.title.is_empty())
+    }
+}
+
+/// The windows to list, in the order they opened: Hyprland's own order changes when one is raised.
+/// While a menu has the focus, the window of its program that was used last counts as focused.
+fn listed(mut clients: Vec<RawClient>) -> Vec<RawClient> {
+    clients.retain(|c| c.mapped && !c.hidden);
+    let menus: Vec<bool> = clients.iter().map(|c| c.is_menu(&clients)).collect();
+    let focused_menu = clients
+        .iter()
+        .zip(&menus)
+        .find(|(c, menu)| **menu && c.focus_history_id == 0)
+        .map(|(c, _)| c.pid);
+    let mut menus = menus.into_iter();
+    clients.retain(|_| !menus.next().unwrap_or(false));
+    if let Some(pid) = focused_menu
+        && let Some(owner) = clients
+            .iter_mut()
+            .filter(|c| c.pid == pid)
+            .min_by_key(|c| c.focus_history_id)
+    {
+        owner.focus_history_id = 0;
+    }
+    clients.sort_by_key(|c| u64::from_str_radix(&c.stable_id, 16).unwrap_or(0));
+    clients
 }
 
 #[derive(DeJson)]
@@ -174,9 +217,8 @@ fn parse_state(
     workspaces.sort_by_key(|w| w.id);
 
     let clients: Vec<RawClient> = DeJson::deserialize_json(clients_json).unwrap_or_default();
-    let windows: Vec<WindowItem> = clients
+    let windows: Vec<WindowItem> = listed(clients)
         .into_iter()
-        .filter(|c| c.mapped && !c.hidden)
         .filter_map(|c| {
             let origin = tess_shell::windows::minimized_from(&c.workspace.address);
             let workspace_id = origin.unwrap_or(c.workspace.id);
@@ -580,6 +622,32 @@ mod tests {
         assert_eq!(first.workspace_id, 2);
         assert!(first.minimized && !first.focused);
         assert!(!state.windows[1].minimized);
+    }
+
+    #[test]
+    fn menus_of_x11_programs_are_not_windows() {
+        let steam = |address: &str, title: &str, focus: i32, id: &str| {
+            format!(
+                r#"{{"address":"{address}","class":"steam","title":"{title}","workspace":{{"id":1}},
+                "mapped":true,"xwayland":true,"pid":7,"focusHistoryID":{focus},"stableId":"{id}"}}"#
+            )
+        };
+        let state = |clients: &[String]| {
+            let clients = format!("[{}]", clients.join(","));
+            parse_state("[]", "[]", &clients, "{}", None, None).windows
+        };
+        let windows = state(&[
+            steam("0x3", "", 0, "1800001c"),
+            steam("0x2", "Friends List", 2, "1800000a"),
+            steam("0x1", "Steam", 1, "18000009"),
+        ]);
+        let shown: Vec<(&str, bool)> = windows
+            .iter()
+            .map(|w| (w.address.as_str(), w.focused))
+            .collect();
+        assert_eq!(shown, [("0x1", true), ("0x2", false)]);
+        // A program that never gives its only window a title stays in the bar.
+        assert_eq!(state(&[steam("0x3", "", 0, "1")]).len(), 1);
     }
 
     #[test]

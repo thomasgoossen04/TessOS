@@ -93,8 +93,9 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
 - `workspaces`: Hyprland workspaces; click one to show it, scroll to step through them
   (`scope = monitor|all`, `show_empty = false|true`, `style = numbers|dots`).
 - `windows`: open windows and pinned apps (`scope = monitor|workspace|all`,
-  `pinned = ghostty, firefox`, `max_chars = 24`, `group = true|false`). In a dock, windows of one
-  app share its icon (`group` defaults to `true` there) with a dot per window under it. Click an
+  `pinned = ghostty, firefox`, `max_chars = 24`, `group = true|false`). Windows of one
+  app share its icon, with a dot under it for each, up to three; `group = false` gives every window
+  a button of its own. Menus that X11 programs such as Steam show as windows are left out. Click an
   app to focus it or start it. Click a focused single window to minimize it and click again
   to restore it; one that others cover [comes to the front](../shell/index.md#which-window-is-in-front)
   first. A longer, dim mark indicates a minimized window. Repeated clicks on a group
