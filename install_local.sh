@@ -49,19 +49,32 @@ if ((named == 0)); then
     done
 fi
 
-# A change may need a TessOS package that isn't installed, which pacman only finds once it is released.
-unmet() (
+# A change may need a package of pkg/ that isn't installed, which pacman only finds once it is released.
+unmet() ( # <package> <depends or makedepends>
+    depends=() makedepends=()
     source "pkg/$1/PKGBUILD"
-    pacman -T "${depends[@]}" | sed 's/[<>=].*//'
+    declare -n needed=$2
+    ((${#needed[@]} > 0)) || return 0
+    # It fails when it lists any.
+    { pacman -T "${needed[@]}" || true; } | sed 's/[<>=].*//'
 )
 for ((i = 0; i < ${#names[@]}; i++)); do
     [[ -f pkg/${names[i]}/PKGBUILD ]] || continue
     while read -r name; do
-        [[ $name == tess-* && -f pkg/$name/PKGBUILD && " ${names[*]} " != *" $name "* ]] || continue
+        [[ -f pkg/$name/PKGBUILD && " ${names[*]} " != *" $name "* ]] || continue
+        # The programs of others are the same in a release.
+        [[ $name == tess-* ]] || ! pacman -Si "$name" &>/dev/null || continue
         echo "${names[i]} needs $name, so it is installed too."
         names+=("$name")
-    done < <(unmet "${names[i]}")
+    done < <(unmet "${names[i]}" depends)
 done
+
+tools=$(for name in "${names[@]}"; do [[ ! -f pkg/$name/PKGBUILD ]] || unmet "$name" makedepends; done | sort -u)
+if [[ -n $tools ]]; then
+    echo "Building this needs programs that aren't installed. Install them and run this again:" >&2
+    echo "    sudo pacman -S --needed --asdeps ${tools//$'\n'/ }" >&2
+    exit 1
+fi
 
 cargo xtask local "${all[@]}" "${names[@]}"
 

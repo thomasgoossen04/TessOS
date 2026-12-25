@@ -70,8 +70,9 @@ without a release. It builds the installed `tess-*` packages that changed since 
 build (`cargo xtask local`, into `out/local/`), four at a time, and has pacman install those that differ
 from what the system has. An app changed when a file did that Cargo compiled into it, one that its
 PKGBUILD installs, or its dependencies; a new version of another crate alone doesn't count. `--all`
-builds and installs every one, as after an update of Rust. Names as arguments choose the packages instead. Either way it adds the `tess-*` packages they need
-and the system doesn't have. It leaves forks alone unless they are named.
+builds and installs every one, as after an update of Rust. Names as arguments choose the packages instead. Either way it adds the packages of `pkg/` they need
+and the system doesn't have, those of others only while no release has them. It says which build tools
+are missing before it builds anything. It leaves forks alone unless they are named.
 The next update from the channel replaces such a build once it has a higher version.
 
 ## Where a system gets them
