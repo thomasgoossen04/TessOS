@@ -134,6 +134,19 @@ impl DocumentView {
         };
     }
 
+    /// Shows a changed version of the document, such as after its file was saved. The text at the
+    /// top stays where it was.
+    pub fn update_document(&mut self, document: Document) {
+        *self = DocumentView {
+            laid_out: self.laid_out.take(),
+            scroll: self.scroll,
+            look: self.look,
+            zoom: self.zoom,
+            fonts: std::mem::take(&mut self.fonts),
+            ..DocumentView::new(document)
+        };
+    }
+
     /// The address of a link that was clicked since the last call, as the page gives it. Links to
     /// a place in the page itself scroll there and are not reported.
     pub fn take_link(&mut self) -> Option<String> {

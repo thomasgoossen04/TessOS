@@ -29,6 +29,8 @@ User-facing docs: `docs/doc/index.md`. Example: `examples/doc` (an HTML viewer).
 - Files on disk, HTML or Markdown: `Document::open`. Mail, archives, anything with parts of its own:
   `Document::html_with`. Text you wrote yourself: `Document::html`.
 - Help or article text that should look like the app: `Look::Reader`. A preview: `Look::Page`.
+- A preview that follows its file: `DocumentView::update_document`, which keeps the place. Another page:
+  `set_document`, which starts at the top.
 - For markup your own program makes, elements of `g1-ui` are simpler than HTML.
 
 ## How it's built

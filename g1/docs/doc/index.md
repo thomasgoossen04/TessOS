@@ -89,6 +89,7 @@ its size, look or zoom changes, and the text at the top stays where it was.
 | `scroll_to` | going to an element by its `id` or `name` |
 | `selected_text` | what is selected |
 | `set_document` | another document, with the same look and zoom |
+| `update_document` | a changed version of the document, which stays where it was scrolled to |
 
 The view handles links within the page, opens and closes `<details>`, selects text by dragging and
 words by double click, and copies with Ctrl+C. It scrolls with the wheel, the scroll bars and the

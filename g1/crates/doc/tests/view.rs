@@ -346,6 +346,29 @@ fn another_width_keeps_the_reading_position() {
 }
 
 #[test]
+fn a_changed_document_keeps_the_reading_position() {
+    let mut window = Window::new(LONG);
+    window.move_to(10.0, 150.0);
+    window.scroll(25.0);
+    assert_eq!(window.pixel(10, 10), RED);
+    let changed = LONG.replace("red", "blue");
+    let page = format!("<!DOCTYPE html><style>body {{ margin: 0 }}</style>{changed}");
+    window.view().update_document(Document::html(&page));
+    window.frame();
+    assert_eq!(window.pixel(10, 10), BLUE);
+    window.view().update_document(Document::html("<p>short"));
+    window.frame();
+    assert_eq!(window.pixel(390, 290), WHITE);
+    window.view().set_document(Document::html(&page));
+    window.frame();
+    assert_eq!(
+        window.pixel(10, 10),
+        WHITE,
+        "another document starts at its top"
+    );
+}
+
+#[test]
 fn a_still_page_asks_for_no_frames() {
     let mut window = Window::new(LONG);
     window.frame();
