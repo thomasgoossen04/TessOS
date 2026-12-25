@@ -1,0 +1,158 @@
+diff --git a/src/WallpaperEngine/Application/ApplicationContext.cpp b/src/WallpaperEngine/Application/ApplicationContext.cpp
+index e86f750..f2e113c 100644
+--- a/src/WallpaperEngine/Application/ApplicationContext.cpp
++++ b/src/WallpaperEngine/Application/ApplicationContext.cpp
+@@ -599,6 +599,11 @@ void ApplicationContext::loadSettingsFromArgv () {
+ 	})
+ 	.append ();
+ 
++    configurationGroup.add_argument ("--control")
++	.help ("Takes the lines \"pause\" and \"play\" on the standard input, and ends with it")
++	.flag ()
++	.store_into (this->settings.general.control);
++
+     auto& debuggingGroup = program.add_group ("Debugging options");
+ 
+     debuggingGroup.add_argument ("-z", "--dump-structure")
+diff --git a/src/WallpaperEngine/Application/ApplicationContext.h b/src/WallpaperEngine/Application/ApplicationContext.h
+index 6a73fe9..f3b1e1c 100644
+--- a/src/WallpaperEngine/Application/ApplicationContext.h
++++ b/src/WallpaperEngine/Application/ApplicationContext.h
+@@ -80,6 +80,8 @@ public:
+ 	 */
+ 	struct {
+ 	    /** If the user requested a list of properties for the given background */
++	    /** Take "pause" and "play" on the standard input, and end with it */
++	    bool control = false;
+ 	    bool onlyListProperties;
+ 	    /** If the user requested a dump of the background structure */
+ 	    bool dumpStructure;
+diff --git a/src/WallpaperEngine/Application/WallpaperApplication.cpp b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+index 8ef4124..fbc8c92 100644
+--- a/src/WallpaperEngine/Application/WallpaperApplication.cpp
++++ b/src/WallpaperEngine/Application/WallpaperApplication.cpp
+@@ -24,7 +24,11 @@
+ 
+ #include <algorithm>
+ #include <climits>
++#include <cstdlib>
++#include <iostream>
+ #include <numeric>
++#include <ranges>
++#include <thread>
+ #include <unistd.h>
+ #define STB_IMAGE_WRITE_IMPLEMENTATION
+ #include <stb_image_write.h>
+@@ -884,6 +888,17 @@ void WallpaperApplication::render () {
+ 	m_mediaSource->update ();
+ 	// update input information
+ 	m_videoDriver->getInputContext ().update ();
++	// draw what waited, unless its output is gone by now
++	if (!this->m_waiting.empty () && !this->isHeld ()) {
++	    const auto waiting = std::exchange (this->m_waiting, {});
++
++	    for (const auto& viewport : m_renderContext->getOutput ().getViewports () | std::views::values) {
++		if (waiting.contains (viewport)) {
++		    this->update (viewport);
++		}
++	    }
++	}
++
+ 	// process driver events
+ 	m_videoDriver->dispatchEventQueue ();
+ 
+@@ -955,6 +970,18 @@ void WallpaperApplication::cleanup () {
+ }
+ 
+ void WallpaperApplication::show () {
++    if (this->m_context.settings.general.control) {
++	std::thread ([this] {
++	    for (std::string line; std::getline (std::cin, line);) {
++		if (line == "pause") {
++		    this->m_held = true;
++		} else if (line == "play") {
++		    this->m_held = false;
++		}
++	    }
++	    std::_Exit (0);
++	}).detach ();
++    }
+     setup ();
+     while (this->m_context.state.general.keepRunning) {
+ 	render ();
+@@ -962,7 +989,17 @@ void WallpaperApplication::show () {
+     cleanup ();
+ }
+ 
++bool WallpaperApplication::isHeld () const {
++    return this->m_held
++	&& this->m_videoDriver->getFrameCounter () > static_cast<uint32_t> (this->m_context.settings.render.maximumFPS);
++}
++
+ void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* viewport) {
++    if (this->isHeld ()) {
++	this->m_waiting.insert (viewport);
++	return;
++    }
++
+     // render the scene
+     m_renderContext->render (viewport);
+ }
+diff --git a/src/WallpaperEngine/Application/WallpaperApplication.h b/src/WallpaperEngine/Application/WallpaperApplication.h
+index add3f0b..53bf7d3 100644
+--- a/src/WallpaperEngine/Application/WallpaperApplication.h
++++ b/src/WallpaperEngine/Application/WallpaperApplication.h
+@@ -1,7 +1,9 @@
+ #pragma once
+ 
++#include <atomic>
+ #include <chrono>
+ #include <random>
++#include <set>
+ 
+ #include "WallpaperEngine/Application/ApplicationContext.h"
+ #include "WallpaperEngine/Assets/AssetLocator.h"
+@@ -54,6 +56,11 @@ public:
+      * @param signal
+      */
+     void signal (int signal);
++
++    /**
++     * Whether the outputs keep their last frame, which they do once the first ones are drawn
++     */
++    [[nodiscard]] bool isHeld () const;
+     /**
+      * @return Maps screens to loaded backgrounds
+      */
+@@ -175,6 +182,10 @@ private:
+     std::unique_ptr<WallpaperEngine::Render::Drivers::Detectors::FullScreenDetector> m_fullScreenDetector = nullptr;
+     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
+     std::mt19937 m_playlistRng { std::random_device {}() };
++    /** Whether the standard input asked for no new frames */
++    std::atomic<bool> m_held = false;
++    /** The outputs that wait to draw their next frame until that ends */
++    std::set<Render::Drivers::Output::OutputViewport*> m_waiting = {};
+     bool m_isPaused = false;
+     bool m_screenShotTaken = false;
+     uint32_t m_nextFrameScreenshot = 0;
+diff --git a/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp b/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
+index e4b722d..ce41042 100644
+--- a/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
++++ b/src/WallpaperEngine/Render/Drivers/WaylandOpenGLDriver.cpp
+@@ -405,6 +405,16 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
+ 	}
+     }
+ 
++    // nothing is drawn, so only what the compositor sends is handled
++    if (this->getApp ().isHeld ()) {
++	constexpr timespec timeout = { .tv_sec = 0, .tv_nsec = 250'000'000 };
++
++	if (wl_display_dispatch_timeout (m_waylandContext.display, &timeout) == -1) {
++	    m_requestedExit = true;
++	}
++	return;
++    }
++
+     // TODO: FRAMETIME CONTROL SHOULD GO BACK TO THE CWALLPAPAERAPPLICATION ONCE ACTUAL PARTICLES ARE IMPLEMENTED
+     // TODO: AS THOSE, MORE THAN LIKELY, WILL REQUIRE OF A DIFFERENT PROCESSING RATE
+ 

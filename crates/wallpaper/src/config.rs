@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::engine;
 use crate::scenes::Scene;
 
 /// Where the shipped pictures are.
@@ -39,6 +40,8 @@ pub enum Source {
     Live(Scene),
     /// A picture or video of the owner's or from the catalog.
     File(PathBuf),
+    /// One of Wallpaper Engine, by its [id](engine::Wallpaper::id).
+    Engine(String),
 }
 
 impl Default for Source {
@@ -83,6 +86,7 @@ impl Source {
                 (!name.is_empty() && name.bytes().all(plain)).then(|| Source::Preset(name.into()))
             }
             "live" => Scene::parse(name).map(Source::Live),
+            "engine" => engine::is_id(name).then(|| Source::Engine(name.into())),
             _ => None,
         }
     }
@@ -92,13 +96,14 @@ impl Source {
             Source::Preset(name) => format!("preset:{name}"),
             Source::Live(scene) => format!("live:{}", scene.slug()),
             Source::File(path) => path.display().to_string(),
+            Source::Engine(id) => format!("engine:{id}"),
         }
     }
 
     pub fn moves(&self) -> bool {
         match self {
             Source::Preset(_) => false,
-            Source::Live(_) => true,
+            Source::Live(_) | Source::Engine(_) => true,
             Source::File(path) => is_video(path),
         }
     }
@@ -106,7 +111,7 @@ impl Source {
     /// The file to show, for what is one.
     pub fn file(&self) -> Option<PathBuf> {
         match self {
-            Source::Live(_) => None,
+            Source::Live(_) | Source::Engine(_) => None,
             Source::File(path) => Some(path.clone()),
             Source::Preset(name) => ["png", "jpg", "webp"]
                 .map(|ext| Path::new(PICTURES).join(format!("{name}.{ext}")))
@@ -194,7 +199,7 @@ impl Config {
     pub fn text(&self) -> String {
         let mut text = format!(
             "# The wallpaper, read again whenever this file is saved.\n\
-             # wallpaper: preset:<name>, live:<scene> or the path of a picture or video\n\
+             # wallpaper: preset:<name>, live:<scene>, engine:<id> or the path of a picture or video\n\
              # A [section] named after a monitor, such as [DP-1], gives it one of its own.\n\
              wallpaper = {}\npause-covered = {}\npause-battery = {}\npause-games = {}\n\
              fps = {}\nkeep-gb = {}\n",
@@ -269,6 +274,7 @@ mod tests {
             monitors: [
                 ("DP-1".into(), Source::File("/home/me/my = sea.webm".into())),
                 ("eDP-1".into(), Source::Preset("material-3".into())),
+                ("DP-3".into(), Source::Engine("1155502386".into())),
             ]
             .into(),
             pause_covered: false,
@@ -294,6 +300,13 @@ mod tests {
                 ..Config::default()
             }
         );
+    }
+
+    #[test]
+    fn an_engine_wallpaper_is_named_without_a_path() {
+        assert!(Source::parse("engine:neon_sunset").is_some_and(|s| s.moves()));
+        assert_eq!(Source::parse("engine:../../etc"), None);
+        assert_eq!(Source::parse("engine:"), None);
     }
 
     #[test]

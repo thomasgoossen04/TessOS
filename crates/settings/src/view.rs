@@ -1000,6 +1000,20 @@ mod tests {
         frames(&mut ui, &mut settings, 3);
         click(&mut ui, &mut settings, "wallpaper-video hubble-heic2607b");
         assert!(settings.wallpaper.config.all.moves());
+        click_id(&mut ui, &mut settings, kind(3));
+        settings.wallpaper.engine_search.set_text("night");
+        frames(&mut ui, &mut settings, 3);
+        assert!(
+            ui.rect_of(ElementId::new("wallpaper-engine beach"))
+                .is_none()
+        );
+        click(&mut ui, &mut settings, "wallpaper-engine 1155502386");
+        let chosen = Source::Engine("1155502386".into());
+        // The renderer is asked first, on a thread.
+        while settings.wallpaper.config.all != chosen {
+            frames(&mut ui, &mut settings, 1);
+            std::thread::yield_now();
+        }
     }
 
     #[test]

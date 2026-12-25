@@ -1,0 +1,316 @@
+//! Wallpaper Engine's wallpapers, for owners who have it on Steam: the ones it comes with, their
+//! own, and those of the Workshop that Steam downloaded. Scenes are drawn by the renderer that the
+//! plugin `tess-wallpaper-engine` installs.
+
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use g1::llm::DeJson;
+
+use crate::config::is_video;
+
+pub const RENDERER: &str = "/usr/bin/linux-wallpaperengine";
+/// Its number on Steam, which names the folder of its Workshop.
+pub const APP: &str = "431960";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Scene,
+    Video,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wallpaper {
+    /// The name of its folder, which is its number for one of the Workshop.
+    pub id: String,
+    pub title: String,
+    pub kind: Kind,
+    pub folder: PathBuf,
+    /// What its author made of it: the video, or the description of the scene.
+    pub file: PathBuf,
+    pub preview: Option<PathBuf>,
+    /// Wallpaper Engine's own files, which scenes use.
+    pub assets: PathBuf,
+}
+
+/// What an owner has.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Library {
+    /// Whether Steam has installed Wallpaper Engine.
+    pub installed: bool,
+    pub wallpapers: Vec<Wallpaper>,
+    /// How many can't be shown: web pages, programs and what lacks a kind.
+    pub left_out: usize,
+}
+
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct Project {
+    #[nserde(default)]
+    title: String,
+    #[nserde(rename = "type")]
+    #[nserde(default)]
+    kind: String,
+    #[nserde(default)]
+    file: String,
+    #[nserde(default)]
+    preview: String,
+}
+
+impl Wallpaper {
+    /// Has the renderer read it, which fails for the scenes it can't draw. That takes a moment.
+    pub fn check(&self) -> Result<(), String> {
+        if self.kind == Kind::Video {
+            return Ok(());
+        }
+        let status = Command::new(RENDERER)
+            .arg("--assets-dir")
+            .arg(&self.assets)
+            .arg("--list-properties")
+            .arg(&self.folder)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("can't run {RENDERER}: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "{} can't be shown. Scenes in 3D and some others only work on Windows.",
+                self.title
+            ))
+        }
+    }
+}
+
+/// Whether `id` can only name a folder right inside another.
+pub fn is_id(id: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    !id.is_empty() && id.bytes().all(plain)
+}
+
+/// Whether the plugin's renderer is there.
+pub fn available() -> bool {
+    Path::new(RENDERER).is_file()
+}
+
+/// The `steamapps` folder of every drive Steam installs to.
+fn steam_folders(home: &Path) -> Vec<PathBuf> {
+    let main = home.join(".local/share/Steam/steamapps");
+    let list = std::fs::read_to_string(main.join("libraryfolders.vdf")).unwrap_or_default();
+    let mut folders = vec![main];
+    for line in list.lines() {
+        // `"path"  "/mnt/games"`
+        let mut words = line.trim().splitn(4, '"').skip(1);
+        if words.next() != Some("path") {
+            continue;
+        }
+        let Some(path) = words.nth(1).and_then(|rest| rest.strip_suffix('"')) else {
+            continue;
+        };
+        let folder = Path::new(&path.replace("\\\\", "\\")).join("steamapps");
+        if folder.is_absolute() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
+/// Where Wallpaper Engine is installed.
+fn program(steam: &[PathBuf]) -> Option<PathBuf> {
+    steam
+        .iter()
+        .map(|folder| folder.join("common/wallpaper_engine"))
+        .find(|folder| folder.join("assets").is_dir())
+}
+
+/// The folders whose folders are wallpapers.
+fn shelves(steam: &[PathBuf], program: &Path) -> Vec<PathBuf> {
+    let workshop = steam
+        .iter()
+        .map(|folder| folder.join("workshop/content").join(APP));
+    ["projects/myprojects", "projects/defaultprojects"]
+        .map(|folder| program.join(folder))
+        .into_iter()
+        .chain(workshop)
+        .collect()
+}
+
+/// `name` in `folder`, unless it would lead out of it.
+fn inside(folder: &Path, name: &str) -> Option<PathBuf> {
+    // Authors work on Windows.
+    let name = name.replace('\\', "/");
+    let mut parts = Path::new(&name).components().peekable();
+    parts.peek()?;
+    parts
+        .all(|part| matches!(part, Component::Normal(_)))
+        .then(|| folder.join(&name))
+        .filter(|path| path.is_file())
+}
+
+/// The wallpaper in `folder`; `Err` for one that can't be shown.
+fn read(folder: &Path, program: &Path) -> Option<Result<Wallpaper, ()>> {
+    let id = folder.file_name()?.to_str().filter(|id| is_id(id))?;
+    let text = std::fs::read_to_string(folder.join("project.json")).ok()?;
+    let project = Project::deserialize_json(text.trim_start_matches('\u{feff}')).ok()?;
+    let kind = match project.kind.to_ascii_lowercase().as_str() {
+        "scene" => Kind::Scene,
+        "video" => Kind::Video,
+        _ => return Some(Err(())),
+    };
+    let file = match kind {
+        // A scene of the Workshop is packed, and only its package is there.
+        Kind::Scene => inside(folder, &project.file).or_else(|| inside(folder, "scene.pkg")),
+        Kind::Video => inside(folder, &project.file).filter(|file| is_video(file)),
+    };
+    let Some(file) = file else {
+        return Some(Err(()));
+    };
+    let title = project.title.trim();
+    Some(Ok(Wallpaper {
+        id: id.into(),
+        title: if title.is_empty() { id } else { title }.into(),
+        kind,
+        folder: folder.into(),
+        file,
+        preview: inside(folder, &project.preview),
+        assets: program.join("assets"),
+    }))
+}
+
+/// The wallpaper `id`, if it is there and can be shown.
+pub fn find(home: &Path, id: &str) -> Option<Wallpaper> {
+    if !is_id(id) {
+        return None;
+    }
+    let steam = steam_folders(home);
+    let program = program(&steam)?;
+    shelves(&steam, &program)
+        .iter()
+        .find_map(|shelf| read(&shelf.join(id), &program)?.ok())
+}
+
+/// Everything the owner has, by title.
+pub fn library(home: &Path) -> Library {
+    let steam = steam_folders(home);
+    let Some(program) = program(&steam) else {
+        return Library::default();
+    };
+    let mut library = Library {
+        installed: true,
+        ..Library::default()
+    };
+    let folders = shelves(&steam, &program)
+        .into_iter()
+        .filter_map(|shelf| std::fs::read_dir(shelf).ok())
+        .flat_map(|entries| entries.flatten().map(|entry| entry.path()));
+    for folder in folders {
+        match read(&folder, &program) {
+            // `find` takes the first of a name too.
+            Some(Ok(new)) if !library.wallpapers.iter().any(|w| w.id == new.id) => {
+                library.wallpapers.push(new);
+            }
+            Some(Err(())) => library.left_out += 1,
+            _ => {}
+        }
+    }
+    library
+        .wallpapers
+        .sort_by_cached_key(|w| (w.title.to_lowercase(), w.id.clone()));
+    library
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(folder: &Path, files: &[(&str, &str)]) {
+        std::fs::create_dir_all(folder).expect("a folder");
+        for (name, text) in files {
+            std::fs::write(folder.join(name), text).expect("a file");
+        }
+    }
+
+    #[test]
+    fn wallpapers_are_found_on_every_drive() {
+        let root = std::env::temp_dir().join(format!("tess-engine-{}", std::process::id()));
+        let home = root.join("home");
+        let drive = root.join("games");
+        let steam = home.join(".local/share/Steam/steamapps");
+        let paths = format!(
+            "\"libraryfolders\"\n{{\n\"0\"\n{{\n\t\"path\"\t\t\"{}\"\n\t\"label\"\t\t\"\"\n}}\n}}\n",
+            drive.display()
+        );
+        put(&steam, &[("libraryfolders.vdf", &paths)]);
+        assert_eq!(library(&home), Library::default());
+
+        let program = drive.join("steamapps/common/wallpaper_engine");
+        put(&program.join("assets"), &[]);
+        put(
+            &program.join("projects/defaultprojects/beach"),
+            &[
+                (
+                    "project.json",
+                    r#"{"title":"Beach","type":"scene","file":"scene.json","preview":"p.jpg",
+                        "general":{"properties":{"x":{"value":[1,"a"]}}}}"#,
+                ),
+                ("scene.json", ""),
+                ("p.jpg", ""),
+            ],
+        );
+        let workshop = steam.join("workshop/content/431960");
+        put(
+            &workshop.join("101"),
+            &[
+                (
+                    "project.json",
+                    "\u{feff}{\"title\":\"a sea\",\"type\":\"Video\",\"file\":\"sea.mp4\",\"workshopid\":101}",
+                ),
+                ("sea.mp4", ""),
+            ],
+        );
+        put(
+            &workshop.join("102"),
+            &[
+                (
+                    "project.json",
+                    r#"{"type":"scene","file":"scene.json","preview":"../101/sea.mp4"}"#,
+                ),
+                ("scene.pkg", ""),
+            ],
+        );
+        put(
+            &workshop.join("103"),
+            &[
+                (
+                    "project.json",
+                    r#"{"title":"Clock","type":"web","file":"index.html"}"#,
+                ),
+                ("index.html", ""),
+            ],
+        );
+        put(
+            &workshop.join("104"),
+            &[(
+                "project.json",
+                r#"{"title":"Out","type":"video","file":"../101/sea.mp4"}"#,
+            )],
+        );
+
+        let all = library(&home);
+        assert!(all.installed);
+        assert_eq!(all.left_out, 2);
+        let titles: Vec<&str> = all.wallpapers.iter().map(|w| w.title.as_str()).collect();
+        assert_eq!(titles, ["102", "a sea", "Beach"]);
+        assert!(all.wallpapers[0].file.ends_with("102/scene.pkg"));
+        assert_eq!(all.wallpapers[0].preview, None);
+        assert_eq!(all.wallpapers[1].kind, Kind::Video);
+        assert!(all.wallpapers[2].preview.is_some());
+        assert_eq!(all.wallpapers[2].assets, program.join("assets"));
+        assert_eq!(find(&home, "beach").as_ref(), Some(&all.wallpapers[2]));
+        assert_eq!(find(&home, "103"), None);
+        assert_eq!(find(&home, "../101"), None);
+        std::fs::remove_dir_all(&root).expect("clean");
+    }
+}

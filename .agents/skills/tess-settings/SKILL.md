@@ -32,7 +32,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
   `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
   with the theme and runs `tess-boot-theme` through `Admin`.
-- `src/wallpaper.rs`: the Wallpaper page over `tess_wallpaper`'s `Config`, `Scene` and `catalog`. One
+- `src/wallpaper.rs`: the Wallpaper page over `tess_wallpaper`'s `Config`, `Scene`, `catalog` and `engine`. One
   download at a time; pictures of the tiles are decoded by `magick` on a thread. The icons on the
   desktop are `tess_bar::set_desktop_icons`.
 - `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow

@@ -11,6 +11,7 @@ are, how they are used and how one is made.
 - [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
 - [Passwords](../vault/index.md), the plugin of `tess-vault`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.
+- [Wallpaper Engine](../wallpaper/engine.md), the plugin of `tess-wallpaper-engine`.
 
 ## Using them
 

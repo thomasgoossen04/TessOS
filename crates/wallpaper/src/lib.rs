@@ -1,8 +1,9 @@
 //! What the wallpaper service and the apps that change the wallpaper share: the config, the live
-//! scenes and the catalog of videos. See `docs/wallpaper/index.md`.
+//! scenes, the catalog of videos and the wallpapers of Wallpaper Engine. See `docs/wallpaper/index.md`.
 
 pub mod catalog;
 pub mod config;
+pub mod engine;
 pub mod scenes;
 
 use std::process::{Command, Stdio};

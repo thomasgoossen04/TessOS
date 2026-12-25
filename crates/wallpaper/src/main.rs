@@ -16,17 +16,40 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use g1::cli::Args;
 use g1::gpu::Monitors;
 use tess_ui::oled::{Backdrop, Oled};
+use tess_wallpaper::engine::{self, Wallpaper};
 use tess_wallpaper::scenes::Scene;
 use tess_wallpaper::{Config, Source};
 
 use live::Picture;
-use player::Player;
+use player::{Player, Spec};
 
 const TICK: Duration = Duration::from_millis(250);
 /// How often it is checked whether a moving wallpaper can be seen.
 const LOOK: Duration = Duration::from_secs(1);
 /// How often games are looked for, which reads every process.
 const GAMES: Duration = Duration::from_secs(5);
+/// How often Steam's folders are read for a wallpaper on a monitor, which can come and go.
+const STEAM: Duration = Duration::from_secs(10);
+
+/// The wallpapers of Wallpaper Engine that were asked for, read again now and then.
+#[derive(Default)]
+struct Engine {
+    known: BTreeMap<String, (Instant, Option<Wallpaper>)>,
+}
+
+impl Engine {
+    fn find(&mut self, home: &Path, id: &str) -> Option<&Wallpaper> {
+        if self
+            .known
+            .get(id)
+            .is_none_or(|(at, _)| at.elapsed() >= STEAM)
+        {
+            let found = engine::find(home, id).filter(|_| engine::available());
+            self.known.insert(id.into(), (Instant::now(), found));
+        }
+        self.known.get(id)?.1.as_ref()
+    }
+}
 
 /// What `monitor` shows, its OLED protection included; none is black.
 fn source(config: &Config, oled: &Oled, monitor: &str) -> Option<Source> {
@@ -97,6 +120,9 @@ fn serve() -> Result<(), String> {
     let mut looked: Option<Instant> = None;
     let mut asked: Option<Instant> = None;
     let mut playing = false;
+    let mut steam = Engine::default();
+    // The players that kept ending, which make way for the shipped picture.
+    let mut broken: BTreeMap<String, Spec> = BTreeMap::new();
     loop {
         let names: BTreeSet<String> = monitors.list().iter().map(|m| m.name.clone()).collect();
         players.retain(|name, _| names.contains(name));
@@ -108,6 +134,11 @@ fn serve() -> Result<(), String> {
         for name in &names {
             let spec = match &sources[name] {
                 None => Some(player::black(name)),
+                Some(Source::Engine(id)) => steam
+                    .find(&home, id)
+                    .and_then(|w| player::engine(w, name, config.fps, &runtime))
+                    .filter(|spec| broken.get(name) != Some(spec))
+                    .or_else(|| player::spec(&Default::default(), name, config.fps, &runtime)),
                 // A file that went away leaves the shipped picture.
                 Some(source) => player::spec(source, name, config.fps, &runtime)
                     .filter(|_| source.file().is_none_or(|f| f.is_file()))
@@ -125,6 +156,9 @@ fn serve() -> Result<(), String> {
         for (name, player) in &mut players {
             if let Some(problem) = player.tend() {
                 eprintln!("tess-wallpaper: {name}: {problem}");
+            }
+            if player.gave_up() {
+                broken.insert(name.clone(), player.spec.clone());
             }
         }
         leaving.retain(|(_, until)| *until > Instant::now());
@@ -163,6 +197,8 @@ fn serve() -> Result<(), String> {
             config = Config::load(&home);
             oled = Oled::load(&home);
             looked = None;
+            broken.clear();
+            steam = Engine::default();
         }
     }
 }

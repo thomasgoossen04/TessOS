@@ -1,5 +1,5 @@
-//! The program that shows one monitor's wallpaper: `swaybg` for a picture, `mpvpaper` for a video
-//! and this program itself for a live scene. One each, so a broken file takes only its own down.
+//! The program that shows one monitor's wallpaper: `swaybg` for a picture, `mpvpaper` for a video,
+//! this program itself for a live scene and `linux-wallpaperengine` for one of Wallpaper Engine. One each, so a broken file takes only its own down.
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use tess_wallpaper::Source;
 use tess_wallpaper::config::is_video;
+use tess_wallpaper::engine::{self, Kind};
 
 /// How long the last wallpaper stays under a new one, which needs a moment to draw.
 pub(crate) const OVERLAP: Duration = Duration::from_millis(1200);
@@ -54,6 +55,45 @@ pub(crate) fn spec(source: &Source, monitor: &str, fps: u32, runtime: &Path) -> 
             socket: None,
         });
     }
+    Some(video(path, monitor, runtime))
+}
+
+/// The player of a wallpaper of Wallpaper Engine.
+pub(crate) fn engine(
+    wallpaper: &engine::Wallpaper,
+    monitor: &str,
+    fps: u32,
+    runtime: &Path,
+) -> Option<Spec> {
+    if wallpaper.kind == Kind::Video {
+        return Some(video(wallpaper.file.to_str()?.into(), monitor, runtime));
+    }
+    let args = [
+        "--screen-root",
+        monitor,
+        "--bg",
+        wallpaper.folder.to_str()?,
+        "--scaling",
+        "fill",
+        "--layer",
+        "background",
+        "--fps",
+        &fps.to_string(),
+        "--silent",
+        // The service knows better when to pause, and says so on the standard input.
+        "--no-fullscreen-pause",
+        "--control",
+        "--assets-dir",
+        wallpaper.assets.to_str()?,
+    ];
+    Some(Spec {
+        program: engine::RENDERER.into(),
+        args: args.map(String::from).into(),
+        socket: None,
+    })
+}
+
+fn video(path: String, monitor: &str, runtime: &Path) -> Spec {
     let socket = runtime.join(format!("tess-wallpaper-{monitor}.sock"));
     // `panscan` fills the monitor, and no script or config of the owner's own mpv is read.
     let options = format!(
@@ -61,11 +101,11 @@ pub(crate) fn spec(source: &Source, monitor: &str, fps: u32, runtime: &Path) -> 
          no-osc no-osd-bar no-input-default-bindings input-ipc-server={}",
         socket.display()
     );
-    Some(Spec {
+    Spec {
         program: "mpvpaper".into(),
         args: vec!["-o".into(), options, monitor.into(), path],
         socket: Some(socket),
-    })
+    }
 }
 
 /// The player of a black monitor.
@@ -110,6 +150,11 @@ impl Player {
             quick: 0,
             paused: None,
         }
+    }
+
+    /// Whether it kept ending and is left closed.
+    pub(crate) fn gave_up(&self) -> bool {
+        self.child.is_none() && self.due.is_none() && self.quick >= ATTEMPTS
     }
 
     /// Starts it when it is due and notes when it ended. Returns what went wrong.
@@ -197,6 +242,34 @@ mod tests {
     }
 
     #[test]
+    fn a_video_of_wallpaper_engine_needs_no_renderer() {
+        let mut wallpaper = engine::Wallpaper {
+            id: "101".into(),
+            title: "Sea".into(),
+            kind: Kind::Video,
+            folder: "/steam/101".into(),
+            file: "/steam/101/sea.mp4".into(),
+            preview: None,
+            assets: "/steam/assets".into(),
+        };
+        let spec = |w: &engine::Wallpaper| {
+            super::engine(w, "DP-1", 60, Path::new("/run/user/1000")).expect("a player")
+        };
+        let video = spec(&wallpaper);
+        assert_eq!(video.program, "mpvpaper");
+        assert_eq!(video.args[2..], ["DP-1", "/steam/101/sea.mp4"]);
+        wallpaper.kind = Kind::Scene;
+        let scene = spec(&wallpaper);
+        assert_eq!(scene.program, engine::RENDERER);
+        // The renderer applies what follows a monitor to that monitor.
+        assert_eq!(
+            scene.args[..4],
+            ["--screen-root", "DP-1", "--bg", "/steam/101"]
+        );
+        assert!(scene.args.contains(&"60".into()) && scene.socket.is_none());
+    }
+
+    #[test]
     fn a_player_that_keeps_ending_is_left_closed() {
         let mut player = Player::new(Spec {
             program: "false".into(),
@@ -214,7 +287,7 @@ mod tests {
             assert_eq!(player.due.is_none(), round == ATTEMPTS);
         }
         assert!(player.tend().is_none());
-        assert!(player.child.is_none());
+        assert!(player.gave_up());
     }
 
     #[test]

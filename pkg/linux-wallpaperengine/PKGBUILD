@@ -1,0 +1,78 @@
+# The renderer of tess-wallpaper-engine from a pinned commit; the project makes no releases. After the
+# AUR's PKGBUILD by Alexis Maiquez. To update, set _commit, pkgver and the commits of the submodules in
+# src/External, and let `updpkgsums` write sha256sums.
+#
+# no-browser.patch leaves out Chromium, which draws wallpapers that are web pages: the pinned one gets no
+# security updates and runs without its sandbox. control.patch adds --control, with which tess-wallpaper
+# pauses it.
+pkgname=linux-wallpaperengine
+pkgver=0.r20261030
+pkgrel=1
+_commit=a0ddce586e9ff12e9d31ca6b103f6036cc1b68fe
+pkgdesc="Shows the wallpapers of Steam's Wallpaper Engine, without those that are web pages"
+arch=('x86_64')
+url="https://github.com/Almamu/linux-wallpaperengine"
+license=('GPL-3.0-only')
+depends=('dbus' 'ffmpeg' 'freeglut' 'freetype2' 'glew' 'glfw' 'glibc' 'glu' 'libgcc' 'libglvnd' 'libpulse'
+    'libstdc++' 'libx11' 'libxmu' 'libxrandr' 'lz4' 'mpv' 'sdl2-compat' 'wayland' 'zlib')
+makedepends=('cmake' 'glm' 'libxxf86vm' 'wayland-protocols')
+options=('!debug' '!lto')
+
+# Where each submodule comes from, and its commit.
+_modules=(
+    'lasselukkari/MimeTypes 8990d6a796bd9904ec3d41e5c150a1ffb48fe32e'
+    'Almamu/SPIRV-Cross-WallpaperEngine ad4d02220b01c1800e5a4e6671d6d8ca8ab07783'
+    'p-ranav/argparse d924b84eba1f0f0adf38b20b7b4829f6f65b6570'
+    'Almamu/glslang-WallpaperEngine b775500a153f5ceb0e4b6f366b79c4c57521bb62'
+    'nlohmann/json 4424a0fcc1c7fa640b5c87d26776d99150dacd10'
+    'mborgerding/kissfft febd4caeed32e33ad8b2e0bb5ea77542c40f18ec'
+    'quickjs-ng/quickjs 72ba50f63ee31202f8c18b8d07ab1e1c3486ee6f'
+    'nothings/stb f0569113c93ad095470c54bf34a17b36646bbbb5'
+)
+_archive() {
+    echo "${1#*/}-$2.tar.gz::https://codeload.github.com/$1/tar.gz/$2"
+}
+source=("$(_archive Almamu/linux-wallpaperengine "$_commit")" 'no-browser.patch' 'control.patch')
+for _module in "${_modules[@]}"; do
+    source+=("$(_archive $_module)")
+done
+sha256sums=('4a0e52266fb30645e7c81ac6094df877336aa7990b3663744de3230897c4d17c'
+    '819642438a75e54b8bd1136dad7bbeae380ad6500058230917f5b8a98a90a450'
+    '93ab33435744d9494f0aa6ff6446e4455e36d10cb958f77f063cdb42f304c9b0'
+    'e0e03a7538ba14987941c1eb18bab637ee9d68b8cb5b5733daa695e0ff27db9a'
+    '91508eca9b1199ddef1c8d3e45924b46e65c056bc4a1f503ea8dc56f38e34cbf'
+    '3a77a43590dcae7609d4f7e84d8830b51880b4c69e423fab3eff02ecbc682a48'
+    '4a837d909e9a2c676c9fab98e4368ec1ce7c2a5897ba823b44ed3b8f6c9d33db'
+    '93adda79eb21e730fb34fc02511db263cf397d4587157e95ff83f42ad60569bf'
+    'fe840c3e29fc98250ae3ba843696894f190037f947332296e4be281a18f341cd'
+    'ed857d8546b5be9fee93a9f108017699636885a22f9b6824374d4ea81296355f'
+    '4d05c96640ae3a8cbdafdad8d344b50ce610802f78aee80154acdb8e266282e0')
+
+prepare() {
+    cd "$pkgname-$_commit"
+    patch -Np1 -i "$srcdir/no-browser.patch"
+    patch -Np1 -i "$srcdir/control.patch"
+    local module name
+    for module in "${_modules[@]}"; do
+        name=${module%% *}
+        name=${name#*/}
+        rmdir "src/External/$name"
+        ln -s "$srcdir/$name-${module##* }" "src/External/$name"
+    done
+}
+
+build() {
+    cmake -S "$pkgname-$_commit" -B build -Wno-dev -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr/lib/linux-wallpaperengine -DBUILD_TESTING=OFF
+    cmake --build build --parallel
+}
+
+package() {
+    # The rest is tools and headers of the libraries it is built from.
+    DESTDIR="$srcdir/all" cmake --install build
+    local from="$srcdir/all/usr/lib/linux-wallpaperengine" to="$pkgdir/usr/lib/linux-wallpaperengine"
+    install -Dm755 "$from/linux-wallpaperengine" "$from/liblinux-wallpaperengine-lib.so" -t "$to"
+    install -d "$to/lib" "$pkgdir/usr/bin"
+    cp -d "$from"/lib/libkissfft-float.so.* "$to/lib"
+    ln -s ../lib/linux-wallpaperengine/linux-wallpaperengine "$pkgdir/usr/bin"
+}

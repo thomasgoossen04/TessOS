@@ -50,6 +50,8 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tessos-bw` | Bitwarden's client for `tess-vault`, from a pinned release |
 | `tess-vm` | [The virtual machine plugin](../vm/index.md) |
 | `looking-glass` | Shows machines of `tess-vm` that have a graphics card, from a pinned release |
+| `tess-wallpaper-engine` | [The Wallpaper Engine plugin](../wallpaper/engine.md) |
+| `linux-wallpaperengine` | Draws scenes for `tess-wallpaper-engine`, from a pinned commit without its browser |
 | `tess-dev` | [The development plugin](../plugins/dev.md): `tess-code`, Neovim and development tools |
 | `tess-hello` | A script that says hello, showing that the repository reaches a system |
 
