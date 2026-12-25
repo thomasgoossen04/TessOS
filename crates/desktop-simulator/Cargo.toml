@@ -1,7 +1,7 @@
 [package]
 name = "desktop-simulator"
 description = "Host-side TessOS desktop UI simulator with live theme, bar, taskbar and widget settings."
-version = "0.1.4"
+version = "0.1.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
