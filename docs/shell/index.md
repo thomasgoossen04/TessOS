@@ -52,6 +52,7 @@ installed systems. It runs before the owner's `desktop.lua`, which wins.
 | Input | What it does |
 |-------|--------------|
 | Volume, brightness and media keys | Also on the lock screen; volume and brightness repeat while held |
+| Letting go of **Alt** in the [window switcher](../switch/index.md) | Goes to the marked window, also while Tab is still down |
 | **Print** | [Snipping tool](../snip/index.md), as **Super+S** |
 | **Alt+F4** | Closes the window, as **Super+Q** |
 | **Super+Shift+arrows** | Moves the window in that direction |

@@ -22,6 +22,9 @@ What it does and its keys: [the docs](../../../docs/switch/index.md).
 - `crates/installer/files/hyprland.lua` sets the global `tess_switching` in the shortcuts, and a bind
   on letting go of each modifier sends `done` while it is set. The shortcuts are in
   `crates/settings/src/keybinds.rs` as well; a test compares them. Keep the flag in both.
+- Hyprland skips that bind while Tab is still down, so `crates/shell/files/session.lua` sends `done` on
+  the key event of the modifier as well. Whichever comes first clears the flag. The view's own `KeyUp`
+  only comes once it has the keyboard, which is too late for a quick press.
 - That release bind needs `transparent`, or Hyprland drops it after `Alt+Tab` was pressed.
 - `done` can come before anything is shown: `TAP` waits for it before the window opens.
 - Each order is a process of its own, so `send` waits for the socket of a process that just started.

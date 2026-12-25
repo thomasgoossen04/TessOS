@@ -88,6 +88,16 @@ for _, key in ipairs({ "Super_L", "Super_R" }) do
     hl.bind("SUPER + " .. key, hl.dsp.exec_cmd("tess-bar start-menu"), { release = true })
 end
 
+-- Letting go of Alt goes to the window that the switcher (Alt+Tab) marks, or of Super or Ctrl when the
+-- owner's shortcut has those. Hyprland runs no shortcut for that while Tab is still down.
+local HELD = { [37] = true, [105] = true, [64] = true, [108] = true, [133] = true, [134] = true }
+hl.on("input.keyboard.key", function(code, _, pressed)
+    if tess_switching and pressed == 0 and HELD[code] then
+        tess_switching = false
+        hl.exec_cmd("tess-switch done")
+    end
+end)
+
 -- Room left at the edges, and above for a title bar.
 local EDGE, TOP = 8, 36
 -- A browser that was never sized opens at this part of the screen.

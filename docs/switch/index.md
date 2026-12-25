@@ -23,7 +23,9 @@ of Alt.
 The session starts `tess-switch serve`, which waits without a window. The shortcuts run
 `tess-switch next` and `tess-switch back`, and letting go of the held key runs `tess-switch done`.
 Hyprland has to say so, since a window that opens while a key is held can't tell when that key was let
-go before it opened. The windows are shown by a process of their own that ends with each use, and with
+go before it opened. Hyprland runs no shortcut for Alt while Tab is still down, so `session.lua` of
+[`tess-shell`](../shell/index.md) follows the key itself and sends `done` whichever of the two is let go
+first. The windows are shown by a process of their own that ends with each use, and with
 it the memory that the graphics driver takes, so waiting costs about 2 MB.
 
 `tess-switch --simulate` shows sample windows in an ordinary window.
@@ -31,4 +33,5 @@ it the memory that the graphics driver takes, so waiting costs about 2 MB.
 ## In the VM
 
 Open three windows on two workspaces. Tap **Alt+Tab** a few times: it goes between the last two. Hold
-Alt, press Tab twice and let go: it goes to the third. Minimize one and go back to it.
+Alt, press Tab twice and let go: it goes to the third. Let go of Alt before Tab, quickly and slowly: it
+goes there too. Minimize one and go back to it.
