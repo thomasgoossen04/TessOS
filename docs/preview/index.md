@@ -3,6 +3,9 @@
 `tess-preview` shows files without opening a program for each kind, and makes the pictures that the
 [file browser](../files/index.md) has of files. It only shows: nothing in it changes a file.
 
+[Code](../code/index.md#changes) uses the same 3D viewer. Its model reader can take the model and
+the files it refers to from a Git revision.
+
 ## The window
 
 Open it with *Open in Preview* in the file browser, with *Open with*, or with `tess-preview <files>`. For a

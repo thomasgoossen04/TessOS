@@ -131,11 +131,11 @@ fn nothing(dir: &Path) -> Result<String, String> {
 }
 
 impl Span {
-    pub(crate) fn uncommitted(dir: &Path, state: &State) -> Result<Span, String> {
-        let before = if state.head.is_empty() {
+    pub(crate) fn uncommitted(dir: &Path, head: &str) -> Result<Span, String> {
+        let before = if head.is_empty() {
             nothing(dir)?
         } else {
-            state.head.clone()
+            head.to_owned()
         };
         Ok(Span {
             before,
@@ -189,7 +189,7 @@ pub(crate) fn read(checkout: &Checkout) -> Result<State, String> {
             ..change.clone()
         })
         .collect();
-    let span = Span::uncommitted(dir, &state)?;
+    let span = Span::uncommitted(dir, &state.head)?;
     let counted = changes(dir, &span)?;
     for change in &mut state.uncommitted {
         let same = |other: &&Change| other.path == change.path;
@@ -363,6 +363,41 @@ fn contents(dir: &Path, version: Option<&str>, path: &str, largest: usize) -> Op
         return None;
     }
     output(command(dir, &["cat-file", "blob", &name]), &[]).ok()
+}
+
+pub(crate) fn model(
+    dir: &Path,
+    span: &Span,
+    change: &Change,
+    before: bool,
+) -> Result<tess_preview::model::Scene, String> {
+    let (version, path) = if before {
+        (
+            Some(span.before.as_str()),
+            change.from.as_ref().unwrap_or(&change.path),
+        )
+    } else {
+        (span.after.as_deref(), &change.path)
+    };
+    crate::model::revision(Path::new(path), version.is_none().then_some(dir), &|file| {
+        let failed = || format!("{} is too large or can't be read.", file.display());
+        let name = file.to_str().ok_or_else(failed)?;
+        if version.is_none()
+            && !dir
+                .join(file)
+                .canonicalize()
+                .is_ok_and(|p| p.starts_with(dir))
+        {
+            return Err(failed());
+        }
+        contents(
+            dir,
+            version,
+            name,
+            tess_preview::model::scene::LARGEST as usize,
+        )
+        .ok_or_else(failed)
+    })
 }
 
 /// One version of a file.
@@ -1164,7 +1199,7 @@ mod tests {
         let state = read(&checkout).expect("state");
         assert!(state.merging && state.conflicts().count() == 1);
         assert_eq!(state.uncommitted.len(), 1);
-        let span = Span::uncommitted(&dir, &state).expect("span");
+        let span = Span::uncommitted(&dir, &state.head).expect("span");
         let opened = open(&dir, &span, &state.uncommitted[0]).expect("open");
         assert!(matches!(opened.diff, Side::Text(diff) if diff.count(DiffKind::Added) > 0));
         act(&checkout, Op::Abort).expect("abort");
@@ -1229,7 +1264,7 @@ mod tests {
         );
         write(&dir, "notes.md", "# Hi\n");
         let state = read(&here(&dir)).expect("state");
-        let span = Span::uncommitted(&dir, &state).expect("span");
+        let span = Span::uncommitted(&dir, &state.head).expect("span");
         let [notes, page, _] = &state.uncommitted[..] else {
             panic!("{:?}", state.uncommitted);
         };
@@ -1245,6 +1280,41 @@ mod tests {
         assert!(matches!(opened.sides[0], Side::Missing) && opened.pages[0].is_none());
         assert!(matches!(&opened.diff, Side::Text(diff) if diff.count(DiffKind::Added) == 1));
         assert!(opened.pages[1].is_some());
+    }
+
+    #[test]
+    fn models_use_the_name_and_buffer_of_each_revision() {
+        let scratch = Scratch::new("models");
+        let dir = scratch.repository("app");
+        let gltf = r#"{"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+            "bufferViews":[{"buffer":0,"byteLength":36}],
+            "buffers":[{"uri":"data%20file.bin","byteLength":36}]}"#;
+        let buffer = |x: f32| {
+            let bytes: Vec<_> = [0., 0., 0., x, 0., 0., 0., 1., 0.]
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            std::fs::write(dir.join("data file.bin"), bytes).expect("buffer");
+            git(&dir, &["add", "data file.bin"]).expect("add");
+        };
+        buffer(1.);
+        commit_file(&dir, "old.gltf", gltf);
+        git(&dir, &["mv", "old.gltf", "new.GLTF"]).expect("rename");
+        buffer(2.);
+        git(&dir, &["commit", "-qm", "resize"]).expect("commit");
+        buffer(3.);
+        let span = Span::commit(&dir, "HEAD").expect("history");
+        let files = changes(&dir, &span).expect("files");
+        let file = files
+            .iter()
+            .find(|f| f.how == How::Renamed)
+            .expect("rename");
+        let width = |span, before| model(&dir, span, file, before).expect("model").high[0];
+        assert_eq!(width(&span, true), 1.);
+        assert_eq!(width(&span, false), 2.);
+        assert_eq!(width(&Span::default(), false), 3.);
     }
 
     #[test]

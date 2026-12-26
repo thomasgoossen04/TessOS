@@ -18,6 +18,33 @@ use tess_preview::model::{CORNER, Camera, Drawn, Look, Scene, count, draw, scene
 
 use crate::plugin::{Page, Plugin};
 use blender::Job;
+pub(crate) use view::ModelView;
+
+/// Reads a model from a checkout or one revision of it.
+pub(crate) fn revision(
+    path: &Path,
+    checkout: Option<&Path>,
+    get: &dyn Fn(&Path) -> Result<Vec<u8>, String>,
+) -> Result<Scene, String> {
+    if scene::reads(path) {
+        return scene::read_with(path, get);
+    }
+    if let Some(dir) = checkout {
+        let file = dir.join(path);
+        let info = std::fs::symlink_metadata(&file).map_err(|e| e.to_string())?;
+        if !info.is_file()
+            || info.len() > scene::LARGEST
+            || !file.canonicalize().is_ok_and(|p| p.starts_with(dir))
+        {
+            return Err(format!("{} is too large or can't be read.", path.display()));
+        }
+        return blender::load(&file);
+    }
+    let folder = blender::Folder::new()?;
+    let file = folder.0.join(format!("model.{}", scene::extension(path)));
+    std::fs::write(&file, get(path)?).map_err(|e| e.to_string())?;
+    blender::load(&file)
+}
 
 pub(crate) const PLUGIN: Plugin = Plugin {
     id: "models",
@@ -800,7 +827,10 @@ print('hello')",
         ] {
             assert!(first.text.contains(part), "{part}: {}", first.text);
         }
-        let scene = blender::load(&model).expect("a scene");
+        let scene = revision(Path::new("saved.blend"), None, &|_| {
+            std::fs::read(&model).map_err(|e| e.to_string())
+        })
+        .expect("a scene");
         assert_eq!(
             (scene.materials[0].metallic, scene.materials[0].roughness),
             (1.0, 0.4)

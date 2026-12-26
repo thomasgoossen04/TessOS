@@ -21,6 +21,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `State`, `open` a file of a `Span`, `apply` an `Op`, and `unsaved` work.
 - `src/changes.rs`: `Changes`, that view. It reads through `src/loaded.rs` on threads and changes
   nothing itself: `view.rs` takes its `Wish`es and runs them as jobs.
+  Model previews use `model::PLUGIN.takes` and `ModelView::snapshot`. `work::model` reads only the selected side,
+  with the old name for a rename and resources from the same revision.
 - `src/sample.rs`: what it shows in a simulation.
 - `src/team.rs`: `Team`, who there is and their messages, and `Office`, which answers on the socket.
 - `src/devices.rs`: `Devices`, the connections to other devices through ssh, sending and getting work, and

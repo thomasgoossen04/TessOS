@@ -93,7 +93,6 @@ The [workflows](docs/repo/releasing.md) need keys and environments that only the
   through two providers in the VM.
 - Theme popular apps through their own theme files: VS Code, Zed, btop, Obsidian and
   Chromium's color policy. Colors only, a theme the owner chose wins, and each has a switch in Settings.
-- A plugin of the Code app that shows the 3D model an agent works on, turned with the mouse.
 - Add standalone apps for viewing images, reading text files and doing calculations.
 - Add desktop widgets for the calendar, weather, media playback, system stats and sticky notes.
 - Search Pexels for video wallpapers from Settings, with the owner's own free key. Its API terms rule

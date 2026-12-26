@@ -18,6 +18,8 @@ use g1::uic::{
 };
 
 use crate::loaded::Loaded;
+use crate::model::{self, ModelView};
+use crate::plugin::Viewer;
 use crate::sample;
 use crate::work::{
     self, Branch, Change, Checkout, Commit, How, Op, Opened, Page, Side, Span, State,
@@ -110,6 +112,15 @@ struct FileKey {
     stamp: Option<(SystemTime, u64)>,
 }
 
+impl FileKey {
+    fn span(&self) -> Result<Span, String> {
+        match &self.commit {
+            Some(id) => Span::commit(&self.path, id),
+            None => Span::uncommitted(&self.path, &self.base),
+        }
+    }
+}
+
 type States = Vec<(PathBuf, Result<State, String>)>;
 
 #[derive(Default)]
@@ -122,6 +133,8 @@ pub(crate) struct Changes {
     commit: Option<Commit>,
     file: Option<String>,
     shown: Shown,
+    model_shown: Option<Shown>,
+    model: Loaded<(FileKey, bool), ModelView>,
     split: bool,
     /// The preview shows the file before.
     page_before: bool,
@@ -317,7 +330,13 @@ impl Changes {
         (
             (self.agent.clone(), self.folder.clone(), self.list),
             (self.commit.clone(), self.file.clone()),
-            (self.shown, self.split, self.page_before, self.menu),
+            (
+                self.shown,
+                self.model_shown,
+                self.split,
+                self.page_before,
+                self.menu,
+            ),
             (self.question.clone(), self.wish.clone(), self.seen),
             (self.left_out.len(), self.summary.text.is_empty()),
         )
@@ -1175,8 +1194,13 @@ impl Changes {
                 .justify_center()
                 .child(empty_state(title, text, None));
         };
-        self.read_file(cx, checkout, state, &change);
-        let has_page = Page::of(&change.path).is_some();
+        let takes = |name: &str| (model::PLUGIN.takes)(Path::new(name));
+        let models = [
+            change.how != How::Added && takes(change.from.as_deref().unwrap_or(&change.path)),
+            change.how != How::Deleted && takes(&change.path),
+        ];
+        let model = models.contains(&true);
+        let has_page = model || Page::of(&change.path).is_some();
         let (names, all) = if has_page {
             (&Shown::NAMES[..], &Shown::ALL[..])
         } else {
@@ -1184,7 +1208,9 @@ impl Changes {
         };
         // A picture has nothing else to show.
         let mut shown = self.shown;
-        if Page::of(&change.path) == Some(Page::Picture) && !change.path.ends_with(".svg") {
+        if model {
+            shown = self.model_shown.unwrap_or(Shown::Preview);
+        } else if Page::of(&change.path) == Some(Page::Picture) && !change.path.ends_with(".svg") {
             shown = Shown::Preview;
         } else if !has_page && shown == Shown::Preview {
             shown = Shown::Diff;
@@ -1192,7 +1218,11 @@ impl Changes {
         let at = all.iter().position(|one| *one == shown).unwrap_or(0);
         let choice = segmented("shown", names, at).shrink(0.0);
         if let Some(at) = choice.selected() {
-            self.shown = all[at];
+            if model {
+                self.model_shown = Some(all[at]);
+            } else {
+                self.shown = all[at];
+            }
         }
         let name = match &change.from {
             Some(from) => format!("{from} → {}", change.path),
@@ -1239,6 +1269,13 @@ impl Changes {
             head = head.child(controls);
             None
         };
+        let key = self.file_key(checkout, state, &change);
+        let content = if model && shown == Shown::Preview {
+            self.model_preview(cx, key, models)
+        } else {
+            self.read_file(cx, key);
+            self.content(cx, checkout, &change, shown)
+        };
         let line = current_theme().palette.line;
         column()
             .id("file-view")
@@ -1246,7 +1283,7 @@ impl Changes {
             .child(head)
             .children(below)
             .child(div().full_width().height(1.0).shrink(0.0).background(line))
-            .child(self.content(cx, checkout, &change, shown))
+            .child(content)
     }
 
     fn file_actions(
@@ -1281,39 +1318,64 @@ impl Changes {
         ))
     }
 
-    fn read_file(&mut self, cx: &Cx, checkout: &Checkout, state: &State, change: &Change) {
+    fn file_key(&self, checkout: &Checkout, state: &State, change: &Change) -> FileKey {
         let commit = self.commit.as_ref().filter(|_| self.list == List::History);
         let commit = commit.map(|commit| commit.id.clone());
         let info = std::fs::symlink_metadata(checkout.path.join(&change.path));
         let info = info.ok().filter(|_| commit.is_none());
-        let key = FileKey {
+        FileKey {
             path: checkout.path.clone(),
             list: self.list,
             base: match self.list {
-                List::All => state.base.clone().unwrap_or_default(),
+                List::All => state.base.clone().unwrap_or_else(|| state.head.clone()),
                 List::Uncommitted => state.head.clone(),
                 List::History => String::new(),
             },
-            commit: commit.clone(),
+            commit,
             change: change.clone(),
             stamp: info.and_then(|info| Some((info.modified().ok()?, info.len()))),
+        }
+    }
+
+    fn model_preview(&mut self, cx: &mut Cx, key: FileKey, there: [bool; 2]) -> Element {
+        let before = (self.page_before && there[0]) || !there[1];
+        let mut content = column().grow(1.0).full_width();
+        if there == [true; 2] {
+            content = content.child(self.side_choice(before));
+        }
+        let wanted = (key.clone(), before);
+        self.model
+            .want(self.waker(cx).as_ref(), wanted.clone(), move || {
+                work::model(&key.path, &key.span()?, &key.change, before).map(ModelView::snapshot)
+            });
+        let view = match self.model.get() {
+            Some((key, Err(error))) if *key == wanted => empty_state("No preview", error, None),
+            Some((key, Ok(_))) if *key == wanted => self
+                .model
+                .value_mut()
+                .expect("loaded model")
+                .view(cx, "changes"),
+            _ => muted("Reading model…"),
         };
+        content.child(view)
+    }
+
+    fn side_choice(&mut self, before: bool) -> Element {
+        let choice = segmented("page side", &["Before", "After"], usize::from(!before));
+        if let Some(at) = choice.selected() {
+            self.page_before = at == 0;
+        }
+        row().padding(8.0).shrink(0.0).child(choice)
+    }
+
+    fn read_file(&mut self, cx: &Cx, key: FileKey) {
         let waker = self.waker(cx);
-        let (dir, change, simulate) = (checkout.path.clone(), change.clone(), self.simulate);
-        let (state, all) = (state.clone(), self.list == List::All);
-        self.opened.want(waker.as_ref(), key, move || {
+        let simulate = self.simulate;
+        self.opened.want(waker.as_ref(), key.clone(), move || {
             if simulate {
-                return Ok(sample::open(&change));
+                return Ok(sample::open(&key.change));
             }
-            let span = match (&commit, &state.base) {
-                (Some(id), _) => Span::commit(&dir, id)?,
-                (None, Some(base)) if all => Span {
-                    before: base.clone(),
-                    after: None,
-                },
-                _ => Span::uncommitted(&dir, &state)?,
-            };
-            work::open(&dir, &span, &change)
+            work::open(&key.path, &key.span()?, &key.change)
         });
         self.make_pages();
     }
@@ -1398,13 +1460,7 @@ impl Changes {
                 if there != [true; 2] {
                     return content.child(view);
                 }
-                let choice = segmented("page side", &["Before", "After"], usize::from(!before));
-                if let Some(at) = choice.selected() {
-                    self.page_before = at == 0;
-                }
-                content
-                    .child(row().padding(8.0).shrink(0.0).child(choice))
-                    .child(view)
+                content.child(self.side_choice(before)).child(view)
             }
         }
     }

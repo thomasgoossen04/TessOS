@@ -21,6 +21,7 @@ The library (`tess_preview`) is what `tess-files` and `tess-code` use too.
 - `src/thumb.rs`: `make` draws the preview for the file browser, `command` is how that asks for it.
 - `src/model/`: `scene.rs` reads models, `draw.rs` draws them on the processor, `stage.rs` is a model to turn in a
   window. The models of [`tess-code`](../tess-code/SKILL.md) are these.
+  `scene::read_with` takes a reader for the model and all local resources so Code can supply Git blobs.
 - `src/main.rs`: the command line. `src/view.rs`: `Viewer`, the window.
 
 ## Invariants

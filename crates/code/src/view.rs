@@ -3845,6 +3845,40 @@ mod tests {
     }
 
     #[test]
+    fn changes_open_a_model_without_an_agent_page() {
+        let (scratch, mut app) = two_agents("model-preview");
+        let mut ui = Ui::new(Theme::dark());
+        let dir = scratch.0.join("app");
+        let triangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        commit(&dir, "part.obj", triangle);
+        std::fs::write(dir.join("part.obj"), triangle.replace("1 0 0", "2 0 0")).expect("write");
+        app.panes.insert(app.projects[0].id.clone(), Vec::new());
+        app.page = Page::Changes;
+        app.changes.show("one");
+        let wait_for_model = |ui: &mut Ui, app: &mut Code| {
+            for _ in 0..200 {
+                frames(ui, app, 1);
+                if place(ui, "model front changes").is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("missing model controls");
+        };
+        wait_for_model(&mut ui, &mut app);
+        let before = ui
+            .rect_of(ElementId::new("page side").child(1))
+            .expect("before");
+        click_at(&mut ui, &mut app, before);
+        wait_for_model(&mut ui, &mut app);
+        click(&mut ui, &mut app, "model top changes");
+        let diff = ui.rect_of(ElementId::new("shown").child(1)).expect("diff");
+        click_at(&mut ui, &mut app, diff);
+        frames(&mut ui, &mut app, 3);
+        assert!(place(&ui, "split").is_some());
+    }
+
+    #[test]
     fn git_runs_from_the_changes_view() {
         let (scratch, mut app) = two_agents("grant");
         let mut ui = Ui::new(Theme::dark());

@@ -17,7 +17,7 @@ use crate::plugin::{Link, Page, Viewer};
 /// How often the file is looked at.
 const FOLLOW: Duration = Duration::from_millis(500);
 pub(crate) struct ModelView {
-    page: Page,
+    page: Option<Page>,
     /// Counts the versions of the file, and the one that shows.
     version: u64,
     shown: Option<u64>,
@@ -38,8 +38,18 @@ fn files(path: &std::path::Path) -> Vec<(PathBuf, Stamp)> {
 
 impl ModelView {
     pub(crate) fn new(page: &Page) -> ModelView {
+        Self::empty(Some(page.clone()))
+    }
+
+    pub(crate) fn snapshot(scene: Scene) -> ModelView {
+        let mut view = Self::empty(None);
+        view.stage.set_scene(scene);
+        view
+    }
+
+    fn empty(page: Option<Page>) -> ModelView {
         ModelView {
-            page: page.clone(),
+            page,
             version: 0,
             shown: None,
             reading: Loaded::default(),
@@ -52,7 +62,9 @@ impl ModelView {
     }
 
     /// Reads the file again when it changed.
-    fn follow(&mut self, cx: &Cx) {
+    fn follow(&mut self, cx: &mut Cx) {
+        let Some(page) = &self.page else { return };
+        cx.request_redraw_after(FOLLOW);
         if self.shown == Some(self.version) && self.looked.elapsed() >= FOLLOW {
             self.looked = Instant::now();
             if self.files.iter().any(|(path, was)| stamp(path) != *was) {
@@ -62,7 +74,7 @@ impl ModelView {
         if self.shown == Some(self.version) {
             return;
         }
-        let (version, path) = (self.version, self.page.path.clone());
+        let (version, path) = (self.version, page.path.clone());
         self.reading.want(Some(&cx.waker()), version, move || {
             let files = files(&path);
             blender::load(&path).map(|scene| (scene, files))
@@ -84,13 +96,15 @@ impl ModelView {
                 self.choose(None);
             }
         } else {
-            self.files = files(&self.page.path);
+            self.files = files(&page.path);
         }
     }
 
     /// Chooses a part, which its agent can ask for.
     fn choose(&mut self, name: Option<String>) {
-        self.page.note(name.as_deref().unwrap_or_default());
+        if let Some(page) = &self.page {
+            page.note(name.as_deref().unwrap_or_default());
+        }
         self.stage.chosen = name;
     }
 
@@ -121,16 +135,18 @@ impl ModelView {
                 text.child(label(name.clone()).nowrap())
                     .child(muted(&material).nowrap()),
             );
-            let mention = btn("Mention", Variant::Outline, Size::Sm)
-                .id(ElementId::new(&format!("model mention {id}")));
-            if mention.clicked() {
-                self.link = Some(Link::Mention(name.clone()));
+            if self.page.is_some() {
+                let mention = btn("Mention", Variant::Outline, Size::Sm)
+                    .id(ElementId::new(&format!("model mention {id}")));
+                if mention.clicked() {
+                    self.link = Some(Link::Mention(name.clone()));
+                }
+                bar = bar.child(tip(
+                    &format!("model mention tip {id}"),
+                    "Put the name of this part in the agent's prompt",
+                    mention,
+                ));
             }
-            bar = bar.child(tip(
-                &format!("model mention tip {id}"),
-                "Put the name of this part in the agent's prompt",
-                mention,
-            ));
             let (hide, hides) = button("hide", UiIcon::EyeOff, "Hide this part");
             if hides {
                 self.stage.hidden.insert(name);
@@ -177,7 +193,6 @@ impl ModelView {
 impl Viewer for ModelView {
     fn view(&mut self, cx: &mut Cx, id: &str) -> Element {
         self.follow(cx);
-        cx.request_redraw_after(FOLLOW);
         let middle = || {
             column()
                 .grow(1.0)
@@ -299,14 +314,14 @@ mod tests {
         window.frame(&[]);
         window.drag(middle, middle, MouseButton::Left);
         let chosen = window.app.0.stage.chosen.clone().expect("a part");
-        assert_eq!(window.app.0.page.noted(), chosen);
+        assert_eq!(window.app.0.page.as_ref().expect("page").noted(), chosen);
         window.drag(
             Point::new(5.0, 5.0),
             Point::new(5.0, 5.0),
             MouseButton::Left,
         );
         assert_eq!(window.app.0.stage.chosen, None, "nothing is there");
-        assert_eq!(window.app.0.page.noted(), "");
+        assert_eq!(window.app.0.page.as_ref().expect("page").noted(), "");
     }
 
     #[test]

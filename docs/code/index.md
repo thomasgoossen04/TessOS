@@ -146,8 +146,14 @@ counts are above each agent's column and lead here.
 
 A file is shown as a diff, inline or side by side, or whole as it was before and after. HTML, Markdown,
 SVG and pictures also have a preview of both versions, with the pictures and style sheets of that
-version from the repository. It runs no scripts and loads nothing from the network. Files over 6 MB
-are not shown.
+version from the repository. It runs no scripts and loads nothing from the network. The text view reads up to 6 MiB per file.
+
+**Preview** opens 3D models even when the Models plugin is off. Drag to turn, scroll to zoom, or
+click a part to see its name and material. Use **Before** and **After** inside the preview to
+compare revisions. Added and deleted files open on the side that exists. GLB, glTF, OBJ, STL and
+PLY use the model reader in [Preview](../preview/index.md), with buffers, materials and textures
+from the same revision. Each file can be up to 512 MiB. Blender opens BLEND and FBX files.
+For a committed Blender or FBX model, pack textures into the file so they travel with it.
 
 | In the project's folder | |
 |------|--------------|

@@ -6,7 +6,7 @@ use std::path::{Component, Path};
 use g1::llm::JsonValue;
 
 /// The largest file and the most triangles that are read.
-const LARGEST: u64 = 512 << 20;
+pub const LARGEST: u64 = 512 << 20;
 const MOST: usize = 4_000_000;
 
 pub type Vec3 = [f32; 3];
@@ -141,7 +141,11 @@ fn contents(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Reads a file that `path` names, which can only be in its folder.
-fn beside(path: &Path, name: &str) -> Result<Vec<u8>, String> {
+fn beside(
+    path: &Path,
+    get: &dyn Fn(&Path) -> Result<Vec<u8>, String>,
+    name: &str,
+) -> Result<Vec<u8>, String> {
     let name = unescape(name);
     let is_inside = Path::new(&name)
         .components()
@@ -149,7 +153,7 @@ fn beside(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     if !is_inside {
         return Err(format!("{name} isn't in the folder of the model."));
     }
-    contents(&path.with_file_name(name))
+    get(&path.with_file_name(name))
 }
 
 fn unescape(text: &str) -> String {
@@ -175,10 +179,21 @@ fn unescape(text: &str) -> String {
 
 /// Reads a model. Pictures that can't be read are left out.
 pub fn read(path: &Path) -> Result<Scene, String> {
-    let bytes = contents(path)?;
+    read_with(path, &contents)
+}
+
+type Neighbor<'a> = dyn Fn(&str) -> Result<Vec<u8>, String> + 'a;
+
+/// Reads a model and its local resources from the same source, such as a Git revision.
+pub fn read_with(
+    path: &Path,
+    get: &dyn Fn(&Path) -> Result<Vec<u8>, String>,
+) -> Result<Scene, String> {
+    let bytes = get(path)?;
+    let neighbor = |name: &str| beside(path, get, name);
     let mut scene = match extension(path).as_str() {
-        "glb" | "gltf" => gltf(path, &bytes)?,
-        "obj" => obj(path, &String::from_utf8_lossy(&bytes))?,
+        "glb" | "gltf" => gltf(&neighbor, &bytes)?,
+        "obj" => obj(&neighbor, &String::from_utf8_lossy(&bytes))?,
         "stl" => stl(&bytes)?,
         "ply" => ply(&bytes)?,
         other => return Err(format!("A .{other} file can't be shown.")),
@@ -347,16 +362,16 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// What a glTF file refers to by an address: data inside it, or a file beside it.
-fn resource(path: &Path, uri: &str) -> Result<Vec<u8>, String> {
+fn resource(neighbor: &Neighbor<'_>, uri: &str) -> Result<Vec<u8>, String> {
     if let Some(data) = uri.strip_prefix("data:") {
         let data = data.split_once(";base64,").and_then(|(_, d)| base64(d));
         return data.ok_or_else(|| "It has data that can't be read.".into());
     }
-    beside(path, uri)
+    neighbor(uri)
 }
 
 impl Gltf {
-    fn open(path: &Path, bytes: &[u8]) -> Result<Gltf, String> {
+    fn open(neighbor: &Neighbor<'_>, bytes: &[u8]) -> Result<Gltf, String> {
         let broken = || "It is cut off or not a glTF file.".to_owned();
         let (json, mut own) = if bytes.starts_with(b"glTF") {
             let (mut at, mut json, mut data) = (12, None, None);
@@ -386,7 +401,7 @@ impl Gltf {
         for buffer in list(&json, "buffers") {
             buffers.push(match text(buffer, "uri") {
                 "" => own.take().ok_or_else(broken)?,
-                uri => resource(path, uri)?,
+                uri => resource(neighbor, uri)?,
             });
         }
         Ok(Gltf { json, buffers })
@@ -617,15 +632,15 @@ fn placed(node: &JsonValue) -> Matrix {
     [column(0), column(1), column(2), [tx, ty, tz, 1.0]]
 }
 
-fn gltf(path: &Path, bytes: &[u8]) -> Result<Scene, String> {
-    let file = Gltf::open(path, bytes)?;
+fn gltf(neighbor: &Neighbor<'_>, bytes: &[u8]) -> Result<Scene, String> {
+    let file = Gltf::open(neighbor, bytes)?;
     let mut scene = Scene::default();
     // The place of each image of the file among the pictures.
     let mut images = Vec::new();
     for image in list(&file.json, "images") {
         let bytes = match (index(image, "bufferView"), text(image, "uri")) {
             (Some(view), _) => file.view(view).map(|(bytes, _)| bytes.to_vec()),
-            (None, uri) => resource(path, uri).ok(),
+            (None, uri) => resource(neighbor, uri).ok(),
         };
         images.push(bytes.and_then(|bytes| picture(&bytes, &mut scene)));
     }
@@ -691,7 +706,7 @@ fn picture(bytes: &[u8], scene: &mut Scene) -> Option<usize> {
 }
 
 /// The materials of an MTL file.
-fn mtl(path: &Path, source: &str, scene: &mut Scene) {
+fn mtl(neighbor: &Neighbor<'_>, source: &str, scene: &mut Scene) {
     for line in source.lines() {
         let mut words = line.split_whitespace();
         let Some(key) = words.next() else { continue };
@@ -710,7 +725,7 @@ fn mtl(path: &Path, source: &str, scene: &mut Scene) {
         let map = if key == "map_Kd" {
             // Options come before the name.
             let name = rest.rsplit(' ').next().unwrap_or(rest);
-            let bytes = beside(path, rest).or_else(|_| beside(path, name));
+            let bytes = neighbor(rest).or_else(|_| neighbor(name));
             bytes.ok().and_then(|bytes| picture(&bytes, scene))
         } else {
             None
@@ -736,7 +751,7 @@ fn mtl(path: &Path, source: &str, scene: &mut Scene) {
     }
 }
 
-fn obj(path: &Path, source: &str) -> Result<Scene, String> {
+fn obj(neighbor: &Neighbor<'_>, source: &str) -> Result<Scene, String> {
     let mut scene = Scene::default();
     let (mut points, mut uvs, mut normals) = (Vec::new(), Vec::new(), Vec::new());
     let mut material = 0;
@@ -758,8 +773,8 @@ fn obj(path: &Path, source: &str) -> Result<Scene, String> {
             }
             "o" | "g" => part = Some(scene.add_part(rest)),
             "mtllib" => {
-                if let Ok(bytes) = beside(path, rest) {
-                    mtl(path, &String::from_utf8_lossy(&bytes), &mut scene);
+                if let Ok(bytes) = neighbor(rest) {
+                    mtl(neighbor, &String::from_utf8_lossy(&bytes), &mut scene);
                 }
             }
             "usemtl" => {

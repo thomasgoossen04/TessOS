@@ -1,5 +1,6 @@
 //! Runs Blender without a window for one job at a time, with `run.py`.
 
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -21,7 +22,10 @@ pub(crate) struct Folder(pub PathBuf);
 impl Folder {
     pub(crate) fn new() -> Result<Folder, String> {
         let path = std::env::temp_dir().join(format!("tess-code-model-{}", token()));
-        std::fs::create_dir(&path).map_err(|e| format!("can't make {}: {e}", path.display()))?;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(|e| format!("can't make {}: {e}", path.display()))?;
         Ok(Folder(path))
     }
 }
