@@ -450,7 +450,7 @@ fn describe(seen: &Seen) -> Vec<String> {
 }
 
 /// Files that may hold secrets, of which only the name is read.
-fn private(name: &str) -> bool {
+pub(crate) fn private(name: &str) -> bool {
     let name = name.to_lowercase();
     [
         "password",

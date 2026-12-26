@@ -420,6 +420,11 @@ pub fn window(dir: &Path) -> Result<(), String> {
     start(Command::new(program).arg(dir), None)
 }
 
+/// A file in a window that only shows it.
+pub fn preview(file: &Path) -> Result<(), String> {
+    start(Command::new("tess-preview").arg(file), None)
+}
+
 /// The page of the settings with the wallpaper and the icons of the desktop.
 pub fn wallpaper() -> Result<(), String> {
     start(

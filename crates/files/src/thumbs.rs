@@ -1,5 +1,5 @@
-//! Previews of pictures, videos and PDFs, made off the UI thread by ImageMagick, FFmpeg and Poppler
-//! and kept in `~/.cache/tessos/thumbnails` by path, size and time of change.
+//! Previews of what is in files, made off the UI thread by `tess-preview` in a process of its own,
+//! and the icons of shortcuts, both kept in `~/.cache/tessos/thumbnails` by path, size and time of change.
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -13,58 +13,59 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use g1::ui::Image;
+use tess_preview::kind::Kind;
+use tess_preview::thumb;
 
 use crate::entry::Entry;
-use crate::{apps, paths};
+use crate::{apps, index, paths};
 
 /// Both sides of a preview, in pixels.
 const SIDE: u32 = 224;
+/// Counts the changes of how previews look, so that kept ones are made again.
+const LOOKS: u32 = 1;
 const BYTES: usize = (SIDE * SIDE * 4) as usize;
 /// Previews held in memory at once, and on disk.
 const HELD: usize = 400;
 const KEPT: usize = 2000;
 const WORKERS: usize = 3;
 /// The longest one may take.
-const PATIENCE: Duration = Duration::from_secs(15);
+const PATIENCE: Duration = Duration::from_secs(20);
 /// How long until a missing icon is looked for again.
 const AGAIN: Duration = Duration::from_secs(20);
-/// Larger pictures are left alone.
+/// Larger files are left alone, unless only a part of them has to be read.
 const LARGEST: u64 = 200 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Maker {
-    /// ImageMagick, with the format it must read the file as. Naming it keeps a file that claims
-    /// to be a picture from being run as one of ImageMagick's scripts.
-    Picture(&'static str),
-    Video,
-    Pdf,
+    /// `tess-preview`, from what is in the file.
+    Contents,
     /// The icon a `.desktop` file names.
     Shortcut,
-    /// A program's icon, small ones drawn large.
+    /// A program's icon, small ones drawn large, with the format ImageMagick must read it as.
+    /// Naming it keeps a file that claims to be a picture from being run as one of its scripts.
     Icon(&'static str),
 }
 
-fn maker(name: &str) -> Option<Maker> {
-    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "png" => Maker::Picture("png"),
-        "jpg" | "jpeg" => Maker::Picture("jpeg"),
-        "gif" => Maker::Picture("gif"),
-        "webp" => Maker::Picture("webp"),
-        "bmp" => Maker::Picture("bmp"),
-        "tif" | "tiff" => Maker::Picture("tiff"),
-        "avif" => Maker::Picture("avif"),
-        "heic" | "heif" => Maker::Picture("heic"),
-        "jxl" => Maker::Picture("jxl"),
-        "ico" => Maker::Picture("ico"),
-        "svg" => Maker::Picture("svg"),
-        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "mpg" | "mpeg" | "wmv" | "flv" | "ogv" => {
-            Maker::Video
-        }
-        "pdf" => Maker::Pdf,
-        "desktop" => Maker::Shortcut,
-        _ => return None,
-    })
+/// What makes the preview of a file, unless there is nothing to see or it shouldn't be seen.
+fn maker(name: &str, size: u64) -> Option<Maker> {
+    if name.to_ascii_lowercase().ends_with(".desktop") {
+        return Some(Maker::Shortcut);
+    }
+    // Without a known name, how it starts says what it is.
+    let kind = Kind::of(name);
+    if kind.is_some_and(|kind| !kind.has_thumbnail()) {
+        return None;
+    }
+    let is_read_in_parts = matches!(
+        kind,
+        Some(Kind::Video | Kind::Audio | Kind::Pdf | Kind::Comic | Kind::Book)
+    );
+    if size > LARGEST && !is_read_in_parts {
+        return None;
+    }
+    // A preview is a readable copy of a text, which stays in the cache.
+    let is_picture = matches!(kind, Some(Kind::Picture(_) | Kind::Drawing | Kind::Video));
+    (is_picture || !index::private(name)).then_some(Maker::Contents)
 }
 
 #[derive(Clone, PartialEq)]
@@ -88,7 +89,7 @@ pub(crate) struct Thumbs {
 
 fn key(path: &Path, size: u64, modified: i64) -> u64 {
     let mut hasher = DefaultHasher::new();
-    (path, size, modified, SIDE).hash(&mut hasher);
+    (path, size, modified, SIDE, LOOKS).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -120,10 +121,7 @@ impl Thumbs {
         if entry.dir || entry.size == 0 {
             return None;
         }
-        let maker = maker(&entry.name)?;
-        if matches!(maker, Maker::Picture(_)) && entry.size > LARGEST {
-            return None;
-        }
+        let maker = maker(&entry.name, entry.size)?;
         let key = key(&entry.path, entry.size, entry.modified);
         self.asked += 1;
         if let Some((image, used)) = self.ready.get_mut(&key) {
@@ -207,12 +205,14 @@ fn work(queue: &Queue, send: &Sender<(u64, Option<Image>)>, dir: &Path, wake: &i
         let kept = dir.join(format!("{:016x}", job.key));
         let pixels = match fs::read(&kept) {
             Ok(pixels) if pixels.len() == BYTES || pixels.is_empty() => pixels,
-            _ => {
-                let made = make(&job).unwrap_or_default();
-                // An empty file says that this one has no preview.
-                let _ = g1::fs::write_atomic(&kept, &made);
-                made
-            }
+            _ => match make(&job) {
+                Some(made) => {
+                    // An empty file says that this one has no preview.
+                    let _ = g1::fs::write_atomic(&kept, &made);
+                    made
+                }
+                None => Vec::new(),
+            },
         };
         let image = (pixels.len() == BYTES).then(|| Image::from_rgba(SIDE, SIDE, pixels));
         if send.send((asked, image)).is_err() {
@@ -227,8 +227,9 @@ fn work(queue: &Queue, send: &Sender<(u64, Option<Image>)>, dir: &Path, wake: &i
 fn icon_job(shortcut: &Path) -> Option<Job> {
     use std::os::unix::fs::MetadataExt;
     let path = apps::shortcut_icon(shortcut)?;
-    let format = match maker(&path.to_string_lossy()) {
-        Some(Maker::Picture(format)) => format,
+    let format = match Kind::of(&path.file_name()?.to_string_lossy()) {
+        Some(Kind::Picture(format)) => format,
+        Some(Kind::Drawing) => "svg",
         _ if path.extension()? == "xpm" => "xpm",
         _ => return None,
     };
@@ -243,68 +244,40 @@ fn icon_job(shortcut: &Path) -> Option<Job> {
     })
 }
 
-fn magick(input: &str) -> Command {
-    let mut command = Command::new("magick");
-    command
-        .args(["-limit", "memory", "512MiB", "-limit", "thread", "2"])
-        .args(["-background", "none"])
-        .arg(input)
-        .args(["-auto-orient", "-thumbnail"])
-        .arg(format!("{SIDE}x{SIDE}"))
-        .args(["-gravity", "center", "-extent"])
-        .arg(format!("{SIDE}x{SIDE}"))
-        .args(["-depth", "8", "rgba:-"]);
-    command
-}
-
+/// The pixels of a preview, none of them when there is nothing to see. None when that isn't known,
+/// as while the program that makes it is being replaced.
 fn make(job: &Job) -> Option<Vec<u8>> {
-    let file = || File::open(&job.path).ok();
-    match job.maker {
-        // Through its input, so that no part of the name is read as an instruction.
-        Maker::Picture(format) => finish(magick(&format!("{format}:-[0]")).stdin(file()?)),
-        // The density comes before the input, so that a small drawing is drawn large.
+    let mut command = match job.maker {
+        Maker::Contents => {
+            if Kind::read(&job.path).is_none_or(|kind| !kind.has_thumbnail()) {
+                return Some(Vec::new());
+            }
+            let mut command = thumb::command(&job.path, SIDE as usize);
+            command.stdin(Stdio::null());
+            command
+        }
+        Maker::Shortcut => return None,
         Maker::Icon(format) => {
             let mut command = Command::new("magick");
-            command.args(["-density", "384"]);
-            command.args(magick(&format!("{format}:-[0]")).get_args());
-            finish(command.stdin(file()?))
+            // The density comes before the input, so that a small drawing is drawn large.
+            command
+                .args(["-density", "384"])
+                .args(["-limit", "memory", "512MiB", "-limit", "thread", "2"])
+                .args(["-background", "none"])
+                .arg(format!("{format}:-[0]"))
+                .args(["-auto-orient", "-thumbnail"])
+                .arg(format!("{SIDE}x{SIDE}"))
+                .args(["-gravity", "center", "-extent"])
+                .arg(format!("{SIDE}x{SIDE}"))
+                .args(["-depth", "8", "rgba:-"])
+                // Through its input, so that no part of the name is read as an instruction.
+                .stdin(File::open(&job.path).ok()?);
+            command
         }
-        Maker::Shortcut => None,
-        Maker::Video => {
-            let frame = |at: &str| {
-                let scale = format!(
-                    "thumbnail=20,scale={SIDE}:{SIDE}:force_original_aspect_ratio=decrease,\
-                     format=rgba,pad={SIDE}:{SIDE}:-1:-1:color=black@0"
-                );
-                let mut input = std::ffi::OsString::from("file:");
-                input.push(&job.path);
-                finish(
-                    Command::new("ffmpeg")
-                        .args(["-v", "error", "-nostdin", "-threads", "2", "-ss", at, "-i"])
-                        .arg(input)
-                        .args(["-frames:v", "1", "-an", "-sn", "-vf", &scale])
-                        .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"]),
-                )
-            };
-            // The first seconds are often black; a short video has nothing after them.
-            frame("5").or_else(|| frame("0"))
-        }
-        Maker::Pdf => {
-            let mut pages = Command::new("pdftoppm")
-                .args(["-png", "-singlefile", "-f", "1", "-scale-to"])
-                .arg((SIDE * 2).to_string())
-                .arg("-")
-                .stdin(file()?)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .ok()?;
-            let page = pages.stdout.take().map(Stdio::from);
-            let pixels = page.and_then(|page| finish(magick("png:-").stdin(page)));
-            end(&mut pages, Instant::now());
-            pixels
-        }
-    }
+    };
+    let start = Instant::now();
+    let child = command.stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    Some(finish(child.ok()?, start).unwrap_or_default())
 }
 
 /// Waits for `child` until [`PATIENCE`] after `start`; whether it ended well.
@@ -321,14 +294,8 @@ fn end(child: &mut Child, start: Instant) -> bool {
     false
 }
 
-/// The pixels a command prints, if it prints a whole preview.
-fn finish(command: &mut Command) -> Option<Vec<u8>> {
-    let start = Instant::now();
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+/// The pixels a program prints, if it prints a whole preview.
+fn finish(mut child: Child, start: Instant) -> Option<Vec<u8>> {
     let out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut pixels = Vec::with_capacity(BYTES);
@@ -379,30 +346,15 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_becomes_a_square_preview() {
-        if Command::new("magick").arg("-version").output().is_err() {
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("tess-thumbs-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("folder");
-        let path = dir.join("-odd [1] %d.ppm.png");
-        let mut save = Command::new("magick");
-        save.args(["-size", "40x20", "xc:red", "png:-"]);
-        fs::write(&path, save.output().expect("magick").stdout).expect("picture");
-        let make = |path: &Path| {
-            make(&Job {
-                path: path.into(),
-                key: 0,
-                maker: maker(&path.to_string_lossy()).expect("a maker"),
-            })
-        };
-        let pixels = make(&path).expect("a preview");
-        let at = |x: u32, y: u32| &pixels[((y * SIDE + x) * 4) as usize..][..4];
-        assert_eq!(at(SIDE / 2, SIDE / 2), [255, 0, 0, 255]);
-        assert_eq!(at(SIDE / 2, 2)[3], 0);
-        let script = dir.join("script.png");
-        fs::write(&script, "push graphic-context\nviewbox 0 0 9 9\n").expect("script");
-        assert_eq!(make(&script), None);
-        fs::remove_dir_all(dir).expect("clean up");
+    fn secrets_and_what_says_nothing_have_no_preview() {
+        assert_eq!(maker("plan.md", 9), Some(Maker::Contents));
+        assert_eq!(maker("unknown", 9), Some(Maker::Contents));
+        assert_eq!(maker("Steam.desktop", 9), Some(Maker::Shortcut));
+        assert_eq!(maker("passwords.txt", 9), None);
+        assert_eq!(maker("site.pem", 9), None);
+        assert_eq!(maker("wallet.jpg", 9), Some(Maker::Contents));
+        assert_eq!(maker("a.zip", 9), None);
+        assert_eq!(maker("scan.png", LARGEST + 1), None);
+        assert_eq!(maker("film.mkv", LARGEST + 1), Some(Maker::Contents));
     }
 }

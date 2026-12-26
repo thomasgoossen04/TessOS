@@ -11,6 +11,11 @@ and network shares. The path can be clicked, or typed after `Ctrl+L`. `Space` sh
 selected file and `Ctrl+H` the hidden files. Typing a name selects the first file that starts
 with it.
 
+The previews are drawn from what is in a file: pictures and videos, but also documents, code, tables, fonts and
+3D models. [`tess-preview`](../preview/index.md) makes them, and *Open in Preview* in a file's menu shows the
+file in a window. They are kept in `~/.cache/tessos/thumbnails`, so files whose names suggest keys or
+passwords have none.
+
 Files are selected with clicks, `Ctrl`, `Shift`, the arrows or a rectangle drawn beside them.
 Dragging moves them to a folder, a tab's path or the sidebar, and copies them with `Ctrl` held.
 Files can be cut, copied and pasted between `tess-files` and other programs; pasting a picture

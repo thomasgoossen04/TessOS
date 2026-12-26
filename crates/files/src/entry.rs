@@ -23,12 +23,13 @@ pub(crate) enum Kind {
     Image,
     Video,
     Audio,
+    Model,
     Archive,
     Program,
     Other,
 }
 
-const KINDS: [(Kind, &[&str]); 9] = [
+const KINDS: [(Kind, &[&str]); 10] = [
     (
         Kind::Document,
         &[
@@ -71,6 +72,10 @@ const KINDS: [(Kind, &[&str]); 9] = [
         ],
     ),
     (
+        Kind::Model,
+        &["glb", "gltf", "obj", "stl", "ply", "fbx", "blend", "3mf"],
+    ),
+    (
         Kind::Archive,
         &[
             "zip", "tar", "gz", "tgz", "bz2", "xz", "txz", "zst", "7z", "rar", "iso", "cpio",
@@ -105,6 +110,7 @@ impl Kind {
             Kind::Image => UiIcon::Image,
             Kind::Video => UiIcon::FileVideo,
             Kind::Audio => UiIcon::FileAudio,
+            Kind::Model => UiIcon::Box,
             Kind::Archive => UiIcon::FileArchive,
             Kind::Program => UiIcon::Package,
             Kind::Other => UiIcon::File,
@@ -121,6 +127,7 @@ impl Kind {
             Kind::Image => "Image",
             Kind::Video => "Video",
             Kind::Audio => "Audio",
+            Kind::Model => "3D model",
             Kind::Archive => "Archive",
             Kind::Program => "Program",
             Kind::Other => "File",

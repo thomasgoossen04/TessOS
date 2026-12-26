@@ -30,7 +30,8 @@ What it offers and why: `docs/files/index.md`.
   many lookups from one reading. `App::start_in` puts an app on its graphics card
   ([`tess_gpu`](../tess-gpu/SKILL.md)).
 - `src/drives.rs` (udisks through `tess_disks::udisks`), `src/shares.rs` (gvfs through `gio`).
-- `src/thumbs.rs`: previews from `magick`, `ffmpeg` and `pdftoppm`, kept in `~/.cache/tessos`,
+- `src/thumbs.rs`: previews that [`tess-preview`](../tess-preview/SKILL.md) makes in a process of its own, kept in
+  `~/.cache/tessos`; `maker` says which files have none,
   and the icons of shortcuts, found by `tess_bar::icons`. A missing icon is looked for again.
 - `src/search.rs`: search by name. `src/engine.rs`: the model and the `llama-server` that runs it.
   `src/index.rs`: the background program that reads files and answers searches by meaning.

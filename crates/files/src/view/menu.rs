@@ -144,6 +144,9 @@ impl Files {
             lines.push(line(text, "", Act::Bookmark(path.clone())));
         } else if one {
             lines.push(line("Open with", "", Act::OpenWith(path.clone())));
+            if tess_preview::kind::Kind::of(&first.name).is_some() {
+                lines.push(line("Open in Preview", "", Act::Show(path.clone())));
+            }
         }
         if one && tab.finding() {
             let folder = super::list::parent_of(&path).to_owned();

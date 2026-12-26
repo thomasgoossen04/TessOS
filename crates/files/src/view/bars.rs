@@ -322,7 +322,15 @@ impl Files {
             return panel.child(muted(&text));
         };
         self.read_peek(entry);
-        let picture = match self.thumbs.get(entry) {
+        let kind = tess_preview::kind::Kind::of(&entry.name);
+        // The start of a text is below, where it can be read.
+        let is_text = matches!(kind, Some(tess_preview::kind::Kind::Text(_)));
+        let preview = if is_text {
+            None
+        } else {
+            self.thumbs.get(entry)
+        };
+        let picture = match preview {
             Some(picture) => image(&picture).size(224.0, 224.0).rounded(6.0),
             None => ui_icon_styled(entry.icon(), 72.0, t.palette.muted),
         };
@@ -360,6 +368,15 @@ impl Files {
                 );
             }
             body = body.child(page);
+        }
+        if !entry.dir && kind.is_some() && self.picker.is_none() {
+            let show = btn("Open in Preview", Variant::Outline, Size::Sm)
+                .id("files-show")
+                .shrink(0.0);
+            if show.clicked() {
+                self.acts.push(Act::Show(entry.path.clone()));
+            }
+            body = body.child(show);
         }
         let more = btn("Properties", Variant::Outline, Size::Sm)
             .id("files-properties")

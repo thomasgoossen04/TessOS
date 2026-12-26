@@ -1179,6 +1179,7 @@ dependencies = [
  "tess-bar",
  "tess-disks",
  "tess-gpu",
+ "tess-preview",
  "tess-shell",
  "tess-store",
  "tess-ui",

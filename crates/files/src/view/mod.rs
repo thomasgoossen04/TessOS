@@ -51,6 +51,8 @@ pub(crate) enum Where {
 pub(crate) enum Act {
     Open(Vec<PathBuf>),
     OpenWith(PathBuf),
+    /// Opens a window of `tess-preview`.
+    Show(PathBuf),
     Go(Where),
     Tab(PathBuf),
     Window(PathBuf),
@@ -890,6 +892,7 @@ impl Files {
             Act::Go(to) => self.go(to, cx),
             Act::Tab(path) => self.add_tab(path),
             Act::Window(path) => self.attempt("No window opened", move || apps::window(&path)),
+            Act::Show(path) => self.attempt("No preview opened", move || apps::preview(&path)),
             Act::Terminal(path) => {
                 self.attempt("No terminal opened", move || {
                     apps::terminal(Some(&path), &[])

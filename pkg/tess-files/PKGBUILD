@@ -7,14 +7,13 @@ pkgdesc="The TessOS file browser and file picker"
 arch=('x86_64')
 license=('MIT')
 depends=('coreutils' 'curl' 'gcc-libs' 'ghostty' 'glib2' 'glibc' 'gvfs' 'gvfs-smb' 'hicolor-icon-theme'
-    'imagemagick' 'libarchive' 'libglvnd' 'libxkbcommon' 'shared-mime-info' 'sudo' 'systemd' 'tess-appimage' 'udisks2'
+    'imagemagick' 'libarchive' 'libglvnd' 'libxkbcommon' 'shared-mime-info' 'sudo' 'systemd' 'tess-appimage' 'tess-preview' 'udisks2'
     'util-linux' 'vulkan-icd-loader' 'wayland' 'wl-clipboard' 'xdg-desktop-portal'
     'xdg-desktop-portal-gtk' 'xdg-desktop-portal-hyprland' 'xdg-utils')
-optdepends=('ffmpeg: previews of videos'
-    'gvfs-dnssd: servers that announce themselves'
+optdepends=('gvfs-dnssd: servers that announce themselves'
     'gvfs-nfs: NFS shares'
     'llama-cpp: search by meaning'
-    'poppler: previews of PDFs and search in their text')
+    'poppler: search in the text of PDFs')
 backup=('etc/xdg/xdg-desktop-portal/hyprland-portals.conf')
 options=('!debug' '!lto')
 
