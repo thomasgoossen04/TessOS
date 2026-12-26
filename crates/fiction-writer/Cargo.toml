@@ -1,0 +1,16 @@
+[package]
+name = "tess-fiction-writer"
+description = "Direct fiction drafts and manage a series in Markdown."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["ui", "uic", "fs", "llm", "proc"] }
+tess-agent = { workspace = true }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

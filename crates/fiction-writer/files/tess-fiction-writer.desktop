@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fiction Writer
+Comment=Turn your outline into chapters and build a shared world
+Exec=tess-fiction-writer
+Icon=tess-fiction-writer
+Categories=Office;WordProcessor;
+Keywords=books;stories;fiction;writing;worldbuilding;

@@ -11,7 +11,7 @@ What it offers and why: `docs/store/index.md`.
 
 - `src/lib.rs`: exports `catalog`, `pacman`, `progress` and `updates_ui` for both `tess-store` and
   `tess-settings`.
-- `src/catalog.rs`: `Category` and `FEATURED` curated apps for the Discover page.
+- `src/catalog.rs`: `Category` and `FEATURED` curated apps for the Discover page, including optional TessOS apps such as Fiction Writer.
 - `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` from
   `pacman-contrib`, `pacman -Qu` with a note when that fails, `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
   update helpers (`run_sudo`, `follow_sudo`, `run_aur_updates`) and simulation data.

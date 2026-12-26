@@ -42,6 +42,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-plugins` | [Installs plugins](../plugins/index.md) and turns them on and off |
 | `tess-code` | [Coding agents side by side](../code/index.md), and [the executor](../code-executor/index.md) for other devices |
+| `tess-fiction-writer` | [Fiction Writer](../fiction-writer/index.md), optional through the App Store |
 | `tess-proton` | [The plugin for Windows apps and games](../proton/index.md) |
 | `tess-firefox` | [The plugin that gives Firefox the theme](../firefox/index.md) |
 | `tess-vault` | [The passwords plugin](../vault/index.md) |

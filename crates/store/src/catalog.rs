@@ -54,6 +54,14 @@ pub struct FeaturedApp {
 /// Curated applications installable with one click from Arch repos or the AUR.
 pub const FEATURED: &[FeaturedApp] = &[
     FeaturedApp {
+        title: "Fiction Writer",
+        package: "tess-fiction-writer",
+        source: PkgSource::Official,
+        category: Category::Creative,
+        icon: UiIcon::BookOpen,
+        summary: "Direct chapter drafts and keep characters, worlds and plans together across books.",
+    },
+    FeaturedApp {
         title: "Firefox",
         package: "firefox",
         source: PkgSource::Official,

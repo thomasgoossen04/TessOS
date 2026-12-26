@@ -40,6 +40,7 @@ other app has, with one white shape that is still clear at 20 pixels. Plain path
 |-----|------|-------|
 | Settings | Grey | Gear |
 | Code | Indigo | `</>` |
+| Fiction Writer | Plum | Open book and star |
 | Files | Blue | Folder |
 | App Store | Brand orange | Bag with an arrow |
 | Task Manager | Green | Pulse |

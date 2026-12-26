@@ -8,7 +8,7 @@ used by both `tess-store` and `tess-settings` (*System → Updates*), and the pa
 ## Views
 
 - **Discover** (`--page discover`): curated applications grouped by category (*Browsers*,
-  *Development*, *Creative & Media*, *Productivity*, *Gaming*, *System & Tools*) with one-click
+  *Development*, *Creative & Media*, *Productivity*, *Gaming*, *System & Tools*), including optional TessOS apps like [Fiction Writer](../fiction-writer/index.md), with one-click
   *Install* and *Remove* actions.
 - **Plugins** (`--page plugins`): the [plugins](../plugins/index.md), with *Install*, *Remove* and a switch for
   installed ones. A plugin's package that is installed or removed on another page is set up or cleaned up the same way.

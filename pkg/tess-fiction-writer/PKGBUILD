@@ -1,0 +1,26 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-fiction-writer
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/fiction-writer/Cargo.toml")
+pkgrel=1
+pkgdesc="Direct fiction drafts and manage a series in Markdown"
+arch=('x86_64')
+license=('MIT')
+depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libxkbcommon' 'openssh'
+    'vulkan-icd-loader' 'wayland')
+optdepends=("openai-codex: Codex agent")
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-fiction-writer \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-fiction-writer" \
+        -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/fiction-writer/files/tess-fiction-writer.desktop" \
+        -t "$pkgdir/usr/share/applications"
+    install -Dm644 "$_root/crates/fiction-writer/files/tess-fiction-writer.svg" \
+        -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+}
