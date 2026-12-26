@@ -15,8 +15,10 @@ What it offers and why: `docs/files/index.md`.
   from a button, menu or key), keys, opening, searching, dropping.
 - `src/view/`: `list.rs` (rows, tiles, selecting), `bars.rs` (tabs, toolbar, search, preview,
   status, picker), `side.rs` (sidebar, running operations), `menu.rs`, `dialogs.rs`, `tests.rs`.
-- `src/view/desk.rs`: the desktop: `Desk` holds the places of the icons, `desk_part` draws them and
-  `desk_act` turns or drops the `Act`s that need tabs. `Files::desk` is set only there.
+- `src/view/desk.rs`: the desktop: `Desk` holds each icon's monitor and place (merged into
+  `~/.local/state/tessos/desktop-icons` under a `FileLock` across per-monitor instances), `desk_part`
+  draws this monitor's icons and `desk_act` turns or drops the `Act`s that need tabs. `Files::desk`
+  is set only there.
 - `src/work.rs`: `Work::run` runs a job on a thread; the job sends back closures that change `Files`.
 - `src/entry.rs`: a file as the lists show it, sorting, and sizes and dates in words.
 - `src/ops.rs`: every change to files (`Op`), its progress, and the steps that undo it.
@@ -52,9 +54,12 @@ What it offers and why: `docs/files/index.md`.
   left is dropped.
 - The lists build only what is on screen, at places `list::Layout` works out from the file count.
 - One thread lists the open folder every second and reloads the theme. Shares are asked every ten.
-- The desktop is a widget of `tess-shell` over the whole monitor on the bottom layer, with the keyboard
-  on demand. It follows the theme itself, so the shell doesn't restart it. Without Vulkan it waits
-  instead of ending, or the shell would start it again.
+- The desktop is a widget of `tess-shell` over every monitor (`monitor = all`) on the bottom layer,
+  with the keyboard on demand. Each instance shows only the icons assigned to its monitor (unplaced
+  files and icons from unplugged monitors fall back to the primary monitor closest to `0, 0`),
+  watches `desktop-icons` and `Monitors` for changes, and merges edits under `desktop-icons.lock`.
+  It follows the theme itself, so the shell doesn't restart it. Without Vulkan it waits instead of
+  ending, or the shell would start it again.
 - The portal starts `tess-files --picker` per request, writes a `picker::Request` to its stdin and reads
   a `picker::Answer` from its stdout. Nothing else may print there.
 - The index listens on `$XDG_RUNTIME_DIR/tessos/files-index.sock` for its own user only.

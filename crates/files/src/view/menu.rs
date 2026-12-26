@@ -1,5 +1,6 @@
 //! The menus of a right click.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use g1::ui::{Cx, Element, ElementId, OverlayOptions, Point, div};
@@ -25,12 +26,12 @@ pub(crate) enum Menu {
 }
 
 /// A line of a menu: its text, its keys and what it does, or a line between groups.
-struct Line(&'static str, &'static str, Option<Act>);
+struct Line(Cow<'static, str>, &'static str, Option<Act>);
 
-const GAP: Line = Line("", "", None);
+const GAP: Line = Line(Cow::Borrowed(""), "", None);
 
 fn line(text: &'static str, keys: &'static str, act: Act) -> Line {
-    Line(text, keys, Some(act))
+    Line(Cow::Borrowed(text), keys, Some(act))
 }
 
 impl Files {
@@ -41,6 +42,17 @@ impl Files {
                 let mut lines = self.file_lines();
                 // Folders open in windows here anyway.
                 lines.retain(|line| !matches!(line.2, Some(Act::Tab(_))));
+                let others = self.other_desk_monitors();
+                if !others.is_empty() {
+                    lines.push(GAP);
+                    for monitor in others {
+                        lines.push(Line(
+                            Cow::Owned(format!("Move to {monitor}")),
+                            "",
+                            Some(Act::MoveToMonitor(monitor)),
+                        ));
+                    }
+                }
                 lines
             }
             Menu::Files if self.here().at == Where::Trash => vec![
@@ -251,7 +263,8 @@ impl Files {
                     return div().padding_xy(6.0, 3.0).child(separator());
                 };
                 let danger = matches!(act, Act::Delete | Act::EmptyTrash);
-                let item = menu_item(&format!("files-menu-{text}"), text, keys, danger);
+                let id = format!("files-menu-{text}");
+                let item = menu_item(&id, &text, keys, danger).id(ElementId::new(&id));
                 if item.clicked() {
                     chosen = Some(act);
                 }

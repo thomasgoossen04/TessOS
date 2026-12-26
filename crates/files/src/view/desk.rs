@@ -1,10 +1,12 @@
-//! The icons on the desktop: the files of one folder over the whole monitor, each where the owner
-//! put it. Selecting, menus, dialogs and dragging are the window's own.
+//! The icons on the desktop: the files of one folder over a monitor, each where the owner put it.
+//! With one surface per monitor, each icon belongs to one monitor (defaulting to the primary) and
+//! changes are merged into the shared state file under a lock. Selecting, menus, dialogs and
+//! dragging are the window's own.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use g1::ui::{Cx, Element, Key, Point, Rect, Size, div, scroll_y};
+use g1::ui::{Cx, Element, Key, Monitor, Monitors, Point, Rect, Size, div, scroll_y};
 use g1::uic::ornate;
 
 use super::list::{SCROLL, TILE, TILE_HEIGHT, item_id};
@@ -15,15 +17,66 @@ const MARGIN: f32 = 12.0;
 /// Places of files that are gone are kept up to this many, for when a file comes back.
 const KEPT: usize = 500;
 
-/// A place on the desktop: the column from the left and the row from the top.
+/// A place on a monitor: the column from the left and the row from the top.
 type Spot = (u32, u32);
+
+/// Where an icon sits: its monitor (none for a single surface) and cell (none until settled).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Placed {
+    monitor: Option<String>,
+    spot: Option<Spot>,
+}
+
+/// One update to merge into the shared `desktop-icons` file.
+enum Change {
+    /// Applies unconditionally (drag, rename, claim, arrange, move to monitor).
+    Set(String, Placed),
+    /// Applies only while the entry is missing on disk, or assigned to this monitor without a cell.
+    Settle(String, Placed),
+}
+
+/// Orders connected monitors with the primary first: the one at (0, 0), or closest to it.
+pub(super) fn order_monitors(list: &[Monitor]) -> Vec<String> {
+    let mut ordered: Vec<&Monitor> = list.iter().collect();
+    ordered.sort_by_key(|m| {
+        (
+            i64::from(m.position.0).abs() + i64::from(m.position.1).abs(),
+            m.position.0,
+            m.position.1,
+            m.name.as_str(),
+        )
+    });
+    ordered.into_iter().map(|m| m.name.clone()).collect()
+}
+
+/// Whether `shell.conf` restricts this desktop section to one named monitor.
+pub(super) fn single_monitor(text: &str, section: &str) -> bool {
+    tess_bar::shell_section(text, section)
+        .and_then(|keys| keys.get("monitor").copied())
+        .is_some_and(|m| m != "all" && m != "any")
+}
+
+/// Reads whether this desktop section is pinned to a single monitor in `shell.conf`.
+pub(super) fn is_solo(section: Option<&str>) -> bool {
+    let Some(section) = section else {
+        return false;
+    };
+    let path = paths::config().join("tessos/shell.conf");
+    std::fs::read_to_string(path).is_ok_and(|text| single_monitor(&text, section))
+}
 
 /// Where the owner put the icons.
 #[derive(Default)]
 pub(crate) struct Desk {
-    spots: HashMap<String, Spot>,
+    pub(super) spots: HashMap<String, Placed>,
     /// Where they are kept; tests keep them nowhere.
-    file: Option<PathBuf>,
+    pub(super) file: Option<PathBuf>,
+    /// The monitor this surface covers, or none when there is only one surface.
+    pub(super) monitor: Option<String>,
+    /// Connected monitors, with the primary first.
+    monitors: Vec<String>,
+    /// True when `shell.conf` pins this desktop section to one named monitor.
+    solo: bool,
     /// Names are shown with their extension.
     pub(super) extensions: bool,
 }
@@ -31,19 +84,65 @@ pub(crate) struct Desk {
 impl Desk {
     pub(crate) fn load() -> Desk {
         let file = paths::state().join("tessos/desktop-icons");
+        let monitor = tess_shell::monitor();
+        let monitors = monitor
+            .as_ref()
+            .and_then(|_| Monitors::open().ok())
+            .map(|m| order_monitors(m.list()))
+            .unwrap_or_default();
+        let solo = is_solo(tess_shell::section().as_deref());
         Desk {
             file: Some(file.clone()),
+            monitor,
+            monitors,
+            solo,
             extensions: tess_shell::option("extensions").is_some_and(|on| on == "true"),
             ..Desk::parse(&std::fs::read_to_string(file).unwrap_or_default())
         }
     }
 
-    /// Lines of `<column> <row> <name>`.
-    fn parse(text: &str) -> Desk {
+    #[cfg(test)]
+    pub(super) fn for_monitor(monitor: &str, monitors: &[&str], text: &str) -> Desk {
+        Desk {
+            monitor: Some(monitor.into()),
+            monitors: monitors.iter().map(|m| (*m).into()).collect(),
+            ..Desk::parse(text)
+        }
+    }
+
+    /// Lines of `<column> <row> <name>`, `@<monitor> <column> <row> <name>` or
+    /// `@<monitor> - <name>`.
+    pub(super) fn parse(text: &str) -> Desk {
         let spots = text.lines().filter_map(|line| {
+            if let Some(rest) = line.strip_prefix('@') {
+                let (monitor, rest) = rest.split_once(' ')?;
+                if monitor.is_empty() {
+                    return None;
+                }
+                let (spot, name) = if let Some(name) = rest.strip_prefix("- ") {
+                    (None, name)
+                } else {
+                    let mut parts = rest.splitn(3, ' ');
+                    let spot = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+                    (Some(spot), parts.next()?)
+                };
+                return Some((
+                    name.to_owned(),
+                    Placed {
+                        monitor: Some(monitor.to_owned()),
+                        spot,
+                    },
+                ));
+            }
             let mut parts = line.splitn(3, ' ');
             let spot = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
-            Some((parts.next()?.to_owned(), spot))
+            Some((
+                parts.next()?.to_owned(),
+                Placed {
+                    monitor: None,
+                    spot: Some(spot),
+                },
+            ))
         });
         Desk {
             spots: spots.collect(),
@@ -57,10 +156,71 @@ impl Desk {
             .iter()
             // A line break in a name would make a line of its own.
             .filter(|(name, _)| !name.contains('\n'))
-            .map(|(name, (x, y))| format!("{x} {y} {name}\n"))
+            .filter_map(|(name, placed)| match (&placed.monitor, placed.spot) {
+                (Some(monitor), Some((x, y)))
+                    if !monitor.is_empty() && !monitor.contains(char::is_whitespace) =>
+                {
+                    Some(format!("@{monitor} {x} {y} {name}\n"))
+                }
+                (Some(monitor), None)
+                    if !monitor.is_empty() && !monitor.contains(char::is_whitespace) =>
+                {
+                    Some(format!("@{monitor} - {name}\n"))
+                }
+                (None, Some((x, y))) => Some(format!("{x} {y} {name}\n")),
+                _ => None,
+            })
             .collect();
         lines.sort();
         lines.concat()
+    }
+
+    fn primary(&self) -> Option<&str> {
+        self.monitors
+            .first()
+            .map(String::as_str)
+            .or(self.monitor.as_deref())
+    }
+
+    /// Whether this surface shows `name`.
+    pub(super) fn owns(&self, name: &str) -> bool {
+        if self.solo {
+            return true;
+        }
+        let Some(me) = self.monitor.as_deref() else {
+            return true;
+        };
+        match self.spots.get(name).and_then(|p| p.monitor.as_deref()) {
+            Some(owner) if owner == me => true,
+            Some(owner) if self.monitors.iter().any(|m| m == owner) => false,
+            _ => self.primary() == Some(me),
+        }
+    }
+
+    /// Whether `name` has its own saved place on this monitor (not visiting from an unplugged one).
+    fn is_native(&self, name: &str) -> bool {
+        let Some(me) = self.monitor.as_deref() else {
+            return true;
+        };
+        match self.spots.get(name).and_then(|p| p.monitor.as_deref()) {
+            Some(owner) => owner == me,
+            None => self.solo || self.primary() == Some(me),
+        }
+    }
+
+    /// Other connected monitors icons can be moved to.
+    pub(super) fn other_monitors(&self) -> Vec<String> {
+        if self.solo {
+            return Vec::new();
+        }
+        let Some(me) = self.monitor.as_deref() else {
+            return Vec::new();
+        };
+        self.monitors
+            .iter()
+            .filter(|m| m.as_str() != me)
+            .cloned()
+            .collect()
     }
 
     /// A place for each of `names`. One without a place of its own, or whose place is taken or off
@@ -71,7 +231,10 @@ impl Desk {
         let mut places: Vec<Option<Spot>> = names
             .iter()
             .map(|name| {
-                let spot = *self.spots.get(*name)?;
+                if !self.is_native(name) {
+                    return None;
+                }
+                let spot = self.spots.get(*name)?.spot?;
                 (spot.0 < cols && spot.1 < rows && taken.insert(spot)).then_some(spot)
             })
             .collect();
@@ -84,19 +247,28 @@ impl Desk {
     }
 
     /// Remembers where files that have no place yet are shown, so new ones don't push them on.
-    /// Returns whether there were any.
-    fn settle(&mut self, names: &[&str], places: &[Spot]) -> bool {
-        let before = self.spots.len();
+    /// Visiting icons from an unplugged monitor keep their saved place for when it comes back.
+    fn settle(&mut self, names: &[&str], places: &[Spot], all_names: &[&str]) -> Vec<Change> {
+        let mut changes = Vec::new();
         for (name, place) in names.iter().zip(places) {
-            if !self.spots.contains_key(*name) {
-                self.spots.insert((*name).to_owned(), *place);
+            let needs = match self.spots.get(*name) {
+                None => true,
+                Some(placed) => placed.monitor == self.monitor && placed.spot.is_none(),
+            };
+            if needs {
+                let placed = Placed {
+                    monitor: self.monitor.clone(),
+                    spot: Some(*place),
+                };
+                self.spots.insert((*name).to_owned(), placed.clone());
+                changes.push(Change::Settle((*name).to_owned(), placed));
             }
         }
-        if self.spots.len() > KEPT.max(names.len()) {
-            let here: HashSet<&str> = names.iter().copied().collect();
+        if self.spots.len() > KEPT.max(all_names.len()) {
+            let here: HashSet<&str> = all_names.iter().copied().collect();
             self.spots.retain(|name, _| here.contains(name.as_str()));
         }
-        self.spots.len() != before
+        changes
     }
 
     /// Moves the files at `moved` by some columns and rows, to the nearest free places.
@@ -107,11 +279,12 @@ impl Desk {
         moved: &[usize],
         by: (i32, i32),
         (cols, rows): Spot,
-    ) {
+    ) -> Vec<Change> {
         let mut taken: HashSet<Spot> = (0..names.len())
             .filter(|at| !moved.contains(at))
             .map(|at| places[at])
             .collect();
+        let mut changes = Vec::new();
         for &at in moved {
             let to = |from: u32, by: i32, count: u32| {
                 from.saturating_add_signed(by).min(count.saturating_sub(1))
@@ -124,8 +297,55 @@ impl Desk {
                 .min_by_key(|spot| far(*spot))
                 .unwrap_or(wanted);
             taken.insert(nearest);
-            self.spots.insert(names[at].to_owned(), nearest);
+            let placed = Placed {
+                monitor: self.monitor.clone(),
+                spot: Some(nearest),
+            };
+            self.spots.insert(names[at].to_owned(), placed.clone());
+            changes.push(Change::Set(names[at].to_owned(), placed));
         }
+        changes
+    }
+}
+
+/// Applies `changes` to the shared state file under an exclusive lock so concurrent desktop
+/// processes keep each other's icon positions.
+fn save_changes(file: &Path, changes: Vec<Change>, keep: Option<HashSet<String>>) {
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _lock = g1::fs::FileLock::exclusive(file.with_added_extension("lock")).ok();
+    let mut disk = Desk::parse(&std::fs::read_to_string(file).unwrap_or_default());
+    let mut dirty = false;
+    for change in changes {
+        match change {
+            Change::Set(name, placed) => {
+                if disk.spots.get(&name) != Some(&placed) {
+                    disk.spots.insert(name, placed);
+                    dirty = true;
+                }
+            }
+            Change::Settle(name, placed) => {
+                let ok = match disk.spots.get(&name) {
+                    None => true,
+                    Some(existing) => existing.monitor == placed.monitor && existing.spot.is_none(),
+                };
+                if ok {
+                    disk.spots.insert(name, placed);
+                    dirty = true;
+                }
+            }
+        }
+    }
+    if let Some(here) = keep
+        && disk.spots.len() > KEPT.max(here.len())
+    {
+        let before = disk.spots.len();
+        disk.spots.retain(|name, _| here.contains(name));
+        dirty |= disk.spots.len() != before;
+    }
+    if dirty {
+        let _ = g1::fs::write_atomic(file, disk.text().as_bytes());
     }
 }
 
@@ -193,6 +413,43 @@ impl Files {
         }
     }
 
+    pub(super) fn other_desk_monitors(&self) -> Vec<String> {
+        self.desk
+            .as_ref()
+            .map(Desk::other_monitors)
+            .unwrap_or_default()
+    }
+
+    /// Replaces the saved icon places after another desktop process wrote the file.
+    pub(super) fn reload_desk(&mut self, spots: HashMap<String, Placed>) {
+        if let Some(desk) = &mut self.desk
+            && desk.spots != spots
+        {
+            desk.spots = spots;
+            self.arrange(self.tab);
+        }
+    }
+
+    /// Updates the connected monitors (primary first) after a hotplug or rearrangement.
+    pub(super) fn set_desk_monitors(&mut self, monitors: Vec<String>) {
+        if let Some(desk) = &mut self.desk
+            && desk.monitors != monitors
+        {
+            desk.monitors = monitors;
+            self.arrange(self.tab);
+        }
+    }
+
+    /// Updates whether `shell.conf` pins this desktop section to one named monitor.
+    pub(super) fn set_desk_solo(&mut self, solo: bool) {
+        if let Some(desk) = &mut self.desk
+            && desk.solo != solo
+        {
+            desk.solo = solo;
+            self.arrange(self.tab);
+        }
+    }
+
     fn desk_places(&self, size: Size) -> Vec<Spot> {
         let names: Vec<&str> = self.here().shown.iter().map(|e| e.name.as_str()).collect();
         self.desk
@@ -201,39 +458,120 @@ impl Files {
             .unwrap_or_default()
     }
 
-    /// Changes the places of the shown files and keeps them for the next login.
-    fn change_desk(&mut self, change: impl FnOnce(&mut Desk, &[&str]) -> bool) {
+    /// Changes icon places and merges the delta into the shared state file.
+    fn change_desk(
+        &mut self,
+        prune: bool,
+        change: impl FnOnce(&mut Desk, &[&str], &[&str]) -> Vec<Change>,
+    ) {
         let shown = std::mem::take(&mut self.here_mut().shown);
+        let entries = std::mem::take(&mut self.here_mut().entries);
         let names: Vec<&str> = shown.iter().map(|e| e.name.as_str()).collect();
-        if let Some(desk) = &mut self.desk
-            && change(desk, &names)
-            && let Some(file) = desk.file.clone()
-        {
-            let text = desk.text();
-            self.work.run(move |_| {
-                // The icons keep their places until the next login either way.
-                let _ = g1::fs::write_atomic(file, text.as_bytes());
-            });
+        let all: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        if let Some(desk) = &mut self.desk {
+            let changes = change(desk, &names, &all);
+            if !changes.is_empty()
+                && let Some(file) = desk.file.clone()
+            {
+                let keep = prune.then(|| all.iter().map(|n| (*n).to_owned()).collect());
+                self.work.run(move |_| save_changes(&file, changes, keep));
+            }
         }
         self.here_mut().shown = shown;
+        self.here_mut().entries = entries;
     }
 
-    /// Puts the icons in the order of their names.
+    /// Puts this monitor's icons in the order of their names without moving other monitors' icons.
     pub(super) fn arrange_desk(&mut self) {
-        self.change_desk(|desk, names| {
-            for name in names {
-                desk.spots.remove(*name);
+        self.change_desk(false, |desk, names, _| {
+            let mut changes = Vec::new();
+            for &name in names {
+                let placed = Placed {
+                    monitor: desk.monitor.clone(),
+                    spot: None,
+                };
+                desk.spots.insert(name.to_owned(), placed.clone());
+                changes.push(Change::Set(name.to_owned(), placed));
             }
-            true
+            changes
         });
     }
 
-    /// A renamed file stays where it is.
+    /// Assigns newly created or cut-pasted files in `~/Desktop` to this monitor unless they
+    /// already have a spot here.
+    pub(super) fn claim_desk(&mut self, files: &[PathBuf]) {
+        let names: Vec<String> = files
+            .iter()
+            .filter_map(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        self.change_desk(false, |desk, _, _| {
+            let mut changes = Vec::new();
+            for name in &names {
+                let already_here = desk
+                    .spots
+                    .get(name)
+                    .is_some_and(|p| p.monitor == desk.monitor && p.spot.is_some());
+                if !already_here {
+                    let placed = Placed {
+                        monitor: desk.monitor.clone(),
+                        spot: None,
+                    };
+                    desk.spots.insert(name.clone(), placed.clone());
+                    changes.push(Change::Set(name.clone(), placed));
+                }
+            }
+            changed = !changes.is_empty();
+            changes
+        });
+        if changed {
+            self.arrange(self.tab);
+        }
+    }
+
+    /// Moves selected icons to another monitor, letting that monitor settle them into free cells.
+    pub(super) fn move_to_monitor(&mut self, files: &[PathBuf], target: &str) {
+        let names: Vec<String> = files
+            .iter()
+            .filter_map(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let target = target.to_owned();
+        self.change_desk(false, |desk, _, _| {
+            names
+                .iter()
+                .map(|name| {
+                    let placed = Placed {
+                        monitor: Some(target.clone()),
+                        spot: None,
+                    };
+                    desk.spots.insert(name.clone(), placed.clone());
+                    Change::Set(name.clone(), placed)
+                })
+                .collect()
+        });
+        self.arrange(self.tab);
+    }
+
+    /// A renamed file stays where it is, on the same monitor.
     pub(super) fn keep_spot(&mut self, from: &Path, name: &str) {
         let old = from.file_name().map(|n| n.to_string_lossy().into_owned());
-        self.change_desk(|desk, _| {
-            let spot = old.and_then(|old| desk.spots.get(&old).copied());
-            spot.is_some_and(|spot| desk.spots.insert(name.to_owned(), spot) != Some(spot))
+        self.change_desk(false, |desk, _, _| {
+            let Some(placed) = old.and_then(|old| desk.spots.get(&old).cloned()) else {
+                return Vec::new();
+            };
+            if desk.spots.insert(name.to_owned(), placed.clone()) != Some(placed.clone()) {
+                vec![Change::Set(name.to_owned(), placed)]
+            } else {
+                Vec::new()
+            }
         });
     }
 
@@ -257,9 +595,8 @@ impl Files {
         tab.selected = files.iter().cloned().collect();
         tab.cursor = moved.first().copied();
         tab.anchor = tab.cursor;
-        self.change_desk(|desk, names| {
-            desk.shift(names, &places, &moved, by, cells(size));
-            true
+        self.change_desk(false, |desk, names, _| {
+            desk.shift(names, &places, &moved, by, cells(size))
         });
     }
 
@@ -284,7 +621,7 @@ impl Files {
         let size = cx.viewport();
         let view = Rect::new(0.0, 0.0, size.width, size.height);
         let places = self.desk_places(size);
-        self.change_desk(|desk, names| desk.settle(names, &places));
+        self.change_desk(true, |desk, names, all| desk.settle(names, &places, all));
         let area = scroll_y(SCROLL).full_size().takes_text();
         let mut icons = div().full_width().height(size.height);
         let mut touched = false;
@@ -328,7 +665,7 @@ mod tests {
         let names = ["a", "b c.txt", "far", "twin"];
         let places = desk.places(&names, (3, 2));
         assert_eq!(places, [(0, 0), (1, 0), (0, 1), (1, 1)]);
-        assert!(desk.settle(&names, &places));
+        assert!(!desk.settle(&names, &places, &names).is_empty());
         // On a larger monitor it is where the owner put it again.
         assert_eq!(desk.places(&names, (12, 12))[2], (9, 9));
         assert_eq!(desk.places(&["new", "a"], (3, 2)), [(0, 1), (0, 0)]);
@@ -342,10 +679,14 @@ mod tests {
         let names = ["a", "b", "c"];
         let places = desk.places(&names, (4, 4));
         desk.shift(&names, &places, &[0, 1], (0, 2), (4, 4));
-        assert_eq!(desk.spots["a"], (0, 1), "the nearest place beside c");
-        assert_eq!(desk.spots["b"], (0, 3));
+        assert_eq!(
+            desk.spots["a"].spot,
+            Some((0, 1)),
+            "the nearest place beside c"
+        );
+        assert_eq!(desk.spots["b"].spot, Some((0, 3)));
         desk.shift(&names, &places, &[2], (-5, 90), (4, 4));
-        assert_eq!(desk.spots["c"], (0, 3));
+        assert_eq!(desk.spots["c"].spot, Some((0, 3)));
     }
 
     #[test]
@@ -355,5 +696,113 @@ mod tests {
         assert_eq!(beside(&places, 0, Key::Right), Some(2));
         assert_eq!(beside(&places, 2, Key::Left), Some(0));
         assert_eq!(beside(&places, 0, Key::Up), None);
+    }
+
+    #[test]
+    fn each_icon_belongs_to_one_monitor_and_falls_back_when_unplugged() {
+        let saved = "@DP-6 0 0 oled.txt\n@DP-5 2 1 side.txt\n@DP-5 - pending.txt\n1 0 legacy.txt\n";
+        let primary = Desk::for_monitor("DP-6", &["DP-6", "DP-5"], saved);
+        let secondary = Desk::for_monitor("DP-5", &["DP-6", "DP-5"], saved);
+
+        for (name, on_primary, on_secondary) in [
+            ("oled.txt", true, false),
+            ("side.txt", false, true),
+            ("pending.txt", false, true),
+            ("legacy.txt", true, false),
+            ("brand-new.txt", true, false),
+        ] {
+            assert_eq!(primary.owns(name), on_primary, "primary {name}");
+            assert_eq!(secondary.owns(name), on_secondary, "secondary {name}");
+        }
+        assert_eq!(Desk::parse(&primary.text()).spots, primary.spots);
+
+        // When DP-5 is unplugged, its icons fall back to DP-6 without losing their DP-5 place.
+        let mut alone = Desk::for_monitor("DP-6", &["DP-6"], saved);
+        assert!(alone.owns("side.txt"));
+        let names = ["oled.txt", "side.txt"];
+        let places = alone.places(&names, (4, 4));
+        assert_eq!(places[0], (0, 0));
+        assert_ne!(places[1], (0, 0));
+        alone.settle(&names, &places, &names);
+        assert_eq!(alone.spots["side.txt"].monitor.as_deref(), Some("DP-5"));
+        assert_eq!(alone.spots["side.txt"].spot, Some((2, 1)));
+    }
+
+    #[test]
+    fn monitors_put_the_origin_first() {
+        let list = [
+            Monitor {
+                name: "DP-5".into(),
+                position: (2560, 0),
+                ..Default::default()
+            },
+            Monitor {
+                name: "DP-6".into(),
+                position: (0, 0),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(order_monitors(&list), ["DP-6", "DP-5"]);
+    }
+
+    #[test]
+    fn concurrent_saves_merge_without_overwriting_claims() {
+        let dir = std::env::temp_dir().join(format!("tess-desk-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("desktop-icons");
+
+        save_changes(
+            &file,
+            vec![Change::Set(
+                "work".into(),
+                Placed {
+                    monitor: Some("DP-5".into()),
+                    spot: None,
+                },
+            )],
+            None,
+        );
+        // A stale settle from DP-6 must not overwrite DP-5's claim.
+        save_changes(
+            &file,
+            vec![Change::Settle(
+                "work".into(),
+                Placed {
+                    monitor: Some("DP-6".into()),
+                    spot: Some((0, 0)),
+                },
+            )],
+            None,
+        );
+        // A concurrent drag on DP-6 merges beside DP-5's entry.
+        save_changes(
+            &file,
+            vec![Change::Set(
+                "other".into(),
+                Placed {
+                    monitor: Some("DP-6".into()),
+                    spot: Some((3, 1)),
+                },
+            )],
+            None,
+        );
+        let parsed = Desk::parse(&std::fs::read_to_string(&file).expect("saved"));
+        assert_eq!(parsed.spots["work"].monitor.as_deref(), Some("DP-5"));
+        assert_eq!(parsed.spots["work"].spot, None);
+        assert_eq!(parsed.spots["other"].monitor.as_deref(), Some("DP-6"));
+        assert_eq!(parsed.spots["other"].spot, Some((3, 1)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_named_single_monitor_section_shows_every_icon() {
+        assert!(!single_monitor("[desktop]\nmonitor = all\n", "desktop"));
+        assert!(!single_monitor("[desktop]\n", "desktop"));
+        assert!(!single_monitor("[desktop]\nmonitor = any\n", "desktop"));
+        assert!(single_monitor("[desktop]\nmonitor = DP-5\n", "desktop"));
+        let mut desk = Desk::for_monitor("DP-5", &["DP-6", "DP-5"], "@DP-6 0 0 a.txt\n");
+        desk.solo = true;
+        assert!(desk.owns("a.txt") && desk.owns("new.txt"));
+        assert!(desk.other_monitors().is_empty());
     }
 }

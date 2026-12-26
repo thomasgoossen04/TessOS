@@ -503,3 +503,73 @@ fn the_desktop_has_menus_and_a_rectangle() {
         assert!(window.ui.rect_of("files-menu").is_some());
     }
 }
+
+#[test]
+fn multi_monitor_desktops_split_icons_and_allow_selection_on_every_screen() {
+    let dir = Dir::new("multi-desk");
+    let state = dir.at(".state-icons");
+    let open = |monitor: &str| {
+        let mut window = Window::desktop(&dir.0);
+        let mut desk = super::desk::Desk::for_monitor(monitor, &["DP-6", "DP-5"], "");
+        desk.file = Some(state.clone());
+        window.app.desk = Some(desk);
+        window.app.arrange(0);
+        window.frame();
+        window.frame();
+        window
+    };
+    let mut primary = open("DP-6");
+    let mut secondary = open("DP-5");
+    assert_eq!(primary.app.here().shown.len(), 4);
+    assert!(secondary.app.here().shown.is_empty());
+
+    // Drag-select works on an empty secondary screen without panicking or losing focus.
+    secondary.press(Point::new(400.0, 400.0));
+    secondary.move_to(Point::new(100.0, 100.0));
+    secondary.frame();
+    secondary.mouse(InputEvent::MouseUp(MouseButton::Left));
+    assert!(secondary.selected().is_empty());
+
+    // Right-clicking an icon on the primary screen offers moving it to the secondary screen.
+    let a = primary.file("a.txt");
+    primary.click(a);
+    primary.act(Act::Menu(Menu::Files));
+    assert!(primary.ui.rect_of("files-menu-Move to DP-5").is_some());
+    primary.click("files-menu-Move to DP-5");
+    assert_eq!(primary.app.here().shown.len(), 3);
+
+    // The secondary screen picks up the moved icon from the shared state file.
+    secondary.until(|app| {
+        if let Ok(text) = fs::read_to_string(&state) {
+            let spots = super::desk::Desk::parse(&text).spots;
+            if app.desk.as_ref().is_some_and(|d| d.spots != spots) {
+                return true;
+            }
+        }
+        false
+    });
+    let spots = super::desk::Desk::parse(&fs::read_to_string(&state).expect("state")).spots;
+    secondary.app.reload_desk(spots);
+    secondary.frame();
+    secondary.frame();
+    assert_eq!(secondary.app.here().shown.len(), 1);
+    assert_eq!(secondary.app.here().shown[0].name, "a.txt");
+
+    // Drag-selecting on the secondary screen selects its icon, and Arrange keeps it there.
+    secondary.press(Point::new(300.0, 300.0));
+    secondary.move_to(Point::new(5.0, 5.0));
+    secondary.frame();
+    secondary.mouse(InputEvent::MouseUp(MouseButton::Left));
+    assert_eq!(secondary.selected(), ["a.txt"]);
+    secondary.act(Act::Arrange);
+    assert_eq!(secondary.app.here().shown.len(), 1);
+    assert_eq!(secondary.app.here().shown[0].name, "a.txt");
+
+    // Cut-pasting a desktop file onto the secondary screen moves it there without a clash dialog.
+    secondary
+        .app
+        .paste_files(vec![dir.at("b.txt")], dir.0.clone(), true);
+    secondary.frame();
+    assert!(secondary.app.dialog.is_none());
+    assert_eq!(secondary.app.here().shown.len(), 2);
+}

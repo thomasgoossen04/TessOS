@@ -1338,11 +1338,17 @@ pub const DESKTOP_ICONS: &str = "desktop";
 /// Shows or hides the icons on the desktop in `shell.conf`, keeping the owner's settings of them.
 pub fn set_desktop_icons(existing: &str, on: bool) -> String {
     let mut text = existing.to_owned();
-    if shell_section(&text, DESKTOP_ICONS).is_none() {
-        if !on {
-            return text;
+    match shell_section(&text, DESKTOP_ICONS) {
+        None => {
+            if !on {
+                return text;
+            }
+            text = set_key(&text, DESKTOP_ICONS, "monitor", "all");
         }
-        text = set_key(&text, DESKTOP_ICONS, "monitor", "any");
+        Some(keys) if on && keys.get("monitor") == Some(&"any") => {
+            text = set_key(&text, DESKTOP_ICONS, "monitor", "all");
+        }
+        Some(_) => {}
     }
     if shell_shows(&text, DESKTOP_ICONS) != on {
         text = set_key(&text, DESKTOP_ICONS, "hidden", &(!on).to_string());
@@ -1665,11 +1671,14 @@ anchor = top
     #[test]
     fn the_desktop_icons_are_switched_and_a_choice_about_them_stays() {
         let first = ensure_desktop_icons("[clock]\nanchor = top\n");
-        assert_eq!(first, "[clock]\nanchor = top\n\n[desktop]\nmonitor = any\n");
+        assert_eq!(first, "[clock]\nanchor = top\n\n[desktop]\nmonitor = all\n");
         let off = "[desktop]\nenabled = false\n";
         assert!(!shell_shows(off, DESKTOP_ICONS));
         assert!(shell_shows(&set_desktop_icons(off, true), DESKTOP_ICONS));
-        let own = first.replace("any", "DP-1");
+        let legacy = "[desktop]\nmonitor = any\nhidden = true\n";
+        let upgraded = set_desktop_icons(legacy, true);
+        assert!(shell_shows(&upgraded, DESKTOP_ICONS) && upgraded.contains("monitor = all"));
+        let own = first.replace("all", "DP-1");
         let off = set_desktop_icons(&own, false);
         assert!(!shell_shows(&off, DESKTOP_ICONS));
         assert_eq!(ensure_desktop_icons(&off), off);

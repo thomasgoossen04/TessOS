@@ -817,7 +817,7 @@ Version         : 1.99.0-1
         assert!(read(".config/tessos/desktop.lua").contains("float = true"));
         assert!(read(".config/tessos/bar.conf").contains("[bar]"));
         assert!(read(".config/tessos/shell.conf").contains("widget = bar"));
-        assert!(read(".config/tessos/shell.conf").contains("[desktop]\nmonitor = any\n"));
+        assert!(read(".config/tessos/shell.conf").contains("[desktop]\nmonitor = all\n"));
         assert_eq!(read(".config/tessos/themes/Personal.conf"), choices.theme);
         home.save_wallpaper(&choices).expect("wallpaper");
         let shown = Config::load(&home.0).all;

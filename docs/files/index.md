@@ -35,22 +35,28 @@ them off. It is `tess-files` under the name `tess-desktop`, a [widget](../shell/
 
 ```ini
 [desktop]
-monitor = any
+monitor = all
 ```
 
-`monitor` can name the monitor to use, such as `DP-1`; `hidden = true` turns the icons off, and
-`extensions = true` shows file names with their extensions.
+Every connected monitor gets its own desktop surface, so drag-selection, menus and icons work on
+every screen. `monitor` can also name a single monitor to use, such as `DP-1`; `hidden = true`
+turns the icons off, and `extensions = true` shows file names with their extensions.
 
 Names leave out the extension, except where that would make a file pass for another kind, such as
 `photo.jpg.exe`. A shortcut to a program (a `.desktop` file, such as the one Steam puts there) has
 the program's icon, and the name of the installed program it is a copy of.
 
 Icons are opened, selected, renamed, copied, pasted and thrown away as in the window, with the same
-keys and menus. A folder opens in a window. Dragging an icon puts it in another place, or into the
-folder it is dropped on. Places are kept by name in `~/.local/state/tessos/desktop-icons`, also for a
-larger monitor that comes back. New files take the first free place, down and then to the right, and
-*Arrange by name* puts all of them in order. Files move between the desktop and a window with copy
-and paste.
+keys and menus. A folder opens in a window. Dragging an icon puts it in another place on its
+monitor, or into the folder it is dropped on. Each file appears on one monitor: files added to
+`~/Desktop` from elsewhere land on the primary monitor (the one closest to `0, 0`), while folders,
+files and pasted items created on a monitor land on that monitor. Icons move between monitors with
+*Move to `<monitor>`* in the file menu or by cutting and pasting (`Ctrl+X`, `Ctrl+V`). Places and
+monitors are kept by name in `~/.local/state/tessos/desktop-icons`; when a monitor is unplugged its
+icons appear on the primary monitor and return when it comes back, and places off a smaller monitor
+return when a larger one comes back. New files take the first free place, down and then to the
+right, and *Arrange by name* puts the icons on that monitor in order. Files move between the
+desktop and a window with copy and paste.
 
 The icons need Vulkan. Without it, as in a VM without a graphics card, a transparent surface is black
 and would hide the wallpaper, so they stay off.

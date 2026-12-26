@@ -97,6 +97,8 @@ pub(crate) enum Act {
     Meaning,
     /// Puts the icons of the desktop in order.
     Arrange,
+    /// Moves selected desktop icons to another monitor.
+    MoveToMonitor(String),
     /// Opens the settings of the desktop.
     Wallpaper,
     Menu(Menu),
@@ -372,13 +374,20 @@ impl Files {
         self.load_places();
         self.list(self.tab);
         let watched = Arc::clone(&self.watched);
+        let desk_section = self.desk.is_some().then(tess_shell::section).flatten();
         self.work.run(move |reply| {
             let mut last: Option<(PathBuf, Vec<Entry>)> = None;
             for tick in 1u64.. {
                 std::thread::sleep(Duration::from_secs(1));
                 if tick % 2 == 0 {
                     let look = Appearance::load();
-                    if !reply.send(move |app, _| app.look = look) {
+                    let solo = desk_section.as_deref().map(|s| desk::is_solo(Some(s)));
+                    if !reply.send(move |app, _| {
+                        app.look = look;
+                        if let Some(solo) = solo {
+                            app.set_desk_solo(solo);
+                        }
+                    }) {
                         return;
                     }
                 }
@@ -404,6 +413,12 @@ impl Files {
             }
         });
         if self.desk.is_some() {
+            if let Some(file) = self.desk.as_ref().and_then(|d| d.file.clone()) {
+                self.work.run(move |reply| watch_desk_file(&file, reply));
+            }
+            if self.desk.as_ref().is_some_and(|d| d.monitor.is_some()) {
+                self.work.run(watch_desk_monitors);
+            }
             return;
         }
         self.work.run(|reply| {
@@ -496,6 +511,7 @@ impl Files {
         let fits = |e: &Entry| {
             e.dir || !folders_only && filter.is_none_or(|filter| pick::allows(filter, e))
         };
+        let desk = self.desk.as_ref();
         let tab = &mut self.tabs[n];
         let cursor = tab
             .cursor
@@ -516,6 +532,7 @@ impl Files {
                 .entries
                 .iter()
                 .filter(|e| settings.hidden || !e.hidden() || tab.folder().is_none())
+                .filter(|e| desk.is_none_or(|d| d.owns(&e.name)))
                 .filter(|e| fits(e) && search::fit(&words, &e.lower, e.kind).is_some())
                 .cloned()
                 .collect();
@@ -768,7 +785,18 @@ impl Files {
             self.ask_delete(done.no_trash, true);
         }
         let folder = self.here().folder().map(Path::to_owned);
-        if folder.is_some() && done.made.iter().any(|p| p.parent() == folder.as_deref()) {
+        if let Some(dir) = &folder
+            && done.made.iter().any(|p| p.parent() == Some(dir.as_path()))
+        {
+            if self.desk.is_some() {
+                let local: Vec<PathBuf> = done
+                    .made
+                    .iter()
+                    .filter(|p| p.parent() == Some(dir.as_path()))
+                    .cloned()
+                    .collect();
+                self.claim_desk(&local);
+            }
             self.here_mut().select = done.made;
         }
         for n in 0..self.tabs.len() {
@@ -792,6 +820,22 @@ impl Files {
                 }
             });
         });
+    }
+
+    /// Pastes clipboard files; cutting and pasting files already in `~/Desktop` moves them to this
+    /// monitor without rewriting them on disk.
+    fn paste_files(&mut self, files: Vec<PathBuf>, to: PathBuf, cut: bool) {
+        if self.desk.is_some()
+            && cut
+            && !files.is_empty()
+            && files.iter().all(|f| f.parent() == Some(to.as_path()))
+        {
+            self.claim_desk(&files);
+            self.here_mut().select = files;
+            self.arrange(self.tab);
+            return;
+        }
+        self.transfer(files, to, cut);
     }
 
     fn fail(&mut self, title: &str, why: impl Into<String>) {
@@ -933,6 +977,7 @@ impl Files {
                 if clip.files.is_empty() {
                     match clipboard::picture(&to) {
                         Some(made) => reply.send(move |app, _| {
+                            app.claim_desk(std::slice::from_ref(&made));
                             app.here_mut().select = vec![made];
                             app.list(app.tab);
                         }),
@@ -946,7 +991,7 @@ impl Files {
                 if clip.cut {
                     clipboard::pasted();
                 }
-                reply.send(move |app, _| app.transfer(clip.files, to, clip.cut));
+                reply.send(move |app, _| app.paste_files(clip.files, to, clip.cut));
             }),
             Act::PasteLink(to) => self.work.run(move |reply| {
                 let from = clipboard::get().files;
@@ -1098,6 +1143,9 @@ impl Files {
             }
             Act::Meaning => self.ask_meaning(),
             Act::Arrange => self.arrange_desk(),
+            Act::MoveToMonitor(monitor) if !chosen.is_empty() => {
+                self.move_to_monitor(&chosen, &monitor);
+            }
             Act::Wallpaper => self.attempt("The settings didn't open", apps::wallpaper),
             Act::Menu(menu) => self.menu = Some((menu, cx.mouse_position())),
             Act::Accept => self.accept(cx),
@@ -1501,6 +1549,61 @@ fn trash_entry(item: &Trashed) -> Option<Entry> {
     }
     entry.note = paths::short(item.origin.parent()?);
     Some(entry)
+}
+
+/// Watches `desktop-icons` for changes written by another monitor's desktop process.
+fn watch_desk_file(file: &Path, reply: &crate::work::Reply) {
+    let Some(folder) = file.parent() else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(folder);
+    let mut last = std::fs::read_to_string(file).unwrap_or_default();
+    let Ok(mut watcher) = g1::fs::Watcher::new(folder) else {
+        return;
+    };
+    while let Ok(first) = watcher.wait() {
+        let mut touched = first.path == file || first.path == folder;
+        while let Ok(Some(event)) = watcher.try_next() {
+            touched |= event.path == file || event.path == folder;
+        }
+        if !touched {
+            continue;
+        }
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        if text != last {
+            last = text;
+            let spots = Desk::parse(&last).spots;
+            if !reply.send(move |app, _| app.reload_desk(spots)) {
+                return;
+            }
+        }
+    }
+}
+
+/// Watches connected monitors so each desktop surface agrees on which monitor is primary and
+/// recovers icons from unplugged monitors.
+fn watch_desk_monitors(reply: &crate::work::Reply) {
+    let Ok(mut monitors) = g1::ui::Monitors::open() else {
+        return;
+    };
+    let list = desk::order_monitors(monitors.list());
+    if !reply.send(move |app, _| app.set_desk_monitors(list)) {
+        return;
+    }
+    let mut events = Vec::new();
+    while monitors
+        .wait_events(&mut events, Duration::from_secs(3600))
+        .is_ok()
+    {
+        if events.is_empty() {
+            continue;
+        }
+        events.clear();
+        let list = desk::order_monitors(monitors.list());
+        if !reply.send(move |app, _| app.set_desk_monitors(list)) {
+            return;
+        }
+    }
 }
 
 /// Follows how far the index is while files are waiting to be read.
