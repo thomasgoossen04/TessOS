@@ -40,6 +40,37 @@ pub(crate) fn page(mode: usize, book: &str, title: &str) -> io::Result<String> {
     Ok(format!("{folder}/{title}.md"))
 }
 
+/// The mode, story (empty for pages of the whole series) and title of a page.
+pub(crate) fn page_parts(key: &str) -> Option<(usize, &str, &str)> {
+    let (folder, file) = key.rsplit_once('/')?;
+    let title = file.strip_suffix(".md")?;
+    let (mode, story) = match folder {
+        "World" => (1, ""),
+        "Characters" => (2, ""),
+        "Plans" => (3, ""),
+        _ => {
+            let (story, kind) = folder.strip_prefix("Stories/")?.split_once('/')?;
+            match kind {
+                "Chapters" => (0, story),
+                "Plans" => (3, story),
+                _ => return None,
+            }
+        }
+    };
+    Some((mode, story, title))
+}
+
+/// What a page is, in words.
+pub(crate) fn place(mode: usize, story: &str) -> String {
+    match (mode, story) {
+        (1, _) => "World, shared by every story".into(),
+        (2, _) => "Character, shared by every story".into(),
+        (3, "") => "Plan of the whole series".into(),
+        (3, _) => format!("Plan of {story}"),
+        _ => format!("Chapter of {story}"),
+    }
+}
+
 pub(crate) fn valid_key(key: &str) -> bool {
     let parts = key.split('/').collect::<Vec<_>>();
     matches!(
@@ -215,16 +246,23 @@ pub(crate) fn connect(root: &Path, url: &str) -> io::Result<()> {
     {
         return Err(io::Error::other("Use an HTTPS or SSH repository address."));
     }
-    git(root, &["remote", "add", "origin", url])?;
+    let set: &[&str] = if origin(root).is_some() {
+        &["remote", "set-url", "origin", url]
+    } else {
+        &["remote", "add", "origin", url]
+    };
+    git(root, set)?;
     Ok(())
 }
 
-pub(crate) fn sync(root: &Path) -> io::Result<String> {
-    if !git(root, &["remote"])?.lines().any(|line| line == "origin") {
-        return Ok("Saved locally • No origin configured".into());
-    }
+/// The address the series is backed up to.
+pub(crate) fn origin(root: &Path) -> Option<String> {
+    git(root, &["remote", "get-url", "origin"]).ok()
+}
+
+pub(crate) fn sync(root: &Path) -> io::Result<()> {
     git(root, &["push", "origin", "refs/heads/main:refs/heads/main"])?;
-    Ok("Saved and pushed to origin/main".into())
+    Ok(())
 }
 
 fn collect(root: &Path, folder: &str, pages: &mut Library) -> io::Result<()> {

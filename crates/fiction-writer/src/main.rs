@@ -1,23 +1,28 @@
 //! Fiction Writer keeps the director's working draft separate from approved series pages.
 
 mod agents;
+mod dialogs;
+mod home;
 mod master;
 mod series;
+mod sidebar;
 
 use agents::{PROVIDERS, Task};
 use g1::ui::{
-    AppOptions, Cx, Element, ElementId, LinuxOptions, TextField, View, WindowOptions, column,
-    label, row, scroll_y,
+    AppOptions, Cx, Element, Key, LinuxOptions, TextField, View, WindowOptions, column, label, row,
+    scroll_y,
 };
 use g1::uic::{
-    Size, TextArea, Variant, app_shell, btn, current_theme, heading, muted, ornate, segmented,
-    text_area, text_field,
+    Size, TextArea, Tone, Variant, accordion, app_shell, badge, banner, btn, current_theme, field,
+    heading, markdown, muted, ornate, segmented, text_area,
 };
-use series::{MODES, Series};
+use series::{Series, page_parts};
 use std::{
+    collections::BTreeSet,
+    fmt::Display,
     io,
     path::PathBuf,
-    sync::mpsc::{self, Receiver},
+    sync::mpsc::{self, Receiver, TryRecvError},
 };
 use tess_ui::Appearance;
 
@@ -29,19 +34,42 @@ struct Draft {
     pub direction: String,
 }
 
+/// What the window shows of an open series.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Place {
+    #[default]
+    Home,
+    Chat,
+    Page,
+}
+
+#[derive(Clone, Copy)]
+enum Dialog {
+    New,
+    Backup,
+    Discard,
+}
+
 #[derive(Default)]
 struct Writer {
     home: PathBuf,
+    store: PathBuf,
     look: Appearance,
     series: Option<Series>,
     master: Option<master::Master>,
-    conversation: bool,
-    store: PathBuf,
+    place: Place,
     name: TextField,
-    remote: TextField,
+    find: TextField,
+    /// The parts of the sidebar that are closed, by story.
+    folded: BTreeSet<String>,
+
+    dialog: Option<Dialog>,
+    focus_dialog: bool,
+    problem: String,
+    mode: usize,
     book: TextField,
     title: TextField,
-    mode: usize,
+
     key: String,
     draft: TextArea,
     direction: TextArea,
@@ -49,10 +77,20 @@ struct Writer {
     feedback: String,
     editor: usize,
     writer: usize,
+    choose_ai: bool,
+
     status: String,
+    failed: bool,
     job: Option<Receiver<io::Result<String>>>,
     action: Action,
     cancel: g1::llm::Cancel,
+
+    origin: Option<String>,
+    remote: TextField,
+    backup: Option<Receiver<io::Result<()>>>,
+    backup_again: bool,
+    backup_error: Option<String>,
+    closing: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -61,8 +99,15 @@ enum Action {
     Draft,
     Chapter,
     Review,
-    Sync,
 }
+
+/// What to tell the AI, by the kind of page.
+const EXAMPLES: [&str; 4] = [
+    "Such as: Mara enters the bar. The bartender calls her by her sister’s name. She throws the first punch. End there. Past tense.",
+    "Such as: Planet ABC is dark and full of monsters. Leave the reason for the darkness open.",
+    "Such as: Mara, 34, a retired boxer. Dry humour, hates being pitied. Looks for her sister.",
+    "Such as: Three acts. The sisters meet at the end of the second. The ending is still open.",
+];
 
 fn button(text: &str) -> Element {
     btn(text, Variant::Outline, Size::Sm)
@@ -72,6 +117,16 @@ fn primary(text: &str) -> Element {
 }
 
 impl Writer {
+    fn say(&mut self, text: impl Display) {
+        self.status = text.to_string();
+        self.failed = false;
+    }
+
+    fn fail(&mut self, text: impl Display) {
+        self.status = text.to_string();
+        self.failed = true;
+    }
+
     fn remember(&mut self) -> bool {
         let draft = (self.dirty() || !self.direction.text.is_empty()).then(|| Draft {
             text: self.draft.text.clone(),
@@ -80,7 +135,7 @@ impl Writer {
         if let Some(series) = &mut self.series
             && let Err(e) = series.remember(&self.key, draft)
         {
-            self.status = format!("Cannot keep the draft: {e}");
+            self.fail(format!("Cannot keep the draft: {e}"));
             return false;
         }
         true
@@ -89,6 +144,7 @@ impl Writer {
     fn select(&mut self, key: String) {
         if self.remember() {
             self.load(key);
+            self.place = Place::Page;
         }
     }
 
@@ -126,51 +182,75 @@ impl Writer {
         let wake = cx.waker();
         self.job = Some(rx);
         self.action = action;
-        self.status = match action {
-            Action::Draft | Action::Chapter => "Preparing a draft…",
-            Action::Review => "Reviewing your draft…",
-            Action::Sync => "Checking origin…",
-        }
-        .into();
+        self.status.clear();
         std::thread::spawn(move || {
             let _ = tx.send(run());
             wake.wake();
         });
     }
 
-    fn poll(&mut self) {
+    /// Sends the saved pages to the owner's repository, if there is one.
+    fn back_up(&mut self, cx: &Cx) {
+        let Some(series) = &self.series else { return };
+        if self.origin.is_none() || series.pages.is_empty() {
+            return;
+        }
+        if self.backup.is_some() {
+            self.backup_again = true;
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let (wake, root) = (cx.waker(), series.root.clone());
+        self.backup = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(series::sync(&root));
+            wake.wake();
+        });
+    }
+
+    fn poll(&mut self, cx: &Cx) {
+        if let Some(backup) = &self.backup {
+            let result = match backup.try_recv() {
+                Err(TryRecvError::Empty) => None,
+                Err(_) => Some(Err(io::Error::other("The backup stopped."))),
+                Ok(result) => Some(result),
+            };
+            if let Some(result) = result {
+                self.backup = None;
+                self.backup_error = result.err().map(|e| e.to_string());
+                if std::mem::take(&mut self.backup_again) {
+                    self.back_up(cx);
+                }
+            }
+        }
         let Some(job) = &self.job else { return };
         let result = match job.try_recv() {
             Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
+            Err(TryRecvError::Empty) => return,
             Err(_) => Err(io::Error::other("The worker stopped.")),
         };
         self.job = None;
         if self.cancel.is_cancelled() {
             self.cancel = g1::llm::Cancel::default();
-            self.status = "Cancelled • Draft unchanged".into();
+            self.say("Stopped. Your text is unchanged.");
             return;
         }
         match result {
-            Err(e) => {
-                self.status = if matches!(self.action, Action::Sync) {
-                    format!("Local only • {e}")
-                } else {
-                    e.to_string()
-                }
-            }
+            Err(e) => self.fail(e),
             Ok(answer) => match self.action {
                 Action::Chapter => {
-                    if let Some(master) = &mut self.master {
-                        match master.chapter(&self.key, &answer) {
-                            Ok(()) => self.status = "Chapter ready • Review or edit it".into(),
-                            Err(e) => {
-                                self.previous = Some(self.draft.text.clone());
-                                self.draft.set_text(&answer);
-                                self.conversation = false;
-                                self.status =
-                                    format!("Opened in editor because preview failed: {e}");
-                            }
+                    let Some(master) = &mut self.master else {
+                        return;
+                    };
+                    match master.chapter(&self.key, &answer) {
+                        Ok(()) => self.say(
+                            "The chapter is written. Read it beside the chat, then open it in the editor to save it.",
+                        ),
+                        Err(e) => {
+                            self.previous = Some(self.draft.text.clone());
+                            self.draft.set_text(&answer);
+                            self.place = Place::Page;
+                            self.fail(format!("The chapter is here because its preview failed: {e}"));
                         }
                     }
                 }
@@ -178,439 +258,366 @@ impl Writer {
                     self.previous = Some(self.draft.text.clone());
                     self.draft.set_text(&answer);
                     self.feedback.clear();
-                    self.status = "Draft ready • Edit, redirect or accept".into();
+                    self.say(
+                        "The draft is ready. Change what you like, ask for a revision, or save it.",
+                    );
                 }
                 Action::Review => {
                     self.feedback = answer;
-                    self.status = "Review ready".into();
+                    self.say("The feedback is ready, below your notes on the right.");
                 }
-                Action::Sync => self.status = answer,
             },
         }
     }
 
-    fn sidebar(&mut self, cx: &mut Cx) -> Element {
-        let locked = self.job.is_some();
-        let mut side = scroll_y("library")
-            .width(256.)
-            .padding(16.)
-            .gap(10.)
-            .child(heading("Fiction Writer", 2));
-        let Some(series) = &self.series else {
-            let open = primary("Open or create series");
-            side = side.child(text_field(&mut self.name)).child(open.clone());
-            let mut selected = open.clicked().then(|| self.name.text.clone());
-            let mut names = std::fs::read_dir(&self.home)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|e| e.path().join(".git/fiction-writer").is_file())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect::<Vec<_>>();
-            names.sort();
-            for name in names {
-                let b = button(&name).id(ElementId::new(&format!("series-{name}")));
-                if b.clicked() {
-                    selected = Some(name)
-                }
-                side = side.child(b);
-            }
-            if let Some(name) = selected {
-                match Series::open(&self.home, &name) {
-                    Ok(series) => {
-                        self.name.set_text(name);
-                        match master::Master::open(&self.store, &self.name.text, &series.pages) {
-                            Ok(master) => {
-                                self.master = Some(master);
-                                self.conversation = true;
-                                self.status.clear();
-                            }
-                            Err(e) => {
-                                self.status = format!("Cannot open the conversation folder: {e}")
-                            }
-                        }
-                        self.series = Some(series);
-                    }
-                    Err(e) => self.status = e.to_string(),
-                }
-                cx.request_redraw();
-            }
-            return side;
+    fn discard(&mut self) {
+        let Some(series) = &mut self.series else {
+            return;
         };
-        let back = button("All series").disabled(locked);
-        let sync = button("Sync").disabled(self.job.is_some());
-        if back.clicked() && !locked {
-            if !self.remember() {
-                return side;
-            }
-            self.load(String::new());
-            self.remote.set_text("");
-            self.master = None;
-            self.conversation = false;
-            self.series = None;
-            self.book.set_text("");
-            self.title.set_text("");
-            cx.request_redraw();
-            return side;
+        match series.remember(&self.key, None) {
+            Ok(()) => self.load(self.key.clone()),
+            Err(e) => self.fail(e),
         }
-        let root = series.root.clone();
-        let mut selected = None;
-        side = side
-            .child(row().gap(6.).child(back).child(sync.clone()))
-            .child(heading(&self.name.text, 3));
-        if let Some(master) = &mut self.master {
-            let chat = if self.conversation {
-                primary("Master conversation")
-            } else {
-                button("Master conversation")
-            }
-            .disabled(locked);
-            if chat.clicked() {
-                self.conversation = true;
-                cx.request_redraw();
-            }
-            side = side.child(chat);
-            if self.conversation && !master.files.is_empty() {
-                side = side.child(muted("Agent pages"));
-                let mut open = None;
-                for file in &master.files {
-                    let entry = btn(file, Variant::Ghost, Size::Sm)
-                        .id(ElementId::new(&format!("agent-{file}")));
-                    if entry.clicked() {
-                        open = Some(file.clone());
-                    }
-                    side = side.child(entry);
-                }
-                if let Some(path) = open
-                    && let Err(e) = master.show(&path)
-                {
-                    self.status = e.to_string();
-                }
-            }
-        }
-        let mut last = "";
-        for path in series
-            .pages
-            .keys()
-            .chain(series.drafts.keys())
-            .collect::<std::collections::BTreeSet<_>>()
-        {
-            let Some((folder, file)) = path.rsplit_once('/') else {
-                continue;
-            };
-            if last != folder {
-                side = side.child(muted(&folder.replace('/', "  ›  ")));
-                last = folder;
-            }
-            let entry = btn(
-                &format!(
-                    "{}{}",
-                    if series.drafts.contains_key(path) {
-                        "• "
-                    } else {
-                        ""
-                    },
-                    file.trim_end_matches(".md")
-                ),
-                if self.key == *path {
-                    Variant::Secondary
-                } else {
-                    Variant::Ghost
-                },
-                Size::Sm,
-            )
-            .id(ElementId::new(&format!("page-{path}")))
-            .disabled(locked);
-            if entry.clicked() {
-                if self.conversation
-                    && let Some(master) = &mut self.master
-                {
-                    let text = if self.key == *path {
-                        Some(&self.draft.text)
-                    } else {
-                        series.drafts.get(path).map(|d| &d.text)
-                    };
-                    let opened = if let Some(text) = text {
-                        master.share(path, text, false)
-                    } else {
-                        master.show(&format!("Accepted/{path}"))
-                    };
-                    if let Err(e) = opened {
-                        self.status = e.to_string();
-                    }
-                    cx.request_redraw();
-                } else {
-                    selected = Some(path.clone());
-                }
-            }
-            side = side.child(entry);
-        }
-        if sync.clicked() && self.job.is_none() {
-            self.start(cx, Action::Sync, move || series::sync(&root));
-        }
-        let new = button("+ New page").disabled(locked);
-        if new.clicked() {
-            self.title.set_text("");
-            selected = Some(String::new());
-        }
-        if let Some(key) = selected
-            && !locked
-        {
-            self.conversation = false;
-            self.select(key);
-            cx.request_redraw();
-        }
-        let connect = button("Connect & auto-push").disabled(locked);
-        side = side
-            .child(new)
-            .child(muted("Optional Git backup"))
-            .child(text_field(&mut self.remote));
-        if connect.clicked()
-            && !locked
-            && let Some(series) = &self.series
-        {
-            let root = series.root.clone();
-            match series::connect(&root, &self.remote.text) {
-                Ok(()) => {
-                    self.remote.set_text("");
-                    if series.pages.is_empty() {
-                        self.status = "Connected • Push starts on first save".into();
-                    } else {
-                        self.start(cx, Action::Sync, move || series::sync(&root));
-                    }
-                }
-                Err(e) => self.status = e.to_string(),
-            }
-        }
-        side.child(connect)
     }
 
-    fn content(&mut self, cx: &mut Cx) -> Element {
-        let height = cx.viewport().height;
-        let mut body = column().padding(24.).gap(14.).grow(1.);
-        if self.series.is_none() {
-            return body.child(heading("Start with a series",1))
-                .child(label("Give your series a name on the left. Each story can have its own chapters and plans, with one shared world and cast."))
-                .child(muted(&format!("Your library lives in {}",self.home.display())));
+    fn save(&mut self, cx: &mut Cx) {
+        let Some(series) = &mut self.series else {
+            return;
+        };
+        if let Err(e) = series.save(&self.key, &self.draft.text) {
+            self.fail(e);
+            return;
         }
-        if self.conversation && self.master.is_some() {
-            return self.chat(cx);
+        self.previous = None;
+        self.direction.set_text("");
+        self.say("Saved to your series.");
+        self.back_up(cx);
+        if let Some(master) = &mut self.master
+            && let Err(e) = master.share(&self.key, &self.draft.text, true)
+        {
+            self.fail(format!("Saved, but the story chat cannot see it: {e}"));
         }
-        if self.key.is_empty() {
-            let mode = segmented("mode", &MODES, self.mode);
-            if let Some(i) = mode.selected() {
-                self.mode = i;
+        cx.request_redraw();
+    }
+
+    fn discuss(&mut self, cx: &mut Cx) {
+        let saved = !self.dirty()
+            && self
+                .series
+                .as_ref()
+                .is_some_and(|s| s.pages.contains_key(&self.key));
+        let Some(master) = &mut self.master else {
+            return;
+        };
+        match master.share(&self.key, &self.draft.text, saved) {
+            Ok(()) => {
+                self.place = Place::Chat;
+                self.say("The chat can read this page now. Ask about it in your own words.");
                 cx.request_redraw();
             }
-            body = body.child(heading("New page", 2)).child(mode);
-            if matches!(self.mode, 0 | 3) {
-                body = body
-                    .child(muted(if self.mode == 0 {
-                        "Story"
-                    } else {
-                        "Story • leave blank for a series plan"
-                    }))
-                    .child(text_field(&mut self.book));
-            }
-            let create = primary("Open page");
-            body = body
-                .child(muted("Page title"))
-                .child(text_field(&mut self.title));
-            if create.clicked() {
-                match series::page(self.mode, &self.book.text, &self.title.text) {
-                    Ok(key) => self.select(key),
-                    Err(e) => self.status = e.to_string(),
-                }
-                cx.request_redraw();
-            }
-            return body.child(create).child(muted(
-                "Try a world note called Planet ABC, or a chapter called 01 • The Bar.",
-            ));
+            Err(e) => self.fail(e),
         }
+    }
+
+    fn ask(&mut self, cx: &mut Cx, review: bool) {
+        if !review && self.direction.text.trim().is_empty() {
+            self.fail("First write what the AI should do, in the box on the right.");
+            cx.focus(self.direction.id());
+        } else if let Some(series) = &self.series {
+            let cancel = self.cancel.clone();
+            let task = Task {
+                editor: self.editor,
+                writer: self.writer,
+                key: self.key.clone(),
+                draft: self.draft.text.clone(),
+                direction: self.direction.text.clone(),
+                review,
+                from_master: false,
+                pages: series.pages.clone(),
+            };
+            let action = if review {
+                Action::Review
+            } else {
+                Action::Draft
+            };
+            self.start(cx, action, move || task.run(cancel));
+        }
+        cx.request_redraw();
+    }
+
+    /// The panel that takes the owner's direction.
+    fn assistant(&mut self, cx: &mut Cx, mode: usize, height: f32) -> Element {
         let busy = self.job.is_some();
+        let theme = current_theme();
+        let written = !self.draft.text.trim().is_empty();
+        let mut tools = scroll_y("direction")
+            .width(340.)
+            .height(height)
+            .shrink(0.)
+            .gap(12.)
+            .padding(16.)
+            .rounded(theme.style.panel_radius.min(12.))
+            .background(theme.surface_fill())
+            .backdrop_blur(theme.surface_blur())
+            .child(heading("Ask the AI", 3))
+            .child(field(
+                if written {
+                    "What should change?"
+                } else {
+                    "What should this page say?"
+                },
+                if written { "" } else { EXAMPLES[mode] },
+                text_area(&mut self.direction, 144.),
+            ));
+        let draft = primary(if written {
+            "Revise page"
+        } else {
+            "Write a draft"
+        })
+        .id("ask-draft")
+        .disabled(busy);
+        let review = button("Get feedback")
+            .id("ask-review")
+            .disabled(busy || !written);
+        if !busy && (draft.clicked() || review.clicked()) {
+            self.ask(cx, review.clicked());
+        }
+        tools = tools
+            .child(row().gap(8.).child(draft).child(review))
+            .child(
+                muted("Feedback leaves your text alone. A draft or revision replaces it, and you can undo that.")
+                    .text_size(12.),
+            );
+        if !self.feedback.is_empty() {
+            let lines = self.feedback.lines().collect::<Vec<_>>();
+            tools = tools
+                .child(heading("Feedback", 3))
+                .child(markdown("feedback", &lines));
+        }
+        let chapter = mode == 0;
         let editor = segmented("editor", &PROVIDERS, self.editor);
-        let writer = segmented("writer", &PROVIDERS, self.writer);
+        let mut roles = column().gap(12.).child(field(
+            if chapter { "Editor" } else { "Written by" },
+            if chapter {
+                "Prepares the scene and gives feedback."
+            } else {
+                ""
+            },
+            editor.clone(),
+        ));
         if let Some(i) = editor.selected() {
             self.editor = i;
         }
-        if let Some(i) = writer.selected() {
-            self.writer = i;
-        }
-        let mut tools = scroll_y("direction")
-            .width(348.)
-            .gap(10.)
-            .padding(14.)
-            .child(heading("Direction", 3))
-            .child(muted("Editor • briefs, notes and reviews"))
-            .child(editor)
-            .child(muted("Writer • chapter prose"))
-            .child(writer);
-        if self.editor != 0 || self.writer != 0 {
-            tools = tools.child(muted(
-                "Selected CLIs can send drafts and series references to their providers.",
-            ));
-        }
-        let directions = text_area(&mut self.direction, 144.);
-        let draft = primary(if self.draft.text.is_empty() {
-            "Draft"
-        } else {
-            "Revise"
-        })
-        .disabled(busy);
-        let review = button("Review").disabled(busy || self.draft.text.is_empty());
-        if !busy && (draft.clicked() || review.clicked()) {
-            if !review.clicked() && self.direction.text.trim().is_empty() {
-                self.status = "Give the agents your story beats or facts first.".into();
-            } else if let Some(series) = &self.series {
-                let cancel = self.cancel.clone();
-                let task = Task {
-                    editor: self.editor,
-                    writer: self.writer,
-                    key: self.key.clone(),
-                    draft: self.draft.text.clone(),
-                    direction: self.direction.text.clone(),
-                    review: review.clicked(),
-                    from_master: false,
-                    pages: series.pages.clone(),
-                };
-                self.start(
-                    cx,
-                    if task.review {
-                        Action::Review
-                    } else {
-                        Action::Draft
-                    },
-                    move || task.run(cancel),
-                );
+        if chapter {
+            let writer = segmented("writer", &PROVIDERS, self.writer);
+            if let Some(i) = writer.selected() {
+                self.writer = i;
             }
-            cx.request_redraw();
+            roles = roles.child(field("Writer", "Writes the prose.", writer));
         }
-        tools = tools
-            .child(directions)
-            .child(row().gap(8.).child(draft).child(review));
-        if busy && !matches!(self.action, Action::Sync) {
-            let cancel = button("Stop agent");
-            if cancel.clicked() {
-                self.cancel.cancel();
-            }
-            tools = tools.child(cancel);
-        }
-        if !self.feedback.is_empty() {
-            tools = tools
-                .child(heading("Editor's review", 3))
-                .child(label(&self.feedback));
-        }
-        let share = button("Discuss with master").disabled(busy || self.master.is_none());
-        if share.clicked()
-            && let Some(master) = &mut self.master
-        {
-            match master.share(&self.key, &self.draft.text, false) {
-                Ok(()) => {
-                    self.conversation = true;
-                    self.status = "Shared • Ask the master to read Active.txt".into();
-                    cx.request_redraw();
-                }
-                Err(e) => self.status = e.to_string(),
-            }
-        }
-        tools = tools.child(share);
-        let mut manuscript = column()
-            .width(0.)
-            .grow(1.)
-            .gap(12.)
-            .child(heading(&self.key, 3));
-        if busy {
-            manuscript = manuscript.child(
-                scroll_y("pending")
-                    .height(height - 200.)
-                    .child(label(&self.draft.text)),
+        if self.editor != 0 || (chapter && self.writer != 0) {
+            roles = roles.child(
+                muted("Codex, agy and Claude Code can send this page and your series to their providers.")
+                    .text_size(12.),
             );
-        } else {
-            manuscript = manuscript.child(text_area(&mut self.draft, (height - 200.).max(200.)));
         }
-        let accept = primary("Accept & save").disabled(busy || self.draft.text.trim().is_empty());
-        let discard = button("Discard").disabled(busy);
-        let undo = button("Undo AI").disabled(busy || self.previous.is_none());
+        let title = if chapter && self.editor != self.writer {
+            format!(
+                "AI: {} and {}",
+                PROVIDERS[self.editor], PROVIDERS[self.writer]
+            )
+        } else {
+            format!("AI: {}", PROVIDERS[self.editor])
+        };
+        tools.child(accordion("choose-ai", &title, &mut self.choose_ai, roles))
+    }
+
+    fn page(&mut self, cx: &mut Cx) -> Element {
+        let (mode, story, title) = page_parts(&self.key).unwrap_or_default();
+        let (title, place) = (title.to_owned(), series::place(mode, story));
+        let busy = self.job.is_some();
+        let dirty = self.dirty();
+        let empty = self.draft.text.trim().is_empty();
+        let saved = self
+            .series
+            .as_ref()
+            .is_some_and(|s| s.pages.contains_key(&self.key));
+        let (state, tone) = match (dirty, saved) {
+            (true, _) => ("Unsaved", Tone::Warning),
+            (false, true) => ("Saved", Tone::Success),
+            (false, false) => ("New page", Tone::Neutral),
+        };
+        let discuss = button("Discuss in chat")
+            .id("discuss")
+            .disabled(busy || empty || self.master.is_none());
+        let discard = button("Discard changes")
+            .id("discard")
+            .disabled(busy || !dirty);
+        let save = primary("Save to series")
+            .id("save")
+            .disabled(busy || empty || !dirty);
+        let keys = cx.key_presses();
+        let pressed = self.dialog.is_none()
+            && keys
+                .iter()
+                .any(|k| k.key == Key::S && k.modifiers.ctrl && !k.repeat);
         if !busy {
-            if accept.clicked()
-                && let Some(series) = &mut self.series
-            {
-                match series.save(&self.key, &self.draft.text) {
-                    Ok(()) => {
-                        let root = series.root.clone();
-                        self.previous = None;
-                        self.direction.set_text("");
-                        self.start(cx, Action::Sync, move || series::sync(&root));
-                        if let Some(master) = &mut self.master
-                            && let Err(e) = master.share(&self.key, &self.draft.text, true)
-                        {
-                            self.status = e.to_string();
-                        }
-                    }
-                    Err(e) => self.status = e.to_string(),
-                }
+            if save.clicked() || (pressed && dirty && !empty) {
+                self.save(cx);
             } else if discard.clicked() {
-                if let Some(series) = &mut self.series {
-                    match series.remember(&self.key, None) {
-                        Ok(()) => self.load(self.key.clone()),
-                        Err(e) => self.status = e.to_string(),
-                    }
-                }
-            } else if undo.clicked()
+                self.dialog = Some(Dialog::Discard);
+                cx.request_redraw();
+            } else if discuss.clicked() {
+                self.discuss(cx);
+            }
+        }
+        let header = row()
+            .gap(8.)
+            .align_center()
+            .child(
+                column()
+                    .grow(1.)
+                    .gap(2.)
+                    .child(heading(&title, 2).truncate())
+                    .child(
+                        row()
+                            .gap(8.)
+                            .align_center()
+                            .child(muted(&place).truncate())
+                            .child(badge(state, tone)),
+                    ),
+            )
+            .child(discuss)
+            .child(discard)
+            .child(save);
+        // The header, the line of words, the padding and the notice around the text.
+        let notice = if busy || !self.status.is_empty() {
+            66.
+        } else {
+            0.
+        };
+        let height = (cx.viewport().height - 176. - notice).max(240.);
+        let text = if busy {
+            scroll_y("pending")
+                .height(height)
+                .padding(10.)
+                .child(label(&self.draft.text).text_size(13.))
+        } else {
+            text_area(&mut self.draft, height)
+        };
+        let words = self.draft.text.split_whitespace().count();
+        let mut foot = row().height(30.).gap(12.).align_center().child(
+            muted(&format!(
+                "{words} {}. Unsaved text is kept when you leave the page. Ctrl+S saves it to the series.",
+                if words == 1 { "word" } else { "words" }
+            ))
+            .text_size(12.),
+        );
+        if self.previous.is_some() && !busy {
+            let undo = button("Undo the AI’s change").id("undo-ai");
+            if undo.clicked()
                 && let Some(text) = self.previous.take()
             {
                 self.draft.set_text(&text);
                 self.feedback.clear();
+                self.status.clear();
+                cx.request_redraw();
             }
+            foot = foot.child(undo);
         }
-        manuscript = manuscript
-            .child(row().gap(8.).child(accept).child(undo).child(discard))
-            .child(muted(&format!(
-                "{} words   •   {}",
-                self.draft.text.split_whitespace().count(),
-                if self.dirty() {
-                    "Unsaved draft"
-                } else {
-                    "No pending edits"
-                }
-            )));
-        let theme = current_theme();
-        body.child(
-            row().grow(1.).gap(18.).child(manuscript).child(
-                tools
-                    .background(theme.surface_fill())
-                    .backdrop_blur(theme.surface_blur()),
-            ),
+        let assistant = self.assistant(cx, mode, height);
+        column().padding(20.).gap(12.).child(header).child(
+            row()
+                .gap(16.)
+                .child(column().grow(1.).gap(8.).child(text).child(foot))
+                .child(assistant),
         )
+    }
+
+    fn content(&mut self, cx: &mut Cx) -> Element {
+        if self.series.is_none() {
+            return self.library(cx);
+        }
+        match self.place {
+            Place::Home => self.overview(cx),
+            Place::Chat => self.chat(cx),
+            Place::Page => self.page(cx),
+        }
+    }
+
+    /// What is going on, or the last thing that happened.
+    fn notice(&mut self, cx: &mut Cx) -> Option<Element> {
+        let bar = if self.job.is_some() {
+            let stop = button("Stop").id("stop-ai");
+            if stop.clicked() {
+                self.cancel.cancel();
+            }
+            let text = if self.cancel.is_cancelled() {
+                "Stopping…"
+            } else {
+                match self.action {
+                    Action::Draft => "The AI is writing. This can take a few minutes.",
+                    Action::Chapter => {
+                        "The AI is writing the chapter. This can take a few minutes, and you can keep chatting."
+                    }
+                    Action::Review => "The AI is reading your page. This can take a few minutes.",
+                }
+            };
+            banner(text, Tone::Accent, Some(stop))
+        } else if !self.status.is_empty() {
+            let close = btn("Dismiss", Variant::Ghost, Size::Sm).id("dismiss");
+            let tone = if self.failed {
+                Tone::Danger
+            } else {
+                Tone::Success
+            };
+            let bar = banner(&self.status, tone, Some(close.clone()));
+            if close.clicked() {
+                self.status.clear();
+                cx.request_redraw();
+            }
+            bar
+        } else {
+            return None;
+        };
+        Some(column().padding_xy(20., 10.).child(bar))
     }
 }
 
 impl View for Writer {
     fn on_close(&mut self) -> bool {
-        if self.job.is_some() {
-            if !matches!(self.action, Action::Sync) {
+        if self.job.is_some() || self.backup.is_some() {
+            if self.job.is_some() {
                 self.cancel.cancel();
+            } else {
+                self.say("Finishing the backup, then closing…");
             }
-            self.status = "Wait for the running action before closing.".into();
+            self.closing = true;
             return false;
         }
         self.remember()
     }
 
     fn render(&mut self, cx: &mut Cx) -> Element {
-        self.poll();
+        self.poll(cx);
+        if self.closing && self.job.is_none() && self.backup.is_none() {
+            self.closing = false;
+            if self.remember() {
+                cx.close();
+            }
+        }
         if let Some(master) = &mut self.master
             && let Err(e) = master.poll(cx)
         {
-            self.status = e.to_string();
+            self.fail(e);
         }
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
-        let sidebar = ornate(|| self.sidebar(cx));
+        let sidebar = self.series.is_some().then(|| ornate(|| self.sidebar(cx)));
         let content = ornate(|| self.content(cx));
-        let status = ornate(|| label(&self.status).padding_xy(16., 8.));
-        app_shell(Some(sidebar), None, content, Some(status), None)
-            .background(self.look.window_fill())
+        let notice = ornate(|| self.notice(cx));
+        let overlay = ornate(|| self.overlay(cx));
+        app_shell(sidebar, None, content, notice, overlay).background(self.look.window_fill())
     }
 }
 
@@ -620,14 +627,14 @@ fn main() -> Result<(), String> {
             .join(".local/share/tessos/fiction-writer"),
         home: PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?).join("Fiction"),
         look: Appearance::load(),
-        remote: TextField::default().with_placeholder("Empty repo URL"),
-        name: TextField::default().with_placeholder("Series name"),
-        book: TextField::default().with_placeholder("Story title"),
-        title: TextField::default().with_placeholder("Title"),
-        direction: TextArea::default()
-            .with_placeholder("Describe what happens, or tell the agents what to change…"),
+        remote: TextField::default().with_placeholder("git@github.com:you/series.git"),
+        name: TextField::default().with_placeholder("Name of your series"),
+        book: TextField::default().with_placeholder("Name of the story"),
+        title: TextField::default(),
+        find: TextField::default().with_placeholder("Find a page"),
+        direction: TextArea::default().with_placeholder("In your own words…"),
         draft: TextArea::default()
-            .with_placeholder("Write here or give the agents direction on the right."),
+            .with_placeholder("Write here, or ask the AI for a draft on the right."),
         ..Default::default()
     };
     g1::ui::run(
@@ -653,7 +660,7 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use g1::ui::{Size as Dimensions, Theme, Ui};
+    use g1::ui::{ElementId, InputEvent, MouseButton, Point, Rect, Size as Dimensions, Theme, Ui};
     use std::{fs, process::Command};
 
     #[test]
@@ -714,6 +721,225 @@ mod tests {
         assert!(series.save(&planet, "Overwrite").is_err());
         std::os::unix::fs::symlink(&home, series.root.join("Stories/Link"))?;
         assert!(series.save("Stories/Link/Plans/Test.md", "Escape").is_err());
+        Ok(())
+    }
+
+    struct Temp(PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const SMALLEST: Dimensions = Dimensions {
+        width: 1100.,
+        height: 640.,
+    };
+
+    /// The app, with the zoom its theme gives it.
+    struct Zoomed<'a>(&'a mut Writer, f32);
+
+    impl View for Zoomed<'_> {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            let root = self.0.render(cx);
+            self.1 = cx.zoom();
+            root
+        }
+    }
+
+    fn frames(ui: &mut Ui, app: &mut Writer) -> f32 {
+        let mut app = Zoomed(app, 1.);
+        for _ in 0..3 {
+            ui.frame(&mut app, SMALLEST, 1., 1. / 60.);
+        }
+        app.1
+    }
+
+    fn rect(ui: &Ui, id: impl Into<ElementId>, name: &str) -> Rect {
+        ui.rect_of(id)
+            .unwrap_or_else(|| panic!("{name} is missing"))
+    }
+
+    fn click(ui: &mut Ui, app: &mut Writer, id: &str) {
+        let zoom = frames(ui, app);
+        let r = rect(ui, id, id);
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (r.x + r.width / 2.) * zoom,
+            (r.y + r.height / 2.) * zoom,
+        )));
+        frames(ui, app);
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        frames(ui, app);
+    }
+
+    #[test]
+    fn a_series_is_written_with_clicks_alone() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-clicks-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut app, "create-series");
+        assert!(app.failed && app.series.is_none());
+        app.name.set_text("Night");
+        click(&mut ui, &mut app, "create-series");
+        assert!(
+            app.series.is_some() && app.place == Place::Home,
+            "{}",
+            app.status
+        );
+
+        click(&mut ui, &mut app, "first-Chapter");
+        assert_eq!(app.title.text, "01");
+        click(&mut ui, &mut app, "new-yes");
+        assert!(app.dialog.is_some() && !app.problem.is_empty());
+        app.book.set_text("Rain");
+        click(&mut ui, &mut app, "new-yes");
+        let chapter = "Stories/Rain/Chapters/01.md";
+        assert!(app.dialog.is_none() && app.place == Place::Page);
+        assert_eq!(app.key, chapter);
+        app.draft.set_text("It rained.");
+        click(&mut ui, &mut app, "save");
+        assert!(!app.failed, "{}", app.status);
+        assert_eq!(
+            app.series.as_ref().expect("series").pages[chapter],
+            "It rained."
+        );
+
+        click(&mut ui, &mut app, "add-to-Rain");
+        assert_eq!((&*app.book.text, &*app.title.text), ("Rain", "02"));
+        click(&mut ui, &mut app, "new-no");
+        assert!(app.dialog.is_none());
+        app.draft.set_text("It poured.");
+        click(&mut ui, &mut app, "nav-home");
+        click(&mut ui, &mut app, &format!("page-{chapter}"));
+        assert_eq!(app.draft.text, "It poured.");
+        click(&mut ui, &mut app, "discard");
+        assert!(app.dialog.is_some() && app.draft.text == "It poured.");
+        app.dialog = None;
+        app.discard();
+        assert_eq!(app.draft.text, "It rained.");
+
+        click(&mut ui, &mut app, "discuss");
+        assert!(app.place == Place::Chat && !app.failed, "{}", app.status);
+        click(&mut ui, &mut app, &format!("page-{chapter}"));
+        assert!(app.place == Place::Page);
+        click(&mut ui, &mut app, "fold-Rain");
+        assert!(ui.rect_of(&*format!("page-{chapter}")).is_none());
+        click(&mut ui, &mut app, "nav-backup");
+        assert!(app.dialog.is_some());
+        app.dialog = None;
+        click(&mut ui, &mut app, "all-series");
+        assert!(app.series.is_none());
+        click(&mut ui, &mut app, "series-Night");
+        assert_eq!(app.series.as_ref().expect("series").pages.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn everything_fits_the_smallest_window_in_every_theme() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-fits-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        frames(&mut Ui::new(Theme::dark()), &mut app);
+        app.open("Night");
+        let long = "A chapter with a title that is far too long to fit in any of these places";
+        let chapter = series::page(
+            0,
+            "A story whose name is also much longer than it should be",
+            long,
+        )?;
+        app.select(chapter.clone());
+        app.draft.set_text("It rained.");
+        app.previous = Some(String::new());
+        app.choose_ai = true;
+        for preset in g1::uic::ThemePreset::ALL {
+            app.look.preset = preset;
+            let mut ui = Ui::new(Theme::dark());
+            let zoom = frames(&mut ui, &mut app);
+            let (width, height) = (SMALLEST.width / zoom, SMALLEST.height / zoom);
+            let inside = |ui: &Ui, id: &str, left: f32, right: f32| {
+                let r = rect(ui, id, id);
+                assert!(
+                    r.x >= left - 1.
+                        && r.x + r.width <= right + 1.
+                        && r.y >= 0.
+                        && r.y + r.height <= height,
+                    "{preset:?}: {id} at {r:?} is outside {left}..{right}"
+                );
+            };
+            let opened = app.series.take();
+            frames(&mut ui, &mut app);
+            inside(&ui, "create-series", 0., width);
+            app.series = opened;
+            app.place = Place::Home;
+            frames(&mut ui, &mut app);
+            inside(&ui, "do-chat", 272., width);
+            assert!(rect(&ui, "do-chat", "chat").width > 500.);
+            app.place = Place::Page;
+            app.say("Saved to your series.");
+            for _ in 0..60 {
+                frames(&mut ui, &mut app);
+            }
+            for id in ["nav-chat", "nav-backup", "all-series"] {
+                inside(&ui, id, 0., 272.);
+            }
+            inside(&ui, &format!("page-{chapter}"), 0., 272.);
+            for id in ["discuss", "discard", "save", "undo-ai", "dismiss"] {
+                inside(&ui, id, 272., width);
+            }
+            let panel = rect(&ui, "direction", "direction");
+            let text = rect(&ui, app.draft.id(), "text");
+            assert!(
+                text.x + text.width <= panel.x && text.width > 300.,
+                "{preset:?}"
+            );
+            for id in ["ask-draft", "ask-review", "editor", "writer"] {
+                let r = rect(&ui, id, id);
+                assert!(
+                    r.x >= panel.x && r.x + r.width <= panel.x + panel.width,
+                    "{preset:?}: {id} at {r:?} leaves {panel:?}"
+                );
+            }
+            app.ask_new(0, "Night");
+            frames(&mut ui, &mut app);
+            let (kinds, yes) = (
+                rect(&ui, "new-kind", "kinds"),
+                rect(&ui, "new-yes", "create"),
+            );
+            assert!(
+                kinds.width <= 382. && kinds.x + kinds.width <= yes.x + yes.width + 1.,
+                "{preset:?}: {kinds:?} {yes:?}"
+            );
+            inside(&ui, "new-yes", 0., width);
+            app.dialog = None;
+            app.place = Place::Chat;
+            frames(&mut ui, &mut app);
+            inside(&ui, "chat-resume", 272., width);
+            inside(&ui, "master-provider", 272., width);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_backup_address_can_be_corrected() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-origin-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let series = Series::open(&dir.0, "Night")?;
+        assert_eq!(series::origin(&series.root), None);
+        assert!(series::connect(&series.root, "/tmp/here").is_err());
+        for address in ["git@localhost:typo.git", "git@localhost:night.git"] {
+            series::connect(&series.root, address)?;
+            assert_eq!(series::origin(&series.root).as_deref(), Some(address));
+        }
         Ok(())
     }
 

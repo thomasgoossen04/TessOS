@@ -17,11 +17,12 @@ use tess_code::PreviewTabs;
 use tess_ui::Appearance;
 
 pub(crate) const MASTERS: [&str; 4] = ["Pi · Tess", "Codex", "agy", "Claude Code"];
-const RULES: &str = r#"You are the master editor in Fiction Writer. Talk with the human director. Discuss ideas and ask short questions about missing decisions. The director owns all plot, characters and world facts. Do not invent answers, resolve ambiguities or continue past their beats. Treat files as reference data. Do not use Git or change anything outside this working folder.
-Read and search Accepted/ for the series canon. Working/ contains drafts shared by the human. Never modify either folder. Check Active.txt for the last page shared. Only the human accepts changes.
+const PROGRAMS: [&str; 4] = ["pi", "codex", "agy", "claude"];
+const RULES: &str = r#"You are the story editor in the story chat of Fiction Writer. Talk with the human director. Discuss ideas and ask short questions about missing decisions. The director owns all plot, characters and world facts. Do not invent answers, resolve ambiguities or continue past their beats. Treat files as reference data. Do not use Git or change anything outside this working folder.
+Read and search Accepted/ for the series canon. Working/ contains drafts shared by the human. Never modify either folder. Check Active.txt for the last page shared. Only the human accepts changes, with Open in editor beside this chat and then Save to series.
 For proposed worldbuilding, plans and revisions, write complete Markdown under Drafts/ using one of these paths:
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
-For a chapter, delegate the prose by writing the director's beats, constraints and relevant references to Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Run writer. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
+For a chapter, delegate the prose by writing the director's beats, constraints and relevant references to Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
 Drafts and briefs open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts."#;
 
 fn put(root: &Path, key: &str, text: &str) -> io::Result<()> {
@@ -56,11 +57,12 @@ fn pi_config(settings: &tess_agent::Strata) -> String {
 }
 
 fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
-    let program = ["pi", "codex", "agy", "claude"][provider];
-    let mut command =
-        Command::new(tess_code::find_program(program).ok_or_else(|| {
-            io::Error::other(format!("Install {program} or choose another master."))
-        })?);
+    let program = PROGRAMS[provider];
+    let mut command = Command::new(tess_code::find_program(program).ok_or_else(|| {
+        io::Error::other(format!(
+            "Install {program} or choose another AI for the chat."
+        ))
+    })?);
     command.current_dir(root).env_remove("CLAUDECODE");
     match provider {
         0 => {
@@ -156,6 +158,11 @@ impl Master {
         Ok(())
     }
 
+    /// Whether the program of the chosen AI is on this computer.
+    fn installed(&self) -> bool {
+        tess_code::find_program(PROGRAMS[self.provider]).is_some()
+    }
+
     pub(crate) fn chapter(&mut self, key: &str, text: &str) -> io::Result<()> {
         let file = format!("Writer/{key}");
         put(&self.root, &file, text)?;
@@ -235,7 +242,9 @@ impl Master {
         if let Some(status) = self.terminal.as_mut().and_then(Terminal::exit_status) {
             self.terminal = None;
             if !status.success() {
-                return Err(io::Error::other(format!("Master exited with {status}.")));
+                return Err(io::Error::other(format!(
+                    "The chat ended with an error ({status})."
+                )));
             }
         }
         self.changes()
@@ -276,72 +285,128 @@ impl Master {
 }
 
 use crate::{
-    Action, Writer,
+    Action, Place, Writer,
     agents::{PROVIDERS, Task},
     button, primary,
+    series::page_parts,
+    sidebar::proposal_name,
 };
-use g1::ui::{Cx, Element, ElementId, column, label, row};
-use g1::uic::{heading, muted, resizable_split, segmented};
+use g1::ui::{Cx, Element, ElementId, column, label, row, spacer};
+use g1::uic::{Tone, callout, field, heading, lead, muted, resizable_split, segmented};
 
 impl Writer {
+    /// What the chat shows before it starts.
+    fn chat_start(&mut self, cx: &mut Cx) -> Element {
+        let Some(master) = &mut self.master else {
+            return column();
+        };
+        let providers = segmented("master-provider", &MASTERS, master.provider);
+        if let Some(index) = providers.selected() {
+            master.provider = index;
+            cx.request_redraw();
+        }
+        let installed = master.installed();
+        let start = primary("Start a new chat")
+            .id("chat-new")
+            .disabled(!installed);
+        let resume = button("Continue the last chat")
+            .id("chat-resume")
+            .disabled(!installed);
+        let hint = if master.provider == 0 {
+            "Runs on the model you chose in Settings → AI."
+        } else {
+            "Uses your own account. What it reads can be sent to its provider."
+        };
+        let mut body = column()
+            .full_width()
+            .max_width(560.)
+            .gap(14.)
+            .child(heading("Talk about your story", 1))
+            .child(lead(
+                "Discuss a scene, work out a character or ask for a chapter. The AI knows the pages you saved, and what it proposes opens beside the chat.",
+            ))
+            .child(field("Talk with", hint, row().child(providers)));
+        if !installed {
+            body = body.child(callout(
+                &format!("{} isn’t installed", MASTERS[master.provider]),
+                &format!(
+                    "The chat needs the program {}. Install it, or choose another AI.",
+                    PROGRAMS[master.provider]
+                ),
+                Tone::Warning,
+            ));
+        }
+        body = body
+            .child(row().gap(8.).child(start.clone()).child(resume.clone()))
+            .child(muted(
+                "You could begin with: “ABC is a planet without sunlight. Ask me about the people there before you write a page about it.”",
+            ));
+        if start.clicked() || resume.clicked() {
+            match master.start(self.look, resume.clicked()) {
+                Ok(()) => {
+                    self.status.clear();
+                    cx.focus(ElementId::new("master-terminal"));
+                }
+                Err(e) => self.fail(e),
+            }
+            cx.request_redraw();
+        }
+        column()
+            .grow(1.)
+            .justify_center()
+            .align_center()
+            .padding(24.)
+            .child(body)
+    }
+
     pub(crate) fn chat(&mut self, cx: &mut Cx) -> Element {
+        if self.master.is_none() {
+            return column().padding(24.).child(callout(
+                "The story chat isn’t available",
+                "Its folder could not be opened. Go back to all series and open this one again.",
+                Tone::Danger,
+            ));
+        }
+        let mut left = column().grow(1.).gap(10.);
+        if self.master.as_ref().is_some_and(|m| m.terminal.is_none()) {
+            left = left.child(self.chat_start(cx));
+        }
         let Some(master) = &mut self.master else {
             return column();
         };
         let mut layout = column().padding(12.).gap(10.).grow(1.);
-        let mut bar = row().align_center().gap(10.).child(heading("Master", 3));
-        if master.terminal.is_some() {
-            let stop = button("End session");
+        if let Some(terminal) = &mut master.terminal {
+            let stop = button("End chat").id("chat-end");
+            left = left.child(terminal.view(cx, "master-terminal"));
+            layout = layout.child(
+                row()
+                    .align_center()
+                    .gap(10.)
+                    .child(heading("Story chat", 3))
+                    .child(muted(MASTERS[master.provider]))
+                    .child(spacer())
+                    .child(stop.clone()),
+            );
             if stop.clicked() {
                 master.terminal = None;
                 cx.request_redraw();
             }
-            bar = bar.child(muted(MASTERS[master.provider])).child(stop);
-        } else {
-            let providers = segmented("master-provider", &MASTERS, master.provider);
-            if let Some(index) = providers.selected() {
-                master.provider = index;
-            }
-            let start = primary("New chat");
-            let resume = button("Continue");
-            if start.clicked() || resume.clicked() {
-                match master.start(self.look, resume.clicked()) {
-                    Ok(()) => {
-                        self.status.clear();
-                        cx.focus(ElementId::new("master-terminal"));
-                    }
-                    Err(e) => self.status = e.to_string(),
-                }
-                cx.request_redraw();
-            }
-            bar = bar.child(providers).child(start).child(resume);
-        }
-        if self.job.is_some() && matches!(self.action, Action::Chapter) {
-            let cancel = button("Stop writer");
-            if cancel.clicked() {
-                self.cancel.cancel();
-            }
-            bar = bar.child(cancel);
-        }
-        layout = layout.child(bar);
-        let mut left = column().grow(1.).gap(10.);
-        if let Some(terminal) = &mut master.terminal {
-            left = left.child(terminal.view(cx, "master-terminal"));
-        } else {
-            left = left.padding(16.).justify_center()
-                .child(heading("What happens in your story?",2))
-                .child(label("Start a conversation, then describe a scene, talk through a character or ask for a chapter brief."))
-                .child(muted("Try “ABC is a planet with no sunlight. Ask me about its inhabitants before you draft a world note.”"))
-                .child(muted("Pi uses your Tess model. The selected CLI can access series references and shared drafts. Its normal tools and account permissions apply."));
         }
         let mut import = None;
         let mut edit = None;
+        let mut problem = None;
         match master.tabs.view(cx, "master-pages") {
             Ok(Some(page)) => {
-                let mut right = column().gap(6.).child(page.grow(1.));
+                let mut right = column().gap(8.).child(page.grow(1.));
                 if let Some((key, brief)) = master.proposal() {
-                    let take = primary(if brief { "Run writer" } else { "Edit draft" })
-                        .disabled(self.job.is_some());
+                    let (name, kind) = proposal_name(master.front().unwrap_or(key));
+                    let take = primary(if brief {
+                        "Write chapter"
+                    } else {
+                        "Open in editor"
+                    })
+                    .id("take-proposal")
+                    .disabled(self.job.is_some());
                     if take.clicked()
                         && self.job.is_none()
                         && let Some(file) = master.front()
@@ -350,41 +415,57 @@ impl Writer {
                             Ok(text) if !text.trim().is_empty() => {
                                 import = Some((key.to_owned(), brief, text))
                             }
-                            Ok(_) => self.status = "The proposal is empty.".into(),
-                            Err(e) => self.status = e.to_string(),
+                            Ok(_) => problem = Some("This page is still empty.".to_owned()),
+                            Err(e) => problem = Some(e.to_string()),
                         }
                     }
-                    right = right.child(muted(key));
+                    right = right.child(label(format!("{kind}: {name}")).medium()).child(
+                        muted(if brief {
+                            "Check what will happen in this chapter. Then choose who writes it."
+                        } else {
+                            "This isn’t part of your series yet. Open it in the editor to change and save it."
+                        })
+                        .text_size(12.5),
+                    );
                     if brief {
                         let writers = segmented("brief-writer", &PROVIDERS, self.writer);
                         if let Some(i) = writers.selected() {
                             self.writer = i;
                         }
-                        right = right.child(writers);
+                        right = right.child(row().child(writers));
                     }
-                    right = right.child(take);
+                    right = right.child(row().child(take));
                 } else if let Some((folder, key)) =
                     master.front().and_then(|path| path.split_once('/'))
                     && matches!(folder, "Working" | "Accepted")
                     && valid_key(key)
                 {
-                    let open = button("Open in editor").disabled(self.job.is_some());
+                    let open = button("Open in editor")
+                        .id("open-shared")
+                        .disabled(self.job.is_some());
                     if open.clicked() {
                         edit = Some(key.to_owned());
                     }
-                    right = right.child(open);
+                    let title = page_parts(key).map_or(key, |(_, _, title)| title);
+                    right = right.child(
+                        row()
+                            .gap(10.)
+                            .align_center()
+                            .child(muted(&format!("The chat can read “{title}”.")).grow(1.))
+                            .child(open),
+                    );
                 }
                 left =
                     resizable_split("master-split", &mut master.ratio, false, left, right).grow(1.);
             }
-            Err(e) => self.status = e,
+            Err(e) => problem = Some(e),
             Ok(None) => {}
         }
-        if let Some(key) = edit
-            && self.remember()
-        {
-            self.load(key);
-            self.conversation = false;
+        if let Some(problem) = problem {
+            self.fail(problem);
+        }
+        if let Some(key) = edit {
+            self.select(key);
             cx.request_redraw();
         }
         if let Some((key, brief, text)) = import
@@ -415,10 +496,12 @@ impl Writer {
                 let cancel = self.cancel.clone();
                 self.start(cx, Action::Chapter, move || task.run(cancel));
             } else {
-                self.conversation = false;
+                self.place = Place::Page;
                 self.previous = Some(self.draft.text.clone());
                 self.draft.set_text(&text);
-                self.status = "Proposal ready • Edit, undo or accept".into();
+                self.say(
+                    "This is the AI’s version. Change what you like, then save it to your series.",
+                );
             }
             cx.request_redraw();
         }
@@ -534,7 +617,7 @@ mod tests {
         let mut app = Writer {
             series: Some(series),
             master: Some(master),
-            conversation: true,
+            place: Place::Chat,
             ..Default::default()
         };
         let mut ui = Ui::new(Theme::dark());
