@@ -56,7 +56,7 @@ pub(crate) struct Launch<'a> {
 }
 
 /// Writes an Antigravity plugin with persistent team rules under `root`.
-pub(crate) fn write_antigravity_rules(root: &Path, rules: &str) -> Result<(), String> {
+pub fn write_antigravity_rules(root: &Path, rules: &str) -> Result<(), String> {
     let plugin = root.join(".agents/plugins/tess-code");
     let rules_dir = plugin.join("rules");
     std::fs::create_dir_all(&rules_dir)
@@ -88,7 +88,7 @@ pub(crate) fn token() -> String {
 
 /// The path of `program`, from `PATH` or the folders the installers of agents use, which a desktop
 /// session doesn't have in its `PATH`. One with a `/` is a path itself.
-pub(crate) fn find(program: &str) -> Option<PathBuf> {
+pub fn find(program: &str) -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let is_program = |path: &PathBuf| path.is_file();
     if program.contains('/') {

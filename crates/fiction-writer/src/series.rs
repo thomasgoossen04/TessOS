@@ -40,7 +40,16 @@ pub(crate) fn page(mode: usize, book: &str, title: &str) -> io::Result<String> {
     Ok(format!("{folder}/{title}.md"))
 }
 
-fn directory(path: &Path) -> io::Result<()> {
+pub(crate) fn valid_key(key: &str) -> bool {
+    let parts = key.split('/').collect::<Vec<_>>();
+    matches!(
+        parts.as_slice(),
+        ["World" | "Characters" | "Plans", _] | ["Stories", _, "Plans" | "Chapters", _]
+    ) && key.ends_with(".md")
+        && parts.iter().all(|part| name(part).is_ok())
+}
+
+pub(crate) fn directory(path: &Path) -> io::Result<()> {
     match fs::create_dir(path) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.symlink_metadata()?.is_dir() => {
             Ok(())
@@ -122,13 +131,7 @@ impl Series {
             Err(e) => return Err(e),
         };
         for key in drafts.keys() {
-            let parts = key.split('/').collect::<Vec<_>>();
-            if !matches!(
-                parts.as_slice(),
-                ["World" | "Characters" | "Plans", _] | ["Stories", _, "Plans" | "Chapters", _]
-            ) || !key.ends_with(".md")
-                || parts.iter().any(|part| name(part).is_err())
-            {
+            if !valid_key(key) {
                 return Err(io::Error::other("Invalid recovery page."));
             }
         }
@@ -160,6 +163,9 @@ impl Series {
     }
 
     pub(crate) fn save(&mut self, key: &str, text: &str) -> io::Result<()> {
+        if !valid_key(key) {
+            return Err(io::Error::other("Invalid page path."));
+        }
         if text.trim().is_empty() {
             return Err(io::Error::other("The draft is empty."));
         }

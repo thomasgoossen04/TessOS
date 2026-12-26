@@ -112,6 +112,8 @@ the oldest. Both you and the agent can close them.
   page lacks. The button beside the tabs opens the file in the desktop's own program, which does run them.
   Links to other files open as a page, and links to the web in the browser.
 
+[Fiction Writer](../fiction-writer/index.md) shares Code’s terminal settings, program lookup and Preview tabs.
+
 Agents on [other devices](#other-devices) can't show pages, since their files are there.
 
 ## Disk space

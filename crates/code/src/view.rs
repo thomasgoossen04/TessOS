@@ -356,7 +356,7 @@ fn page_id(project: &str, agent: &str) -> String {
 }
 
 /// Opens a file, folder or address in the desktop's own program for it.
-fn open_outside(target: &std::ffi::OsStr) -> Result<(), String> {
+pub(crate) fn open_outside(target: &std::ffi::OsStr) -> Result<(), String> {
     let opened = std::process::Command::new("xdg-open").arg(target).spawn();
     let mut child = opened.map_err(|e| format!("can't open {}: {e}", target.to_string_lossy()))?;
     // Waiting for it keeps no process behind.

@@ -388,7 +388,7 @@ pub(crate) fn colors(look: Appearance) -> Colors {
     }
 }
 
-pub(crate) fn options(look: Appearance, font_size: i64) -> TerminalOptions {
+pub fn options(look: Appearance, font_size: i64) -> TerminalOptions {
     TerminalOptions {
         font_size: font_size as f32,
         colors: colors(look),

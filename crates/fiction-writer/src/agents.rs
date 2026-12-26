@@ -108,7 +108,8 @@ fn command(provider: usize) -> Command {
             ],
         ),
     };
-    let mut command = Command::new(program);
+    let mut command =
+        Command::new(tess_code::find_program(program).unwrap_or_else(|| program.into()));
     command.args(args);
     command
 }
@@ -180,6 +181,7 @@ pub(crate) struct Task {
     pub direction: String,
     pub draft: String,
     pub review: bool,
+    pub from_master: bool,
     pub pages: Library,
 }
 
@@ -224,12 +226,16 @@ impl Task {
                 ),
             );
         }
-        let brief = ask(
-            self.editor,
-            &format!(
-                "As editor, consult relevant series references. Give the writer a short scene brief preserving the director's beats and constraints. Add no events.\n{context}"
-            ),
-        )?;
+        let brief = if self.from_master {
+            self.direction.clone()
+        } else {
+            ask(
+                self.editor,
+                &format!(
+                    "As editor, consult relevant series references. Give the writer a short scene brief preserving the director's beats and constraints. Add no events.\n{context}"
+                ),
+            )?
+        };
         ask(
             self.writer,
             &format!(
@@ -253,6 +259,7 @@ mod tests {
             editor: 2,
             writer: 0,
             review: false,
+            from_master: false,
             pages: Library::new(),
         };
         let mut calls = vec![];
@@ -265,6 +272,15 @@ mod tests {
             Ok("Keep rain".into())
         })?;
         assert_eq!(calls, [2, 0]);
+        calls.clear();
+        task.from_master = true;
+        task.direct(|id, prompt| {
+            calls.push(id);
+            assert!(prompt.contains("Stop at the door"));
+            Ok("Chapter".into())
+        })?;
+        assert_eq!(calls, [0]);
+        task.from_master = false;
         for review in [true, false] {
             task.review = review;
             if !review {
@@ -321,7 +337,12 @@ mod tests {
         )?;
         assert!(answer.starts_with("Dark") && answer.ends_with("Revise me"));
         for (i, name) in [(1, "codex"), (2, "agy"), (3, "claude")] {
-            assert_eq!(command(i).get_program(), name);
+            assert_eq!(
+                std::path::Path::new(command(i).get_program())
+                    .file_name()
+                    .expect("program"),
+                name
+            );
         }
         Ok(())
     }

@@ -243,6 +243,63 @@ impl Beside {
     }
 }
 
+/// The Preview plugin and its tabs for apps embedding a conversation beside a folder.
+#[derive(Default)]
+pub struct PreviewTabs {
+    pages: Pages,
+    beside: Beside,
+}
+
+impl PreviewTabs {
+    pub fn show(&mut self, root: &Path, file: &Path) -> Result<(), String> {
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        let path = file.canonicalize().map_err(|e| e.to_string())?;
+        if !path.starts_with(&root) || !path.is_file() || !(preview::PLUGIN.takes)(&path) {
+            return Err("Choose a Markdown, HTML or image file in the conversation folder.".into());
+        }
+        self.pages.show(Page {
+            plugin: &PLUGINS[0],
+            root,
+            path,
+            noted: Arc::default(),
+        });
+        Ok(())
+    }
+
+    pub fn front(&self) -> Option<&Path> {
+        self.pages
+            .open
+            .get(self.pages.front)
+            .map(|page| page.path.as_path())
+    }
+
+    pub fn close(&mut self, file: Option<&Path>) {
+        self.pages
+            .close(|page| file.is_none_or(|file| page.path == file));
+    }
+
+    pub fn view(&mut self, cx: &mut Cx, id: &str) -> Result<Option<Element>, String> {
+        let Some((view, action)) = self.beside.view(cx, id, &self.pages, false) else {
+            return Ok(None);
+        };
+        if let Some(action) = action {
+            cx.request_redraw();
+            match action {
+                Act::Front(at) => self.pages.front = at,
+                Act::Close(path) => self.close(Some(&path)),
+                Act::Outside(path) => crate::view::open_outside(path.as_os_str())?,
+                Act::Follow(Link::Web(address)) => crate::view::open_outside(address.as_ref())?,
+                Act::Follow(Link::File(path)) => {
+                    let root = self.pages.open[self.pages.front].root.clone();
+                    self.show(&root, &path)?;
+                }
+                Act::Follow(Link::Mention(_)) => {}
+            }
+        }
+        Ok(Some(view))
+    }
+}
+
 /// A page of the sample project.
 pub(crate) fn sample() -> Page {
     Page {

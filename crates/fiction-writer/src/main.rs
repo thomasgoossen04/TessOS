@@ -1,6 +1,7 @@
 //! Fiction Writer keeps the director's working draft separate from approved series pages.
 
 mod agents;
+mod master;
 mod series;
 
 use agents::{PROVIDERS, Task};
@@ -33,6 +34,9 @@ struct Writer {
     home: PathBuf,
     look: Appearance,
     series: Option<Series>,
+    master: Option<master::Master>,
+    conversation: bool,
+    store: PathBuf,
     name: TextField,
     remote: TextField,
     book: TextField,
@@ -55,6 +59,7 @@ struct Writer {
 enum Action {
     #[default]
     Draft,
+    Chapter,
     Review,
     Sync,
 }
@@ -122,7 +127,7 @@ impl Writer {
         self.job = Some(rx);
         self.action = action;
         self.status = match action {
-            Action::Draft => "Preparing a draft…",
+            Action::Draft | Action::Chapter => "Preparing a draft…",
             Action::Review => "Reviewing your draft…",
             Action::Sync => "Checking origin…",
         }
@@ -155,6 +160,20 @@ impl Writer {
                 }
             }
             Ok(answer) => match self.action {
+                Action::Chapter => {
+                    if let Some(master) = &mut self.master {
+                        match master.chapter(&self.key, &answer) {
+                            Ok(()) => self.status = "Chapter ready • Review or edit it".into(),
+                            Err(e) => {
+                                self.previous = Some(self.draft.text.clone());
+                                self.draft.set_text(&answer);
+                                self.conversation = false;
+                                self.status =
+                                    format!("Opened in editor because preview failed: {e}");
+                            }
+                        }
+                    }
+                }
                 Action::Draft => {
                     self.previous = Some(self.draft.text.clone());
                     self.draft.set_text(&answer);
@@ -200,8 +219,17 @@ impl Writer {
                 match Series::open(&self.home, &name) {
                     Ok(series) => {
                         self.name.set_text(name);
+                        match master::Master::open(&self.store, &self.name.text, &series.pages) {
+                            Ok(master) => {
+                                self.master = Some(master);
+                                self.conversation = true;
+                                self.status.clear();
+                            }
+                            Err(e) => {
+                                self.status = format!("Cannot open the conversation folder: {e}")
+                            }
+                        }
                         self.series = Some(series);
-                        self.status.clear();
                     }
                     Err(e) => self.status = e.to_string(),
                 }
@@ -217,6 +245,8 @@ impl Writer {
             }
             self.load(String::new());
             self.remote.set_text("");
+            self.master = None;
+            self.conversation = false;
             self.series = None;
             self.book.set_text("");
             self.title.set_text("");
@@ -228,6 +258,36 @@ impl Writer {
         side = side
             .child(row().gap(6.).child(back).child(sync.clone()))
             .child(heading(&self.name.text, 3));
+        if let Some(master) = &mut self.master {
+            let chat = if self.conversation {
+                primary("Master conversation")
+            } else {
+                button("Master conversation")
+            }
+            .disabled(locked);
+            if chat.clicked() {
+                self.conversation = true;
+                cx.request_redraw();
+            }
+            side = side.child(chat);
+            if self.conversation && !master.files.is_empty() {
+                side = side.child(muted("Agent pages"));
+                let mut open = None;
+                for file in &master.files {
+                    let entry = btn(file, Variant::Ghost, Size::Sm)
+                        .id(ElementId::new(&format!("agent-{file}")));
+                    if entry.clicked() {
+                        open = Some(file.clone());
+                    }
+                    side = side.child(entry);
+                }
+                if let Some(path) = open
+                    && let Err(e) = master.show(&path)
+                {
+                    self.status = e.to_string();
+                }
+            }
+        }
         let mut last = "";
         for path in series
             .pages
@@ -262,7 +322,26 @@ impl Writer {
             .id(ElementId::new(&format!("page-{path}")))
             .disabled(locked);
             if entry.clicked() {
-                selected = Some(path.clone());
+                if self.conversation
+                    && let Some(master) = &mut self.master
+                {
+                    let text = if self.key == *path {
+                        Some(&self.draft.text)
+                    } else {
+                        series.drafts.get(path).map(|d| &d.text)
+                    };
+                    let opened = if let Some(text) = text {
+                        master.share(path, text, false)
+                    } else {
+                        master.show(&format!("Accepted/{path}"))
+                    };
+                    if let Err(e) = opened {
+                        self.status = e.to_string();
+                    }
+                    cx.request_redraw();
+                } else {
+                    selected = Some(path.clone());
+                }
             }
             side = side.child(entry);
         }
@@ -277,6 +356,7 @@ impl Writer {
         if let Some(key) = selected
             && !locked
         {
+            self.conversation = false;
             self.select(key);
             cx.request_redraw();
         }
@@ -312,6 +392,9 @@ impl Writer {
             return body.child(heading("Start with a series",1))
                 .child(label("Give your series a name on the left. Each story can have its own chapters and plans, with one shared world and cast."))
                 .child(muted(&format!("Your library lives in {}",self.home.display())));
+        }
+        if self.conversation && self.master.is_some() {
+            return self.chat(cx);
         }
         if self.key.is_empty() {
             let mode = segmented("mode", &MODES, self.mode);
@@ -387,6 +470,7 @@ impl Writer {
                     draft: self.draft.text.clone(),
                     direction: self.direction.text.clone(),
                     review: review.clicked(),
+                    from_master: false,
                     pages: series.pages.clone(),
                 };
                 self.start(
@@ -416,6 +500,20 @@ impl Writer {
                 .child(heading("Editor's review", 3))
                 .child(label(&self.feedback));
         }
+        let share = button("Discuss with master").disabled(busy || self.master.is_none());
+        if share.clicked()
+            && let Some(master) = &mut self.master
+        {
+            match master.share(&self.key, &self.draft.text, false) {
+                Ok(()) => {
+                    self.conversation = true;
+                    self.status = "Shared • Ask the master to read Active.txt".into();
+                    cx.request_redraw();
+                }
+                Err(e) => self.status = e.to_string(),
+            }
+        }
+        tools = tools.child(share);
         let mut manuscript = column()
             .width(0.)
             .grow(1.)
@@ -443,6 +541,11 @@ impl Writer {
                         self.previous = None;
                         self.direction.set_text("");
                         self.start(cx, Action::Sync, move || series::sync(&root));
+                        if let Some(master) = &mut self.master
+                            && let Err(e) = master.share(&self.key, &self.draft.text, true)
+                        {
+                            self.status = e.to_string();
+                        }
                     }
                     Err(e) => self.status = e.to_string(),
                 }
@@ -496,6 +599,11 @@ impl View for Writer {
 
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll();
+        if let Some(master) = &mut self.master
+            && let Err(e) = master.poll(cx)
+        {
+            self.status = e.to_string();
+        }
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         let sidebar = ornate(|| self.sidebar(cx));
@@ -508,6 +616,8 @@ impl View for Writer {
 
 fn main() -> Result<(), String> {
     let mut writer = Writer {
+        store: PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?)
+            .join(".local/share/tessos/fiction-writer"),
         home: PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?).join("Fiction"),
         look: Appearance::load(),
         remote: TextField::default().with_placeholder("Empty repo URL"),

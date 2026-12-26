@@ -10,6 +10,10 @@ What it does and why: `docs/code/index.md`. It is installed by the
 
 ## Modules
 
+- `src/main.rs` starts `tess_code::run` in `src/lib.rs`, which owns the commands and window startup.
+  The library exports program lookup, agy rules, terminal options and `plugin.rs`'s `PreviewTabs`
+  for [Fiction Writer](../tess-fiction-writer/SKILL.md). Test both apps when changing them.
+
 - `src/kind.rs`: the programs. `Kind::command` has each one's flags for folders, tools and resuming.
   `Kind::Own` is a program the owner added; `Own` in `Settings` has its command.
 - `src/about.rs`: asks the programs for their models and what is left of the owner's plan, and reads the
@@ -77,7 +81,7 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - `run_on_device` is never allowed ahead in `Kind::command`: the program asks the owner.
 - The worktrees here of an agent on a device are copies that `transfer::mirror` overwrites. Get its latest
   work with `away::bring` before a merge or closing it, and outside `Office::alone`, since it can take long.
-- Files for pages are in `System::pages`, which `main.rs` deletes at both ends of a run. `Code::forget_pages`
+- Files for pages are in `System::pages`, which `lib.rs` deletes at both ends of a run. `Code::forget_pages`
   deletes those of one agent when it closes or starts a new conversation. Nothing else may be put there.
 - Claude Code gets that folder as rules for `Read` and `Edit`: with `--add-dir` it asks at each start whether to
   trust it.
@@ -107,7 +111,7 @@ switch, the tools, the tabs and what agents are told about it follow from that.
 
 ## Changing the models
 
-`shapes.py` and the table in `guide.md` have to agree, and so do the tools in `mcp.rs`, the commands in `main.rs`
+`shapes.py` and the table in `guide.md` have to agree, and so do the tools in `mcp.rs`, the commands in `lib.rs`
 and `guide.md`. The studio in `crates/preview/src/model/draw.rs` lights metal by what it mirrors; a test turns steel around to see that it
 stands out from the backdrop. `a_model_is_made_changed_and_exported` needs Blender and passes without doing
 anything where it isn't installed.

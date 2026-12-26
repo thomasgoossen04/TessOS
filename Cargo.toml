@@ -25,6 +25,7 @@ tess-agent = { path = "crates/agent" }
 tess-auth = { path = "crates/auth" }
 tess-bar = { path = "crates/bar" }
 tess-chat = { path = "crates/chat" }
+tess-code = { path = "crates/code" }
 tess-code-executor = { path = "crates/code-executor" }
 tess-disks = { path = "crates/disks" }
 tess-files = { path = "crates/files" }
