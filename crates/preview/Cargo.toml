@@ -1,0 +1,15 @@
+[package]
+name = "tess-preview"
+description = "Shows files of many kinds, and makes the pictures the file browser has of them."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+g1 = { workspace = true, features = ["dialog", "doc", "llm", "ui", "uic"] }
+tess-ui = { workspace = true }
+
+[lints]
+workspace = true

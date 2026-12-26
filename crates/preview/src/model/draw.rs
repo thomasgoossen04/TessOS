@@ -12,11 +12,11 @@ const WIDE: f32 = 0.32;
 /// The rows of a band.
 const BAND: usize = 24;
 /// No part has this number.
-pub(crate) const NOBODY: u32 = u32::MAX;
+pub const NOBODY: u32 = u32::MAX;
 
 /// Where the scene is seen from: a point it turns around, in radians, and the distance to it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Camera {
+pub struct Camera {
     pub target: Vec3,
     /// 0 is the front, and a quarter turn the model's left side.
     pub yaw: f32,
@@ -49,7 +49,7 @@ impl Camera {
     }
 
     /// Stands where the box from `low` to `high` fills a view of this shape.
-    pub(crate) fn fit(yaw: f32, pitch: f32, low: Vec3, high: Vec3, aspect: f32) -> Camera {
+    pub fn fit(yaw: f32, pitch: f32, low: Vec3, high: Vec3, aspect: f32) -> Camera {
         let mut camera = Camera {
             target: times(add(low, high), 0.5),
             yaw,
@@ -77,7 +77,7 @@ impl Camera {
     }
 
     /// Moves along the view by pixels of one that is `height` high, as if the target were grabbed.
-    pub(crate) fn pan(&mut self, x: f32, y: f32, height: f32) {
+    pub fn pan(&mut self, x: f32, y: f32, height: f32) {
         let axes = self.axes();
         let size = 2.0 * WIDE * self.distance / height.max(1.0);
         let by = add(times(axes.right, -x * size), times(axes.up, y * size));
@@ -85,7 +85,7 @@ impl Camera {
     }
 }
 
-pub(crate) struct Look<'a> {
+pub struct Look<'a> {
     pub camera: Camera,
     pub width: usize,
     pub height: usize,
@@ -96,7 +96,7 @@ pub(crate) struct Look<'a> {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Drawn {
+pub struct Drawn {
     pub width: usize,
     pub height: usize,
     /// RGBA, opaque.
@@ -458,7 +458,7 @@ struct Grid {
 }
 
 /// The distance between the lines of the grid for a model of this size: a power of ten.
-pub(crate) fn grid_step(low: Vec3, high: Vec3) -> f32 {
+pub fn grid_step(low: Vec3, high: Vec3) -> f32 {
     let [x, y, z] = sub(high, low);
     10f32.powf((x.max(y).max(z).max(1e-6) / 3.0).log10().floor())
 }
@@ -472,7 +472,7 @@ struct Band<'a> {
 }
 
 /// Draws the scene. The part at each pixel is the one in front, clear or not.
-pub(crate) fn draw(scene: &Scene, look: &Look) -> Drawn {
+pub fn draw(scene: &Scene, look: &Look) -> Drawn {
     let samples = look.samples.max(1);
     let (width, height) = (look.width.max(1) * samples, look.height.max(1) * samples);
     let view = View {
@@ -670,8 +670,8 @@ fn reduce(colors: &[Vec3], parts: &[u32], width: usize, look: &Look, samples: us
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::tests::Scratch;
     use crate::model::scene::{read, tests::boxes};
+    use crate::tests::Scratch;
 
     fn look(camera: Camera, hidden: &[bool]) -> Look<'_> {
         Look {
@@ -838,7 +838,7 @@ mod tests {
         }
     }
 
-    /// `TESS_CODE_MODEL=FILE cargo test --release -p tess-code how_long -- --ignored --nocapture`
+    /// `TESS_PREVIEW_MODEL=FILE cargo test --release -p tess-code how_long -- --ignored --nocapture`
     #[test]
     #[ignore = "measures"]
     #[allow(clippy::print_stdout)]

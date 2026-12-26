@@ -48,3 +48,4 @@ other app has, with one white shape that is still clear at 20 pixels. Plain path
 | Virtual machines | Purple | Cube on a screen |
 | Windows apps | Pink | Window with a play sign |
 | AppImages | Brown | Box |
+| Preview | Gold | Eye |

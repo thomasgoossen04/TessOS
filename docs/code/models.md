@@ -5,7 +5,7 @@ you turn it around beside the chat and say what to change. It is turned on for a
 files**, and agents that run already get its tools after they start again.
 
 Models are made by [Blender](https://www.blender.org), which runs in the background for each change and never
-opens a window. It has to be installed (`sudo pacman -S blender`). Looking at GLB, glTF, OBJ and STL files works
+opens a window. It has to be installed (`sudo pacman -S blender`). Looking at GLB, glTF, OBJ, STL and PLY files works
 without it.
 
 ## Working on a model

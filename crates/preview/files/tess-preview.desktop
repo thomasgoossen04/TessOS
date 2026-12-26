@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Preview
+Comment=Look at pictures, documents, 3D models and other files
+Exec=tess-preview %F
+Icon=tess-preview
+Categories=Utility;Viewer;
+MimeType=model/gltf-binary;model/gltf+json;model/stl;model/obj;font/ttf;font/otf;font/collection;font/woff;font/woff2;application/epub+zip;application/x-ipynb+json;application/pdf;application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;text/markdown;text/csv;text/tab-separated-values;image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/avif;image/heif;image/heic;image/jxl;image/svg+xml;image/vnd.microsoft.icon;image/qoi;image/x-tga;image/x-exr;image/jp2;image/vnd.adobe.photoshop;
+Keywords=viewer;view;image;picture;photo;markdown;html;model;stl;gltf;pdf;font;epub;docx;look;

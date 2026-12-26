@@ -7,8 +7,8 @@ use std::time::Duration;
 use g1::llm::JsonValue;
 use g1::proc::{Options, capture};
 
-use super::scene::{self, Scene};
 use crate::kind::token;
+use tess_preview::model::{Scene, scene};
 
 const RUN: &str = include_str!("run.py");
 const SHAPES: &str = include_str!("shapes.py");

@@ -2,9 +2,7 @@
 //! owner turns them around beside the agent.
 
 mod blender;
-mod draw;
 mod png;
-mod scene;
 mod view;
 
 use std::collections::hash_map::DefaultHasher;
@@ -16,18 +14,17 @@ use std::time::SystemTime;
 
 use g1::llm::JsonValue;
 use tess_code_executor::protocol::ModelTask;
+use tess_preview::model::{CORNER, Camera, Drawn, Look, Scene, count, draw, scene, sizes, summary};
 
 use crate::plugin::{Page, Plugin};
 use blender::Job;
-use draw::{Camera, Drawn, Look, draw};
-use scene::{Scene, Vec3};
 
 pub(crate) const PLUGIN: Plugin = Plugin {
     id: "models",
     name: "Models",
     about: "Agents make 3D models with Blender in the background, and you turn them around beside \
             them, click parts and say what to change.",
-    hint: "3D models (blend, glb, gltf, obj, stl, fbx) that the owner can turn around. You can make \
+    hint: "3D models (blend, glb, gltf, obj, stl, ply, fbx) that the owner can turn around. You can make \
            them too: read the guide with model_guide (`tess-code model-guide`) before you make or \
            change one.",
     takes: |path| scene::reads(path) || ["blend", "fbx"].contains(&scene::extension(path).as_str()),
@@ -71,34 +68,6 @@ fn stamp(path: &Path) -> Stamp {
 
 fn check(page: &Page) -> Result<String, String> {
     Ok(summary(&blender::load(&page.path)?))
-}
-
-fn count(number: usize, what: &str) -> String {
-    format!("{number} {what}{}", if number == 1 { "" } else { "s" })
-}
-
-/// Meters, or smaller units for small things.
-fn length(meters: f32) -> String {
-    match meters {
-        m if m >= 1.0 => format!("{m:.2} m"),
-        m if m >= 0.01 => format!("{:.1} cm", m * 100.0),
-        m => format!("{:.1} mm", m * 1000.0),
-    }
-}
-
-/// How large it is as Blender has it: x, y and z, with z up.
-fn sizes(low: Vec3, high: Vec3) -> String {
-    let [x, y, z] = scene::sub(high, low);
-    [x, z, y].map(length).join(" × ")
-}
-
-fn summary(scene: &Scene) -> String {
-    format!(
-        "{}, {}, {} (x, y, z with z up).",
-        count(scene.parts.len(), "part"),
-        count(scene.triangles.len(), "triangle"),
-        sizes(scene.low, scene.high)
-    )
 }
 
 impl Desk {
@@ -586,8 +555,6 @@ fn save(drawn: &Drawn, path: &Path) -> Result<(), String> {
     std::fs::write(path, png).map_err(|e| format!("can't save the picture: {e}"))
 }
 
-const CORNER: (f32, f32) = (0.6, 0.35);
-
 /// Puts pictures of the same size next to each other, `across` in a row.
 fn beside(pictures: &[Drawn], across: usize) -> Drawn {
     let (width, height) = (pictures[0].width, pictures[0].height);
@@ -675,10 +642,30 @@ fn pose(scene: &Scene, part: &str, from: &str) -> Result<Drawn, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::git::tests::Scratch;
-    use crate::model::scene::tests::boxes;
+
+    /// Two boxes as an OBJ file, a metal one on the ground and a clear one on top.
+    pub(crate) const BOXES: &str = "mtllib boxes.mtl
+v -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nv -1 2 -1\nv 1 2 -1\nv 1 2 1\nv -1 2 1
+v -1 3 -1\nv 1 3 -1\nv 1 3 1\nv -1 3 1
+o Foot\nusemtl Steel
+f 1 2 3 4\nf 8 7 6 5\nf 4 3 7 8\nf 2 1 5 6\nf 3 2 6 7\nf 1 4 8 5
+o Lid\nusemtl Glass
+f 5 6 7 8\nf 12 11 10 9\nf 8 7 11 12\nf 6 5 9 10\nf 7 6 10 11\nf 5 8 12 9
+o Nothing
+";
+    pub(crate) const BOXES_MTL: &str = "newmtl Steel\nKd 0.5 0.5 0.6\nPm 1.0\nPr 0.25
+newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
+";
+
+    pub(crate) fn boxes(scratch: &Scratch) -> std::path::PathBuf {
+        let path = scratch.0.join("boxes.obj");
+        std::fs::write(&path, BOXES).expect("write");
+        std::fs::write(scratch.0.join("boxes.mtl"), BOXES_MTL).expect("write");
+        path
+    }
 
     fn desk(scratch: &Scratch) -> Desk {
         let (project, kept) = (scratch.0.join("project"), scratch.0.join("pages"));

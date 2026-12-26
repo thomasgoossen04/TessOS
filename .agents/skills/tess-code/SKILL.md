@@ -32,8 +32,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
   draws them. `src/preview.rs`: the first plugin, for HTML, Markdown and pictures.
 - `src/model/`: the plugin for 3D models (`docs/code/models.md`). `mod.rs` answers agents (`Desk`) and keeps
   `Versions`; `blender.rs` runs `run.py` in Blender with a `Job`; `shapes.py` is what scripts import and
-  `guide.md` what agents read about it all; `scene.rs` reads glTF, OBJ and STL; `draw.rs` draws a `Scene` on
-  the processor; `view.rs` is the page; `png.rs` writes the pictures for agents.
+  `guide.md` what agents read about it all; `view.rs` is the page; `png.rs` writes the pictures for agents.
+  Reading and drawing a `Scene`, and the `Stage` to turn it on, are in [`tess_preview::model`](../tess-preview/SKILL.md).
 - `src/tidy.rs`: `survey` measures build folders and worktrees of closed agents, `clean` and `empty` delete
   them. `Code::poll_survey` has when.
 - `src/strip.rs`: where the columns are.
@@ -106,13 +106,9 @@ switch, the tools, the tabs and what agents are told about it follow from that.
 ## Changing the models
 
 `shapes.py` and the table in `guide.md` have to agree, and so do the tools in `mcp.rs`, the commands in `main.rs`
-and `guide.md`. The studio in `draw.rs` lights metal by what it mirrors; a test turns steel around to see that it
+and `guide.md`. The studio in `crates/preview/src/model/draw.rs` lights metal by what it mirrors; a test turns steel around to see that it
 stands out from the backdrop. `a_model_is_made_changed_and_exported` needs Blender and passes without doing
-anything where it isn't installed. How long a frame takes:
-
-```sh
-TESS_CODE_MODEL=FILE cargo test --release -p tess-code how_long -- --ignored --nocapture
-```
+anything where it isn't installed.
 
 ## Changing it
 

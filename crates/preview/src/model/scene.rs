@@ -1,4 +1,4 @@
-//! A 3D model as triangles with materials, read from glTF, OBJ and STL files. +Y is up and the front
+//! A 3D model as triangles with materials, read from glTF, OBJ, STL and PLY files. +Y is up and the front
 //! faces +Z, as in glTF.
 
 use std::path::{Component, Path};
@@ -9,10 +9,10 @@ use g1::llm::JsonValue;
 const LARGEST: u64 = 512 << 20;
 const MOST: usize = 4_000_000;
 
-pub(crate) type Vec3 = [f32; 3];
+pub type Vec3 = [f32; 3];
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Material {
+pub struct Material {
     pub name: String,
     /// Colors are linear.
     pub color: Vec3,
@@ -46,7 +46,7 @@ impl Default for Material {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Part {
+pub struct Part {
     pub name: String,
     pub triangles: usize,
     pub low: Vec3,
@@ -56,7 +56,7 @@ pub(crate) struct Part {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct Corner {
+pub struct Corner {
     pub at: Vec3,
     pub normal: Vec3,
     pub uv: [f32; 2],
@@ -64,21 +64,21 @@ pub(crate) struct Corner {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Triangle {
+pub struct Triangle {
     pub corners: [Corner; 3],
     pub material: u32,
     pub part: u32,
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Picture {
+pub struct Picture {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<[u8; 4]>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Scene {
+pub struct Scene {
     pub parts: Vec<Part>,
     pub materials: Vec<Material>,
     pub pictures: Vec<Picture>,
@@ -87,23 +87,23 @@ pub(crate) struct Scene {
     pub high: Vec3,
 }
 
-pub(crate) fn add(a: Vec3, b: Vec3) -> Vec3 {
+pub fn add(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-pub(crate) fn sub(a: Vec3, b: Vec3) -> Vec3 {
+pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-pub(crate) fn times(a: Vec3, by: f32) -> Vec3 {
+pub fn times(a: Vec3, by: f32) -> Vec3 {
     a.map(|v| v * by)
 }
 
-pub(crate) fn dot(a: Vec3, b: Vec3) -> f32 {
+pub fn dot(a: Vec3, b: Vec3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
+pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -112,7 +112,7 @@ pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
 }
 
 /// Zero stays zero.
-pub(crate) fn unit(a: Vec3) -> Vec3 {
+pub fn unit(a: Vec3) -> Vec3 {
     let length = dot(a, a).sqrt();
     if length > 0.0 {
         times(a, 1.0 / length)
@@ -122,11 +122,11 @@ pub(crate) fn unit(a: Vec3) -> Vec3 {
 }
 
 /// Whether [`read`] takes a file with this extension.
-pub(crate) fn reads(path: &Path) -> bool {
-    ["glb", "gltf", "obj", "stl"].contains(&extension(path).as_str())
+pub fn reads(path: &Path) -> bool {
+    ["glb", "gltf", "obj", "stl", "ply"].contains(&extension(path).as_str())
 }
 
-pub(crate) fn extension(path: &Path) -> String {
+pub fn extension(path: &Path) -> String {
     let extension = path.extension().unwrap_or_default();
     extension.to_string_lossy().to_ascii_lowercase()
 }
@@ -174,12 +174,13 @@ fn unescape(text: &str) -> String {
 }
 
 /// Reads a model. Pictures that can't be read are left out.
-pub(crate) fn read(path: &Path) -> Result<Scene, String> {
+pub fn read(path: &Path) -> Result<Scene, String> {
     let bytes = contents(path)?;
     let mut scene = match extension(path).as_str() {
         "glb" | "gltf" => gltf(path, &bytes)?,
         "obj" => obj(path, &String::from_utf8_lossy(&bytes))?,
         "stl" => stl(&bytes)?,
+        "ply" => ply(&bytes)?,
         other => return Err(format!("A .{other} file can't be shown.")),
     };
     scene.finish()?;
@@ -849,10 +850,153 @@ fn stl(bytes: &[u8]) -> Result<Scene, String> {
     Ok(scene)
 }
 
+/// The values of a PLY file, one after the other, in any of its three forms.
+struct PlyValues<'a> {
+    rest: &'a [u8],
+    is_text: bool,
+    is_big: bool,
+}
+
+impl PlyValues<'_> {
+    fn next(&mut self, kind: &str) -> Option<f64> {
+        if self.is_text {
+            let start = self.rest.iter().position(|b| !b.is_ascii_whitespace())?;
+            let word = &self.rest[start..];
+            let end = word.iter().position(u8::is_ascii_whitespace);
+            let (word, rest) = word.split_at(end.unwrap_or(word.len()));
+            self.rest = rest;
+            return std::str::from_utf8(word).ok()?.parse().ok();
+        }
+        let size = match kind {
+            "char" | "uchar" | "int8" | "uint8" => 1,
+            "short" | "ushort" | "int16" | "uint16" => 2,
+            "double" | "float64" => 8,
+            _ => 4,
+        };
+        let (bytes, rest) = self.rest.split_at_checked(size)?;
+        self.rest = rest;
+        let mut all = [0; 8];
+        all[..size].copy_from_slice(bytes);
+        if self.is_big {
+            all[..size].reverse();
+        }
+        let value = u64::from_le_bytes(all);
+        Some(match kind {
+            "char" | "int8" => f64::from(value as i8),
+            "short" | "int16" => f64::from(value as i16),
+            "int" | "int32" => f64::from(value as i32),
+            "float" | "float32" => f64::from(f32::from_bits(value as u32)),
+            "double" | "float64" => f64::from_bits(value),
+            _ => value as f64,
+        })
+    }
+}
+
+/// PLY files come from scanners and have their colors at the points.
+fn ply(bytes: &[u8]) -> Result<Scene, String> {
+    const END: &[u8] = b"end_header";
+    let start = bytes.get(..64 << 10).unwrap_or(bytes);
+    let end = start.windows(END.len()).position(|w| w == END);
+    let end = end.ok_or("It has no header.")?;
+    let header = String::from_utf8_lossy(&bytes[..end]);
+    let line = bytes[end..].iter().position(|b| *b == b'\n');
+    let mut values = PlyValues {
+        rest: &bytes[end + line.map_or(END.len(), |at| at + 1)..],
+        is_text: header.contains("format ascii"),
+        is_big: header.contains("format binary_big_endian"),
+    };
+    // For each element its name, how many there are and its properties: a name, the kind of a value
+    // and, for a list, the kind of its length.
+    type Property<'a> = (&'a str, &'a str, Option<&'a str>);
+    let mut elements: Vec<(&str, usize, Vec<Property>)> = Vec::new();
+    for line in header.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match (words.as_slice(), elements.last_mut()) {
+            (["element", name, count], _) => {
+                let count = count.parse().map_err(|_| "Its header is broken.")?;
+                elements.push((name, count, Vec::new()));
+            }
+            (["property", "list", length, kind, name], Some(last)) => {
+                last.2.push((name, kind, Some(length)));
+            }
+            (["property", kind, name], Some(last)) => last.2.push((name, kind, None)),
+            _ => {}
+        }
+    }
+    let short = "It ends too early.";
+    let mut scene = Scene::default();
+    let part = scene.add_part("model");
+    let mut points: Vec<Corner> = Vec::new();
+    for (element, count, properties) in elements {
+        if count > 3 * MOST {
+            return Err("It has too many points to show.".into());
+        }
+        if properties.is_empty() {
+            continue;
+        }
+        for _ in 0..count {
+            let mut point = Corner {
+                color: [1.0; 3],
+                ..Corner::default()
+            };
+            for (name, kind, length) in &properties {
+                if let Some(length) = length {
+                    let length = values.next(length).ok_or(short)? as usize;
+                    let mut face = Vec::new();
+                    for _ in 0..length {
+                        let value = values.next(kind).ok_or(short)?;
+                        face.push(value as usize);
+                    }
+                    if element != "face" || !name.starts_with("vertex_ind") {
+                        continue;
+                    }
+                    let corners: Option<Vec<Corner>> =
+                        face.iter().map(|at| points.get(*at).copied()).collect();
+                    let corners = corners.ok_or("It has a face with points that aren't there.")?;
+                    if scene.triangles.len() + corners.len() > MOST {
+                        return Err("It has too many faces to show.".into());
+                    }
+                    for pair in corners.get(1..).unwrap_or_default().windows(2) {
+                        scene.triangles.push(Triangle {
+                            corners: [corners[0], pair[0], pair[1]],
+                            material: 0,
+                            part,
+                        });
+                    }
+                    continue;
+                }
+                let value = values.next(kind).ok_or(short)? as f32;
+                let color = if ["uchar", "uint8"].contains(kind) {
+                    (value / 255.0).powf(2.2)
+                } else {
+                    value
+                };
+                // Scanners have +Z up.
+                match *name {
+                    "x" => point.at[0] = value,
+                    "y" => point.at[2] = -value,
+                    "z" => point.at[1] = value,
+                    "nx" => point.normal[0] = value,
+                    "ny" => point.normal[2] = -value,
+                    "nz" => point.normal[1] = value,
+                    "red" => point.color[0] = color,
+                    "green" => point.color[1] = color,
+                    "blue" => point.color[2] = color,
+                    _ => {}
+                }
+            }
+            if element == "vertex" {
+                points.push(point);
+            }
+        }
+    }
+    Ok(scene)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::git::tests::Scratch;
+    use crate::tests::Scratch;
 
     /// Two boxes as an OBJ file, a metal one on the ground and a clear one on top.
     pub(crate) const BOXES: &str = "mtllib boxes.mtl
@@ -960,6 +1104,40 @@ newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
         assert!(read(&write("c.glb", &glb[..glb.len() - 9])).is_err());
         assert_eq!(base64("aGkh"), Some(b"hi!".to_vec()));
         assert_eq!(base64("aGk="), Some(b"hi".to_vec()));
+    }
+
+    #[test]
+    fn a_ply_file_reads_the_same_in_every_form() {
+        let scratch = Scratch::new("ply");
+        let path = scratch.0.join("a.ply");
+        let header = |form: &str| {
+            format!(
+                "ply\nformat {form} 1.0\nelement vertex 3\nproperty float x\nproperty float y\n\
+                 property float z\nproperty uchar red\nelement face 1\n\
+                 property list uchar int vertex_indices\nend_header\n"
+            )
+        };
+        let text = header("ascii") + "0 0 5 255\n1 0 5 0\n0 1 5 0\n3 0 1 2\n";
+        let mut binary = header("binary_big_endian").into_bytes();
+        for (point, red) in [
+            ([0f32, 0.0, 5.0], 255),
+            ([1.0, 0.0, 5.0], 0),
+            ([0.0, 1.0, 5.0], 0),
+        ] {
+            binary.extend(point.iter().flat_map(|v| v.to_be_bytes()));
+            binary.push(red);
+        }
+        binary.push(3);
+        binary.extend([0i32, 1, 2].iter().flat_map(|v| v.to_be_bytes()));
+        for bytes in [text.as_bytes(), &binary] {
+            std::fs::write(&path, bytes).expect("write");
+            let scene = read(&path).expect("a model");
+            assert_eq!((scene.low, scene.high), ([0.0, 5.0, -1.0], [1.0, 5.0, 0.0]));
+            assert_eq!(scene.triangles[0].corners[0].color, [1.0; 3]);
+            assert_eq!(scene.triangles[0].corners[1].color, [0.0, 1.0, 1.0]);
+        }
+        std::fs::write(&path, &binary[..binary.len() - 2]).expect("write");
+        assert!(read(&path).is_err());
     }
 
     #[test]

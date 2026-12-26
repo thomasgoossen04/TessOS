@@ -42,6 +42,8 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [settings/](settings/index.md): `tess-settings`, the system settings app.
 - [store/](store/index.md): `tess-store`, the app store and shared package/update logic.
 - [files/](files/index.md): `tess-files`, the file browser and the file picker of other apps.
+- [preview/](preview/index.md): `tess-preview`, which shows files of many kinds and makes the file
+  browser's previews.
 - [gpu/](gpu/index.md): `tess-gpu`, which chooses the graphics card of each program on a computer
   with two.
 - [disks/](disks/index.md): `tess-disks`, the disk manager.

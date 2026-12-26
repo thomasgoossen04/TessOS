@@ -68,6 +68,7 @@ pub(crate) const PACKAGES: &[&str] = &[
     "tess-models",
     "tess-notifications",
     "tess-plugins",
+    "tess-preview",
     "tess-search",
     "tess-settings",
     "tess-setup",
