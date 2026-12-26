@@ -49,6 +49,8 @@ The library (`tess_preview`) is what `tess-files` and `tess-code` use too.
 - A debug build of `tess-files` runs the `tess-preview` beside it in `target/debug`, so build both. Previews that
   were made before are in `~/.cache/tessos/thumbnails`; a change of how they look needs a new `LOOKS` in `thumbs.rs`
   of `tess-files`.
+- What opens in it by default is in `crates/files/files/hyprland-mimeapps.list`. `other` in `view.rs` decides which
+  other app has a button, which must never start this one again.
 - A new kind of file goes into `KINDS`, `load`, `make`, `label` and the table in the docs. Add its type to
   `files/tess-preview.desktop`, and a program or library it needs to `pkg/tess-preview/PKGBUILD`. Web pages and
   archives are left out of the `.desktop` file so that it never becomes the default for them.

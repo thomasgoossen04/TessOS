@@ -22,7 +22,8 @@ The wheel magnifies a picture where the mouse is, and dragging moves it. In a PD
 turns the page at its end; with `Ctrl` it magnifies. A model turns when it is dragged, moves with `Shift` or
 the middle button and comes closer with the wheel; a click marks a part.
 
-*Open*, or *Play* for video and sound, starts the app you chose for these files.
+*Open*, or *Play* for video and sound, starts the app you chose for these files, when that is another one.
+*Open in Papers* is there for a PDF that you want to search, print or unlock with its password.
 
 ## What it shows
 
@@ -63,6 +64,6 @@ not the desktop, and one that takes too long can be stopped.
 
 ## Which files open in it
 
-Pictures, PDFs and text have [other apps by default](../desktop/index.md#opening-files), which can also edit,
-search or print them. Kinds without one, such as 3D models, fonts, e-books and Office documents, open
-in Preview until you install or choose another app. *Default apps* in [Settings](../settings/index.md) changes both.
+Pictures and PDFs open in Preview [by default](../desktop/index.md#opening-files), and so do kinds that no other
+app is there for, such as 3D models, fonts, e-books and Office documents. Text, comics, video and sound have
+apps of their own. *Default apps* in [Settings](../settings/index.md) changes all of it.

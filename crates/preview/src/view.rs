@@ -60,6 +60,33 @@ enum Shown {
 
 type Answer = (u64, Option<Kind>, Result<Preview, String>);
 
+/// A button that opens the file in another app: its text and the program.
+type Other = (&'static str, &'static str);
+
+/// The other app for a file. Where this one is the default there is only Papers, which can search,
+/// print and unlock a PDF.
+fn other(path: &Path, kind: Option<Kind>) -> Option<Other> {
+    let ask = |what: &str, about: &std::ffi::OsStr| {
+        let mut command = Command::new("xdg-mime");
+        let out = command.args(["query", what]).arg(about).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let mime = ask("filetype", path.as_os_str()).unwrap_or_default();
+    let default = ask("default", mime.as_ref()).unwrap_or_default();
+    choose(&default, kind, Path::new("/usr/bin/papers").exists())
+}
+
+fn choose(default: &str, kind: Option<Kind>, has_papers: bool) -> Option<Other> {
+    match (default, kind) {
+        ("" | "tess-preview.desktop", Some(Kind::Pdf)) if has_papers => {
+            Some(("Open in Papers", "papers"))
+        }
+        ("" | "tess-preview.desktop", _) => None,
+        (_, Some(Kind::Video | Kind::Audio)) => Some(("Play", "xdg-open")),
+        _ => Some(("Open", "xdg-open")),
+    }
+}
+
 pub(crate) struct Viewer {
     files: Vec<PathBuf>,
     at: usize,
@@ -74,6 +101,9 @@ pub(crate) struct Viewer {
     /// Counts what was asked for, so that an answer that comes too late is dropped.
     asked: u64,
     reading: Option<Receiver<Answer>>,
+    /// What else opens the file, which is found out after it shows.
+    other: Option<Other>,
+    finding: Option<Receiver<Option<Other>>>,
     /// Whether what is read is the same page again, which stays where it is.
     again: bool,
     started: bool,
@@ -145,6 +175,8 @@ impl Viewer {
             looked: Instant::now(),
             asked: 0,
             reading: None,
+            other: None,
+            finding: None,
             again: false,
             started: false,
             look: appearance(),
@@ -168,13 +200,22 @@ impl Viewer {
         let (asked, page, waker) = (self.asked, self.page, cx.waker());
         let (send, receive) = channel();
         self.reading = Some(receive);
+        let (found, finding) = channel();
+        self.finding = Some(finding);
         std::thread::spawn(move || {
-            drop(send.send((asked, Kind::read(&path), load(&path, page))));
+            let kind = Kind::read(&path);
+            drop(send.send((asked, kind, load(&path, page))));
+            waker.wake();
+            found.send(other(&path, kind)).ok();
             waker.wake();
         });
     }
 
     fn take_answer(&mut self) {
+        if let Some(other) = self.finding.as_ref().and_then(|f| f.try_recv().ok()) {
+            self.other = other;
+            self.finding = None;
+        }
         let answer = self.reading.as_ref().and_then(|r| r.try_recv().ok());
         let Some((asked, kind, answer)) = answer else {
             return;
@@ -243,6 +284,7 @@ impl Viewer {
     fn go(&mut self, cx: &Cx, by: isize) {
         let count = self.files.len();
         if count > 1 {
+            self.other = None;
             self.at = (self.at + count).wrapping_add_signed(by) % count;
             self.page = 0;
             self.pages = 1;
@@ -260,6 +302,7 @@ impl Viewer {
 
     fn open(&mut self, cx: &Cx, files: &[PathBuf]) {
         (self.files, self.at) = beside(files);
+        self.other = None;
         (self.page, self.pages) = (0, 1);
         self.read(cx, false);
     }
@@ -421,23 +464,16 @@ impl Viewer {
             start("tess-files", &["--select".as_ref(), path.as_os_str()]);
         }
         bar = bar.child(folder);
-        let plays = matches!(self.kind, Some(Kind::Video | Kind::Audio));
-        let open = btn(
-            if plays { "Play" } else { "Open" },
-            Variant::Outline,
-            Size::Sm,
-        )
-        .id("preview-open")
-        .shrink(0.0);
+        let Some((text, program)) = self.other else {
+            return bar;
+        };
+        let open = btn(text, Variant::Outline, Size::Sm)
+            .id("preview-open")
+            .shrink(0.0);
         if open.clicked() {
-            start("xdg-open", &[path.as_os_str()]);
+            start(program, &[path.as_os_str()]);
         }
-        bar.child(tooltip(
-            "preview-open-tip",
-            "With the app for these files",
-            "",
-            open,
-        ))
+        bar.child(open)
     }
 
     fn middle(&mut self, cx: &mut Cx) -> Element {
@@ -771,6 +807,17 @@ mod tests {
         assert_eq!(window.name(), "p2.html");
         window.press(Key::Left);
         assert_eq!(window.name(), "p20.stl");
+    }
+
+    #[test]
+    fn another_app_is_offered_only_when_there_is_one() {
+        let own = "tess-preview.desktop";
+        assert_eq!(choose(own, Some(Kind::Drawing), true), None);
+        assert_eq!(choose(own, Some(Kind::Pdf), false), None);
+        let papers = choose(own, Some(Kind::Pdf), true).expect("Papers");
+        assert_eq!(papers.1, "papers");
+        let play = choose("mpv.desktop", Some(Kind::Video), true);
+        assert_eq!(play, Some(("Play", "xdg-open")));
     }
 
     #[test]

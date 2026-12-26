@@ -28,7 +28,6 @@ pub(crate) const PACKAGES: &[&str] = &[
     "less",
     "linux",
     "linux-firmware",
-    "loupe",
     "mesa",
     "mkinitcpio",
     "mpv",

@@ -102,7 +102,7 @@ fn as_pam(command: &mut Command) -> &mut Command {
 /// a file that claims to be a picture from being run as one of ImageMagick's scripts.
 fn still(format: &str, input: Input, side: usize) -> Option<Image> {
     let mut command = magick();
-    if format == "svg" {
+    if ["svg", "svgz"].contains(&format) {
         // So that a small drawing is drawn large.
         command.args(["-density", "384"]);
     }

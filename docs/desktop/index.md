@@ -72,9 +72,9 @@ choose something else in [Settings → Default apps](../settings/index.md):
 | Files | App |
 |-------|-----|
 | Folders | [Files](../files/index.md) |
-| Pictures | Loupe |
+| Pictures and PDF | [Preview](../preview/index.md) |
 | Videos and sound | mpv |
-| PDF, comics and DjVu | Papers |
+| Comics and DjVu | Papers |
 | Text, code and settings files | Text Editor |
 | Archives | File Roller |
 | 3D models, fonts and e-books | [Preview](../preview/index.md) |
