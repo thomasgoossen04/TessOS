@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "tess-bar"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "g1",
  "tess-agent",
@@ -1183,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "tess-files"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "g1",
  "tess-bar",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "tess-setup"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "g1",
  "tess-bar",
