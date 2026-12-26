@@ -48,6 +48,7 @@ enum Dialog {
     New,
     Backup,
     Discard,
+    Delete,
 }
 
 #[derive(Default)]
@@ -66,6 +67,8 @@ struct Writer {
     dialog: Option<Dialog>,
     focus_dialog: bool,
     problem: String,
+    /// The series the delete dialog asks about.
+    deleting: String,
     mode: usize,
     book: TextField,
     title: TextField,
@@ -837,6 +840,32 @@ mod tests {
         assert!(app.series.is_none());
         click(&mut ui, &mut app, "series-Night");
         assert_eq!(app.series.as_ref().expect("series").pages.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_series_is_deleted_with_its_chat_after_asking() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-delete-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        let (root, chat) = (app.home.join("Night"), app.store.join("Night"));
+        app.open("Night");
+        let away = |path: &std::path::Path| fs::remove_dir_all(path);
+        assert!(series::delete(&app.home, &app.store, "Night", away).is_err());
+        app.leave();
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut app, "delete-Night");
+        assert!(matches!(app.dialog, Some(Dialog::Delete)) && app.deleting == "Night");
+        assert!(root.is_dir() && chat.is_dir() && app.series.is_none());
+        for name in ["", "..", "Other"] {
+            assert!(series::delete(&app.home, &app.store, name, away).is_err());
+        }
+        series::delete(&app.home, &app.store, "Night", away)?;
+        assert!(!root.exists() && !chat.exists());
         Ok(())
     }
 

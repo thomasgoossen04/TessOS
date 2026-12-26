@@ -86,6 +86,28 @@ impl Writer {
         match self.dialog? {
             Dialog::New => Some(self.new_page(cx)),
             Dialog::Backup => Some(self.backup_dialog(cx)),
+            Dialog::Delete => {
+                let mut open = true;
+                let dialog = alert_dialog(
+                    "delete-dialog",
+                    &format!("Delete “{}”?", self.deleting),
+                    "All its stories, pages and chat proposals move to the trash, where you can restore them. A backup in an online repository stays there.",
+                    "Move to trash",
+                    true,
+                    &mut open,
+                );
+                if dialog.changed() {
+                    match series::delete(&self.home, &self.store, &self.deleting, series::trash) {
+                        Ok(()) => self.say(format!("“{}” is in the trash.", self.deleting)),
+                        Err(e) => self.fail(format!("Cannot delete the series: {e}")),
+                    }
+                }
+                if !open {
+                    self.dialog = None;
+                    cx.request_redraw();
+                }
+                Some(dialog)
+            }
             Dialog::Discard => {
                 let mut open = true;
                 let dialog = alert_dialog(

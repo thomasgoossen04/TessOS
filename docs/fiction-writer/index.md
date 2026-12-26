@@ -8,6 +8,9 @@ or run `tess-fiction-writer`. One series holds any number of stories in a shared
 The app opens on your series. Pick one, or name a new one and choose **Create series**. A series
 starts on its **Overview**, which lists unsaved pages and what you can make.
 
+The trash button beside a series in the list moves it to the trash after asking, with its chat folder.
+Restore both from the trash in Files to get everything back. An online backup stays as it is.
+
 The sidebar stays the same wherever you are:
 
 | Part | What it does |

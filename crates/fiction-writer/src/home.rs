@@ -1,7 +1,7 @@
 //! The list of series, and the overview an opened series starts on.
 
 use crate::{
-    Place, Writer,
+    Dialog, Place, Writer,
     master::Master,
     primary,
     series::{self, Series, page_parts},
@@ -9,7 +9,8 @@ use crate::{
 };
 use g1::ui::{Cx, Element, ElementId, Visual, column, label, row};
 use g1::uic::{
-    UiIcon, badge, current_theme, heading, lead, muted, text_field, ui_icon, ui_icon_muted,
+    Size, UiIcon, Variant, badge, current_theme, heading, lead, muted, text_field, tooltip,
+    ui_icon, ui_icon_button, ui_icon_muted,
 };
 use std::path::Path;
 
@@ -103,9 +104,24 @@ impl Writer {
             for name in names {
                 let item = choice(&format!("series-{name}"), UiIcon::BookOpen, &name, "");
                 if item.clicked() {
-                    open = Some(name);
+                    open = Some(name.clone());
                 }
-                body = body.child(item);
+                let id = format!("delete-{name}");
+                let delete = ui_icon_button(&id, UiIcon::Trash, Variant::Ghost, Size::Sm)
+                    .id(ElementId::new(&id));
+                if delete.clicked() {
+                    self.deleting.clone_from(&name);
+                    self.dialog = Some(Dialog::Delete);
+                    cx.request_redraw();
+                }
+                let delete = tooltip(&format!("{id}-tip"), "Delete series", "", delete);
+                body = body.child(
+                    row()
+                        .gap(8.)
+                        .align_center()
+                        .child(item.grow(1.))
+                        .child(delete),
+                );
             }
         }
         let field = text_field(&mut self.name).grow(1.);

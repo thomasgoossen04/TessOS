@@ -238,6 +238,53 @@ impl Series {
     }
 }
 
+/// Moves a series and the folder of its chat away with `put`, the series first.
+pub(crate) fn delete(
+    home: &Path,
+    store: &Path,
+    series: &str,
+    put: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let root = home.join(name(series)?);
+    if !root.symlink_metadata()?.is_dir() || !root.join(".git/fiction-writer").is_file() {
+        return Err(io::Error::other("This folder is not a series."));
+    }
+    let _lock = FileLock::try_exclusive(root.join(".git/writer.lock"))
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::other("This series is open in another window."))?;
+    put(&root)?;
+    let chat = store.join(series);
+    if chat.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        put(&chat).map_err(|e| {
+            io::Error::other(format!(
+                "The series is in the trash, but {} is not: {e}",
+                chat.display()
+            ))
+        })?;
+    }
+    Ok(())
+}
+
+/// Moves a folder to the desktop's trash.
+pub(crate) fn trash(path: &Path) -> io::Result<()> {
+    let mut command = Command::new("gio");
+    command.args(["trash", "--"]).arg(path);
+    let output = g1::proc::capture(
+        command,
+        g1::proc::Options {
+            timeout: Some(Duration::from_secs(30)),
+            ..Default::default()
+        },
+    )
+    .map_err(io::Error::other)?;
+    if !output.status.success() {
+        return Err(io::Error::other(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn connect(root: &Path, url: &str) -> io::Result<()> {
     if !["https://", "ssh://", "git@"]
         .iter()

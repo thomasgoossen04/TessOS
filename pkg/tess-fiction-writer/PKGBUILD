@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Direct fiction drafts and manage a series in Markdown"
 arch=('x86_64')
 license=('MIT')
-depends=('coreutils' 'gcc-libs' 'git' 'glibc' 'hicolor-icon-theme' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'openssh'
+depends=('coreutils' 'gcc-libs' 'git' 'glib2' 'glibc' 'hicolor-icon-theme' 'libghostty-vt' 'libglvnd' 'libxkbcommon' 'openssh'
     'vulkan-icd-loader' 'wayland' 'xdg-utils')
 optdepends=("openai-codex: Codex agent")
 options=('!debug' '!lto')

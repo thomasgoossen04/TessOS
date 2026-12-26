@@ -25,6 +25,7 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/series.rs` owns the repository lock, Markdown paths, recovery file, scoped commits and optional pushes.
   Validate all path components including recovered keys. Skip links. Keep unfinished drafts out of the index
   of references and out of Git history. Only the human accepts changes.
+  Deleting a series moves it and its chat folder to the trash with `gio`, under the series lock.
 
 Use the owner's words in the interface: story chat, page, save, backup. Keep words such as master, desk,
 accept and origin out of it. Leave `width(0.)` off growing columns that hold wrapping text, which is then
