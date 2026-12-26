@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "tess-code"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "g1",
  "tess-code-executor",
@@ -1244,7 +1244,7 @@ dependencies = [
 
 [[package]]
 name = "tess-preview"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "g1",
  "tess-ui",
