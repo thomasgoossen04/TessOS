@@ -202,6 +202,7 @@ pub(crate) struct Code {
     usage_at: Instant,
     /// Looking for unsaved work before something closes.
     looking: Option<(Leaving, Receiver<Found>)>,
+    history_open: bool,
     goodbye: Option<Goodbye>,
     /// The window closes in the next frame.
     leave: bool,
@@ -451,6 +452,7 @@ impl Code {
             usage: HashMap::new(),
             usage_at: Instant::now(),
             looking: None,
+            history_open: false,
             goodbye: None,
             leave: false,
             removing: false,
@@ -473,6 +475,18 @@ impl Code {
         } else {
             self.survey = Survey::sample();
             let mut team = self.office.team();
+            team.record(
+                "garden",
+                "claude",
+                "codex",
+                "Can you check the seed import?",
+            );
+            team.record(
+                "garden",
+                "codex",
+                "claude",
+                "The import tests pass. I added a check for duplicate seeds.",
+            );
             team.pages_mut("poster", "claude").show(plugin::sample());
         }
         self.look_for_programs();
@@ -1601,6 +1615,11 @@ impl Code {
             self.folder.set_text("");
             self.read_details();
         }
+        let messages = btn("Messages", Variant::Outline, Size::Sm).id("agent messages");
+        if messages.clicked() {
+            self.history_open = true;
+            cx.focus("close messages");
+        }
         let at = usize::from(self.page == Page::Changes);
         let views = segmented("project views", &["Agents", "Changes"], at);
         if views.selected().is_some() {
@@ -1614,6 +1633,7 @@ impl Code {
             .child(heading(&name, 3).truncate())
             .child(tip("folders tip", "Folders and files", folders))
             .child(views)
+            .child(messages)
             .child(spacer())
             .child(muted(&self.busy));
         if !self.projects[self.chosen].agents.is_empty() {
@@ -1704,7 +1724,7 @@ impl Code {
         if let Some(clicked) = clicked.filter(|_| !self.refocus) {
             focus = clicked;
         }
-        if self.goodbye.is_none() && (self.refocus || focused.is_none()) {
+        if !self.history_open && self.goodbye.is_none() && (self.refocus || focused.is_none()) {
             let agent = &self.projects[at].agents[focus];
             cx.focus(ElementId::new(&terminal_id(&agent.name)));
             self.refocus = false;
@@ -3090,9 +3110,50 @@ impl Code {
             ))
     }
 
-    fn dialogs(&mut self) -> Option<Element> {
+    fn history_dialog(&mut self, cx: &Cx) -> Element {
+        let project = &self.projects[self.chosen];
+        let messages = self.office.team().history(&project.id);
+        let mut list = column().full_width().gap(16.0);
+        if messages.is_empty() {
+            list = list.child(muted("No messages between agents yet."));
+        }
+        for message in messages {
+            list = list.child(
+                column()
+                    .full_width()
+                    .gap(4.0)
+                    .shrink(0.0)
+                    .child(label(format!("{} → {}", message.from, message.to)).medium())
+                    .child(label(&message.text).text_size(13.0).line_height(1.45)),
+            );
+        }
+        let viewport = cx.viewport();
+        let body = scroll_y(ElementId::new(&format!("messages {}", project.id)))
+            .max_height((viewport.height * 0.55).min(540.0))
+            .child(list);
+        let close = btn_outline("Close").id("close messages");
+        let mut open = !close.clicked();
+        let description = format!(
+            "{} · Up to {} messages this session, newest first",
+            project.name,
+            crate::team::HISTORY_LIMIT
+        );
+        let dialog = dialog_card("Agent messages", &description, body, close)
+            .width((viewport.width - 40.0).min(640.0));
+        let popup = modal_backdrop(dialog, &mut open);
+        if !open {
+            self.history_open = false;
+            self.refocus = true;
+        }
+        popup
+    }
+
+    fn dialogs(&mut self, cx: &Cx) -> Option<Element> {
         if let Some(goodbye) = self.goodbye.clone() {
             return Some(self.goodbye(&goodbye));
+        }
+        if self.history_open {
+            return Some(self.history_dialog(cx));
         }
         if self.page == Page::Changes
             && let Some(project) = self.projects.get(self.chosen)
@@ -3243,7 +3304,12 @@ impl Code {
             (self.model_list.clone(), self.picked.clone(), self.usage_at),
             self.projects.clone(),
             (self.error.clone(), self.note.clone(), self.busy.clone()),
-            (self.removing, self.refocus, self.details.len()),
+            (
+                self.removing,
+                self.history_open,
+                self.refocus,
+                self.details.len(),
+            ),
             (self.folder.text.clone(), self.look, self.list),
             (
                 self.settings.own.len(),
@@ -3283,7 +3349,7 @@ impl Code {
             .child(sidebar.shrink(0.0))
             .child(div().width(1.0).full_height().shrink(0.0).background(line))
             .child(column().grow(1.0).full_height().child(page))
-            .children(self.dialogs())
+            .children(self.dialogs(cx))
     }
 }
 
@@ -3424,6 +3490,28 @@ mod tests {
         let mut app = Code::new(None, Appearance::default());
         app.open().expect("samples open");
         (Ui::new(Theme::dark()), app)
+    }
+
+    #[test]
+    fn messages_open_from_both_project_views() {
+        let (mut ui, mut app) = sample();
+        for page in [Page::Agents, Page::Changes] {
+            app.page = page;
+            click(&mut ui, &mut app, "agent messages");
+            assert!(app.history_open);
+            if page == Page::Agents {
+                let height = |ui: &Ui| place(ui, "messages garden").expect("history").height;
+                let before = height(&ui);
+                assert!(before > 0.0);
+                app.office
+                    .team()
+                    .record("garden", "claude", "codex", "Thanks!");
+                frames(&mut ui, &mut app, 3);
+                assert!(height(&ui) > before);
+            }
+            click(&mut ui, &mut app, "close messages");
+            assert!(!app.history_open);
+        }
     }
 
     #[test]

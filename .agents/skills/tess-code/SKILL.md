@@ -29,6 +29,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
   with the old name for a rename and resources from the same revision.
 - `src/sample.rs`: what it shows in a simulation.
 - `src/team.rs`: `Team`, who there is and their messages, and `Office`, which answers on the socket.
+  The Messages popup reads `Team::history` for one project. Record successful agent sends only,
+  independently of inbox delivery and notices from Code.
 - `src/devices.rs`: `Devices`, the connections to other devices through ssh, sending and getting work, and
   running a command. `src/away.rs`: an agent on one, its terminal and the copy of its work here.
   `src/setup.rs`: adding and removing one. The program there is [`tess-code-executor`](../tess-code-executor/SKILL.md),

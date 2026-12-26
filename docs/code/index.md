@@ -213,6 +213,10 @@ their columns.
 
 ## How agents reach each other
 
+Click **Messages** beside **Agents** and **Changes** to see who sent what to whom in this
+project. The popup updates as messages arrive, newest first. It keeps the last 200 messages
+in memory until you quit Code. Opening it leaves each agent’s inbox alone.
+
 | Tool | Command | What it does |
 |------|---------|--------------|
 | `list_agents` | `tess-code agents` | Shows the project's agents and which is the boss |

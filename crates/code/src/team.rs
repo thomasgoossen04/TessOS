@@ -1,7 +1,7 @@
 //! What the agents know about each other: who there is, their messages, and the boss's merges. Agents
 //! ask over a socket, through `tess-code mcp` or the commands of `tess-code`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -39,6 +39,15 @@ pub(crate) struct Letter {
     pub text: String,
 }
 
+pub(crate) const HISTORY_LIMIT: usize = 200;
+
+#[derive(Debug)]
+pub(crate) struct Message {
+    pub from: String,
+    pub to: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Member {
     pub token: String,
@@ -59,6 +68,7 @@ pub(crate) struct Member {
 #[derive(Debug, Default)]
 pub(crate) struct Team {
     letters: u64,
+    history: BTreeMap<String, VecDeque<Arc<Message>>>,
     members: Vec<Member>,
     /// The devices each project may use.
     devices: BTreeMap<String, Vec<String>>,
@@ -177,6 +187,28 @@ impl Team {
                 inbox.map(|l| (l.number, l.from.clone())).collect()
             },
         )
+    }
+
+    pub(crate) fn history(&self, project: &str) -> Vec<Arc<Message>> {
+        self.history
+            .get(project)
+            .into_iter()
+            .flatten()
+            .rev()
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn record(&mut self, project: &str, from: &str, to: &str, text: &str) {
+        let messages = self.history.entry(project.into()).or_default();
+        if messages.len() == HISTORY_LIMIT {
+            messages.pop_front();
+        }
+        messages.push_back(Arc::new(Message {
+            from: from.into(),
+            to: to.into(),
+            text: text.into(),
+        }));
     }
 
     pub(crate) fn post(
@@ -423,6 +455,7 @@ impl Office {
                     return Err("That is you.".into());
                 }
                 team.post(&me.project, &to, &me.name, &text)?;
+                team.record(&me.project, &me.name, &to, &text);
                 drop(team);
                 self.wake();
                 Ok(format!(
@@ -662,6 +695,18 @@ mod tests {
     }
 
     #[test]
+    fn history_keeps_the_latest_messages_first() {
+        let mut team = Team::default();
+        for n in 0..=HISTORY_LIMIT {
+            team.record("p", "one", "two", &n.to_string());
+        }
+        let history = team.history("p");
+        assert_eq!(history.len(), HISTORY_LIMIT);
+        assert_eq!(history[0].text, HISTORY_LIMIT.to_string());
+        assert_eq!(history[HISTORY_LIMIT - 1].text, "1");
+    }
+
+    #[test]
     fn agents_reach_only_their_own_project_and_read_a_message_once() {
         let scratch = Scratch::new("team");
         let socket = scratch.0.join("socket");
@@ -683,6 +728,14 @@ mod tests {
         let inbox = ask(&socket, "token-two", Question::Inbox, &mut |_| {}).expect("inbox");
         assert!(inbox.contains("From one:\nhi"), "kept over a restart");
         assert!(office.team().waiting("p", "two").is_empty());
+        let history = office.team().history("p");
+        assert_eq!(history.len(), 1);
+        let message = &history[0];
+        assert_eq!(
+            (&*message.from, &*message.to, &*message.text),
+            ("one", "two", "hi")
+        );
+        assert!(office.team().history("q").is_empty());
         let list = ask(&socket, "token-two", Question::Agents, &mut |_| {}).expect("list");
         assert!(
             list.contains("one (Claude Code), the boss") && list.contains("two (Claude Code), you")
