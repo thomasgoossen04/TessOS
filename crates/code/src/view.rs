@@ -3113,7 +3113,7 @@ impl Code {
     fn history_dialog(&mut self, cx: &Cx) -> Element {
         let project = &self.projects[self.chosen];
         let messages = self.office.team().history(&project.id);
-        let mut list = column().full_width().gap(16.0);
+        let mut list = column().id("message list").full_width().gap(16.0);
         if messages.is_empty() {
             list = list.child(muted("No messages between agents yet."));
         }
@@ -3512,6 +3512,40 @@ mod tests {
             click(&mut ui, &mut app, "close messages");
             assert!(!app.history_open);
         }
+    }
+
+    #[test]
+    fn long_messages_scroll_to_the_end_without_moving_close() {
+        let (mut ui, mut app) = sample();
+        click(&mut ui, &mut app, "agent messages");
+        let zoom = frames(&mut ui, &mut app, 24);
+        let text = "A long message that wraps across multiple lines. ".repeat(30);
+        for _ in 0..crate::team::HISTORY_LIMIT {
+            app.office.team().record("garden", "one", "two", &text);
+        }
+        frames(&mut ui, &mut app, 2);
+        let body = ui.rect_of("messages garden").expect("history");
+        let close = ui.rect_of("close messages").expect("close");
+        let list = |ui: &Ui| ui.rect_of("message list").expect("list");
+        assert!(
+            list(&ui).height > body.height * 100.0,
+            "{:?} {body:?}",
+            list(&ui)
+        );
+        assert!(body.bottom() <= close.y);
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (body.x + 20.0) * zoom,
+            (body.y + 20.0) * zoom,
+        )));
+        let mut scroll = |y| {
+            ui.push_event(InputEvent::Scroll { x: 0.0, y });
+            frames(&mut ui, &mut app, 2);
+            assert_eq!(ui.rect_of("close messages"), Some(close));
+            list(&ui)
+        };
+        assert!(scroll(-1.0).y < body.y);
+        assert!((scroll(-100_000.0).bottom() - body.bottom()).abs() < 1.0);
+        assert!((scroll(100_000.0).y - body.y).abs() < 1.0);
     }
 
     #[test]
