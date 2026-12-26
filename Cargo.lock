@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "tess-store"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "g1",
  "tess-plugins",
