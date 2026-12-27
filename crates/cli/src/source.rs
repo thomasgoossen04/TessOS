@@ -205,7 +205,8 @@ impl Source {
         git.args(args)
             .current_dir(&self.dir)
             .env("GIT_DIR", self.dir.join(".git"))
-            .env("GIT_WORK_TREE", &self.dir);
+            .env("GIT_WORK_TREE", &self.dir)
+            .env("GIT_EDITOR", "true");
         git
     }
 
