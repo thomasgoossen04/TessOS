@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use g1_gpu::{Device, DeviceOptions, Event, PowerPreference, SurfaceOptions, Window};
+use g1_gpu::{Device, DeviceOptions, Event, FocusGrab, PowerPreference, SurfaceOptions, Window};
 
 use crate::Error;
 use crate::desktop::renderer::Renderer;
@@ -31,7 +31,7 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         ..DeviceOptions::default()
     })?;
     let transparent = options.window.transparent;
-    let is_layer = options.window.linux.layer.is_some();
+    let force_close = forced_close(&options);
     let mut window = Window::open(options.window.clone())?;
     let surface = device.create_surface(
         &window,
@@ -93,9 +93,10 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         for event in events.drain(..) {
             match event {
                 Event::CloseRequested => {
-                    if is_layer || view.on_close() {
+                    if force_close || view.on_close() {
                         return finish(&device);
                     }
+                    same = false;
                     owed = true;
                 }
                 Event::Resized { width, height } => {
@@ -103,12 +104,16 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
                     size = (width, height);
                     scale = forced.unwrap_or_else(|| window.scale());
                     shown.forget();
+                    same = false;
                     owed = true;
                 }
                 other => {
                     // Without a compositor, a window that was covered can come back damaged.
                     if other == Event::Focused(true) {
                         shown.forget();
+                    }
+                    if !matches!(other, Event::MouseMoved { .. }) {
+                        same = false;
                     }
                     if let Some(input) = translate(other, scale) {
                         ui.push_event(input);
@@ -170,6 +175,17 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
             return finish(&device);
         }
     }
+}
+
+/// Layer surfaces without `FocusGrab::CloseOnClick` close on `Event::CloseRequested` without
+/// asking `View::on_close`, since the compositor already withdrew the surface.
+fn forced_close(options: &AppOptions) -> bool {
+    options
+        .window
+        .linux
+        .layer
+        .as_ref()
+        .is_some_and(|layer| layer.grab != FocusGrab::CloseOnClick)
 }
 
 /// When to build a frame that is due. `ready` is whether the window can show it, `same` whether the
@@ -243,6 +259,37 @@ mod tests {
         assert_eq!(frames(true, true, true), 625);
         assert_eq!(frames(false, false, true), 100);
         assert_eq!(frames(false, true, false), 10);
+    }
+
+    #[test]
+    fn focus_grab_close_on_click_asks_on_close() {
+        use g1_gpu::{LayerOptions, LinuxOptions, WindowOptions};
+        assert!(!forced_close(&AppOptions::default()));
+        let plain_layer = AppOptions {
+            window: WindowOptions {
+                linux: LinuxOptions {
+                    layer: Some(LayerOptions::default()),
+                    ..LinuxOptions::default()
+                },
+                ..WindowOptions::default()
+            },
+            ..AppOptions::default()
+        };
+        assert!(forced_close(&plain_layer));
+        let popover = AppOptions {
+            window: WindowOptions {
+                linux: LinuxOptions {
+                    layer: Some(LayerOptions {
+                        grab: FocusGrab::CloseOnClick,
+                        ..LayerOptions::default()
+                    }),
+                    ..LinuxOptions::default()
+                },
+                ..WindowOptions::default()
+            },
+            ..AppOptions::default()
+        };
+        assert!(!forced_close(&popover));
     }
 
     #[test]

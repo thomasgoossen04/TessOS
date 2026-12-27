@@ -163,8 +163,11 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
   = logical pixels; the scale is `Window::scale` unless the app or `G1_UI_SCALE` forces one.
 - **Equal frames** (`desktop/shown.rs`): both drivers keep the `DrawList` they last presented and leave
   out an equal one. No frame callback follows, so `SAME_FRAME` paces the loop; without it, a view that
-  keeps asking for frames that look alike would spin. Whatever affects the picture outside
-  `DrawList::commands` has to be compared in `Shown::is` or call `Shown::forget`, as a resize does.
+  keeps asking for frames that look alike would spin. Discrete input (clicks, keys, wheel, focus and
+  close requests) clears `same` so it runs right away instead of waiting out `SAME_FRAME`. Whatever
+  affects the picture outside `DrawList::commands` has to be compared in `Shown::is` or call
+  `Shown::forget`, as a resize does. `FocusGrab::CloseOnClick` layer surfaces ask `View::on_close`
+  before closing, so popovers can animate out.
 - **Carets** (`State::caret`, public as `Cx::caret_shown`): blinking restarts at a key, a press or a
   change of focus, and ends after ten seconds or when the window loses the keyboard, so a focused
   field doesn't keep an idle window awake. Any control with a caret uses it.
