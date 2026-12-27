@@ -134,7 +134,7 @@ impl AiPanel {
             if !self.simulate {
                 start.spawn();
             }
-            outcome.close = true;
+            outcome.close_now = true;
         }
         body.child(div().height(1.0).background(colors.line))
             .child(rows)

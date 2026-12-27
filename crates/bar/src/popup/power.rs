@@ -135,7 +135,7 @@ impl PowerPanel {
             );
             if item.clicked() {
                 launch(action.command, self.simulate);
-                outcome.close = true;
+                outcome.close_now = true;
             }
             rows = rows.child(item);
         }

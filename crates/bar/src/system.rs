@@ -89,13 +89,17 @@ struct RawCustomJson {
     hidden: bool,
 }
 
-/// Starts an app by its command, on the graphics card the owner's choices give it.
+/// Starts an app by its command, on the graphics card the owner's choices give it. Runs the
+/// `.desktop` lookup off the UI thread so clicks never stall the bar.
 pub(crate) fn spawn_app(command: &str) {
-    let mut shell = shell(command);
-    if let Some(app) = tess_bar::icons::entry_for_command(command) {
-        tess_gpu::prepare(&mut shell, &app.id, app.demanding);
-    }
-    let _ = shell.spawn();
+    let command = command.to_owned();
+    std::thread::spawn(move || {
+        let mut shell = shell(&command);
+        if let Some(app) = tess_bar::icons::entry_for_command(&command) {
+            tess_gpu::prepare(&mut shell, &app.id, app.demanding);
+        }
+        let _ = shell.spawn();
+    });
 }
 
 /// Runs a shell command detached in the background so clicks never block the bar.

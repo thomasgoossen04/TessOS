@@ -11,8 +11,8 @@ use crate::system::{
 };
 use crate::tray::{self, TrayItem};
 use g1::ui::{
-    Align, Color, Cx, Element, InputEvent, Justify, Rect, View, Waker, column, div, image, label,
-    row,
+    Align, Color, Cursor, Cx, Element, ElementId, InputEvent, Justify, Rect, View, Visual, Waker,
+    column, div, image, label, row,
 };
 use g1::uic::{Mode, ThemeColors, UiIcon, ornate, panel_frame, ui_icon_styled};
 use std::cell::Cell;
@@ -615,18 +615,15 @@ impl BarView {
 
     fn reload_config(&mut self, cx: &mut Cx) {
         self.look = Appearance::load();
-        if let Some(state) = (!self.simulate)
-            .then(|| hypr::snapshot(self.monitor.as_deref()))
-            .flatten()
-        {
-            self.hypr = state;
+        if !self.simulate {
+            self.request_refresh("hypr");
         }
         let Some(path) = &self.config_path else {
             return;
         };
         self.protection = read_protection(self.monitor.as_deref());
         if !self.simulate {
-            hypr::set_float_gaps();
+            std::thread::spawn(hypr::set_float_gaps);
         }
         let Ok(text) = std::fs::read_to_string(path) else {
             return;
@@ -719,6 +716,13 @@ impl BarView {
         } else {
             p.hover
         };
+        let press = if look == Look::Accent {
+            c.accent.lerp(c.on_accent, 0.24)
+        } else if bg.a > 0.0 {
+            bg.lerp(c.text, 0.16)
+        } else {
+            p.active
+        };
         let (px, py) = if p.dock {
             (6.0, 5.0)
         } else if text_only {
@@ -731,11 +735,13 @@ impl BarView {
         let el = div()
             .id(id)
             .interactive()
+            .cursor(Cursor::Pointer)
             .padding_xy(px, py)
             .rounded(p.radius)
             .background(bg)
             .border(if border.a > 0.0 { 1.0 } else { 0.0 }, border)
             .hover_background(hover)
+            .active(Visual::background(press))
             .child(content);
         if el.hovered() {
             self.hover_hit.set(true);
@@ -780,6 +786,10 @@ impl BarView {
         self.item(id, Self::content(icon, text, fg, p), look, text_only, p)
     }
 
+    fn pressed_now(cx: &Cx, id: &str) -> bool {
+        cx.just_pressed() == ElementId::new(id)
+    }
+
     fn open_popup(&self, kind: Popup, cx: &Cx, id: &str) {
         if self.simulate {
             return;
@@ -806,7 +816,7 @@ impl BarView {
             if p.dock { Look::Plain } else { Look::Accent },
             p,
         );
-        if el.clicked() {
+        if Self::pressed_now(cx, key) {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None => self.open_popup(Popup::Start, cx, key),
@@ -820,7 +830,7 @@ impl BarView {
         el
     }
 
-    fn render_workspaces(&mut self, p: &Paint) -> Element {
+    fn render_workspaces(&mut self, cx: &Cx, p: &Paint) -> Element {
         let cfg = self.module_cfg("workspaces");
         let scope = cfg.scope.as_deref().unwrap_or("monitor");
         let show_empty = cfg.show_empty.unwrap_or(false);
@@ -881,13 +891,12 @@ impl BarView {
                     .child(text);
                 self.item(&id, content, look, true, p)
             };
-            if el.clicked() {
-                if self.simulate {
-                    for w in &mut self.hypr.workspaces {
-                        w.active = w.id == ws.id;
-                    }
-                    self.hypr.active_workspace = ws.id;
-                } else {
+            if Self::pressed_now(cx, &id) {
+                for w in &mut self.hypr.workspaces {
+                    w.active = w.id == ws.id;
+                }
+                self.hypr.active_workspace = ws.id;
+                if !self.simulate {
                     hypr::switch_workspace(ws.id);
                 }
             }
@@ -1027,7 +1036,7 @@ impl BarView {
         list
     }
 
-    fn render_layout(&mut self, key: &str, p: &Paint) -> Element {
+    fn render_layout(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
         let cfg = self.module_cfg("layout");
         let mode = self.display(&cfg, None);
         let layout = self.hypr.layout;
@@ -1045,7 +1054,7 @@ impl BarView {
             Look::Plain,
             p,
         );
-        if el.clicked() {
+        if Self::pressed_now(cx, key) {
             let next = layout.next();
             self.hypr.layout = next;
             if !self.simulate {
@@ -1088,7 +1097,7 @@ impl BarView {
             Look::Plain,
             p,
         );
-        if el.clicked() && !self.simulate {
+        if Self::pressed_now(cx, key) && !self.simulate {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None if self.strata.status == StrataStatus::Running => {
@@ -1114,7 +1123,7 @@ impl BarView {
         };
         let content = Self::content(icon, Some(text), p.colors.text, p);
         let el = self.item(key, content, Look::Plain, true, p);
-        if el.clicked() {
+        if Self::pressed_now(cx, key) {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None => self.open_popup(Popup::Calendar, cx, key),
@@ -1190,7 +1199,7 @@ impl BarView {
             p.colors.text
         };
         let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
-        if el.clicked() {
+        if Self::pressed_now(cx, key) {
             if self.simulate {
                 self.audio.muted = !self.audio.muted;
             } else if let Some(cmd) = cfg.on_click.as_deref() {
@@ -1250,7 +1259,7 @@ impl BarView {
             p.colors.muted
         };
         let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
-        if el.clicked() {
+        if Self::pressed_now(cx, key) {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None => self.open_popup(Popup::Network, cx, key),
@@ -1295,7 +1304,7 @@ impl BarView {
             "AC".into()
         };
         let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
-        if el.clicked() {
+        if Self::pressed_now(cx, key) {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None => self.open_popup(Popup::Power, cx, key),
@@ -1322,7 +1331,7 @@ impl BarView {
             Look::Plain,
             p,
         );
-        if el.clicked() && !self.simulate {
+        if Self::pressed_now(cx, key) && !self.simulate {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None => self.open_popup(Popup::Power, cx, key),
@@ -1350,7 +1359,7 @@ impl BarView {
             Look::Plain,
             p,
         );
-        if el.clicked() && !self.simulate {
+        if Self::pressed_now(cx, key) && !self.simulate {
             match cfg.on_click.as_deref() {
                 Some(cmd) => system::spawn_shell(cmd),
                 None => self.open_popup(Popup::Quick, cx, key),
@@ -1423,9 +1432,9 @@ impl BarView {
                 }),
                 "spacer" => Some(g1::ui::spacer()),
                 "menu" => Some(self.render_menu(&key, cx, p)),
-                "workspaces" => Some(self.render_workspaces(p)),
+                "workspaces" => Some(self.render_workspaces(cx, p)),
                 "windows" => Some(self.render_windows(cx, p)),
-                "layout" => Some(self.render_layout(&key, p)),
+                "layout" => Some(self.render_layout(&key, cx, p)),
                 "strata" => Some(self.render_strata(&key, cx, p)),
                 "clock" => Some(self.render_clock(&key, cx, p)),
                 "tray" => Some(self.render_tray(cx, p)),
@@ -2134,6 +2143,26 @@ mod tests {
         assert_eq!(view.presence.show, Show::Bright);
         assert_eq!(view.hypr.active_workspace, 2);
         assert!(!ui.close_requested());
+    }
+
+    #[test]
+    fn bar_buttons_respond_on_mouse_down() {
+        use g1::ui::{MouseButton, Point, Size, Theme, Ui};
+        let mut view = simulated("bar");
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, 36.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.frame(&mut view, size, 1.0, 0.016);
+
+        let (ws, zoom) = button_rect(&mut view, &mut ui, size, "ws-2");
+        let at = Point::new(
+            (ws.x + ws.width / 2.0) * zoom,
+            (ws.y + ws.height / 2.0) * zoom,
+        );
+        ui.push_event(InputEvent::MouseMoved(at));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.hypr.active_workspace, 2);
     }
 
     #[test]

@@ -60,8 +60,10 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   (`tess_bar::wifi`), quick settings (`src/popup/quick.rs`, which embeds the sound and network
   panels), the popup of the battery and the power button (`src/popup/power.rs`), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `start_menu` (`tess-bar
   start-menu`, the Super key) opens it without a click. `open` toggles and
-  replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and passes the bar's
-  geometry in `TESS_POPUP_AT`.
+  replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and each popup's close
+  socket (`$XDG_RUNTIME_DIR/tess-bar-popup-<pid>.sock`), reaps spawned popup children, and passes
+  the bar's geometry in `TESS_POPUP_AT`. Popups start their background probes before opening the
+  surface and animate in and out on the theme's spring (`Motion`).
 - `src/desktop.rs`: `tess-bar apply-look` and `start-ai`, processes of their own for what has to
   outlive the popup that asked for it. They report failures with `notify-send`.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
@@ -96,16 +98,21 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   `tess-shell` starts it again with the new surface.
 - `BarView` outlives its surface: threads wake it through the shared `waker`, which each frame
   sets, never through a `Waker` kept from one surface. A close without `reopen` ends the bar.
-- A popup tells `Cx::set_input_region` where its panel is and has a `FocusGrab::CloseOnClick`; the
-  scrim behind the panel only gets clicks on a compositor without focus grabs. Anything drawn beside the
-  panel can't be clicked.
-- A popup leaves its state file when it closes, whose time keeps the click that closed it from opening
-  it again (`just_closed`).
+- A popup tells `Cx::set_input_region` where its panel is once measured (and an empty region while
+  measuring or animating out) and has a `FocusGrab::CloseOnClick`; the scrim behind the panel only
+  gets clicks on a compositor without focus grabs. Anything drawn beside the panel can't be clicked.
+- `read_open` checks `/proc/<pid>/stat` so exited or zombie processes never count as open, and
+  `open` reaps every popup child. Only a focus-grab dismissal (`View::on_close`) writes
+  `closed <tag>` to the state file, whose time keeps the press that closed the popup from opening
+  it again (`just_closed`); Escape, actions and IPC closes remove the state file.
 - The popup's state file names the panel it belongs to on its second line, which keeps that panel on
   the screen.
-- A popup may be killed at any moment, when another one opens. Give work that must not stop halfway
-  to a process in `src/desktop.rs`. Close the popup before something asks for a password, since its
-  overlay lies above the dialog and holds the keyboard.
+- Bar popup and workspace buttons activate on pointer press (`Cx::just_pressed`) with immediate
+  pressed feedback; app buttons in `windows` still activate on release (`clicked`).
+- A popup may close at any moment, when another one opens. Give work that must not stop halfway
+  to a process in `src/desktop.rs`. Close the popup immediately (`close_now`) before something asks
+  for a password or locks the session, since its overlay lies above the dialog and holds the
+  keyboard.
 - Multiple instances (`[bar]`, `[taskbar]`, multi-monitor) share `org.kde.StatusNotifierWatcher`
   gracefully: the first owns the bus name and others follow its signals.
 - The float rule in `desktop.lua` is named `tess-float` so the layout button can turn it on and

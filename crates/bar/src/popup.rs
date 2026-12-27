@@ -14,16 +14,19 @@ use g1::dbus::{Connection, Value};
 use g1::gpu::{
     Anchor, FocusGrab, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions,
 };
+use g1::ipc::{Conn, Listener};
 use g1::ui::{
-    Align, AppOptions, Color, Cx, Element, Justify, Key, Rect, Shadows, Size, TextField, View,
-    Waker, column, div, image, label, row, scroll_y, spacer,
+    Align, AppOptions, Color, Cx, Element, Justify, Key, Motion, Rect, Shadows, Size, TextField,
+    View, Waker, column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
     ThemeColors, UiIcon, card, current_theme, ornate, slider, text_field, ui_icon_styled,
 };
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tess_bar::audio::{self, Audio, Change, Side};
 use tess_bar::icons::{AppIcon, DesktopApp, IconCache};
@@ -35,9 +38,18 @@ use tess_ui::Appearance;
 const AT: &str = "TESS_POPUP_AT";
 const MONITOR: &str = "TESS_POPUP_MONITOR";
 const GAP: f32 = 6.0;
-/// The press that closes a popup may be the start of the click on its own button, which then leaves
-/// it closed for this long.
-const CLICK: Duration = Duration::from_millis(400);
+/// The press that clears a popup's focus grab may also reach its own button on the bar, which
+/// leaves it closed for this long.
+const CLICK: Duration = Duration::from_millis(250);
+/// Opacity below which a closing popup finishes and removes its surface.
+const CLOSE_EPSILON: f32 = 0.02;
+/// An empty input region so clicks pass through while a popup measures or fades out.
+const NO_INPUT: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 0.0,
+    height: 0.0,
+};
 
 /// A popup and what it needs to know.
 #[derive(Debug, Clone, PartialEq)]
@@ -255,17 +267,45 @@ fn state_path() -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("tess-bar-popup"))
 }
 
+fn close_socket_path(pid: u32) -> Option<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    Some(PathBuf::from(runtime).join(format!("tess-bar-popup-{pid}.sock")))
+}
+
+/// Removes the popup's close socket when the process exits.
+struct SocketGuard(Option<PathBuf>);
+
+impl Drop for SocketGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// The panel a popup belongs to, as the second line of its state names it.
 fn panel_name(section: &str, monitor: Option<&str>) -> String {
     format!("{section}@{}", monitor.unwrap_or_default())
+}
+
+/// Whether `/proc/<pid>/stat` belongs to a live `tess-bar` process (not a zombie or dead one).
+fn is_alive_bar(stat: &str) -> bool {
+    let Some((head, tail)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let Some((_, comm)) = head.split_once('(') else {
+        return false;
+    };
+    let state = tail.split_whitespace().next();
+    comm == "tess-bar" && !matches!(state, Some("Z" | "X" | "x") | None)
 }
 
 /// The open popup's process, tag and panel.
 fn read_open() -> Option<(u32, String, String)> {
     let text = std::fs::read_to_string(state_path()?).ok()?;
     let (pid, tag, panel) = parse_state(&text)?;
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    (comm.trim() == "tess-bar").then_some((pid, tag, panel))
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    is_alive_bar(&stat).then_some((pid, tag, panel))
 }
 
 fn parse_state(text: &str) -> Option<(u32, String, String)> {
@@ -274,12 +314,36 @@ fn parse_state(text: &str) -> Option<(u32, String, String)> {
     Some((pid.parse().ok()?, tag.to_owned(), panel.trim().to_owned()))
 }
 
+/// Removes the state file when it still names `pid`.
+fn clear_state_for(pid: u32) {
+    let Some(path) = state_path() else {
+        return;
+    };
+    if let Ok(text) = std::fs::read_to_string(&path)
+        && text.starts_with(&format!("{pid} "))
+    {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Records that `pid` (showing `tag`) just closed because a click outside cleared its focus grab.
+fn mark_closed_by_grab(pid: u32, tag: &str) {
+    let Some(path) = state_path() else {
+        return;
+    };
+    if let Ok(text) = std::fs::read_to_string(&path)
+        && text.starts_with(&format!("{pid} "))
+    {
+        let _ = std::fs::write(path, format!("closed {tag}\n"));
+    }
+}
+
 /// Whether a popup of this panel is open.
 pub(crate) fn is_open(section: &str, monitor: Option<&str>) -> bool {
     read_open().is_some_and(|(_, _, panel)| panel == panel_name(section, monitor))
 }
 
-/// Whether the popup `tag` closed itself just now.
+/// Whether the popup `tag` just closed because a click outside cleared its focus grab.
 fn just_closed(tag: &str) -> bool {
     let Some(path) = state_path() else {
         return false;
@@ -290,20 +354,30 @@ fn just_closed(tag: &str) -> bool {
 }
 
 fn closed_by_click(state: &str, tag: &str, closed: SystemTime, now: SystemTime) -> bool {
-    parse_state(state).is_some_and(|(_, last, _)| last == tag)
+    let first = state.lines().next().unwrap_or_default().trim();
+    first.strip_prefix("closed ") == Some(tag)
         && now.duration_since(closed).is_ok_and(|ago| ago < CLICK)
 }
 
-/// Closes the open popup, if any, and says which it was.
+/// Asks the open popup, if any, to close cleanly so it can animate out, and says which it was.
 fn close_open() -> Option<String> {
     let (pid, tag, _) = read_open()?;
-    let _ = std::fs::remove_file(state_path()?);
-    let _ = Command::new("kill")
-        .arg(pid.to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    if let Some(path) = state_path() {
+        let _ = std::fs::remove_file(path);
+    }
+    std::thread::spawn(move || {
+        let sent = close_socket_path(pid)
+            .and_then(|sock| Conn::connect(sock).ok())
+            .is_some_and(|conn| conn.request::<String, String>(&"close".into()).is_ok());
+        if !sent {
+            let _ = Command::new("kill")
+                .arg(pid.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    });
     Some(tag)
 }
 
@@ -342,7 +416,12 @@ pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: R
     if let Some(monitor) = monitor {
         command.env(MONITOR, monitor);
     }
-    let _ = command.spawn();
+    if let Ok(mut child) = command.spawn() {
+        // Reap the popup so closed popups never linger as zombies in `/proc`.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 /// Where the menu button of `bar` about is, for a menu opened without a click on it. `screen` is
@@ -433,7 +512,35 @@ enum Content {
     App(AppMenu),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// First frame: invisible while the panel's height is measured.
+    Measuring,
+    /// Open: springing in toward `1.0`, then resting there.
+    Open,
+    /// Closing: springing back to `0.0` before removing the surface.
+    Closing,
+}
+
+/// Offset that slides a popup away from its bar edge as `progress` moves between `0.0` and `1.0`.
+fn slide_offset(edge: Edge, progress: f32, motion: Motion) -> (f32, f32) {
+    let travel = match motion {
+        Motion::Off => 0.0,
+        Motion::Subtle => 10.0,
+        Motion::Fluid => 16.0,
+    };
+    let shift = (1.0 - progress) * travel;
+    match edge {
+        Edge::Top => (0.0, -shift),
+        Edge::Bottom => (0.0, shift),
+        Edge::Left => (-shift, 0.0),
+        Edge::Right => (shift, 0.0),
+    }
+}
+
 struct PopupView {
+    tag: String,
+    pid: u32,
     look: Appearance,
     at: At,
     width: f32,
@@ -441,56 +548,151 @@ struct PopupView {
     content: Content,
     icons: IconCache,
     started: bool,
+    phase: Phase,
+    last_height: f32,
+    close_flag: Arc<AtomicBool>,
+    shared_waker: Arc<Mutex<Option<Waker>>>,
+    early_wake: Arc<AtomicBool>,
+}
+
+impl PopupView {
+    #[cfg(test)]
+    fn simulated(look: Appearance, at: At, width: f32, content: Content) -> PopupView {
+        PopupView {
+            tag: "test".into(),
+            pid: 0,
+            look,
+            at,
+            width,
+            simulate: true,
+            content,
+            icons: IconCache::default(),
+            started: false,
+            phase: Phase::Measuring,
+            last_height: 0.0,
+            close_flag: Arc::new(AtomicBool::new(false)),
+            shared_waker: Arc::new(Mutex::new(None)),
+            early_wake: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn start_content(&mut self, waker: Waker) {
+        match &mut self.content {
+            Content::Start(_) => self.icons.start(waker),
+            Content::Audio(panel) => panel.start(waker, self.simulate),
+            Content::Network(panel) => panel.start(waker, self.simulate),
+            Content::Quick(panel) => panel.start(waker, self.simulate),
+            Content::Ai(panel) => panel.start(waker, self.simulate),
+            Content::Power(panel) => panel.start(waker, self.simulate),
+            Content::Tray(menu) => menu.start(waker),
+            _ => {}
+        }
+    }
+
+    fn begin_close(&mut self, by_grab: bool) {
+        if self.phase == Phase::Closing {
+            return;
+        }
+        self.phase = Phase::Closing;
+        if !self.simulate {
+            if by_grab {
+                mark_closed_by_grab(self.pid, &self.tag);
+            } else {
+                clear_state_for(self.pid);
+            }
+        }
+    }
 }
 
 /// What a popup's content asks of the popup around it.
 #[derive(Default)]
 struct Outcome {
     close: bool,
+    /// Closes immediately without animating out, for actions that open a password or lock prompt.
+    close_now: bool,
     /// The look the owner chose for the desktop.
     look: Option<Appearance>,
 }
 
 impl View for PopupView {
+    fn on_close(&mut self) -> bool {
+        if self.phase == Phase::Measuring {
+            if !self.simulate {
+                mark_closed_by_grab(self.pid, &self.tag);
+            }
+            return true;
+        }
+        self.begin_close(true);
+        false
+    }
+
     fn render(&mut self, cx: &mut Cx) -> Element {
         let look = self.look;
         let theme = look.theme();
         tess_ui::use_theme(cx, theme);
+        if let Ok(mut slot) = self.shared_waker.lock() {
+            *slot = Some(cx.waker());
+        }
+        if self.early_wake.swap(false, Ordering::AcqRel) {
+            cx.request_redraw();
+        }
         if !self.started {
             self.started = true;
-            match &mut self.content {
-                Content::Start(_) => self.icons.start(cx.waker()),
-                Content::Audio(panel) => panel.start(cx.waker(), self.simulate),
-                Content::Network(panel) => panel.start(cx.waker(), self.simulate),
-                Content::Quick(panel) => panel.start(cx.waker(), self.simulate),
-                Content::Ai(panel) => panel.start(cx.waker(), self.simulate),
-                Content::Power(panel) => panel.start(cx.waker(), self.simulate),
-                Content::Tray(menu) => menu.start(cx.waker()),
-                _ => {}
-            }
+            self.start_content(cx.waker());
         }
         if matches!(self.content, Content::Start(_)) {
             self.icons.poll();
         }
-        for press in cx.key_presses() {
-            if press.key == Key::Escape {
-                cx.close();
+        if self.close_flag.load(Ordering::Acquire) {
+            self.begin_close(false);
+        }
+        if self.phase != Phase::Closing {
+            for press in cx.key_presses() {
+                if press.key == Key::Escape {
+                    self.begin_close(false);
+                }
             }
         }
 
         let colors = theme.colors();
         let screen = cx.viewport();
         let measured = cx.rect_of("popup-panel");
+        if self.phase == Phase::Measuring && measured.is_some() {
+            self.phase = Phase::Open;
+        }
+        let progress = match self.phase {
+            Phase::Measuring => {
+                cx.appear("popup-motion");
+                0.0
+            }
+            Phase::Open => cx.animate("popup-motion", 1.0),
+            Phase::Closing => cx.animate("popup-motion", 0.0),
+        };
+        let opacity = match self.phase {
+            Phase::Measuring => 0.0,
+            Phase::Open => (progress * 1.15).clamp(0.0, 1.0),
+            Phase::Closing => progress.clamp(0.0, 1.0),
+        };
+        let (dx, dy) = slide_offset(self.at.edge, progress, cx.theme().motion);
+
         let height = measured.map_or(0.0, |r| r.height);
         let (x, y) = self
             .at
             .place(screen, Size::new(self.width, height), cx.zoom());
+        let panel_rect =
+            measured.map(|r| Rect::new(x.round(), y.round(), r.width.max(self.width), r.height));
+        let input_region = match self.phase {
+            Phase::Open => panel_rect.or(Some(NO_INPUT)),
+            Phase::Measuring | Phase::Closing => Some(NO_INPUT),
+        };
+        cx.set_input_region(input_region);
+
         let simulate = self.simulate;
+        let closing = self.phase == Phase::Closing;
         let mut outcome = Outcome::default();
         let width = self.width;
         let icons = &mut self.icons;
         let content = &mut self.content;
-        cx.set_input_region(measured);
         let ui = ornate(|| {
             let body = match content {
                 Content::Start(menu) => menu.render(cx, icons, &colors, &mut outcome, simulate),
@@ -514,15 +716,17 @@ impl View for PopupView {
                 .shadows(Shadows::default())
                 .width(width)
                 .absolute(x.round(), y.round())
-                .opacity(if measured.is_some() { 1.0 } else { 0.0 })
+                .offset(dx, dy)
+                .opacity(opacity)
                 .child(body);
             let scrim = div().id("popup-scrim").interactive().full_size();
-            if scrim.clicked() || scrim.right_clicked() {
+            if !closing && (scrim.clicked() || scrim.right_clicked()) {
                 outcome.close = true;
             }
             div().full_size().child(scrim).child(panel)
         });
-        if measured.is_none() {
+        if self.phase == Phase::Measuring || (height - self.last_height).abs() > 0.5 {
+            self.last_height = height;
             cx.request_redraw();
         }
         if let Some(look) = outcome.look {
@@ -532,7 +736,17 @@ impl View for PopupView {
             }
             cx.request_redraw();
         }
-        if outcome.close {
+        if outcome.close_now {
+            if !simulate {
+                clear_state_for(self.pid);
+            }
+            cx.close();
+        } else if outcome.close && self.phase != Phase::Closing {
+            self.begin_close(false);
+            cx.set_input_region(Some(NO_INPUT));
+            cx.request_redraw();
+        }
+        if self.phase == Phase::Closing && progress <= CLOSE_EPSILON {
             cx.close();
         }
         ui
@@ -543,16 +757,59 @@ impl View for PopupView {
 /// `tray ...`, `app ...`).
 pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     let popup = Popup::parse(args).ok_or("unknown popup")?;
-    if !simulate && let Some(path) = state_path() {
-        // A popup the bar opened has the bar's environment.
-        let panel = tess_shell::section().map_or(String::new(), |section| {
-            panel_name(&section, tess_shell::monitor().as_deref())
-        });
-        let _ = std::fs::write(
-            &path,
-            format!("{} {}\n{panel}\n", std::process::id(), popup.tag()),
-        );
-    }
+    let tag = popup.tag();
+    let pid = std::process::id();
+    let close_flag = Arc::new(AtomicBool::new(false));
+    let shared_waker: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
+    let early_wake = Arc::new(AtomicBool::new(false));
+    let wake_view = {
+        let shared = Arc::clone(&shared_waker);
+        let early = Arc::clone(&early_wake);
+        Waker::new(move || {
+            if let Ok(slot) = shared.lock()
+                && let Some(waker) = slot.as_ref()
+            {
+                waker.wake();
+            } else {
+                early.store(true, Ordering::Release);
+            }
+        })
+    };
+
+    let _socket_guard = if !simulate {
+        let sock = close_socket_path(pid);
+        if let Some(path) = &sock
+            && let Ok(listener) = Listener::bind(path)
+        {
+            let flag = Arc::clone(&close_flag);
+            let waker = wake_view.clone();
+            std::thread::spawn(move || {
+                while let Ok(conn) = listener.accept() {
+                    while let Some(call) = conn.next_call() {
+                        if let Ok(Some(req)) = call.recv::<String>()
+                            && req == "close"
+                        {
+                            flag.store(true, Ordering::Release);
+                            waker.wake();
+                            let _ = call.reply(&String::new());
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+        if let Some(path) = state_path() {
+            // A popup the bar opened has the bar's environment.
+            let panel = tess_shell::section().map_or(String::new(), |section| {
+                panel_name(&section, tess_shell::monitor().as_deref())
+            });
+            let _ = std::fs::write(&path, format!("{pid} {tag}\n{panel}\n"));
+        }
+        SocketGuard(sock)
+    } else {
+        SocketGuard(None)
+    };
+
     let config = crate::load_config(crate::config_path().as_deref());
     let at = std::env::var(AT)
         .ok()
@@ -590,14 +847,24 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
         }),
     };
     let mut view = PopupView {
+        tag,
+        pid,
         look: Appearance::load(),
         at,
         width,
         simulate,
         content,
         icons: IconCache::default(),
-        started: false,
+        started: true,
+        phase: Phase::Measuring,
+        last_height: 0.0,
+        close_flag,
+        shared_waker,
+        early_wake,
     };
+    // Start background probes before opening the GPU device and layer surface so data loads in
+    // parallel with window startup.
+    view.start_content(wake_view);
     let window = if simulate {
         WindowOptions {
             title: format!("tess-bar popup {} (simulated)", args.join(" ")),
@@ -639,13 +906,8 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
         },
     )
     .map_err(|e| format!("can't show the popup: {e}"));
-    if !simulate
-        && let Some(path) = state_path()
-        && let Ok(text) = std::fs::read_to_string(&path)
-        && text.starts_with(&format!("{} ", std::process::id()))
-    {
-        // Its time is when the popup closed, for `just_closed`.
-        let _ = std::fs::write(path, text);
+    if !simulate {
+        clear_state_for(pid);
     }
     result
 }
@@ -1014,7 +1276,11 @@ impl StartMenu {
                 .child(glyph(icon, 17.0, colors.text));
             if button.clicked() {
                 launch(command, simulate);
-                outcome.close = true;
+                if id == "settings" {
+                    outcome.close = true;
+                } else {
+                    outcome.close_now = true;
+                }
             }
             footer = footer.child(button);
         }
@@ -1077,7 +1343,7 @@ impl StartMenu {
                 );
                 if item.clicked() {
                     launch(action.command, simulate);
-                    outcome.close = true;
+                    outcome.close_now = true;
                 }
                 body = body.child(item);
             }
@@ -2114,13 +2380,28 @@ mod tests {
     }
 
     #[test]
+    fn zombies_do_not_count_as_open_popups() {
+        assert!(is_alive_bar("42 (tess-bar) S 1 42 42 0 -1"));
+        assert!(is_alive_bar("42 (tess-bar) R 1 42 42 0 -1"));
+        assert!(!is_alive_bar("42 (tess-bar) Z 1 42 42 0 -1"));
+        assert!(!is_alive_bar("42 (tess-bar) X 1 42 42 0 -1"));
+        assert!(!is_alive_bar("42 (other) S 1 42 42 0 -1"));
+    }
+
+    #[test]
     fn the_click_that_closed_a_popup_does_not_open_it_again() {
         let closed = SystemTime::UNIX_EPOCH;
         let after = |ms| closed + Duration::from_millis(ms);
-        let state = "42 quick\nbar@DP-1\n";
+        let state = "closed quick\n";
         assert!(closed_by_click(state, "quick", closed, after(120)));
         assert!(!closed_by_click(state, "start", closed, after(120)));
-        assert!(!closed_by_click(state, "quick", closed, after(900)));
+        assert!(!closed_by_click(state, "quick", closed, after(400)));
+        assert!(!closed_by_click(
+            "42 quick\nbar@DP-1\n",
+            "quick",
+            closed,
+            after(120)
+        ));
     }
 
     #[test]
@@ -2182,6 +2463,15 @@ mod tests {
         }
     }
 
+    fn test_popup(content: Content, at: &str) -> PopupView {
+        PopupView::simulated(
+            Appearance::load(),
+            At::parse(at).expect("at"),
+            300.0,
+            content,
+        )
+    }
+
     #[test]
     fn every_popup_renders() {
         use g1::ui::{Theme, Ui};
@@ -2207,15 +2497,7 @@ mod tests {
             }),
         ];
         for content in contents {
-            let mut view = PopupView {
-                look: Appearance::load(),
-                at: At::parse("top false 36 8 6 0 24 4 28 28").expect("at"),
-                width: 300.0,
-                simulate: true,
-                content,
-                icons: IconCache::default(),
-                started: false,
-            };
+            let mut view = test_popup(content, "top false 36 8 6 0 24 4 28 28");
             let mut ui = Ui::new(Theme::default());
             let size = Size::new(1280.0, 800.0);
             for _ in 0..4 {
@@ -2227,9 +2509,69 @@ mod tests {
                 key: Key::Escape,
                 repeat: false,
             });
-            ui.frame(&mut view, size, 1.0, 0.016);
+            for _ in 0..30 {
+                ui.frame(&mut view, size, 1.0, 0.016);
+                if ui.close_requested() {
+                    break;
+                }
+            }
             assert!(ui.close_requested());
         }
+    }
+
+    #[test]
+    fn popups_animate_in_and_out_and_sync_their_input_region() {
+        use g1::ui::{Theme, Ui};
+        let mut view = test_popup(
+            Content::Calendar(Calendar::today()),
+            "bottom true 58 0 8 560 10 6 44 44",
+        );
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, 800.0);
+
+        // Frame 1 measures height with an empty input region so nothing blocks the bar.
+        ui.frame(&mut view, size, 1.0, 0.0);
+        assert_eq!(view.phase, Phase::Measuring);
+        assert_eq!(ui.input_region(), Some(NO_INPUT));
+
+        // Frame 2 transitions to Open, springs in, and aligns the input region to the placed panel.
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(view.phase, Phase::Open);
+        let region = ui.input_region().expect("panel input region");
+        assert!(region.width >= 300.0 && region.height > 100.0);
+        assert!(region.y + region.height < size.height);
+
+        // Let the appear spring settle.
+        for _ in 0..25 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        assert!(!ui.close_requested());
+
+        // Clicking outside (on_close) keeps the surface alive for the disappear animation and drops
+        // the input region immediately.
+        assert!(!view.on_close());
+        assert_eq!(view.phase, Phase::Closing);
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(ui.input_region(), Some(NO_INPUT));
+        assert!(!ui.close_requested());
+
+        for _ in 0..30 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+            if ui.close_requested() {
+                break;
+            }
+        }
+        assert!(ui.close_requested());
+    }
+
+    #[test]
+    fn slide_moves_away_from_each_bar_edge() {
+        assert_eq!(slide_offset(Edge::Top, 0.0, Motion::Subtle), (0.0, -10.0));
+        assert_eq!(slide_offset(Edge::Bottom, 0.0, Motion::Subtle), (0.0, 10.0));
+        assert_eq!(slide_offset(Edge::Left, 0.0, Motion::Subtle), (-10.0, 0.0));
+        assert_eq!(slide_offset(Edge::Right, 0.0, Motion::Subtle), (10.0, 0.0));
+        assert_eq!(slide_offset(Edge::Top, 1.0, Motion::Subtle), (0.0, 0.0));
+        assert_eq!(slide_offset(Edge::Top, 0.0, Motion::Off), (0.0, 0.0));
     }
 
     #[test]

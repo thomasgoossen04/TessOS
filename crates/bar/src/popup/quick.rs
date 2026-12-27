@@ -690,7 +690,6 @@ mod tests {
     use super::*;
     use crate::system::NetworkState;
     use g1::ui::{InputEvent, MouseButton, Point, Rect, Size, Theme, Ui, View};
-    use tess_bar::icons::IconCache;
     use tess_bar::wifi::Wifi;
 
     const SCREEN: Size = Size {
@@ -699,15 +698,12 @@ mod tests {
     };
 
     fn opened(look: Appearance) -> (PopupView, Ui) {
-        let mut view = PopupView {
+        let mut view = PopupView::simulated(
             look,
-            at: At::parse("top false 36 8 6 0 900 4 28 28").expect("at"),
-            width: 380.0,
-            simulate: true,
-            content: Content::Quick(Box::default()),
-            icons: IconCache::default(),
-            started: false,
-        };
+            At::parse("top false 36 8 6 0 900 4 28 28").expect("at"),
+            380.0,
+            Content::Quick(Box::default()),
+        );
         let mut ui = Ui::new(Theme::default());
         ui.frame(&mut view, SCREEN, 1.0, 0.016);
         std::thread::sleep(std::time::Duration::from_millis(20));

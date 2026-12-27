@@ -447,13 +447,17 @@ fn dispatch(lua: &str) {
 }
 
 pub(crate) fn switch_workspace(id: i32) {
-    dispatch(&format!("hl.dsp.focus({{ workspace = {id} }})"));
+    std::thread::spawn(move || {
+        dispatch(&format!("hl.dsp.focus({{ workspace = {id} }})"));
+    });
 }
 
 /// Moves to the workspace before or after the active one, for the wheel over the workspaces.
 pub(crate) fn step_workspace(forward: bool) {
     let target = if forward { "e+1" } else { "e-1" };
-    dispatch(&format!("hl.dsp.focus({{ workspace = \"{target}\" }})"));
+    std::thread::spawn(move || {
+        dispatch(&format!("hl.dsp.focus({{ workspace = \"{target}\" }})"));
+    });
 }
 
 /// A window selector for an address from `j/clients`, which is plain hex.
