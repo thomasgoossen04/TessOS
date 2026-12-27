@@ -59,6 +59,7 @@ Use the owner's words in the interface: story chat, page, save, backup. Keep wor
 accept and origin out of it. Leave `width(0.)` off growing columns that hold wrapping text, which is then
 measured one letter wide. The tests click through the app and check that it fits the smallest window in
 every theme. Give a control an id and add it there when it could be cut off.
+Never set `.id(..)` on a `text_field`: it then takes no typing or pasting. Use the id of its `TextField`.
 
 Run `cargo test -p tess-fiction-writer` and `cargo build -p tess-fiction-writer`. Tests that need typst
 pass without it, so have it on the PATH when you change `pdf.rs`. Tests use a fake server,

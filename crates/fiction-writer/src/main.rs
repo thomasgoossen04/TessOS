@@ -1439,9 +1439,10 @@ mod tests {
             inside(&ui, "create-series", 0., width);
             app.ask_import();
             frames(&mut ui, &mut app);
-            for id in ["import-address", "import-yes"] {
-                inside(&ui, id, 0., width);
-            }
+            inside(&ui, "import-yes", 0., width);
+            let address = rect(&ui, app.remote.id(), "the address");
+            assert!(address.x >= 0. && address.x + address.width <= width);
+            assert!(address.y >= 0. && address.y + address.height <= height);
             app.dialog = None;
             app.series = opened;
             app.place = Place::Home;
@@ -1682,6 +1683,20 @@ mod tests {
         assert_eq!(one.backup_error, None);
 
         click(&mut ui, &mut two, "import-series");
+        ui.push_event(InputEvent::Text("git@localhost:".into()));
+        frames(&mut ui, &mut two);
+        let address = two.remote.id();
+        press_on(&mut ui, &mut two, address, "address", MouseButton::Left);
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::End,
+            repeat: false,
+        });
+        ui.push_event(InputEvent::Paste("Night.git".into()));
+        frames(&mut ui, &mut two);
+        assert_eq!(two.remote.text, "git@localhost:Night.git");
+        assert_eq!(two.title.text, "Night");
+        two.remote.set_text("");
+        two.title.set_text("");
         click(&mut ui, &mut two, "import-yes");
         assert!(two.importing.is_none() && !two.problem.is_empty());
         let mut start = true;

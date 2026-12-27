@@ -229,7 +229,7 @@ impl Writer {
 
     fn import_dialog(&mut self, cx: &mut Cx) -> Element {
         let busy = self.importing.is_some();
-        let address = text_field(&mut self.remote).id("import-address");
+        let address = text_field(&mut self.remote);
         if address.changed() && (self.title.text.is_empty() || self.title.text == self.suggested) {
             self.suggested = series::name_in(&self.remote.text).to_owned();
             self.title.set_text(&self.suggested);
@@ -237,7 +237,7 @@ impl Writer {
         let title = text_field(&mut self.title);
         let enter = address.submitted() || title.submitted();
         if std::mem::take(&mut self.focus_dialog) {
-            cx.focus("import-address");
+            cx.focus(self.remote.id());
         }
         let body = column()
             .gap(14.)
