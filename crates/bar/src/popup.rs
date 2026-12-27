@@ -1,11 +1,13 @@
-//! Popups that open from the bar: the start menu, quick settings, power, AI, calendar, sound, network, tray
-//! menus and the dock's app menu. Each runs as its own process (`tess-bar popup <kind>`) on a transparent
+//! Popups that open from the bar: the start menu, quick settings, power, AI, calendar, sound, what plays,
+//! network, tray menus and the dock's app menu. Each runs as its own process (`tess-bar popup <kind>`) on a transparent
 //! overlay over the whole monitor that takes the mouse only on its panel, and closes when something
 //! else is clicked. Opening the popup that is already open closes it, and opening another replaces it.
 
 mod ai;
+mod media;
 mod power;
 mod quick;
+mod spotify;
 
 use crate::power as power_menu;
 use crate::system;
@@ -57,6 +59,7 @@ pub(crate) enum Popup {
     Start,
     Calendar,
     Audio,
+    Media,
     Network,
     Quick,
     Ai,
@@ -79,6 +82,7 @@ impl Popup {
             Popup::Start => "start".into(),
             Popup::Calendar => "calendar".into(),
             Popup::Audio => "audio".into(),
+            Popup::Media => "media".into(),
             Popup::Network => "network".into(),
             Popup::Quick => "quick".into(),
             Popup::Ai => "ai".into(),
@@ -94,6 +98,7 @@ impl Popup {
             Popup::Start => args.push("start".into()),
             Popup::Calendar => args.push("calendar".into()),
             Popup::Audio => args.push("audio".into()),
+            Popup::Media => args.push("media".into()),
             Popup::Network => args.push("network".into()),
             Popup::Quick => args.push("quick".into()),
             Popup::Ai => args.push("ai".into()),
@@ -123,6 +128,7 @@ impl Popup {
             ["start"] => Popup::Start,
             ["calendar"] => Popup::Calendar,
             ["audio"] => Popup::Audio,
+            ["media"] => Popup::Media,
             ["network"] => Popup::Network,
             ["quick"] => Popup::Quick,
             ["ai"] => Popup::Ai,
@@ -159,6 +165,7 @@ impl Popup {
             Popup::Start => 540.0,
             Popup::Calendar => 300.0,
             Popup::Audio => 330.0,
+            Popup::Media => 348.0,
             Popup::Network => 340.0,
             Popup::Quick => 380.0,
             Popup::Ai => 320.0,
@@ -504,6 +511,7 @@ enum Content {
     Start(StartMenu),
     Calendar(Calendar),
     Audio(AudioPanel),
+    Media(Box<media::MediaPanel>),
     Network(NetworkPanel),
     Quick(Box<quick::QuickPanel>),
     Ai(ai::AiPanel),
@@ -580,6 +588,7 @@ impl PopupView {
         match &mut self.content {
             Content::Start(_) => self.icons.start(waker),
             Content::Audio(panel) => panel.start(waker, self.simulate),
+            Content::Media(panel) => panel.start(waker, self.simulate),
             Content::Network(panel) => panel.start(waker, self.simulate),
             Content::Quick(panel) => panel.start(waker, self.simulate),
             Content::Ai(panel) => panel.start(waker, self.simulate),
@@ -701,6 +710,7 @@ impl View for PopupView {
                     .gap(10.0)
                     .child(title("Sound", &colors))
                     .child(panel.render(&colors)),
+                Content::Media(panel) => panel.render(cx, &colors, &mut outcome),
                 Content::Network(panel) => panel.render(cx, &colors),
                 Content::Quick(panel) => panel.render(cx, &colors, look, &mut outcome),
                 Content::Ai(panel) => panel.render(&colors, &mut outcome),
@@ -753,8 +763,8 @@ impl View for PopupView {
     }
 }
 
-/// Runs the popup `args` names (`start`, `quick`, `ai`, `power`, `calendar`, `audio`, `network`,
-/// `tray ...`, `app ...`).
+/// Runs the popup `args` names (`start`, `quick`, `ai`, `power`, `calendar`, `audio`, `media`,
+/// `network`, `tray ...`, `app ...`).
 pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
     let popup = Popup::parse(args).ok_or("unknown popup")?;
     let tag = popup.tag();
@@ -827,6 +837,7 @@ pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
         Popup::Start => Content::Start(StartMenu::new(config.start_menu.clone())),
         Popup::Calendar => Content::Calendar(Calendar::today()),
         Popup::Audio => Content::Audio(AudioPanel::default()),
+        Popup::Media => Content::Media(Box::default()),
         Popup::Network => Content::Network(NetworkPanel::default()),
         Popup::Quick => Content::Quick(Box::default()),
         Popup::Ai => Content::Ai(ai::AiPanel::default()),
@@ -2483,6 +2494,7 @@ mod tests {
             })),
             Content::Calendar(Calendar::today()),
             Content::Audio(AudioPanel::default()),
+            Content::Media(Box::default()),
             Content::Network(NetworkPanel::default()),
             Content::Quick(Box::default()),
             Content::Ai(ai::AiPanel::default()),

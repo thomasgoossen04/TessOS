@@ -136,6 +136,7 @@ show a screen saver and turn off after times of their own.
 
 The shell reads the theme for each lock and writes a Hyprlock palette and layout under
 `$XDG_RUNTIME_DIR`. The package supplies a fallback in `/usr/share/tessos/hyprlock.conf`.
+[Plugins](../plugins/index.md#what-a-plugin-is) can add to the layout.
 Hyprlock shows the clock, account name and password field on every monitor. It checks the
 account password through `/etc/pam.d/tess-lock`. The shell blocks Hyprlock's signal unlock
 and sets the grace period to zero. The shell never handles the password.

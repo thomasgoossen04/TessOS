@@ -1075,7 +1075,7 @@ pub fn format_config(config: &Config) -> String {
     let mut out = String::from(
         "# TessOS bar and taskbar configuration.\n\
          # Each [section] matches a section in shell.conf (for example [bar] or [taskbar]).\n\
-         # Built-in modules: menu, workspaces, windows, clock, tray, audio, network, battery,\n\
+         # Built-in modules: menu, workspaces, windows, clock, tray, media, audio, network, battery,\n\
          #   layout, strata, settings, power, separator, spacer.\n\
          # Custom modules: add [module.<name>] with `exec`, `interval`, `on_click`, etc.\n",
     );
@@ -1220,6 +1220,61 @@ pub fn set_key(text: &str, section: &str, key: &str, value: &str) -> String {
     let mut joined = out.join("\n");
     joined.push('\n');
     joined
+}
+
+/// The regions of a bar with their modules.
+fn regions(bar: &BarConfig) -> [(&'static str, &Vec<String>); 3] {
+    [
+        ("start", &bar.start),
+        ("center", &bar.center),
+        ("end", &bar.end),
+    ]
+}
+
+/// `bar.conf` with the module `name` before `other`, on the first panel that has that one. Without
+/// `other` it is the first of the end of the first panel, and one that is there already stays.
+pub fn add_module(text: &str, name: &str, other: &str) -> String {
+    let config = parse(text).0;
+    let has = |module: &str| {
+        config.bars.iter().find_map(|(section, bar)| {
+            let mut regions = regions(bar).into_iter();
+            regions.find_map(|(region, modules)| {
+                let at = modules.iter().position(|m| m == module)?;
+                Some((section, region, modules.clone(), at))
+            })
+        })
+    };
+    if has(name).is_some() {
+        return text.to_owned();
+    }
+    let first = || {
+        let (section, bar) = config.bars.first_key_value()?;
+        Some((section, "end", bar.end.clone(), 0))
+    };
+    let Some((section, region, mut modules, at)) = has(other).or_else(first) else {
+        return text.to_owned();
+    };
+    modules.insert(at, name.to_owned());
+    set_key(text, section, region, &modules.join(", "))
+}
+
+/// `bar.conf` without the module `name` on any panel. Its own settings stay.
+pub fn remove_module(text: &str, name: &str) -> String {
+    let config = parse(text).0;
+    let mut text = text.to_owned();
+    for (section, bar) in &config.bars {
+        for (region, modules) in regions(bar) {
+            if modules.iter().any(|m| m == name) {
+                let kept: Vec<&str> = modules
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|m| *m != name)
+                    .collect();
+                text = set_key(&text, section, region, &kept.join(", "));
+            }
+        }
+    }
+    text
 }
 
 fn has_windows(bar: &BarConfig) -> bool {
@@ -1705,5 +1760,22 @@ anchor = top
             set_window_frame(head, &frame(2)),
             format!("{head}{}", frame(2))
         );
+    }
+
+    #[test]
+    fn a_plugin_adds_its_module_once_and_takes_it_back() {
+        let text = "# mine\n[bar]\nstart = menu\nend = tray, audio, power\n\n[taskbar]\ncenter = windows\n";
+        let added = add_module(text, "media", "audio");
+        assert!(
+            added.starts_with("# mine\n") && added.contains("end = tray, media, audio, power\n")
+        );
+        assert_eq!(add_module(&added, "media", "audio"), added);
+        assert_eq!(remove_module(&added, "media"), text);
+        assert_eq!(remove_module(text, "media"), text);
+        let without = add_module("[bar]\nend = power\n", "media", "audio");
+        assert_eq!(without, "[bar]\nend = media, power\n");
+        // A bar that lists nothing shows the default modules, which stay.
+        let bare = parse(&add_module("[bar]\n", "media", "audio")).0;
+        assert_eq!(bare.bars["bar"].end[..3], ["tray", "media", "audio"]);
     }
 }

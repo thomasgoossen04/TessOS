@@ -14,6 +14,7 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   interface between the shell and a widget, whatever it is written in.
 - `src/lock.rs` handles `lock`, `suspend` and `suspend-on-battery`. The shell package ships `files/hypridle.conf`,
   the fallback `files/hyprlock.conf` and the password-only PAM service in `files/tess-lock.pam`.
+  `added` appends the `hyprlock.conf` of each plugin that is on.
   Keep authentication in Hyprlock, block its signal unlock and require a positive lock status
   before menu suspend. See [locking](../../../docs/shell/index.md#locking-and-idle).
 - `src/idle.rs`: `tess-shell idle`, which becomes Hypridle in place of a running one, and `Times`,

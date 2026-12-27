@@ -24,9 +24,9 @@ margin = 48 48
 ";
 
 /// Labels with the value each has in `shell.conf`.
-type Options<'a> = &'a [(&'a str, &'a str)];
+pub(crate) type Options<'a> = &'a [(&'a str, &'a str)];
 
-const ANCHORS: Options = &[
+pub(crate) const ANCHORS: Options = &[
     ("Top left", "top-left"),
     ("Top", "top"),
     ("Top right", "top-right"),
@@ -138,7 +138,7 @@ fn own_widgets(text: &str) -> Vec<String> {
             continue;
         };
         let name = name.trim();
-        let known = ["bar", "taskbar", "clock", "search", "tess"].contains(&name)
+        let known = ["bar", "taskbar", "clock", "search", "tess", "music"].contains(&name)
             || name == tess_bar::DESKTOP_ICONS
             || shell_section(text, name).is_some_and(|keys| keys.get("widget") == Some(&"bar"));
         if !known && !names.iter().any(|n| n == name) {
@@ -153,11 +153,11 @@ fn enabled(text: &str, section: &str) -> bool {
     shell_section(text, section).is_some_and(|keys| keys.get("enabled") != Some(&"false"))
 }
 
-fn path(home: &Path) -> std::path::PathBuf {
+pub(crate) fn path(home: &Path) -> std::path::PathBuf {
     home.join(".config/tessos/shell.conf")
 }
 
-fn read(home: &Path) -> Result<String, String> {
+pub(crate) fn read(home: &Path) -> Result<String, String> {
     let path = path(home);
     match std::fs::read_to_string(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {

@@ -25,16 +25,18 @@ use tess_bar::icons::{self, AppIcon, IconCache};
 use tess_bar::{
     BarConfig, BarMode, Config, DisplayMode, Layout, ModuleConfig, ModuleStyle, Radius,
 };
+use tess_music::{Command, Feed};
 use tess_ui::oled::{Oled, PanelMode, Protection};
 use tess_ui::{Appearance, Titlebar};
 
 /// The modules the bar draws itself; any other name is a `[module.<name>]` script.
-const BUILT_IN: [&str; 14] = [
+const BUILT_IN: [&str; 15] = [
     "menu",
     "workspaces",
     "windows",
     "clock",
     "tray",
+    "media",
     "audio",
     "network",
     "battery",
@@ -58,6 +60,9 @@ enum Update {
     Look(Question, Answer),
     ConfigChanged,
 }
+
+/// The most pixels of a cover on the bar, enough for a dock on a scaled monitor.
+const COVER: u32 = 128;
 
 /// How deep the strip at the edge is that brings a hidden panel back, in logical pixels.
 pub(crate) const STRIP: u32 = 1;
@@ -104,6 +109,10 @@ pub(crate) struct BarView {
     tray: Vec<TrayItem>,
     tray_images: HashMap<String, g1::ui::Image>,
     custom: BTreeMap<String, CustomState>,
+    /// The players, while the bar has the `media` module.
+    media: Option<Feed>,
+    /// How wide that module is without the mouse on it.
+    media_width: f32,
     icons: IconCache,
     workers_started: bool,
     rx: Receiver<Update>,
@@ -318,6 +327,8 @@ impl BarView {
             tray,
             tray_images: HashMap::new(),
             custom: BTreeMap::new(),
+            media: None,
+            media_width: 0.0,
             icons: IconCache::default(),
             workers_started: false,
             rx,
@@ -379,7 +390,32 @@ impl BarView {
             }));
         }
         self.drain_updates(cx);
+        self.follow_media();
         self.icons.poll();
+    }
+
+    /// Follows the players as long as the bar shows them.
+    fn follow_media(&mut self) {
+        if !uses(&self.bar, "media") {
+            self.media = None;
+            return;
+        }
+        if self.media.is_none() {
+            let waker = self.waker.clone();
+            self.media = Some(if self.simulate {
+                Feed::sample()
+            } else {
+                let wake = move || {
+                    if let Ok(waker) = waker.lock() {
+                        waker.wake();
+                    }
+                };
+                Feed::start(Waker::new(wake), COVER)
+            });
+        }
+        if let Some(feed) = &mut self.media {
+            feed.poll(|players| players.first());
+        }
     }
 
     fn place(&self, depth: u32) -> Place {
@@ -1173,6 +1209,95 @@ impl BarView {
         group
     }
 
+    /// What plays: its cover and title, with the controls in place of the artist under the mouse.
+    /// It is gone while no player is open.
+    fn render_media(&mut self, key: &str, cx: &Cx, p: &Paint) -> Option<Element> {
+        let cfg = self.module_cfg("media");
+        let feed = self.media.as_ref()?;
+        let player = feed.current()?.clone();
+        let compact = p.vertical
+            || p.dock
+            || self.display(&cfg, Some(DisplayMode::Both)) == DisplayMode::Icon;
+        let ids = ["previous", "play", "next"].map(|name| format!("{key}-{name}"));
+        let hovered = cx.is_hovered(key) || ids.iter().any(|id| cx.is_hovered(id.as_str()));
+        let size = if p.dock { p.icon } else { p.icon * 1.25 };
+        let cover = tess_music::ui::cover(feed.picture(), size, size, size * 0.22, &p.colors);
+        let mut inner = row().align(Align::Center).gap(8.0).child(cover);
+        if !compact {
+            let text = |text: &str, most: usize, color: Color| {
+                label(truncate(text, most))
+                    .text_size(p.text)
+                    .text_color(color)
+                    .nowrap()
+            };
+            let title = text(
+                &player.track.title,
+                cfg.max_chars.unwrap_or(28),
+                p.colors.text,
+            );
+            inner = inner.child(title.medium());
+            if hovered {
+                let play = if player.playing() {
+                    UiIcon::Pause
+                } else {
+                    UiIcon::Play
+                };
+                let mut buttons = row().align(Align::Center).gap(2.0);
+                for (id, icon, command, there) in [
+                    (
+                        &ids[0],
+                        UiIcon::SkipBack,
+                        Command::Previous,
+                        player.can_previous,
+                    ),
+                    (&ids[1], play, Command::PlayPause, true),
+                    (&ids[2], UiIcon::SkipForward, Command::Next, player.can_next),
+                ] {
+                    if !there {
+                        continue;
+                    }
+                    let button =
+                        tess_music::ui::control(id, icon, 24.0, p.colors.text, false, &p.colors);
+                    if button.clicked() {
+                        feed.send(&player, command);
+                    }
+                    buttons = buttons.child(button);
+                }
+                inner = inner.child(g1::ui::spacer()).child(buttons);
+            } else if !player.track.byline().is_empty() {
+                inner = inner.child(text(player.track.byline(), 20, p.colors.muted));
+            }
+        }
+        let quiet = if player.playing() { 1.0 } else { 0.6 };
+        let mut el = self
+            .item(key, inner.opacity(quiet), Look::Plain, false, p)
+            .shrink(0.0);
+        if !compact {
+            // The module keeps its width under the mouse, so what is beside it stays in place.
+            if hovered {
+                el = el.min_width(self.media_width);
+            } else if let Some(rect) = cx.rect_of(key) {
+                self.media_width = rect.width;
+            }
+        }
+        if hovered {
+            self.hover_hit.set(true);
+        }
+        if Self::pressed_now(cx, key) {
+            match cfg.on_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None => self.open_popup(Popup::Media, cx, key),
+            }
+        } else if el.right_clicked() {
+            match cfg.on_right_click.as_deref() {
+                Some(cmd) => system::spawn_shell(cmd),
+                None if self.simulate => {}
+                None => drop(std::thread::spawn(move || hypr::show_player(&player))),
+            }
+        }
+        Some(el)
+    }
+
     fn render_audio(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {
         let cfg = self.module_cfg("audio");
         let mode = self.display(&cfg, None);
@@ -1438,6 +1563,7 @@ impl BarView {
                 "strata" => Some(self.render_strata(&key, cx, p)),
                 "clock" => Some(self.render_clock(&key, cx, p)),
                 "tray" => Some(self.render_tray(cx, p)),
+                "media" => self.render_media(&key, cx, p),
                 "audio" => Some(self.render_audio(&key, cx, p)),
                 "network" => Some(self.render_network(&key, cx, p)),
                 "battery" => self.render_battery(&key, cx, p),
@@ -1499,6 +1625,15 @@ impl BarView {
                         let _ = tx.send("audio".into());
                     }
                 });
+            }
+            "media" => {
+                let step = cfg.step.unwrap_or(5) as i32;
+                let player = self.media.as_ref().filter(|feed| feed.live());
+                if let Some(player) = player.and_then(Feed::current).cloned() {
+                    std::thread::spawn(move || {
+                        tess_music::volume::step(&player, if up { step } else { -step });
+                    });
+                }
             }
             "workspaces" if !self.simulate => hypr::step_workspace(!up),
             _ => {}
@@ -2042,6 +2177,48 @@ mod tests {
         ui.push_event(InputEvent::Scroll { x: 0.0, y: 1.0 });
         ui.frame(&mut view, size, 1.0, 0.016);
         assert_eq!(view.audio.percent, before + 5);
+    }
+
+    #[test]
+    fn what_plays_has_its_controls_under_the_mouse() {
+        use g1::ui::{Point, Size, Theme, Ui};
+        let mut view = simulated("bar");
+        view.bar.end.insert(0, "media".into());
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(1280.0, 36.0);
+        for _ in 0..2 {
+            ui.frame(&mut view, size, 1.0, 0.0);
+        }
+        let (before, zoom) = button_rect(&mut view, &mut ui, size, "media-0");
+        assert!(ui.rect_of("media-0-next").is_none());
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (before.x + 12.0) * zoom,
+            (before.y + before.height / 2.0) * zoom,
+        )));
+        for _ in 0..3 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        let (next, _) = button_rect(&mut view, &mut ui, size, "media-0-next");
+        assert_eq!(view.hovered_module.as_deref(), Some("media"));
+        // The controls stay while the mouse is on them.
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (next.x + next.width / 2.0) * zoom,
+            (next.y + next.height / 2.0) * zoom,
+        )));
+        for _ in 0..3 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        button_rect(&mut view, &mut ui, size, "media-0-next");
+        let (after, _) = button_rect(&mut view, &mut ui, size, "media-0");
+        assert!((after.x + after.width - before.x - before.width).abs() < 1.0);
+        view.media.as_mut().expect("a feed").players.clear();
+        for _ in 0..2 {
+            ui.frame(&mut view, size, 1.0, 0.016);
+        }
+        assert!(ui.rect_of("media-0").is_none());
+        view.bar.end.remove(0);
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert!(view.media.is_none());
     }
 
     #[test]

@@ -8,6 +8,7 @@ are, how they are used and how one is made.
 - [syncthing.md](syncthing.md): folders that stay the same on several devices.
 - [tailscale.md](tailscale.md): the owner's devices on one private network.
 - [Firefox theme](../firefox/index.md), the plugin of `tess-firefox`.
+- [Music](../music/index.md), the plugin of `tess-music`.
 - [Windows apps and games](../proton/index.md), the plugin of `tess-proton`.
 - [Passwords](../vault/index.md), the plugin of `tess-vault`.
 - [Virtual machines](../vm/index.md), the plugin of `tess-vm`.
@@ -44,6 +45,7 @@ A plugin is a normal Arch package, so its dependencies, updates, snapshots and
 | `disable` | Run as the owner when they turn it off. It keeps what the owner made |
 | `theme` | Run as the owner after `enable` and at each change of theme |
 | `lock` | Run as the owner when the screen locks |
+| `hyprlock.conf` | Added to the config of the lock screen of owners who have it on. Its colors are `$canvas`, `$text`, `$accent`, `$field` and `$danger` |
 | `hyprland.lua` | Loaded into the Hyprland config of owners who have it on, before their own `desktop.lua`: shortcuts and window rules |
 
 The hooks are programs in any language. They get the plugin's folder in `PLUGIN`, no terminal and

@@ -124,6 +124,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   over the `tailscale` command. `start_login` runs `tailscale up` until the owner logged in; the page
   to open comes from `AuthURL` in the state. Try commands on a daemon of your own: `tailscaled
   --tun=userspace-networking --statedir=DIR --socket=DIR/s.sock --no-logs-no-support`.
+- `src/music.rs`: the page of the plugin `music` ([docs](../../../docs/music/index.md)). It writes
+  `music.conf` through `tess_music::Config`, and the widget's section of `shell.conf`.
 - `src/json.rs`: reading and changing a `JsonValue` by path.
 - `src/snapshots.rs`: the Snapshots page: `tess_store::snapshots` and `snapshots_ui` with the shared
   password dialog.

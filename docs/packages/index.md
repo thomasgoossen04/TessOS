@@ -45,6 +45,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-fiction-writer` | [Fiction Writer](../fiction-writer/index.md), optional through the App Store |
 | `tess-proton` | [The plugin for Windows apps and games](../proton/index.md) |
 | `tess-firefox` | [The plugin that gives Firefox the theme](../firefox/index.md) |
+| `tess-music` | [The music plugin](../music/index.md) |
 | `tess-vault` | [The passwords plugin](../vault/index.md) |
 | `tess-syncthing` | [The Syncthing plugin](../plugins/syncthing.md) |
 | `tess-tailscale` | [The Tailscale plugin](../plugins/tailscale.md) |

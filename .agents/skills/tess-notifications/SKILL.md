@@ -22,7 +22,8 @@ See [Notifications](../../../docs/notifications/index.md) for keys, commands and
   `tess-shell suspend`, which locks first. Only its warnings set `Notice::urgent`.
 - `src/state.rs` owns IDs, expiry, bounded in-memory history and the visible panel. Use injected
   instants to test timeouts.
-- `src/media.rs` runs fixed command arguments in the key handler process. Only display data
+- `src/media.rs` runs fixed command arguments in the key handler process. The keys for players go
+  through `tess_music::players`, so they reach the player that the bar shows. Only display data
   crosses the bus. Keep the programs in the package dependencies.
 - `src/view.rs` wakes a themed layer surface or closes it on size changes. Keep the UI off
   the bus thread and leave keyboard focus with the owner's app.

@@ -36,7 +36,7 @@ Run `tess-notifications` with one of these arguments.
 | `history`, `dnd`, `clear` | Toggle history, toggle Do not disturb, or empty history |
 | `volume-up`, `volume-down`, `mute`, `mic-mute` | Change the default device through `wpctl` |
 | `brighter`, `dimmer` | Adjust the backlight through `brightnessctl` |
-| `play-pause`, `pause`, `stop`, `previous`, `next` | Control a media player through `playerctl` |
+| `play-pause`, `pause`, `stop`, `previous`, `next` | Control the [current player](../music/index.md#which-player) |
 
 The hardware keys run the corresponding commands. Volume and brightness change in five percent
 steps. A short overlay shows the result or reports an unavailable device or player.

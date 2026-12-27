@@ -48,6 +48,7 @@ computer. On an installed system, run `tess-settings`.
 | Plugins | Installing, removing and switching [plugins](#plugins) (shared with `tess-store`) |
 | Syncthing | The [folders that sync with other devices](../plugins/syncthing.md). There while the plugin `syncthing` is installed |
 | Tailscale | The owner's devices on [one private network](../plugins/tailscale.md). There while the plugin `tailscale` is installed |
+| Music | [What plays](../music/index.md): which players show, where, and Spotify. There while the plugin `music` is installed |
 | Updates | Checking for and installing TessOS, Arch repository and AUR updates (shared with `tess-store`), with their progress, and whether TessOS comes from [releases or nightly builds](../repo/releasing.md#changing-the-channel) |
 | Snapshots | Earlier states of the system and [rolling back](../store/snapshots.md) to one (shared with `tess-store`) |
 | Startup | [Secure Boot](../setup/boot.md) and whether the passphrase, the TPM or the TPM with a PIN unlocks the disk |

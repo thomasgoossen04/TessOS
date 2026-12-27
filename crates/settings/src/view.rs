@@ -24,6 +24,7 @@ use crate::graphics::GraphicsPage;
 use crate::input::InputPage;
 use crate::keybinds::KeybindsPage;
 use crate::memory::MemoryPage;
+use crate::music::MusicPage;
 use crate::network::NetworkPage;
 use crate::plugins::PluginsPage;
 use crate::power::PowerPage;
@@ -64,6 +65,7 @@ pub(crate) enum Page {
     Syncthing,
     /// There while the plugin is installed.
     Tailscale,
+    Music,
     Updates,
     Snapshots,
     Startup,
@@ -112,6 +114,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
             Page::DateTime,
             Page::DefaultApps,
             Page::Plugins,
+            Page::Music,
             Page::Syncthing,
             Page::Tailscale,
             Page::Updates,
@@ -124,7 +127,7 @@ const GROUPS: [(&str, &[Page]); 3] = [
 ];
 
 impl Page {
-    pub(crate) const ALL: [Page; 26] = [
+    pub(crate) const ALL: [Page; 27] = [
         Page::Accounts,
         Page::Appearance,
         Page::Wallpaper,
@@ -144,6 +147,7 @@ impl Page {
         Page::DefaultApps,
         Page::Widgets,
         Page::Plugins,
+        Page::Music,
         Page::Syncthing,
         Page::Tailscale,
         Page::Updates,
@@ -176,6 +180,7 @@ impl Page {
             Page::Plugins => "Plugins",
             Page::Syncthing => "Syncthing",
             Page::Tailscale => "Tailscale",
+            Page::Music => "Music",
             Page::Updates => "Updates",
             Page::Snapshots => "Snapshots",
             Page::Startup => "Startup",
@@ -208,6 +213,7 @@ impl Page {
             Page::Plugins => "plugins",
             Page::Syncthing => "syncthing",
             Page::Tailscale => "tailscale",
+            Page::Music => "music",
             Page::Updates => "updates",
             Page::Snapshots => "snapshots",
             Page::Startup => "startup",
@@ -239,6 +245,7 @@ impl Page {
             Page::Plugins => UiIcon::Puzzle,
             Page::Syncthing => UiIcon::Refresh,
             Page::Tailscale => UiIcon::Globe,
+            Page::Music => UiIcon::Music,
             Page::Updates => UiIcon::Download,
             Page::Snapshots => UiIcon::History,
             Page::Startup => UiIcon::Shield,
@@ -272,6 +279,7 @@ impl Page {
             Page::Plugins => "Bigger extras that TessOS sets up for you.",
             Page::Syncthing => "Folders that stay the same on your devices.",
             Page::Tailscale => "Your devices on one network, wherever they are.",
+            Page::Music => "What plays, where it shows, and Spotify.",
             Page::Updates => "System, TessOS and AUR package updates.",
             Page::Snapshots => "Earlier states of the system, and going back to one.",
             Page::Startup => "Secure Boot, and what unlocks the disk.",
@@ -326,9 +334,12 @@ impl Page {
             }
             Page::Widgets => "clock time date format 12-hour 24-hour spotlight search tess desktop",
             Page::Plugins => {
-                "add-ons extensions extras install remove development passwords windows games virtual machines syncthing tailscale"
+                "add-ons extensions extras install remove development passwords windows games virtual machines syncthing tailscale music spotify"
             }
             Page::Syncthing => "sync folders files devices share phone backup versions cloud",
+            Page::Music => {
+                "spotify youtube player song video media keys lock screen notification widget playlist"
+            }
             Page::Tailscale => {
                 "vpn wireguard mesh remote devices exit node private network ssh headscale"
             }
@@ -350,7 +361,7 @@ impl Page {
 
     /// Whether the page belongs to a plugin, and is there only while that is installed.
     fn of_plugin(self) -> bool {
-        matches!(self, Page::Syncthing | Page::Tailscale)
+        matches!(self, Page::Syncthing | Page::Tailscale | Page::Music)
     }
 
     /// Whether every word of `query` is in the page's title, summary or keywords.
@@ -408,6 +419,7 @@ pub(crate) struct Settings {
     plugins: PluginsPage,
     syncthing: SyncthingPage,
     tailscale: TailscalePage,
+    music: MusicPage,
     vpn: VpnPage,
     updates: UpdatesPage,
     snapshots: SnapshotsPage,
@@ -447,6 +459,7 @@ impl Settings {
             plugins: PluginsPage::new(),
             syncthing: SyncthingPage::new(),
             tailscale: TailscalePage::new(),
+            music: MusicPage::new(),
             vpn: VpnPage::new(),
             updates: UpdatesPage::new(),
             snapshots: SnapshotsPage::default(),
@@ -589,6 +602,7 @@ impl Settings {
             }
             Page::Syncthing => self.syncthing.render(cx, &self.work),
             Page::Tailscale => self.tailscale.render(cx, &self.work, &mut self.admin),
+            Page::Music => self.music.render(cx, &self.work, &mut self.admin),
             Page::Vpn => self.vpn.render(cx, &self.work, &mut self.admin),
         };
         let content = column()
@@ -639,6 +653,7 @@ impl Settings {
             Page::Plugins => self.plugins.refresh(&self.work),
             Page::Syncthing => self.syncthing.refresh(&self.work),
             Page::Tailscale => self.tailscale.refresh(&self.work),
+            Page::Music => self.music.refresh(&self.work),
             Page::Vpn => self.vpn.refresh(&self.work),
         }
     }
@@ -671,6 +686,7 @@ impl View for Settings {
         self.plugins.poll(&self.work);
         self.syncthing.poll(&self.work);
         self.tailscale.poll(&self.work);
+        self.music.poll(&self.work);
         self.vpn.poll(&self.work);
         self.updates.poll(&self.work);
         self.snapshots.poll(&self.work);
@@ -1716,7 +1732,7 @@ mod tests {
     }
 
     #[test]
-    fn the_vpn_and_tailscale_pages_fit_the_narrowest_page() {
+    fn the_vpn_and_plugin_pages_fit_the_narrowest_page() {
         let narrow = Size::new(SIDEBAR + CONTENT_MIN, 700.0);
         for preset in ThemePreset::ALL {
             for (page, ids) in [
@@ -1725,6 +1741,10 @@ mod tests {
                     ["vpn-switch home", "vpn-remove work", "vpn-startup home"],
                 ),
                 (Page::Tailscale, ["ts-send laptop", "ts-share", "ts-admin"]),
+                (
+                    Page::Music,
+                    ["music-place", "music-install", "music-connect"],
+                ),
             ] {
                 let mut settings = simulated(page);
                 settings.appearance.look.preset = preset;

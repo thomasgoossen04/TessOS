@@ -71,8 +71,8 @@ impl PluginsPage {
         if work.simulated() {
             self.listing.get_or_insert_with(|| Listing {
                 all: tess_plugins::all(),
-                installed: vec!["syncthing".into(), "tailscale".into()],
-                on: vec!["syncthing".into(), "tailscale".into()],
+                installed: vec!["music".into(), "syncthing".into(), "tailscale".into()],
+                on: vec!["music".into(), "syncthing".into(), "tailscale".into()],
             });
         } else if self.reading.is_none() {
             self.reading = Some(work.spawn(read));

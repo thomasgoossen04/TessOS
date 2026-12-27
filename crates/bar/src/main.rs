@@ -23,6 +23,7 @@ use view::{BarView, STRIP, Strip, Surface};
 
 const USAGE: &str = "usage: tess-bar [power-menu | start-menu | theme [<name>] [light|dark] | \
      colors [<palette>|own] [<accent>] | layout <floating|tiling|scrolling> | popup <kind> | refresh [module] | \
+     module add <name> before <other> | module remove <name> | \
      --simulate [bar|taskbar|power|popup <kind>]]";
 pub(crate) const DEFAULT_DOCK_LENGTH: u32 = 640;
 
@@ -292,7 +293,10 @@ fn run_widget() -> Result<(), String> {
 
 fn run_simulate(section: &str) -> Result<(), String> {
     let config = SetupPanels::default().to_config();
-    let bar = config.bars.get(section).cloned().unwrap_or_default();
+    let mut bar = config.bars.get(section).cloned().unwrap_or_default();
+    if bar.mode == BarMode::Bar {
+        bar.end.insert(0, "media".into());
+    }
     let transparent = transparent(&bar);
     let size = if bar.edge.is_vertical() {
         (bar.thickness.max(48), 720)
@@ -321,6 +325,29 @@ fn run_simulate(section: &str) -> Result<(), String> {
     g1::ui::run(&mut view, options).map_err(|e| format!("can't show tess-bar: {e}"))
 }
 
+/// Changes `bar.conf`, which running bars follow.
+fn change_modules(change: impl Fn(&str) -> String) -> Result<(), String> {
+    let path = config_path().ok_or("HOME is not set")?;
+    let old = match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("can't read {}: {e}", path.display()));
+        }
+        // Without the file the bar shows the default one.
+        text => {
+            text.unwrap_or_else(|_| tess_bar::format_config(&SetupPanels::default().to_config()))
+        }
+    };
+    let new = change(&old);
+    if new == old {
+        return Ok(());
+    }
+    let write = || {
+        std::fs::create_dir_all(path.parent().expect("a file in a folder"))?;
+        g1::fs::write_atomic(&path, new.as_bytes()).map_err(std::io::Error::other)
+    };
+    write().map_err(|e| format!("can't write {}: {e}", path.display()))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -335,6 +362,10 @@ fn main() -> ExitCode {
         ["--simulate", "popup", kind @ ..] => popup::run(kind, true),
         ["apply-look"] => desktop::apply_look(),
         ["start-ai", how] => desktop::start_ai(how),
+        ["module", "add", name, "before", other] => {
+            change_modules(|text| tess_bar::add_module(text, name, other))
+        }
+        ["module", "remove", name] => change_modules(|text| tess_bar::remove_module(text, name)),
         ["refresh"] => ipc::broadcast_refresh("").map(|_| ()),
         ["refresh", module] => ipc::broadcast_refresh(module).map(|_| ()),
         ["--simulate"] => run_simulate("bar"),

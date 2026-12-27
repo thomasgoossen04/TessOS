@@ -102,7 +102,7 @@ The [workflows](docs/repo/releasing.md) need keys and environments that only the
 - Theme popular apps through their own theme files: VS Code, Zed, btop, Obsidian and
   Chromium's color policy. Colors only, a theme the owner chose wins, and each has a switch in Settings.
 - Add standalone apps for viewing images, reading text files and doing calculations.
-- Add desktop widgets for the calendar, weather, media playback, system stats and sticky notes.
+- Add desktop widgets for the calendar, weather, system stats and sticky notes.
 - Search Pexels for video wallpapers from Settings, with the owner's own free key. Its API terms rule
   out wallpaper apps, so it needs Pexels' written approval for an operating system's picker first.
 - Show the Epic, GOG and Amazon games an owner has in `tess-proton`, and install them from there.

@@ -478,6 +478,33 @@ pub(crate) fn activate_window(win: &WindowItem, toggle: bool) {
     }
 }
 
+/// The window of the player `app`: the one whose title names what plays, or else any of its own.
+fn player_window<'a>(windows: &'a [WindowItem], app: &str, title: &str) -> Option<&'a WindowItem> {
+    let own = |win: &&WindowItem| {
+        let class = win.class.to_lowercase();
+        class == app || class.rsplit('.').next() == Some(app)
+    };
+    let mut windows = windows.iter().filter(own);
+    let first = windows.next()?;
+    let names = |win: &&WindowItem| !title.is_empty() && win.title.contains(title);
+    if names(&first) {
+        return Some(first);
+    }
+    Some(windows.find(names).unwrap_or(first))
+}
+
+/// Shows the window of a player. One without a window that Hyprland knows is asked to do it itself.
+pub(crate) fn show_player(player: &tess_music::Player) {
+    let state = snapshot(None).unwrap_or_default();
+    match player_window(&state.windows, &player.app, &player.track.title) {
+        Some(window) => activate_window(window, false),
+        None if player.can_raise => {
+            let _ = tess_music::players::send(player, tess_music::Command::Raise);
+        }
+        None => {}
+    }
+}
+
 pub(crate) fn close_window(address: &str) {
     dispatch(&format!(
         "hl.dsp.window.close({{ window = {} }})",
@@ -726,5 +753,28 @@ mod tests {
         assert!(lua.contains("enabled = false"));
         assert!(lua.contains("action = \"disable\""));
         assert!(layout_lua(Layout::Floating).contains("action = \"enable\""));
+    }
+
+    #[test]
+    fn a_player_is_shown_by_the_window_that_names_its_song() {
+        let window = |address: &str, class: &str, title: &str| WindowItem {
+            address: address.into(),
+            title: title.into(),
+            class: class.into(),
+            workspace_id: 1,
+            monitor: String::new(),
+            floating: false,
+            focused: false,
+            minimized: false,
+        };
+        let windows = [
+            window("1", "ghostty", "A song"),
+            window("2", "firefox", "News"),
+            window("3", "org.mozilla.firefox", "A song - YouTube"),
+        ];
+        let find = |app, title| player_window(&windows, app, title).map(|w| w.address.as_str());
+        assert_eq!(find("firefox", "A song"), Some("3"));
+        assert_eq!(find("firefox", "Other"), Some("2"));
+        assert_eq!(find("spotify", "A song"), None);
     }
 }

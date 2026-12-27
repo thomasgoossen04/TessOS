@@ -118,6 +118,11 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   activates an item; right-click opens its menu (`com.canonical.dbusmenu`).
 - `audio`: volume and mute via `wpctl` or `pactl`. Click for the sound popup (volume slider, mute,
   output device), right-click mutes, scroll changes the volume by `step` percent.
+- `media`: [what plays](../music/index.md) in any music app or browser, with its cover. The controls
+  show under the mouse. Click for the popup with its place, volume and the other players (`on_click`
+  replaces it), right-click shows the player's window (`on_right_click` replaces it), scroll changes
+  the volume of that player by `step` percent. `max_chars` limits the title. The module is gone while
+  no player is open. The music plugin adds it.
 - `network`: Ethernet and Wi-Fi status from `/sys/class/net` and `iwctl` (`show_name`). Click for
   the network popup, which lists Wi-Fi networks and joins one, asking for its passphrase when it
   is new. It uses the library's `wifi` module, as Settings → Network does.
@@ -128,6 +133,9 @@ Add, remove or reorder any module in `start`, `center` or `end`, and tune it und
   [settings app](../settings/index.md) (`on_click` and `on_right_click` replace these).
 - `power`: power button that opens [the power popup](#power) (`on_click` replaces it).
 - `separator`, `spacer`: visual divider and flexible spacing.
+
+`tess-bar module add <name> before <other>` puts a module in `bar.conf` unless a panel has it, and
+`tess-bar module remove <name>` takes it off every panel. Plugins use them in their hooks.
 
 ## Start menu
 
@@ -253,4 +261,4 @@ stream on `.socket2.sock` keeps the workspaces and windows current.
 
 On a development machine, `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`)
 previews a simulated bar without Hyprland, and `--simulate popup start` (or `quick`, `ai`,
-`power`, `calendar`, `audio`, `network`) previews a popup.
+`power`, `calendar`, `audio`, `media`, `network`) previews a popup.

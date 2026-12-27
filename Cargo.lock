@@ -1088,6 +1088,7 @@ dependencies = [
  "g1",
  "tess-agent",
  "tess-gpu",
+ "tess-music",
  "tess-shell",
  "tess-strata",
  "tess-ui",
@@ -1237,10 +1238,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tess-music"
+version = "0.1.0"
+dependencies = [
+ "g1",
+ "tess-shell",
+ "tess-ui",
+]
+
+[[package]]
 name = "tess-notifications"
 version = "0.1.4"
 dependencies = [
  "g1",
+ "tess-music",
  "tess-shell",
  "tess-ui",
 ]
@@ -1291,6 +1302,7 @@ dependencies = [
  "tess-chat",
  "tess-files",
  "tess-gpu",
+ "tess-music",
  "tess-plugins",
  "tess-search",
  "tess-shell",
@@ -1319,6 +1331,7 @@ version = "0.1.26"
 dependencies = [
  "g1",
  "tess-gpu",
+ "tess-plugins",
  "tess-ui",
 ]
 

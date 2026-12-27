@@ -17,7 +17,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
 
 - `src/lib.rs`: shared configuration schema (`Config`, `BarConfig`, `ModuleConfig`, `Edge`,
   `BarMode`, `ModuleStyle`, `Radius`, `Exclusive`, `Preset`, `SetupPanels`, `StartMenuConfig`),
-  the INI parser and formatter, `set_module_key` and `set_key` (edit one key of `bar.conf` or `shell.conf` and keep comments),
+  the INI parser and formatter, `set_module_key` and `set_key` (edit one key of `bar.conf` or `shell.conf` and keep comments), `add_module` and `remove_module` (for the hooks of plugins),
   `SetupPanels::read` and `update_bar_conf` (the bar mode in the owner's files, changed without
   losing what they customized), the `shell.conf` section updater, and `Layout` with the `desktop.lua` helpers. The library also
   holds the controls the bar's popups and the settings app share: `wifi` (iwd over D-Bus, with a
@@ -58,7 +58,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   `$XDG_RUNTIME_DIR/tess-bar-*.sock`.
 - `src/popup.rs`: the popups (`tess-bar popup <kind>`): start menu, calendar, sound, network
   (`tess_bar::wifi`), quick settings (`src/popup/quick.rs`, which embeds the sound and network
-  panels), the popup of the battery and the power button (`src/popup/power.rs`), the AI popup (`src/popup/ai.rs`), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `start_menu` (`tess-bar
+  panels), the popup of the battery and the power button (`src/popup/power.rs`), the AI popup (`src/popup/ai.rs`), what plays (`src/popup/media.rs`, with `src/popup/spotify.rs` for owners who connected Spotify; both over the library of [`tess-music`](../tess-music/SKILL.md)), tray menus (`com.canonical.dbusmenu`) and the dock's app menu. `start_menu` (`tess-bar
   start-menu`, the Super key) opens it without a click. `open` toggles and
   replaces them through `$XDG_RUNTIME_DIR/tess-bar-popup` (pid and kind) and each popup's close
   socket (`$XDG_RUNTIME_DIR/tess-bar-popup-<pid>.sock`), reaps spawned popup children, and passes
@@ -122,5 +122,5 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
 
 `cargo test -p tess-bar` runs the parsers, layout helpers and headless renders of the bar, dock
 and every popup. Preview with `cargo run -p tess-bar -- --simulate` (or `--simulate taskbar`,
-`--simulate popup start|quick|ai|power|calendar|audio|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
+`--simulate popup start|quick|ai|power|calendar|audio|media|network`). Test real Hyprland IPC, the tray, audio, Wi-Fi
 and layout switching inside the VM. On an installed system, `tess fork bar` builds a changed one.

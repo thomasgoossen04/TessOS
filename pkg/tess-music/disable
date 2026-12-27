@@ -1,0 +1,3 @@
+#!/bin/sh
+tess-bar module remove media
+exec tess-music widget off

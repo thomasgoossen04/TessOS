@@ -2,6 +2,8 @@
 
 use g1::dbus::Value;
 use std::process::Command;
+use std::time::Duration;
+use tess_music::{Config, Player, Status, players};
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
     let output = Command::new(program).args(args).output().ok()?;
@@ -23,6 +25,19 @@ fn volume(text: &str) -> Option<(i32, bool)> {
 
 fn brightness(text: &str) -> Option<i32> {
     text.split(',').nth(3)?.strip_suffix('%')?.parse().ok()
+}
+
+fn playing(player: &Player) -> String {
+    let status = match player.status {
+        Status::Playing => "Playing",
+        Status::Paused => "Paused",
+        Status::Stopped => "Stopped",
+    };
+    if player.track.title.is_empty() {
+        status.into()
+    } else {
+        format!("{status} · {}", player.track.title)
+    }
 }
 
 fn feedback(key: &str) -> Option<(&'static str, String, i32)> {
@@ -56,15 +71,23 @@ fn feedback(key: &str) -> Option<(&'static str, String, i32)> {
             Some(("light", format!("Brightness  {level}%"), level))
         }
         "play-pause" | "pause" | "next" | "previous" | "stop" => {
-            run("playerctl", &[key])?;
-            let status = run("playerctl", &["status"]).unwrap_or_else(|| key.into());
-            let title = run("playerctl", &["metadata", "title"]).unwrap_or_default();
-            let text = if title.is_empty() {
-                status
-            } else {
-                format!("{status} · {title}")
-            };
-            Some(("media", text, -1))
+            let config = Config::load();
+            let player = players::read(&config).ok()?.into_iter().next()?;
+            let command = tess_music::Command::parse(key)?;
+            players::send(&player, command).ok()?;
+            let (bus, old) = (player.bus.clone(), player.track.title.clone());
+            let mut now = player;
+            for _ in 0..10 {
+                // Players take a moment to go to another song.
+                std::thread::sleep(Duration::from_millis(50));
+                let read = players::read(&config).ok()?;
+                now = read.into_iter().find(|player| player.bus == bus)?;
+                let moves = matches!(key, "next" | "previous");
+                if !moves || now.track.title != old {
+                    break;
+                }
+            }
+            Some(("media", playing(&now), -1))
         }
         _ => None,
     }
@@ -105,5 +128,13 @@ mod tests {
         assert_eq!(volume("Volume: 0.75"), Some((75, false)));
         assert_eq!(brightness("intel_backlight,backlight,32,40%,80"), Some(40));
         assert_eq!(brightness("no device"), None);
+    }
+
+    #[test]
+    fn a_media_key_says_what_plays() {
+        let mut player = Player::sample().remove(0);
+        assert_eq!(playing(&player), "Playing · Song title");
+        player.track.title.clear();
+        assert_eq!(playing(&player), "Playing");
     }
 }

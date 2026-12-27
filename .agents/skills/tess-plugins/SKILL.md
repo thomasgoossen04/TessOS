@@ -27,7 +27,7 @@ page; `src/plugins.rs` there also catches a plugin's package removed from anothe
 is installed. `tess-ui`
 writes `palette.conf` and runs `tess-plugins theme`, and the lock screen of `tess-shell` runs
 `tess-plugins lock`. The installer's `files/hyprland.lua` loads each
-plugin's `hyprland.lua`.
+plugin's `hyprland.lua`, and the lock screen adds its `hyprlock.conf`.
 
 ## Invariants
 

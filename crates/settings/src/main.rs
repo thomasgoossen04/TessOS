@@ -24,6 +24,7 @@ mod json;
 mod keybinds;
 mod memory;
 mod models;
+mod music;
 mod network;
 mod oled;
 mod people;

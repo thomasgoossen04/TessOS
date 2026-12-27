@@ -38,6 +38,7 @@ How TessOS works and why. Every folder has an `index.md` like this one.
 - [code/](code/index.md): `tess-code`, coding agents side by side, in the development plugin.
 - [fiction-writer/](fiction-writer/index.md) covers directing chapters and worldbuilding with `tess-fiction-writer`.
 - [code-executor/](code-executor/index.md): `tess-code-executor`, the Code app's program on other devices.
+- [music/](music/index.md): `tess-music`, the plugin that shows what plays and controls it.
 - [vault/](vault/index.md): `tess-vault`, the plugin for Bitwarden and Vaultwarden passwords.
 - [vm/](vm/index.md): `tess-vm`, the virtual machine plugin.
 - [settings/](settings/index.md): `tess-settings`, the system settings app.

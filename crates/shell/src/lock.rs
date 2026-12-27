@@ -5,6 +5,7 @@ use g1::fs::{FileLock, write_atomic};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+use tess_plugins::Owner;
 use tess_ui::Appearance;
 
 const FALLBACK: &str = "/usr/share/tessos/hyprlock.conf";
@@ -16,6 +17,16 @@ const LOCK_ARGS: &[&str] = &[
     "0",
     "--config",
 ];
+
+/// What the plugins that are on add to the lock screen: the `hyprlock.conf` in their folders.
+fn added(owner: &Owner) -> String {
+    owner
+        .enabled()
+        .iter()
+        .filter_map(|id| std::fs::read_to_string(owner.plugins.join(id).join("hyprlock.conf")).ok())
+        .map(|part| format!("\n{part}"))
+        .collect()
+}
 
 fn config(look: Appearance) -> String {
     let c = look.theme().colors();
@@ -47,7 +58,11 @@ pub(crate) fn lock() -> Result<(), String> {
     // Plugins such as the one for passwords lock along. They don't hold up the lock screen.
     drop(Command::new("/usr/bin/tess-plugins").arg("lock").spawn());
     let path = runtime("hyprlock")?;
-    let file = if write_atomic(&path, config(Appearance::load()).as_bytes()).is_ok() {
+    let mut text = config(Appearance::load());
+    if let Some(home) = std::env::var_os("HOME") {
+        text.push_str(&added(&Owner::new(Path::new(&home))));
+    }
+    let file = if write_atomic(&path, text.as_bytes()).is_ok() {
         path
     } else {
         PathBuf::from(FALLBACK)
@@ -146,6 +161,26 @@ mod tests {
         assert!(!pam.contains("nullok"));
         assert!(LOCK_ARGS.contains(&"--block-signal=USR1"));
         assert!(LOCK_ARGS.windows(2).any(|a| a == ["--grace", "0"]));
+    }
+
+    #[test]
+    fn plugins_that_are_on_add_to_the_lock_screen() {
+        let dir = std::env::temp_dir().join(format!("tess-lock-{}", std::process::id()));
+        let owner = Owner {
+            home: dir.join("home"),
+            plugins: dir.join("plugins"),
+        };
+        for id in ["music", "other"] {
+            let plugin = owner.plugins.join(id);
+            std::fs::create_dir_all(&plugin).expect("scratch");
+            let text = format!("label {{ text = {id} }}\n");
+            std::fs::write(plugin.join("hyprlock.conf"), text).expect("part");
+        }
+        let list = owner.home.join(".config/tessos/plugins.conf");
+        std::fs::create_dir_all(list.parent().expect("folder")).expect("scratch");
+        std::fs::write(list, "gone\nmusic\n").expect("list");
+        assert_eq!(added(&owner), "\nlabel { text = music }\n");
+        std::fs::remove_dir_all(dir).expect("remove scratch");
     }
 
     #[test]
