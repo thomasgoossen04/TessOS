@@ -39,5 +39,5 @@ clearly needs a higher level than you were given, raise it with the human instea
 
 ## The check
 
-`cargo xtask check` reports a crate whose `src/` or `Cargo.toml` changed since the last push
+`cargo xtask versions` reports a crate whose `src/` or `Cargo.toml` changed since the last push
 (`@{upstream}`) while its version did not. The level is up to you.

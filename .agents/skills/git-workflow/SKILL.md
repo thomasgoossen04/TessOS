@@ -1,6 +1,6 @@
 ---
 name: git-workflow
-description: How agents use git in TessOS - commit on your own in small steps on the current branch after cargo xtask check passes, message format, and the commands that are off limits (push, history rewrites, --no-verify). Use before committing or running any git command that changes history or remotes.
+description: How agents use git in TessOS - commit on your own in small steps on the current branch after the related checks pass, message format, and the commands that are off limits (push, history rewrites, --no-verify). Use before committing or running any git command that changes history or remotes.
 ---
 
 # Git workflow
@@ -15,7 +15,7 @@ Commit without asking. Never **push**: the human reviews and pushes. The remote 
 - The first commit of a task that changes a crate is the version bump (see `versioning`).
 - Commit after each finished, logical step. Many small commits are better than one large one. Don't
   commit work that is half done.
-- Run `cargo xtask check` first. Never commit a red check. If something unrelated was already broken,
+- Run the checks that fit the change first (see `build-and-test`). Never commit when one fails. If something unrelated was already broken,
   say so instead of committing over it.
 - `PLAN.md` changes go in the same commit as the work (see `planning`).
 - Stage explicitly (`git add <paths>`) and look at `git status` and `git diff --staged` first, so no

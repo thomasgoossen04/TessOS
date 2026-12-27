@@ -125,4 +125,4 @@ in `docs/store/index.md`.
 - A change to the leaf or internal page format must update the in-place paths and their test.
 - Any new reader that holds a root across commits must go through `Snapshot` (or bump `pinned`);
   otherwise freed pages it still reads can be reused under it.
-- Run `cargo xtask check` (including Windows and macOS type-checks) before committing.
+- Run the checks that fit the change before committing (see [build-and-test](../build-and-test/SKILL.md)).

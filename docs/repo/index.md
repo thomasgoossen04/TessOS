@@ -16,7 +16,7 @@ How the TessOS repository is laid out and worked in.
 - `.github/`: the workflows that [publish releases](releasing.md) and nightly builds.
 - `assets/keys/`: the public half of the key that signs nightly builds.
 - `iso/`: the archiso profile of the live ISO, described in [iso](../iso/index.md).
-- `xtask/`: `cargo xtask check`, the check every commit passes (g1's too when it changed), and
+- `xtask/`: `cargo xtask check`, the full check for large edits (g1's too when it changed), and
   `repo`, `iso`, `key`, `release` and `vm`, which build the packages and the ISO, make the keys that
   sign, publish a release and boot the ISO.
 - `install_local.sh`: [installs this checkout's packages](../packages/index.md#building) on the system

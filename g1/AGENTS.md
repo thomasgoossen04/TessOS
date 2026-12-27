@@ -47,7 +47,7 @@ Open a file only to edit it, at the lines `cargo g1 src` gave.
    Pushing is for the human who drives the session. Commit on your own; see
    `../.agents/skills/git-workflow/SKILL.md`.
 2. **No new external dependency without the human's approval.** Propose it with the numbers from
-   `adding-a-dependency`, then wait. `cargo xtask check` rejects any crate missing from `deps.allow`.
+   `adding-a-dependency`, then wait. `cargo xtask deps` rejects any crate missing from `deps.allow`.
 3. **No `syn`, `quote` or `proc-macro2`.** Proc macros parse `proc_macro::TokenStream` by hand;
    see `writing-macros`.
 4. **One API on every platform.** `#[cfg(target_os = ...)]` only inside a crate's `sys/` module.
@@ -59,7 +59,8 @@ Open a file only to edit it, at the lines `cargo g1 src` gave.
    Comments are minimal; explanations go in the `docs/` tree. See `writing-docs`.
 8. **Never take screenshots.** For visual work, ask the human to verify it at the end of the task,
    with what to run and what they should see. See `build-and-test`.
-9. **`cargo xtask check` passes before every commit.**
+9. **The checks that fit the change pass before every commit.** The full `cargo xtask check` is heavy and
+   only for large edits. See `build-and-test`.
 10. **Every building block has a skill, and it stays current.** A new crate `g1-<block>` comes with
     `.agents/skills/g1-<block>/SKILL.md`; a change to a block's API, behaviour or internals updates
     that skill in the same commit. See `writing-docs`.
@@ -99,4 +100,4 @@ skill in the same commit. Don't copy rules into other files; link to the skill i
 - Search g1 (`cargo g1 search`) before writing a helper; if a helper is broadly useful, it belongs there.
 - Delete scratch files your commands left behind; run probes in a temp directory, not in the repo.
 - The skill of every block you changed describes it as it now is.
-- `cargo xtask check` is green and your work is committed. Tell the human what you committed; they push.
+- The checks that fit your change pass and your work is committed. Tell the human what you committed; they push.

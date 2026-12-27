@@ -42,7 +42,7 @@ a crate whose default features you can switch off.
      (`[target.'cfg(windows)'.dependencies]`) when only one platform uses it;
    - to `deps.allow`: the crate **and every crate it pulls in**, each line `name  # reason`, grouped
      under a comment naming the direct dependency and the date it was approved.
-5. Run `cargo xtask check`; its dependency audit fails until `deps.allow` covers the whole tree.
+5. Run `cargo xtask deps`; it fails until `deps.allow` covers the whole tree.
 
 ## Upgrading or removing
 

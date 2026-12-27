@@ -64,7 +64,7 @@ Keep `AI_AGENT=pi`: the `pre-push` hook recognizes agents by their environment. 
 approval prompts, so if your tool refuses to start it, don't work around that; go to step 2.
 
 It has failed if it exits with an error or times out, commits nothing, or its commits don't hold up:
-read the diff and run `cargo xtask check` in the worktree yourself. A weakened or deleted test is a
+read the diff and run the checks that fit the fix (see `build-and-test`) in the worktree yourself. A weakened or deleted test is a
 failure too. Remove the worktree, make a fresh one and go to step 2.
 
 ### 2. A paid model, one tier down
@@ -86,7 +86,7 @@ Never use a small fast model (Haiku, Flash, Luna and the like): a bad fix costs 
 
 ## Bring the fix back
 
-Review the diff, and check the version bump yourself: `cargo xtask check` skips its version check in a
+Review the diff, and check the version bump yourself: `cargo xtask versions` checks nothing in a
 detached worktree. Every crate whose `src/` or `Cargo.toml` the fix changes needs one (see
 `versioning`). Then, from the repository:
 

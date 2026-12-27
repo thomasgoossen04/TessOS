@@ -25,4 +25,5 @@ before adding one that `PLAN.md` or `docs/architecture.md` doesn't already name.
 6. **Package**: `pkg/tess-<app>/PKGBUILD`, after the one in `pkg/tess-installer/`, a row in
    `docs/packages/index.md`, and its name in the package list of whatever installs it
    (`iso/packages.x86_64`, or `PACKAGES` in `crates/installer/src/plan.rs`).
-7. `cargo xtask check` passes, including the skill check. Commit.
+7. The checks for the new crate pass (see `build-and-test`), with `cargo xtask skills` and
+   `cargo xtask deps`. Commit.

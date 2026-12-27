@@ -63,6 +63,6 @@ How strictly to apply this depends on how mature a block is:
 
 ## The check
 
-`cargo xtask check` reports a crate whose `src/` or `Cargo.toml` changed since the last push
+`cargo xtask versions` reports a crate whose `src/` or `Cargo.toml` changed since the last push
 (`@{upstream}`) while its version did not. It can't know which level the human chose: that part is
 up to you.

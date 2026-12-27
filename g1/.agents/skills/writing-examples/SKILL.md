@@ -86,5 +86,4 @@ Follow `writing-docs`: describe what the block and example are, never status, hi
 ## Verification
 
 1. Run the example: `cargo run -p example-<block>`.
-2. Run `cargo xtask check` (checks formatting, clippy with `-D warnings` across Linux/Windows/macOS,
-   tests, and the dependency audit).
+2. Run the checks that fit the change, for the example's package too (see `build-and-test`).

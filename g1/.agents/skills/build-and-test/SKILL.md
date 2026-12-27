@@ -1,6 +1,6 @@
 ---
 name: build-and-test
-description: How to build, test and check g1 - cargo xtask check (fmt, clippy, tests, Linux/Windows/macOS type-checks, dependency audit), --quick, cargo xtask deps, measuring compile time with cargo xtask timings. Use before building or testing a change and before every commit.
+description: How to build, test and check g1 - the checks that fit a change, when the heavy full cargo xtask check is worth it, type-checking for other platforms, measuring compile time with cargo xtask timings. Use before building or testing a change and before every commit.
 ---
 
 # Build, test, check
@@ -10,8 +10,8 @@ plain Rust tool in `xtask/` (alias in `.cargo/config.toml`), so it works the sam
 
 | Command | What it does |
 |---------|--------------|
-| `cargo xtask check` | The full check, required before the last commit of a task: `cargo fmt --check`, clippy with `-D warnings`, `cargo test` (all with `--workspace --all-features`), clippy for each other platform target, the dependency audit, the version check and the skill check |
-| `cargo xtask check --quick` | The same for the host only: enough before small intermediate commits |
+| `cargo xtask check` | The full check, only for large edits (see below): `cargo fmt --check`, clippy with `-D warnings`, `cargo test` (all with `--workspace --all-features`), clippy for each other platform target, the dependency audit, the version check and the skill check |
+| `cargo xtask check --quick` | The same for the host only; still the whole workspace |
 | `cargo xtask versions` | Only the version check: a crate changed since the last push must have a new version (see `versioning`) |
 | `cargo xtask skills` | Only the skill check: every building block `g1-<block>` has `.agents/skills/g1-<block>/SKILL.md` (see `writing-docs`) |
 | `cargo xtask deps` | Only the dependency audit: every external crate in the tree (all platforms, all features) must be in `deps.allow`; `syn`/`quote`/`proc-macro2` never; members take dependencies only as `{ workspace = true }` |
@@ -22,6 +22,23 @@ plain Rust tool in `xtask/` (alias in `.cargo/config.toml`), so it works the sam
 
 Run `cargo fmt --all` to fix formatting. Plain `cargo build`, `cargo test -p g1-core` and so on work
 as usual while you iterate.
+
+## What to check before a commit
+
+The full check builds everything for every platform and is heavy on the computer. Run only what the
+change can break:
+
+| Change | Run |
+|--------|-----|
+| Docs, skills | Nothing; `cargo test -p <crate> --doc --all-features` when Rust code in `docs/` changed, `cargo xtask skills` when a block or skill was added, renamed or removed |
+| One or a few blocks | `cargo fmt --all --check`, `cargo xtask versions`, and `cargo clippy -p <crate> --all-targets --all-features -- -D warnings` and `cargo test -p <crate> --all-features` for each changed crate and its example |
+| The API or behaviour of a block that others use | The same, also for the blocks that use what changed |
+| A `sys/` module or a `#[cfg]` for a platform | The same, and that clippy with `--target <target>` for each platform the change concerns |
+| Dependencies | The row that fits, and `cargo xtask deps` |
+| A large edit: a new block, a redesign, or changes across many blocks | `cargo xtask check`, once, before the last commit |
+
+Don't run the full check to be safe, and don't rebuild it out of its parts. When a small change seems
+to need it, ask the human. Say in your report what you ran.
 
 ## Other platforms
 

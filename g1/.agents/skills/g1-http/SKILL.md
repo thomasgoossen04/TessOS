@@ -81,4 +81,4 @@ in `docs/http/index.md`.
   and read timeouts against a raw `TcpListener` that writes chunks on cue.
 - `g1-llm` streams model output through `Client::open`, `SseReader` and `AbortHandle`; run its
   tests too when changing the client.
-- Run `cargo xtask check` (including Windows and macOS type-checks) before committing.
+- Run the checks that fit the change before committing (see [build-and-test](../build-and-test/SKILL.md)).

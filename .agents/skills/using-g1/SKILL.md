@@ -98,6 +98,6 @@ g1's principles hold for every change, however small:
 - **It works on Linux, macOS and Windows**, although TessOS is Linux only.
 - The block's version and the umbrella `g1`'s are bumped (`cargo g1 skill versioning`), and its docs,
   skill and example change in the same commit.
-- `cargo xtask check` at the root runs g1's full check too when `g1/` changed. While you iterate, run
-  `cargo xtask check --quick` in `g1/`.
+- A small change gets the checks of the blocks it touches, a large one the full check, which at the
+  root includes g1's (see `build-and-test`).
 - Commit the g1 change on its own, before the TessOS change that uses it.

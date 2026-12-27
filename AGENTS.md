@@ -41,7 +41,8 @@ booted and rolled back to.
 8. **The host is not the test machine.** Never install packages, change system config, or run the
    installer on the development host; everything distro-level runs in the VM. See `build-and-test`.
 9. **Never take screenshots.** For visual work, tell the human what to run and what they should see.
-10. **`cargo xtask check` passes before every commit.**
+10. **The checks that fit the change pass before every commit.** The full `cargo xtask check` is heavy and
+    only for large edits, mainly to g1. See `build-and-test`.
 11. **Hand unrelated problems to another agent.** See `delegating-fixes`.
 
 ## Skills: read the one that matches the task
@@ -68,5 +69,5 @@ update the skill in the same commit. Don't copy rules into other files; link to 
 
 - Delete scratch files your commands left behind; run probes in a temp directory, not in the repo.
 - The skill and docs of every app you changed describe it as it now is.
-- `cargo xtask check` is green and your work is committed. Tell the human what you committed; they
+- The checks that fit your change pass and your work is committed. Tell the human what you committed; they
   push.

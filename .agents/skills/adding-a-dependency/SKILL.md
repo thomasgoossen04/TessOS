@@ -31,7 +31,7 @@ only what TessOS adds.
 4. **Add it** once approved: to `[workspace.dependencies]` with `default-features = false` and only
    the features needed; in the app as `name = { workspace = true }`; to `deps.allow`, the crate and
    everything it pulls in that g1 doesn't, under a comment naming it and the approval date.
-5. Run `cargo xtask check`; its dependency audit fails until the lists cover the whole tree.
+5. Run `cargo xtask deps`; it fails until the lists cover the whole tree.
 
 Crates below a `[member]` line in `deps.allow` are allowed in that member's tree only, for a crate
 whose dependencies nothing else should get.
