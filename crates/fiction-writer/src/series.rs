@@ -91,6 +91,11 @@ pub(crate) fn directory(path: &Path) -> io::Result<()> {
 }
 
 fn git(root: &Path, args: &[&str]) -> io::Result<String> {
+    Ok(git_raw(root, args, Duration::from_secs(60))?.trim().into())
+}
+
+/// Runs git and returns all it prints.
+fn git_raw(root: &Path, args: &[&str], timeout: Duration) -> io::Result<String> {
     let mut command = Command::new("git");
     command
         .current_dir(root)
@@ -110,7 +115,7 @@ fn git(root: &Path, args: &[&str]) -> io::Result<String> {
     let output = g1::proc::capture(
         command,
         g1::proc::Options {
-            timeout: Some(Duration::from_secs(60)),
+            timeout: Some(timeout),
             ..Default::default()
         },
     )
@@ -120,7 +125,7 @@ fn git(root: &Path, args: &[&str]) -> io::Result<String> {
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().into())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 use crate::Draft;
@@ -151,11 +156,7 @@ impl Series {
         let lock = FileLock::try_exclusive(root.join(".git/writer.lock"))
             .map_err(io::Error::other)?
             .ok_or_else(|| io::Error::other("This series is already open."))?;
-        let mut pages = Library::new();
-        for dir in ["World", "Characters", "Plans", "Stories"] {
-            directory(&root.join(dir))?;
-            collect(&root, dir, &mut pages)?;
-        }
+        let pages = read_pages(&root)?;
         let drafts = match fs::read_to_string(root.join(".git/drafts.json")) {
             Ok(data) => BTreeMap::<String, Draft>::deserialize_json(&data)
                 .map_err(|e| io::Error::other(e.to_string()))?,
@@ -427,6 +428,169 @@ impl Series {
     }
 }
 
+/// What other devices saved, once `sync` has fetched it.
+const THEIRS: &str = "refs/remotes/origin/main";
+/// How long a transfer of a whole series may take.
+const TRANSFER: Duration = Duration::from_secs(300);
+
+impl Series {
+    /// Brings in what other devices saved. A page with changes that conflict gets the text of the
+    /// other device, and the one from here becomes its unsaved text. Returns the pages whose unsaved
+    /// text was written for another version than the one that is saved.
+    pub(crate) fn pull(&mut self) -> io::Result<BTreeSet<String>> {
+        let born = git(&self.root, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok();
+        if born && git(&self.root, &["merge-base", "HEAD", THEIRS]).is_err() {
+            return Err(io::Error::other(
+                "That repository holds another series. Use an empty one here, or import it from the list of series.",
+            ));
+        }
+        let merge = [
+            "-c",
+            "merge.directoryRenames=false",
+            "merge",
+            "--ff",
+            "-m",
+            "Bring in pages from another device",
+            THEIRS,
+        ];
+        let mut ours = Library::new();
+        if let Err(e) = git(&self.root, &merge) {
+            if git(&self.root, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_err() {
+                return Err(e);
+            }
+            ours = match self.settle() {
+                Ok(ours) => ours,
+                Err(e) => {
+                    git(&self.root, &["merge", "--abort"])?;
+                    return Err(e);
+                }
+            };
+        }
+        let pages = read_pages(&self.root)?;
+        let mut drafts = self.drafts.clone();
+        let mut both = BTreeSet::new();
+        for (key, draft) in &mut drafts {
+            let (old, new) = (self.pages.get(key), pages.get(key));
+            if old == new || new == Some(&draft.text) {
+                continue;
+            }
+            if old.map_or("", String::as_str) == draft.text && !ours.contains_key(key) {
+                draft.text = new.cloned().unwrap_or_default();
+            } else {
+                both.insert(key.clone());
+            }
+        }
+        for (key, text) in ours {
+            if pages.get(&key) != Some(&text) {
+                both.insert(key.clone());
+                drafts.entry(key).or_insert(Draft {
+                    text,
+                    direction: String::new(),
+                });
+            }
+        }
+        self.pages = pages;
+        self.keep_drafts(drafts)?;
+        Ok(both)
+    }
+
+    /// Finishes a merge that stopped at pages both sides changed, and returns the texts from here
+    /// that the other device's replaced. A page that only one side deleted stays.
+    fn settle(&self) -> io::Result<Library> {
+        let list = git_raw(
+            &self.root,
+            &["ls-files", "-u", "-z"],
+            Duration::from_secs(60),
+        )?;
+        let mut stages: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for line in list.split_terminator('\0') {
+            if let Some((entry, path)) = line.split_once('\t')
+                && let Some((_, stage)) = entry.rsplit_once(' ')
+            {
+                stages.entry(path).or_default().insert(stage);
+            }
+        }
+        let mut ours = Library::new();
+        for (path, stages) in stages {
+            let (here, there) = (stages.contains("2"), stages.contains("3"));
+            if !here && !there {
+                self.git_on(&["rm", "-q", "--cached", "--ignore-unmatch"], &[path])?;
+                continue;
+            }
+            if here && there && valid_key(path) {
+                let from = format!(":2:{path}");
+                let text = git_raw(&self.root, &["show", &from], Duration::from_secs(60))?;
+                ours.insert(path.to_owned(), text);
+            }
+            let side = if there { "--theirs" } else { "--ours" };
+            self.git_on(&["checkout", "-q", side], &[path])?;
+            self.git_on(&["add"], &[path])?;
+        }
+        git(&self.root, &["commit", "--no-edit"])?;
+        Ok(ours)
+    }
+}
+
+/// The name a repository's address suggests for its series.
+pub(crate) fn name_in(url: &str) -> &str {
+    let url = url.trim().trim_end_matches('/');
+    let last = url.rsplit(['/', ':']).next().unwrap_or_default();
+    last.strip_suffix(".git").unwrap_or(last)
+}
+
+/// Checks what an import needs before anything is downloaded.
+pub(crate) fn importable(home: &Path, series: &str, url: &str) -> io::Result<()> {
+    address(url)?;
+    if home.join(name(series)?).symlink_metadata().is_ok() {
+        return Err(io::Error::other(format!(
+            "There is already a folder named “{series}” in {}. Choose another name.",
+            home.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Makes a series on this device out of the repository another one is backed up to.
+pub(crate) fn import(home: &Path, series: &str, url: &str) -> io::Result<()> {
+    let root = home.join(name(series)?);
+    directory(home)?;
+    let part = home.join(format!(".import-{}", std::process::id()));
+    fs::create_dir(&part)?;
+    let run = || {
+        git_raw(
+            home,
+            &[
+                "clone",
+                "-q",
+                "--no-tags",
+                "--",
+                url,
+                &part.to_string_lossy(),
+            ],
+            TRANSFER,
+        )?;
+        let nothing =
+            || io::Error::other("This repository has no pages of a series on its main branch.");
+        git(&part, &["rev-parse", "-q", "--verify", THEIRS]).map_err(|_| nothing())?;
+        git(&part, &["checkout", "-q", "-B", "main", THEIRS])?;
+        if read_pages(&part)?.is_empty() {
+            return Err(nothing());
+        }
+        fs::write(part.join(".git/fiction-writer"), "1")?;
+        if root.symlink_metadata().is_ok() {
+            return Err(io::Error::other(format!(
+                "There is already a folder named “{series}”."
+            )));
+        }
+        fs::rename(&part, &root)
+    };
+    let result = run();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&part);
+    }
+    result
+}
+
 /// Moves a series and the folder of its chat away with `put`, the series first.
 pub(crate) fn delete(
     home: &Path,
@@ -474,7 +638,7 @@ pub(crate) fn trash(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn connect(root: &Path, url: &str) -> io::Result<()> {
+fn address(url: &str) -> io::Result<()> {
     if !["https://", "ssh://", "git@"]
         .iter()
         .any(|prefix| url.starts_with(prefix))
@@ -482,6 +646,11 @@ pub(crate) fn connect(root: &Path, url: &str) -> io::Result<()> {
     {
         return Err(io::Error::other("Use an HTTPS or SSH repository address."));
     }
+    Ok(())
+}
+
+pub(crate) fn connect(root: &Path, url: &str) -> io::Result<()> {
+    address(url)?;
     let set: &[&str] = if origin(root).is_some() {
         &["remote", "set-url", "origin", url]
     } else {
@@ -496,9 +665,44 @@ pub(crate) fn origin(root: &Path) -> Option<String> {
     git(root, &["remote", "get-url", "origin"]).ok()
 }
 
-pub(crate) fn sync(root: &Path) -> io::Result<()> {
-    git(root, &["push", "origin", "refs/heads/main:refs/heads/main"])?;
-    Ok(())
+/// Fetches what other devices saved, and sends the pages from here if there is nothing to bring in
+/// first. Returns whether there is, which `Series::pull` does.
+pub(crate) fn sync(root: &Path) -> io::Result<bool> {
+    let fetch = [
+        "fetch",
+        "-q",
+        "--prune",
+        "--no-tags",
+        "origin",
+        "+refs/heads/*:refs/remotes/origin/*",
+    ];
+    git_raw(root, &fetch, TRANSFER)?;
+    let at = |name: &str| git(root, &["rev-parse", "-q", "--verify", name]).ok();
+    let (here, there) = (at("refs/heads/main"), at(THEIRS));
+    if here == there {
+        return Ok(false);
+    }
+    if there.is_some()
+        && git(
+            root,
+            &["merge-base", "--is-ancestor", THEIRS, "refs/heads/main"],
+        )
+        .is_err()
+    {
+        return Ok(true);
+    }
+    let push = ["push", "origin", "refs/heads/main:refs/heads/main"];
+    git_raw(root, &push, TRANSFER)?;
+    Ok(false)
+}
+
+fn read_pages(root: &Path) -> io::Result<Library> {
+    let mut pages = Library::new();
+    for dir in ["World", "Characters", "Plans", "Stories"] {
+        directory(&root.join(dir))?;
+        collect(root, dir, &mut pages)?;
+    }
+    Ok(pages)
 }
 
 fn collect(root: &Path, folder: &str, pages: &mut Library) -> io::Result<()> {

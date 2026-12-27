@@ -5,7 +5,7 @@ use crate::{
     export::BookPage,
     master::Master,
     primary,
-    series::{self, Series, page_parts},
+    series::{self, Library, Series, page_parts},
     sidebar::ICONS,
 };
 use g1::ui::{Cx, Element, ElementId, Visual, column, label, row};
@@ -13,7 +13,7 @@ use g1::uic::{
     Size, UiIcon, Variant, badge, current_theme, heading, lead, muted, text_field, tooltip,
     ui_icon, ui_icon_button, ui_icon_muted,
 };
-use std::path::Path;
+use std::{io, path::Path, sync::mpsc};
 
 const STEPS: [(&str, &str); 3] = [
     (
@@ -93,6 +93,15 @@ fn names(home: &Path) -> Vec<String> {
     names
 }
 
+/// How many pages were added, changed or deleted.
+fn changed(old: &Library, new: &Library) -> usize {
+    let gone = old.keys().filter(|key| !new.contains_key(*key)).count();
+    gone + new
+        .iter()
+        .filter(|(key, text)| old.get(*key) != Some(text))
+        .count()
+}
+
 impl Writer {
     pub(crate) fn library(&mut self, cx: &mut Cx) -> Element {
         let mut open = None;
@@ -130,12 +139,23 @@ impl Writer {
         if create.clicked() || field.submitted() {
             open = Some(self.name.text.trim().to_owned());
         }
+        let import = choice(
+            "import-series",
+            UiIcon::Download,
+            "Import a series",
+            "Continue on this device with a series that another one backs up to a Git repository.",
+        );
+        if import.clicked() {
+            self.ask_import();
+            cx.request_redraw();
+        }
         body = body
             .child(heading("Start a new series", 3))
             .child(muted(
                 "A series holds any number of stories that share one world and cast. A single book is a series too.",
             ))
             .child(row().gap(8.).align_center().child(field).child(create))
+            .child(import)
             .child(
                 muted(&format!(
                     "Everything is saved as Markdown in {}.",
@@ -179,9 +199,109 @@ impl Writer {
                 }
                 self.series = Some(series);
                 self.place = Place::Home;
+                self.look_for_pages = true;
             }
             Err(e) => self.fail(e),
         }
+    }
+
+    /// Downloads a series in the background.
+    pub(crate) fn import(&mut self, cx: &Cx, name: String, url: String) {
+        let (tx, rx) = mpsc::channel();
+        let (wake, home) = (cx.waker(), self.home.clone());
+        self.importing = Some((name.clone(), rx));
+        std::thread::spawn(move || {
+            let _ = tx.send(series::import(&home, &name, &url));
+            wake.wake();
+        });
+    }
+
+    pub(crate) fn poll_import(&mut self) {
+        let Some((_, job)) = &self.importing else {
+            return;
+        };
+        let result = match job.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(_) => Err(io::Error::other("The import stopped.")),
+            Ok(result) => result,
+        };
+        let Some((name, _)) = self.importing.take() else {
+            return;
+        };
+        let asking = matches!(self.dialog, Some(Dialog::Import));
+        match result {
+            Ok(()) => {
+                if asking {
+                    self.dialog = None;
+                }
+                self.remote.set_text("");
+                if self.series.is_none() && !self.closing {
+                    self.open(&name);
+                }
+                if !self.failed || self.status.is_empty() {
+                    self.say(format!("“{name}” is on this device now."));
+                }
+            }
+            Err(e) if asking => self.problem = format!("Cannot import the series: {e}"),
+            Err(e) => self.fail(format!("Cannot import “{name}”: {e}")),
+        }
+    }
+
+    /// Brings in the pages that a backup found, and sends the result back.
+    pub(crate) fn pull(&mut self, cx: &Cx) {
+        if !self.remember() {
+            return;
+        }
+        let Some(series) = &mut self.series else {
+            return;
+        };
+        let old = series.pages.clone();
+        let both = match series.pull() {
+            Ok(both) => both,
+            Err(e) => {
+                self.backup_error = Some(e.to_string());
+                return;
+            }
+        };
+        let changed = changed(&old, &series.pages);
+        let text = series
+            .drafts
+            .get(&self.key)
+            .map(|draft| &draft.text)
+            .or_else(|| series.pages.get(&self.key));
+        let gone = text.is_none() && old.contains_key(&self.key);
+        let other = text.map_or("", String::as_str) != self.draft.text;
+        let shared = match &mut self.master {
+            Some(master) => master.pulled(&old, &series.pages),
+            None => Ok(()),
+        };
+        if gone {
+            self.load(String::new());
+            if self.place == Place::Page {
+                self.place = Place::Home;
+            }
+        } else if other {
+            self.load(self.key.clone());
+        }
+        self.book.changed();
+        if let Err(e) = shared {
+            self.fail(format!("The story chat is not up to date: {e}"));
+        } else if !both.is_empty() {
+            let titles = both
+                .iter()
+                .map(|key| page_parts(key).map_or(&**key, |(_, _, title)| title))
+                .collect::<Vec<_>>();
+            self.fail(format!(
+                "Also changed on another device: {}. The series has the text from there, and yours is kept as unsaved text. Save it to use it instead.",
+                titles.join(", ")
+            ));
+        } else if changed > 0 {
+            self.say(format!(
+                "Brought in {changed} {} from another device.",
+                if changed == 1 { "change" } else { "changes" }
+            ));
+        }
+        self.back_up(cx);
     }
 
     /// Closes the series and shows the list of them.
@@ -200,6 +320,8 @@ impl Writer {
         self.origin = None;
         self.backup = None;
         self.backup_again = false;
+        self.behind = false;
+        self.look_for_pages = false;
         self.backup_error = None;
         self.place = Place::Home;
     }

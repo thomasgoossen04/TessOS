@@ -19,8 +19,8 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/numbers.rs` reads chapter numbers in digits or English words, puts them in front of titles and has
   `order`, which sorts pages everywhere. Don't list the keys of a `Library` unsorted.
 - `src/links.rs` makes Markdown links and whole paths follow a renamed page. A page stays in its folder.
-- `src/home.rs` holds the list of series and the overview. `src/dialogs.rs` holds the new page, backup
-  and discard dialogs, and calls the ones of `changes.rs`.
+- `src/home.rs` holds the list of series, the overview, and the jobs that import a series and bring in pages
+  (`pull`). `src/dialogs.rs` holds the new page, import, backup and discard dialogs, and calls the ones of `changes.rs`.
 - `src/master.rs` runs the story chat, an interactive CLI called the master in the code, in a per-series Desk outside the Git checkout. Keep Pi's
   provider config separate from the owner's global settings. Use `tess_code::PreviewTabs` for live
   pages. `take` copies a proposal to `Taken/` when the owner opens it, and `saved`
@@ -44,6 +44,11 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   of references and out of Git history. Only the human accepts changes.
   `change` renames and deletes in one commit. It commits what the files hold first, so the history always
   has it, and puts everything back when a step fails.
+  `sync` runs on a thread: it fetches, and pushes only when the remote has nothing new. Otherwise it returns
+  true and `pull` merges on the window's thread, once no agent job runs, since it changes the pages.
+  Git puts changes to different lines together. Where they conflict, their page is saved and ours becomes
+  its draft. Never drop either text.
+  `import` clones into a hidden folder and renames it when it has pages.
   Deleting a series moves it and its chat folder to the trash with `gio`, under the series lock.
 
 Use the owner's words in the interface: story chat, page, save, backup. Keep words such as master, desk,

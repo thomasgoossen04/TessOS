@@ -8,6 +8,8 @@ or run `tess-fiction-writer`. One series holds any number of stories in a shared
 The app opens on your series. Pick one, or name a new one and choose **Create series**. A series
 starts on its **Overview**, which lists unsaved pages and what you can make.
 
+**Import a series** brings one over from another device. See [Write on several devices](#write-on-several-devices).
+
 The trash button beside a series in the list moves it to the trash after asking, with its chat folder.
 Exported books stay.
 Restore both from the trash in Files to get everything back. An online backup stays as it is.
@@ -195,4 +197,21 @@ Check the repository's visibility first. Use Git credentials or an SSH agent and
 of the address. This sets `origin` and sends the existing history. Each save pushes the series' main
 branch to `origin/main`, while you keep working. When a push fails the sidebar says **Backup failed**,
 the commits stay on disk, and the same dialog shows why, has **Back up now** and can change the address.
-Resolve diverging histories with Git before retrying.
+
+### Write on several devices
+
+1. On the first device, set up a backup as above.
+2. On the other one, choose **Import a series** in the list of series, paste the same address and choose
+   **Import**. The name is taken from the address, and you can change it.
+
+The import brings the pages and their history. After that, both devices send what they save, and bring in
+what the other saved when you open the series, save a page or choose **Back up now**. While the AI writes,
+pages from elsewhere wait until it is done.
+
+Changes to different paragraphs of a page are put together. When both devices changed the same part, the
+series gets the page that was backed up first. The other one stays on its device as unsaved text, and a
+message names the page. Save it to use it instead, or discard it. A page that one device deleted and the other changed stays.
+
+Unsaved text, notes, the story chat and the layout of the book stay on their own device. A repository
+can be imported when its `main` branch has pages in the folders of the table above. A repository with
+another series is refused as a backup.

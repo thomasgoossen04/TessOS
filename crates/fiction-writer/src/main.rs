@@ -57,6 +57,7 @@ enum Place {
 enum Dialog {
     New,
     Backup,
+    Import,
     Discard,
     Delete,
     Rename,
@@ -114,8 +115,15 @@ struct Writer {
 
     origin: Option<String>,
     remote: TextField,
-    backup: Option<Receiver<io::Result<()>>>,
+    /// Sends the pages, and says whether another device saved some to bring in.
+    backup: Option<Receiver<io::Result<bool>>>,
     backup_again: bool,
+    /// Whether there are pages to bring in, which waits for the AI to finish.
+    behind: bool,
+    /// Whether the series was just opened and other devices may have saved pages.
+    look_for_pages: bool,
+    /// The name of the series that is downloading.
+    importing: Option<(String, Receiver<io::Result<()>>)>,
     backup_error: Option<String>,
     closing: bool,
 }
@@ -218,10 +226,10 @@ impl Writer {
         });
     }
 
-    /// Sends the saved pages to the owner's repository, if there is one.
+    /// Exchanges the saved pages with the owner's repository, if there is one.
     fn back_up(&mut self, cx: &Cx) {
         let Some(series) = &self.series else { return };
-        if self.origin.is_none() || series.pages.is_empty() {
+        if self.origin.is_none() {
             return;
         }
         if self.backup.is_some() {
@@ -246,11 +254,21 @@ impl Writer {
             };
             if let Some(result) = result {
                 self.backup = None;
+                let again = std::mem::take(&mut self.backup_again);
+                self.behind = matches!(result, Ok(true));
                 self.backup_error = result.err().map(|e| e.to_string());
-                if std::mem::take(&mut self.backup_again) {
+                if again && !self.behind {
                     self.back_up(cx);
                 }
             }
+        }
+        if std::mem::take(&mut self.look_for_pages) {
+            self.back_up(cx);
+        }
+        self.poll_import();
+        if self.behind && self.job.is_none() {
+            self.behind = false;
+            self.pull(cx);
         }
         let Some(job) = &self.job else { return };
         let result = match job.try_recv() {
@@ -661,11 +679,15 @@ impl Writer {
 
 impl View for Writer {
     fn on_close(&mut self) -> bool {
-        if self.job.is_some() || self.backup.is_some() || self.book.busy() {
+        if self.job.is_some()
+            || self.backup.is_some()
+            || self.importing.is_some()
+            || self.book.busy()
+        {
             if self.job.is_some() {
                 self.cancel.cancel();
             } else {
-                self.say("Finishing the backup or export, then closing…");
+                self.say("Finishing the backup, import or export, then closing…");
             }
             self.closing = true;
             return false;
@@ -675,7 +697,12 @@ impl View for Writer {
 
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll(cx);
-        if self.closing && self.job.is_none() && self.backup.is_none() && !self.book.busy() {
+        if self.closing
+            && self.job.is_none()
+            && self.backup.is_none()
+            && self.importing.is_none()
+            && !self.book.busy()
+        {
             self.closing = false;
             if self.remember() {
                 cx.close();
@@ -1269,6 +1296,12 @@ mod tests {
             let opened = app.series.take();
             frames(&mut ui, &mut app);
             inside(&ui, "create-series", 0., width);
+            app.ask_import();
+            frames(&mut ui, &mut app);
+            for id in ["import-address", "import-yes"] {
+                inside(&ui, id, 0., width);
+            }
+            app.dialog = None;
             app.series = opened;
             app.place = Place::Home;
             frames(&mut ui, &mut app);
@@ -1454,6 +1487,173 @@ mod tests {
         app.open("Night");
         assert_eq!(app.book.layout.size, 11.);
         Ok(())
+    }
+
+    fn run(dir: &std::path::Path, args: &[&str]) -> io::Result<()> {
+        let output = Command::new("git").current_dir(dir).args(args).output()?;
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_series_is_written_on_two_devices() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-devices-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        run(&dir.0, &["init", "-q", "--bare", "Night.git"])?;
+        let url = dir.0.join("Night.git").to_string_lossy().into_owned();
+        let [mut one, mut two] = ["one", "two"].map(|device| Writer {
+            home: dir.0.join(device).join("Fiction"),
+            store: dir.0.join(device).join("store"),
+            ..Default::default()
+        });
+        fs::create_dir(dir.0.join("one"))?;
+        fs::create_dir(dir.0.join("two"))?;
+        assert!(series::import(&two.home, "Night", &url).is_err(), "empty");
+        assert_eq!(fs::read_dir(&two.home)?.count(), 0);
+
+        let mut ui = Ui::new(Theme::dark());
+        one.open("Night");
+        let root = one.series.as_ref().expect("series").root.clone();
+        run(&root, &["remote", "add", "origin", &url])?;
+        one.origin = series::origin(&root);
+        let write = |ui: &mut Ui, app: &mut Writer, key: &str, text: &str| {
+            app.select(key.into());
+            app.draft.set_text(text);
+            click(ui, app, "save");
+        };
+        let idle = |app: &Writer| {
+            app.backup.is_none() && !app.behind && !app.look_for_pages && !app.backup_again
+        };
+        let (abc, mara, old) = ("World/ABC.md", "Characters/Mara.md", "Plans/Old.md");
+        write(&mut ui, &mut one, abc, "Dark\n");
+        write(&mut ui, &mut one, mara, "A boxer");
+        write(&mut ui, &mut one, old, "Old");
+        until(&mut ui, &mut one, "the first backup", idle);
+        assert_eq!(one.backup_error, None);
+
+        click(&mut ui, &mut two, "import-series");
+        click(&mut ui, &mut two, "import-yes");
+        assert!(two.importing.is_none() && !two.problem.is_empty());
+        let mut start = true;
+        ui.frame(
+            &mut Then(&mut two, |app, cx| {
+                if std::mem::take(&mut start) {
+                    app.import(cx, "Night".into(), url.clone());
+                }
+            }),
+            SMALLEST,
+            1.,
+            0.,
+        );
+        until(&mut ui, &mut two, "the import", |app| {
+            app.series.is_some() && idle(app)
+        });
+        assert!(two.dialog.is_none() && !two.failed, "{}", two.status);
+        assert_eq!(two.series.as_ref().expect("series").pages.len(), 3);
+        assert!(series::importable(&two.home, "Night", "git@localhost:n.git").is_err());
+
+        one.select(mara.into());
+        write(&mut ui, &mut two, mara, "A retired boxer");
+        two.series
+            .as_mut()
+            .expect("series")
+            .change(&[old.to_owned()], &[])?;
+        until(&mut ui, &mut two, "the backup", idle);
+        write(&mut ui, &mut two, "World/Bar.md", "Loud");
+        until(&mut ui, &mut two, "the backup", idle);
+        one.select(mara.into());
+        one.look_for_pages = true;
+        until(&mut ui, &mut one, "the pages", idle);
+        assert_eq!(
+            (&*one.backup_error.clone().unwrap_or_default(), one.failed),
+            ("", false)
+        );
+        assert_eq!(one.draft.text, "A retired boxer");
+        let desk = one.store.join("Night/Desk/Accepted");
+        assert_eq!(fs::read_to_string(desk.join("World/Bar.md"))?, "Loud");
+        assert!(!desk.join(old).exists() && !one.series.as_ref().expect("series").has(old));
+
+        write(&mut ui, &mut two, abc, "Dark and cold\n");
+        until(&mut ui, &mut two, "the backup", idle);
+        one.select("World/Bar.md".into());
+        one.draft.set_text("Quiet");
+        write(&mut ui, &mut one, abc, "Dark and wet\n");
+        until(&mut ui, &mut one, "the merge", idle);
+        assert_eq!(one.backup_error, None);
+        assert!(
+            one.failed && one.status.contains("another device: ABC."),
+            "{}",
+            one.status
+        );
+        let series = one.series.as_ref().expect("series");
+        assert_eq!(series.pages[abc], "Dark and cold\n");
+        assert_eq!((&*one.key, &*one.draft.text), (abc, "Dark and wet\n"));
+        assert_eq!(series.drafts["World/Bar.md"].text, "Quiet");
+        click(&mut ui, &mut one, "save");
+        until(&mut ui, &mut one, "the backup", idle);
+        two.look_for_pages = true;
+        until(&mut ui, &mut two, "the pages", idle);
+        let (a, b) = (
+            &one.series.as_ref().expect("series").pages,
+            &two.series.as_ref().expect("series").pages,
+        );
+        assert!(a == b && a[abc] == "Dark and wet\n", "{a:?} {b:?}");
+
+        let mut other = Series::open(&dir.0.join("two/Fiction"), "Day")?;
+        other.save(abc, "Light")?;
+        run(&other.root, &["remote", "add", "origin", &url])?;
+        assert!(series::sync(&other.root)?);
+        assert!(other.pull().is_err() && other.pages[abc] == "Light");
+        Ok(())
+    }
+
+    #[test]
+    fn a_page_that_one_device_deleted_and_the_other_changed_stays() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-stays-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        run(&dir.0, &["init", "-q", "--bare", "Night.git"])?;
+        let url = dir.0.join("Night.git").to_string_lossy().into_owned();
+        let [a, b, c, d] =
+            ["World/A.md", "World/B.md", "World/C.md", "World/D.md"].map(str::to_owned);
+        let mut one = Series::open(&dir.0.join("one"), "Night")?;
+        for key in [&a, &b, &c] {
+            one.save(key, &format!("A long enough text of {key} to follow"))?;
+        }
+        run(&one.root, &["remote", "add", "origin", &url])?;
+        assert!(!series::sync(&one.root)?);
+        series::import(&dir.0.join("two"), "Night", &url)?;
+        let mut two = Series::open(&dir.0.join("two"), "Night")?;
+        one.change(std::slice::from_ref(&a), &[(c.clone(), d.clone())])?;
+        one.save(&b, "Changed here")?;
+        assert!(!series::sync(&one.root)?);
+        two.save(&a, "Changed there")?;
+        two.change(
+            std::slice::from_ref(&b),
+            &[(c.clone(), "World/E.md".into())],
+        )?;
+        assert!(series::sync(&two.root)?);
+        two.pull()?;
+        assert_eq!(two.pages[&a], "Changed there");
+        assert_eq!(two.pages[&b], "Changed here");
+        assert!(two.has(&d) && two.has("World/E.md") && !two.has(&c));
+        two.save(&a, "Saving works after it")?;
+        assert!(!series::sync(&two.root)?);
+        assert!(series::sync(&one.root)?);
+        one.pull()?;
+        assert_eq!(one.pages, two.pages);
+        Ok(())
+    }
+
+    #[test]
+    fn an_address_names_its_series() {
+        for (url, name) in [
+            ("git@github.com:me/Night.git", "Night"),
+            ("https://example.com/me/night-sea/", "night-sea"),
+            ("git@host:Night", "Night"),
+            ("", ""),
+        ] {
+            assert_eq!(series::name_in(url), name);
+        }
     }
 
     #[test]

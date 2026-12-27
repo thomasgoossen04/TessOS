@@ -319,6 +319,25 @@ impl Master {
             .map(|(_, new)| new)
     }
 
+    /// Brings the chat's copies of accepted pages in line with what came from another device.
+    pub(crate) fn pulled(&mut self, old: &Library, pages: &Library) -> io::Result<()> {
+        for key in old.keys().filter(|key| !pages.contains_key(*key)) {
+            let file = self.root.join("Accepted").join(key);
+            if file.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                fs::remove_file(&file)?;
+                self.tabs.close(Some(&file));
+            }
+        }
+        for (key, text) in pages {
+            if old.get(key) != Some(text) {
+                let file = format!("Accepted/{key}");
+                put(&self.root, &file, text)?;
+                self.owned(&file)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Brings every copy of deleted and renamed pages in line with the series.
     pub(crate) fn changed(
         &mut self,

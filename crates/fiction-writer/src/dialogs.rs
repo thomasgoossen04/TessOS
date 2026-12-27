@@ -72,6 +72,7 @@ impl Writer {
         match self.dialog? {
             Dialog::New => Some(self.new_page(cx)),
             Dialog::Backup => Some(self.backup_dialog(cx)),
+            Dialog::Import => Some(self.import_dialog(cx)),
             Dialog::Rename => Some(self.rename_dialog(cx)),
             Dialog::DeletePage => Some(self.delete_page_dialog(cx)),
             Dialog::Changes(batch) => Some(self.changes_dialog(cx, batch)),
@@ -215,6 +216,69 @@ impl Writer {
         dialog
     }
 
+    pub(crate) fn ask_import(&mut self) {
+        if self.importing.is_none() {
+            self.remote.set_text("");
+            self.title.set_text("");
+            self.suggested.clear();
+        }
+        self.problem.clear();
+        self.dialog = Some(Dialog::Import);
+        self.focus_dialog = true;
+    }
+
+    fn import_dialog(&mut self, cx: &mut Cx) -> Element {
+        let busy = self.importing.is_some();
+        let address = text_field(&mut self.remote).id("import-address");
+        if address.changed() && (self.title.text.is_empty() || self.title.text == self.suggested) {
+            self.suggested = series::name_in(&self.remote.text).to_owned();
+            self.title.set_text(&self.suggested);
+        }
+        let title = text_field(&mut self.title);
+        let enter = address.submitted() || title.submitted();
+        if std::mem::take(&mut self.focus_dialog) {
+            cx.focus("import-address");
+        }
+        let body = column()
+            .gap(14.)
+            .full_width()
+            .child(field(
+                "Repository address",
+                "The one in the backup settings on the other device. Sign in with Git or an SSH key, never in the address.",
+                address,
+            ))
+            .child(field("Name", "What the series is called on this device.", title));
+        let close = button(if busy { "Close" } else { "Cancel" }).id("import-no");
+        let import = primary(if busy { "Importing…" } else { "Import" })
+            .id("import-yes")
+            .disabled(busy);
+        let mut open = !close.clicked();
+        if !busy && (import.clicked() || enter) {
+            let name = self.title.text.trim().to_owned();
+            let url = self.remote.text.trim().to_owned();
+            match series::importable(&self.home, &name, &url) {
+                Ok(()) => {
+                    self.problem.clear();
+                    self.import(cx, name, url);
+                }
+                Err(e) => self.problem = e.to_string(),
+            }
+            cx.request_redraw();
+        }
+        let card = dialog_card(
+            "Import a series",
+            "Downloads its pages and history. Both devices then share what they save.",
+            self.with_problem(body),
+            row().gap(8.).child(close).child(import),
+        );
+        let dialog = modal_backdrop(card, &mut open);
+        if !open {
+            self.dialog = None;
+            cx.request_redraw();
+        }
+        dialog
+    }
+
     fn backup_dialog(&mut self, cx: &mut Cx) -> Element {
         let mut body = column().gap(14.).full_width();
         if let Some(origin) = &self.origin {
@@ -284,7 +348,7 @@ impl Writer {
         }
         let card = dialog_card(
             "Backup",
-            "Every page you save is already kept on this computer with its history. A backup also sends it to a Git repository of yours.",
+            "Every page you save is already kept on this computer with its history. A backup also sends it to a Git repository of yours, and brings in what your other devices saved there. To write on another device, choose Import a series there and use the same address.",
             self.with_problem(body),
             footer,
         );
