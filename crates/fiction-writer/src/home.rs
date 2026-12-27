@@ -292,7 +292,7 @@ impl Writer {
                 .map(|key| page_parts(key).map_or(&**key, |(_, _, title)| title))
                 .collect::<Vec<_>>();
             self.fail(format!(
-                "Also changed on another device: {}. The series has the text from there, and yours is kept as unsaved text. Save it to use it instead.",
+                "Also changed on another device: {}. The series has the text from there, and yours is kept as unsaved text. Changes on the page shows the difference. Save yours to use it instead.",
                 titles.join(", ")
             ));
         } else if changed > 0 {

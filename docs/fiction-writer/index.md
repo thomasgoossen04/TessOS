@@ -28,7 +28,8 @@ The sidebar stays the same wherever you are:
 
 The **+** beside a heading makes a page of that kind, and the one beside a story adds its next
 chapter. Clicking a page opens it. A saved page shows formatted, and **Read** and **Edit** at the top
-switch between that and its Markdown text. *Unsaved* marks a page with changes that
+switch between that and its Markdown text. **Changes** joins them once a saved page has [unsaved
+changes](#see-what-changed). *Unsaved* marks a page with changes that
 are not in the series. A search field appears once a series has eight pages.
 
 Right-click a page to rename or delete it, a story to number its chapters or delete plans, and a proposal
@@ -52,6 +53,13 @@ While the AI writes, a bar at the bottom says so and has a **Stop** button. Othe
 
 The AI can make mistakes or add details, so read a draft before saving it. Leaving a page or closing
 the window keeps unsaved text and notes in `.git/drafts.json`.
+
+### See what changed
+
+**Changes** at the top of a page compares its unsaved text with the saved page, whether you, the AI or
+another device made the difference. Added words are green and underlined, removed words red and struck
+through, and a line marks each paragraph with a change. Longer stretches without changes are folded. The line
+below counts the words. The comparison shows the Markdown text, so changed marks such as `*` are visible too.
 
 ## Rename, number and delete pages
 
@@ -210,7 +218,7 @@ pages from elsewhere wait until it is done.
 
 Changes to different paragraphs of a page are put together. When both devices changed the same part, the
 series gets the page that was backed up first. The other one stays on its device as unsaved text, and a
-message names the page. Save it to use it instead, or discard it. A page that one device deleted and the other changed stays.
+message names the page. **Changes** shows how it differs. Save it to use it instead, or discard it. A page that one device deleted and the other changed stays.
 
 Unsaved text, notes, the story chat and the layout of the book stay on their own device. A repository
 can be imported when its `main` branch has pages in the folders of the table above. A repository with

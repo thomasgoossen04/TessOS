@@ -4,6 +4,7 @@ mod agents;
 mod book;
 mod changes;
 mod dialogs;
+mod diff;
 mod epub;
 mod export;
 mod home;
@@ -18,12 +19,12 @@ mod sidebar;
 use agents::{PROVIDERS, Task};
 use g1::doc::{Document, DocumentView, Look};
 use g1::ui::{
-    AppOptions, Cx, Element, Key, LinuxOptions, TextField, View, WindowOptions, column, label, row,
-    scroll_y,
+    AppOptions, Color, Cx, Element, Key, LinuxOptions, TextField, View, WindowOptions, column,
+    label, row, scroll_y,
 };
 use g1::uic::{
     Size, TextArea, Tone, Variant, accordion, app_shell, badge, banner, btn, current_theme, field,
-    heading, markdown, muted, ornate, segmented, text_area,
+    heading, markdown, muted, ornate, segmented, text_area, tone_surface, tone_text,
 };
 use series::{Series, page_parts};
 use std::{
@@ -41,6 +42,27 @@ use g1::llm::{DeJson, SerJson};
 struct Draft {
     pub text: String,
     pub direction: String,
+}
+
+/// How the editor shows a page.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+enum Shown {
+    /// Formatted.
+    Read,
+    #[default]
+    Edit,
+    /// What differs from the saved page.
+    Changes,
+}
+
+/// The changes of a page, and what they were made from.
+struct Compared {
+    saved: String,
+    text: String,
+    css: String,
+    added: usize,
+    removed: usize,
+    view: DocumentView,
 }
 
 /// What the window shows of an open series.
@@ -96,10 +118,10 @@ struct Writer {
 
     key: String,
     draft: TextArea,
-    /// Whether the page shows formatted instead of as the text to edit.
-    reading: bool,
+    shown: Shown,
     /// The formatted page and the text it was made from.
     formatted: Option<(String, DocumentView)>,
+    compared: Option<Compared>,
     direction: TextArea,
     previous: Option<String>,
     feedback: String,
@@ -151,6 +173,45 @@ fn primary(text: &str) -> Element {
     btn(text, Variant::Primary, Size::Sm)
 }
 
+fn document_panel(id: &str, height: f32) -> Element {
+    let theme = current_theme();
+    column()
+        .id(id)
+        .full_width()
+        .height(height)
+        .rounded(theme.style.panel_radius.min(12.))
+        .background(theme.surface_fill())
+        .backdrop_blur(theme.surface_blur())
+        .clip()
+}
+
+/// The look of the changes in the colors of the theme.
+fn changes_css(cx: &Cx) -> String {
+    let theme = current_theme();
+    let [page, text, muted, line] = [
+        cx.theme().background,
+        cx.theme().text,
+        cx.theme().text_muted,
+        theme.palette.accent,
+    ]
+    .map(Color::to_hex);
+    let [(added, on_added), (removed, on_removed)] = [Tone::Success, Tone::Danger].map(|tone| {
+        (
+            tone_text(&theme, tone).to_hex(),
+            tone_surface(&theme, tone).to_hex(),
+        )
+    });
+    format!(
+        "html {{ background: {page}; color: {text}; font: 16px/1.6 system-ui }}
+        body {{ max-width: 720px; margin: 0 auto; padding: 24px }}
+        p {{ margin: 0 0 1em; padding-left: 13px; border-left: 3px solid transparent; white-space: pre-wrap; overflow-wrap: anywhere }}
+        .changed {{ border-left-color: {line} }}
+        .fold {{ color: {muted}; font-size: 13px; text-align: center }}
+        ins {{ color: {added}; background: {on_added} }}
+        del {{ color: {removed}; background: {on_removed} }}"
+    )
+}
+
 impl Writer {
     fn say(&mut self, text: impl Display) {
         self.status = text.to_string();
@@ -193,8 +254,13 @@ impl Writer {
             self.draft.set_text(saved);
             self.direction.set_text("");
         }
-        self.reading = !saved.is_empty() && self.draft.text == saved;
+        self.shown = if !saved.is_empty() && self.draft.text == saved {
+            Shown::Read
+        } else {
+            Shown::Edit
+        };
         self.formatted = None;
+        self.compared = None;
         self.key = key;
         self.previous = None;
         self.feedback.clear();
@@ -496,17 +562,47 @@ impl Writer {
                 self.formatted = Some((text.clone(), view));
             }
         }
-        let theme = current_theme();
-        let page = column()
-            .id("formatted")
-            .full_width()
-            .height(height)
-            .rounded(theme.style.panel_radius.min(12.))
-            .background(theme.surface_fill())
-            .backdrop_blur(theme.surface_blur())
-            .clip();
+        let page = document_panel("formatted", height);
         match &mut self.formatted {
             Some((_, view)) => page.child(view.view(cx, "formatted-page")),
+            None => page,
+        }
+    }
+
+    /// What differs from the saved page, as its Markdown text.
+    fn compared(&mut self, cx: &mut Cx, height: f32) -> Element {
+        let saved = self
+            .series
+            .as_ref()
+            .and_then(|s| s.pages.get(&self.key))
+            .map_or("", String::as_str);
+        let (text, css) = (&self.draft.text, changes_css(cx));
+        if self
+            .compared
+            .as_ref()
+            .is_none_or(|c| c.saved != saved || c.text != *text || c.css != css)
+        {
+            let changes = diff::compare(saved, text);
+            let document = Document::html(&changes.html(&css));
+            let view = match self.compared.take() {
+                Some(mut old) => {
+                    old.view.update_document(document);
+                    old.view
+                }
+                None => DocumentView::new(document),
+            };
+            self.compared = Some(Compared {
+                saved: saved.to_owned(),
+                text: text.clone(),
+                css,
+                added: changes.added,
+                removed: changes.removed,
+                view,
+            });
+        }
+        let page = document_panel("changed", height);
+        match &mut self.compared {
+            Some(compared) => page.child(compared.view.view(cx, "changed-page")),
             None => page,
         }
     }
@@ -550,10 +646,23 @@ impl Writer {
                 self.discuss(cx);
             }
         }
-        let reading = self.reading && !empty;
-        let views = segmented("page-view", &["Read", "Edit"], usize::from(!reading));
+        let changed = saved && dirty;
+        if self.shown == Shown::Changes && !changed {
+            self.shown = Shown::Read;
+        }
+        let shown = if self.shown == Shown::Read && empty {
+            Shown::Edit
+        } else {
+            self.shown
+        };
+        let views: &[&str] = if changed {
+            &["Read", "Edit", "Changes"]
+        } else {
+            &["Read", "Edit"]
+        };
+        let views = segmented("page-view", views, shown as usize);
         if let Some(i) = views.selected() {
-            self.reading = i == 0;
+            self.shown = [Shown::Read, Shown::Edit, Shown::Changes][i];
             cx.request_redraw();
         }
         let header = row()
@@ -583,8 +692,10 @@ impl Writer {
             0.
         };
         let height = (cx.viewport().height - 176. - notice).max(240.);
-        let text = if reading {
+        let text = if shown == Shown::Read {
             self.formatted(cx, height)
+        } else if shown == Shown::Changes {
+            self.compared(cx, height)
         } else if busy {
             scroll_y("pending")
                 .height(height)
@@ -594,13 +705,23 @@ impl Writer {
             text_area(&mut self.draft, height)
         };
         let words = self.draft.text.split_whitespace().count();
-        let mut foot = row().height(30.).gap(12.).align_center().child(
-            muted(&format!(
+        let about = match &self.compared {
+            Some(c) if shown == Shown::Changes => format!(
+                "Compared with the saved page: {} {} added, {} removed.",
+                c.added,
+                if c.added == 1 { "word" } else { "words" },
+                c.removed
+            ),
+            _ => format!(
                 "{words} {}. Unsaved text is kept when you leave the page. Ctrl+S saves it to the series.",
                 if words == 1 { "word" } else { "words" }
-            ))
-            .text_size(12.),
-        );
+            ),
+        };
+        let mut foot = row()
+            .height(30.)
+            .gap(12.)
+            .align_center()
+            .child(muted(&about).text_size(12.));
         if self.previous.is_some() && !busy {
             let undo = button("Undo the AI’s change").id("undo-ai");
             if undo.clicked()
@@ -797,8 +918,8 @@ mod tests {
             ..Default::default()
         };
         app.select(chapter.clone());
-        assert!(app.reading, "a saved page opens formatted");
-        app.reading = false;
+        assert_eq!(app.shown, Shown::Read, "a saved page opens formatted");
+        app.shown = Shown::Edit;
         app.draft.set_text("Unapproved");
         app.direction.set_text("Keep it short");
         let mut ui = Ui::new(Theme::dark());
@@ -870,8 +991,12 @@ mod tests {
     }
 
     fn press(ui: &mut Ui, app: &mut Writer, id: &str, button: MouseButton) {
+        press_on(ui, app, id.into(), id, button);
+    }
+
+    fn press_on(ui: &mut Ui, app: &mut Writer, id: ElementId, name: &str, button: MouseButton) {
         let zoom = frames(ui, app);
-        let r = rect(ui, id, id);
+        let r = rect(ui, id, name);
         ui.push_event(InputEvent::MouseMoved(Point::new(
             (r.x + r.width / 2.) * zoom,
             (r.y + r.height / 2.) * zoom,
@@ -937,11 +1062,25 @@ mod tests {
         assert_eq!(app.draft.text, "It rained.");
 
         frames(&mut ui, &mut app);
-        assert!(app.reading && ui.rect_of(app.draft.id()).is_none());
+        assert!(app.shown == Shown::Read && ui.rect_of(app.draft.id()).is_none());
         assert!(rect(&ui, "formatted", "formatted page").height > 200.);
-        app.reading = false;
+        assert!(ui.rect_of(ElementId::new("page-view").child(3)).is_none());
+        app.shown = Shown::Edit;
         frames(&mut ui, &mut app);
         rect(&ui, app.draft.id(), "text");
+        app.draft.set_text("It rained all night.");
+        let view = |at: u64| ElementId::new("page-view").child(at);
+        press_on(&mut ui, &mut app, view(3), "changes", MouseButton::Left);
+        assert_eq!(app.shown, Shown::Changes);
+        assert!(rect(&ui, "changed", "changes").height > 200.);
+        let count = |app: &Writer| app.compared.as_ref().map(|c| (c.added, c.removed));
+        assert_eq!(count(&app), Some((2, 0)));
+        app.draft.set_text("It poured.");
+        frames(&mut ui, &mut app);
+        assert_eq!(count(&app), Some((1, 1)));
+        click(&mut ui, &mut app, "save");
+        assert_eq!(app.shown, Shown::Read, "no changes are left");
+        assert!(ui.rect_of("changed").is_none());
         click(&mut ui, &mut app, "discuss");
         assert!(app.place == Place::Chat && !app.failed, "{}", app.status);
         click(&mut ui, &mut app, &format!("page-{chapter}"));
@@ -1272,6 +1411,8 @@ mod tests {
             "A story whose name is also much longer than it should be",
             long,
         )?;
+        let series = app.series.as_mut().expect("series");
+        series.save(&chapter, "It poured.")?;
         app.select(chapter.clone());
         app.draft.set_text("It rained.");
         app.previous = Some(String::new());
@@ -1329,6 +1470,15 @@ mod tests {
             ] {
                 inside(&ui, id, 272., width);
             }
+            app.shown = Shown::Changes;
+            frames(&mut ui, &mut app);
+            let last = rect(&ui, ElementId::new("page-view").child(3), "changes");
+            assert!(last.x + last.width <= rect(&ui, "discuss", "discuss").x);
+            for id in ["changed", "save", "undo-ai"] {
+                inside(&ui, id, 272., width);
+            }
+            app.shown = Shown::Edit;
+            frames(&mut ui, &mut app);
             let panel = rect(&ui, "direction", "direction");
             let text = rect(&ui, app.draft.id(), "text");
             assert!(

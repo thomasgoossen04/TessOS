@@ -10,7 +10,11 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/main.rs` owns the themed window, the page editor, local recovery and background agent and push jobs.
   An agent job locks the other pages, since its answer goes to the open page. A push locks nothing.
   Report results with `say` and `fail`, which show in the bar at the bottom.
-  A page shows formatted (`reading`, a `DocumentView`) or as text. A saved page without changes opens formatted.
+  `Shown` is how a page shows: formatted (a `DocumentView`), as text, or as its changes. A saved page
+  without changes opens formatted.
+- `src/diff.rs` compares the unsaved text with the saved page, by paragraph and then by word, and writes the
+  HTML that `compared` shows. g1's `diff_view` is for code: it marks whole lines and doesn't wrap them.
+  The comparison is made again only when a text or the theme changes.
 - `src/sidebar.rs` lists every page by what it is. It collects one `Go` per frame and follows it after
   the elements are built. A click on a page opens the editor from everywhere.
 - `src/changes.rs` renames and deletes pages. The sidebar's right-click menu, the dialogs and the chat's

@@ -533,7 +533,7 @@ impl Master {
 }
 
 use crate::{
-    Action, Place, Writer,
+    Action, Place, Shown, Writer,
     agents::{PROVIDERS, Task},
     button, primary,
     series::page_parts,
@@ -770,7 +770,7 @@ impl Writer {
                 self.start(cx, Action::Chapter, move || task.run(cancel));
             } else {
                 self.place = Place::Page;
-                self.reading = false;
+                self.shown = Shown::Edit;
                 self.previous = Some(self.draft.text.clone());
                 self.draft.set_text(&text);
                 self.say(
