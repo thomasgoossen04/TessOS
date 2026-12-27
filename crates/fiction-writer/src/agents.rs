@@ -1,6 +1,6 @@
 //! Two independent roles, with a read-only series index for Tess and disposable copies for CLIs.
 
-use crate::series::Library;
+use crate::{numbers::order, series::Library};
 use g1::llm::{Cancel, Client, DeJson, FinishReason, Message, Request, Schema, Tool};
 use std::{
     fs, io,
@@ -222,7 +222,9 @@ impl Task {
     }
 
     fn direct(&self, mut ask: impl FnMut(usize, &str) -> io::Result<String>) -> io::Result<String> {
-        let index = self.pages.keys().cloned().collect::<Vec<_>>().join("\n");
+        let mut index = self.pages.keys().cloned().collect::<Vec<_>>();
+        index.sort_by_cached_key(|key| order(key));
+        let index = index.join("\n");
         let context = format!(
             "Series index:\n{index}\nPage: {}\nWorking draft:\n{}\nDirector's instructions:\n{}",
             self.key, self.draft, self.direction

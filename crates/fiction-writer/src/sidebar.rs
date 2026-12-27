@@ -2,9 +2,11 @@
 
 use crate::{
     Dialog, Place, Writer,
+    changes::Menu,
+    numbers::order,
     series::{MODES, page_parts},
 };
-use g1::ui::{Cx, Element, ElementId, column, row, scroll_y};
+use g1::ui::{Cx, Element, ElementId, Point, column, row, scroll_y};
 use g1::uic::{
     Size, UiIcon, Variant, current_theme, heading, muted, overline, search_input,
     sidebar_item_ui_icon, tooltip, ui_icon_button,
@@ -24,6 +26,7 @@ enum Go {
     New(usize, String),
     Proposal(String),
     Fold(String),
+    Menu(Menu, Point),
     Backup,
 }
 
@@ -31,7 +34,7 @@ enum Go {
 pub(crate) fn proposal_name(file: &str) -> (String, &'static str) {
     let (folder, key) = file.split_once('/').unwrap_or(("", file));
     let title = page_parts(key).map_or_else(
-        || key.to_owned(),
+        || key.strip_suffix(".md").unwrap_or(key).to_owned(),
         |(_, story, title)| {
             if story.is_empty() {
                 title.to_owned()
@@ -44,6 +47,7 @@ pub(crate) fn proposal_name(file: &str) -> (String, &'static str) {
         "Briefs" => "Brief",
         "Writer" => "Chapter",
         "Drafts" => "Proposal",
+        "Changes" => "Changes",
         _ => "Preview",
     };
     (title, kind)
@@ -58,6 +62,7 @@ fn small(id: &str, icon: UiIcon, tip: &str) -> (Element, bool) {
 impl Writer {
     pub(crate) fn sidebar(&mut self, cx: &mut Cx) -> Element {
         let theme = current_theme();
+        let mouse = cx.mouse_position();
         let locked = self.job.is_some();
         let mut go = None;
         let mut side = column()
@@ -150,6 +155,8 @@ impl Writer {
                     .disabled(locked);
             if item.clicked() {
                 *go = Some(Go::Page((*key).to_owned()));
+            } else if item.right_clicked() && !locked {
+                *go = Some(Go::Menu(Menu::Page((*key).to_owned()), mouse));
             }
             item
         };
@@ -214,6 +221,8 @@ impl Writer {
                     );
                     if item.clicked() {
                         go = Some(Go::Proposal(file.clone()));
+                    } else if item.right_clicked() && !locked {
+                        go = Some(Go::Menu(Menu::Proposal(file.clone()), mouse));
                     }
                     files = files.child(item);
                 }
@@ -224,8 +233,11 @@ impl Writer {
         if stories.is_empty() && find.is_empty() {
             list = list.child(first("Write the first chapter", 0, &mut go));
         }
+        for pages in &mut shared {
+            pages.sort_by_cached_key(|(key, ..)| order(key));
+        }
         for (story, mut pages) in stories {
-            pages.sort_by_key(|(_, mode, title)| (*mode, *title));
+            pages.sort_by_cached_key(|(key, ..)| order(key));
             let open = !find.is_empty() || !self.folded.contains(story);
             let fold = sidebar_item_ui_icon(
                 &format!("fold-{story}"),
@@ -241,6 +253,20 @@ impl Writer {
             .grow(1.);
             if fold.clicked() {
                 go = Some(Go::Fold(story.to_owned()));
+            } else if fold.right_clicked() && !locked {
+                go = Some(Go::Menu(Menu::Story(story.to_owned()), mouse));
+            }
+            let id = format!("more-{story}");
+            let (more, clicked) = small(
+                &id,
+                UiIcon::MoreHorizontal,
+                "Number chapters or delete plans",
+            );
+            if clicked && !locked {
+                let at = cx
+                    .rect_of(&*id)
+                    .map_or(mouse, |r| Point::new(r.x, r.y + r.height));
+                go = Some(Go::Menu(Menu::Story(story.to_owned()), at));
             }
             let (add, clicked) = small(
                 &format!("add-to-{story}"),
@@ -258,6 +284,7 @@ impl Writer {
                         ..Default::default()
                     })
                     .child(fold)
+                    .child(more)
                     .child(add),
             );
             if open {
@@ -326,14 +353,8 @@ impl Writer {
                     self.folded.insert(name);
                 }
             }
-            Go::Proposal(file) => {
-                self.place = Place::Chat;
-                if let Some(master) = &mut self.master
-                    && let Err(e) = master.show(&file)
-                {
-                    self.fail(e);
-                }
-            }
+            Go::Proposal(file) => self.show_proposal(&file),
+            Go::Menu(menu, at) => self.open_menu(menu, at),
             Go::Backup => {
                 self.problem.clear();
                 self.dialog = Some(Dialog::Backup);
@@ -346,6 +367,15 @@ impl Writer {
             }
             Go::Page(key) => self.select(key),
             Go::New(mode, story) => self.ask_new(mode, &story),
+        }
+    }
+
+    pub(crate) fn show_proposal(&mut self, file: &str) {
+        self.place = Place::Chat;
+        if let Some(master) = &mut self.master
+            && let Err(e) = master.show(file)
+        {
+            self.fail(e);
         }
     }
 }

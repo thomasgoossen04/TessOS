@@ -2,12 +2,15 @@
 
 mod agents;
 mod book;
+mod changes;
 mod dialogs;
 mod epub;
 mod export;
 mod home;
 mod layout;
+mod links;
 mod master;
+mod numbers;
 mod pdf;
 mod series;
 mod sidebar;
@@ -56,6 +59,9 @@ enum Dialog {
     Backup,
     Discard,
     Delete,
+    Rename,
+    DeletePage,
+    Changes(changes::Batch),
 }
 
 #[derive(Default)]
@@ -77,9 +83,15 @@ struct Writer {
     problem: String,
     /// The series the delete dialog asks about.
     deleting: String,
+    /// The page that the rename and delete dialogs ask about, or the file of the chat with changes.
+    changing: String,
+    changes: Vec<changes::Change>,
+    menu: Option<(changes::Menu, g1::ui::Point)>,
     mode: usize,
     story: TextField,
     title: TextField,
+    /// The title the new page dialog filled in.
+    suggested: String,
 
     key: String,
     draft: TextArea,
@@ -680,7 +692,7 @@ impl View for Writer {
         let sidebar = self.series.is_some().then(|| ornate(|| self.sidebar(cx)));
         let content = ornate(|| self.content(cx));
         let notice = ornate(|| self.notice(cx));
-        let overlay = ornate(|| self.overlay(cx));
+        let overlay = ornate(|| self.overlay(cx).or_else(|| self.menu_layer(cx)));
         app_shell(sidebar, None, content, notice, overlay).background(self.look.window_fill())
     }
 }
@@ -827,6 +839,10 @@ mod tests {
     }
 
     fn click(ui: &mut Ui, app: &mut Writer, id: &str) {
+        press(ui, app, id, MouseButton::Left);
+    }
+
+    fn press(ui: &mut Ui, app: &mut Writer, id: &str, button: MouseButton) {
         let zoom = frames(ui, app);
         let r = rect(ui, id, id);
         ui.push_event(InputEvent::MouseMoved(Point::new(
@@ -834,8 +850,8 @@ mod tests {
             (r.y + r.height / 2.) * zoom,
         )));
         frames(ui, app);
-        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
-        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        ui.push_event(InputEvent::MouseDown(button));
+        ui.push_event(InputEvent::MouseUp(button));
         frames(ui, app);
     }
 
@@ -860,12 +876,12 @@ mod tests {
         );
 
         click(&mut ui, &mut app, "first-Chapter");
-        assert_eq!(app.title.text, "01");
+        assert_eq!(app.title.text, "01 - Chapter One");
         click(&mut ui, &mut app, "new-yes");
         assert!(app.dialog.is_some() && !app.problem.is_empty());
         app.story.set_text("Rain");
         click(&mut ui, &mut app, "new-yes");
-        let chapter = "Stories/Rain/Chapters/01.md";
+        let chapter = "Stories/Rain/Chapters/01 - Chapter One.md";
         assert!(app.dialog.is_none() && app.place == Place::Page);
         assert_eq!(app.key, chapter);
         app.draft.set_text("It rained.");
@@ -877,7 +893,10 @@ mod tests {
         );
 
         click(&mut ui, &mut app, "add-to-Rain");
-        assert_eq!((&*app.story.text, &*app.title.text), ("Rain", "02"));
+        assert_eq!(
+            (&*app.story.text, &*app.title.text),
+            ("Rain", "02 - Chapter Two")
+        );
         click(&mut ui, &mut app, "new-no");
         assert!(app.dialog.is_none());
         app.draft.set_text("It poured.");
@@ -909,6 +928,277 @@ mod tests {
         assert!(app.series.is_none());
         click(&mut ui, &mut app, "series-Night");
         assert_eq!(app.series.as_ref().expect("series").pages.len(), 1);
+        Ok(())
+    }
+
+    fn log(app: &Writer) -> io::Result<String> {
+        let log = Command::new("git")
+            .current_dir(&app.series.as_ref().expect("series").root)
+            .args(["log", "--format=%s"])
+            .output()?;
+        Ok(String::from_utf8_lossy(&log.stdout).into_owned())
+    }
+
+    fn titles(app: &Writer) -> Vec<String> {
+        let keys = app.series.as_ref().expect("series").keys();
+        keys.into_iter()
+            .map(|key| key.strip_prefix("Stories/Rain/").unwrap_or(key).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn pages_are_renamed_numbered_and_deleted_from_the_sidebar() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-rename-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let series = app.series.as_mut().expect("series");
+        for title in ["One", "Two", "Three", "Ten"] {
+            series.save(&format!("Stories/Rain/Chapters/Chapter {title}.md"), title)?;
+        }
+        for title in ["Two", "Eleven"] {
+            series.save(&format!("Stories/Rain/Plans/Chapter {title}.md"), title)?;
+        }
+        series.save("World/ABC.md", "Dark")?;
+        app.leave();
+        app.open("Night");
+        let desk = app.store.join("Night/Desk");
+        let mut ui = Ui::new(Theme::dark());
+
+        press(&mut ui, &mut app, "page-World/ABC.md", MouseButton::Right);
+        assert!(app.menu.is_some() && app.place == Place::Home);
+        click(&mut ui, &mut app, "nav-chat");
+        assert!(app.menu.is_none(), "a click elsewhere closes the menu");
+        click(&mut ui, &mut app, "page-World/ABC.md");
+        app.draft.set_text("Darker");
+        press(&mut ui, &mut app, "page-World/ABC.md", MouseButton::Right);
+        click(&mut ui, &mut app, "menu-Rename…");
+        assert_eq!(app.title.text, "ABC");
+        for wrong in ["", "a/b", ".git"] {
+            app.title.set_text(wrong);
+            click(&mut ui, &mut app, "rename-yes");
+            assert!(app.dialog.is_some() && !app.problem.is_empty(), "{wrong}");
+        }
+        app.title.set_text("Planet ABC");
+        click(&mut ui, &mut app, "rename-yes");
+        assert!(app.dialog.is_none(), "{}", app.problem);
+        let planet = "World/Planet ABC.md";
+        assert_eq!((&*app.key, &*app.draft.text), (planet, "Darker"));
+        let series = app.series.as_ref().expect("series");
+        assert_eq!(series.pages[planet], "Dark");
+        assert_eq!(series.drafts[planet].text, "Darker");
+        assert!(!series.has("World/ABC.md") && series.root.join(planet).is_file());
+        assert!(desk.join("Accepted").join(planet).is_file());
+        assert!(!desk.join("Accepted/World/ABC.md").exists());
+        frames(&mut ui, &mut app);
+        rect(&ui, &*format!("page-{planet}"), "renamed page");
+        assert!(ui.rect_of("page-World/ABC.md").is_none());
+
+        click(&mut ui, &mut app, "more-Rain");
+        click(&mut ui, &mut app, "menu-Number chapters…");
+        assert_eq!(app.changes.len(), 6);
+        assert!(
+            titles(&app)[0] == "Chapters/Chapter One.md",
+            "nothing changes before accepting"
+        );
+        click(&mut ui, &mut app, "changes-yes");
+        assert_eq!(
+            titles(&app)[..6],
+            [
+                "Chapters/01 - Chapter One.md",
+                "Chapters/02 - Chapter Two.md",
+                "Chapters/03 - Chapter Three.md",
+                "Chapters/10 - Chapter Ten.md",
+                "Plans/02 - Chapter Two.md",
+                "Plans/11 - Chapter Eleven.md",
+            ]
+        );
+        assert!(log(&app)?.starts_with("Rename 6 pages\nRename World/ABC.md to"));
+        click(&mut ui, &mut app, "add-to-Rain");
+        assert_eq!(app.title.text, "11 - Chapter Eleven");
+        app.title.set_text("The Bar");
+        click(&mut ui, &mut app, "new-yes");
+        assert_eq!(app.key, "Stories/Rain/Chapters/11 - The Bar.md");
+
+        press(&mut ui, &mut app, "fold-Rain", MouseButton::Right);
+        click(&mut ui, &mut app, "menu-Delete chapter plans…");
+        assert!(app.changes.iter().all(|c| !c.on));
+        click(&mut ui, &mut app, "changes-written");
+        assert_eq!(
+            app.changes.iter().map(|c| c.on).collect::<Vec<_>>(),
+            [true, false]
+        );
+        click(&mut ui, &mut app, "changes-yes");
+        assert!(!app.failed && app.dialog.is_none(), "{}", app.status);
+        assert_eq!(titles(&app)[4], "Plans/11 - Chapter Eleven.md");
+        assert!(
+            !desk
+                .join("Accepted/Stories/Rain/Plans/02 - Chapter Two.md")
+                .exists()
+        );
+
+        app.select(planet.into());
+        press(
+            &mut ui,
+            &mut app,
+            &format!("page-{planet}"),
+            MouseButton::Right,
+        );
+        click(&mut ui, &mut app, "menu-Delete…");
+        assert!(matches!(app.dialog, Some(Dialog::DeletePage)));
+        assert!(app.series.as_ref().expect("series").has(planet));
+        app.dialog = None;
+        let gone = changes::Change {
+            key: planet.into(),
+            to: None,
+            on: true,
+        };
+        let mut done = Err(String::new());
+        ui.frame(
+            &mut Then(&mut app, |app, cx| {
+                done = app.apply(cx, std::slice::from_ref(&gone))
+            }),
+            SMALLEST,
+            1.,
+            0.,
+        );
+        assert_eq!(done, Ok(()));
+        assert!(app.key.is_empty() && app.place == Place::Home);
+        let series = app.series.as_ref().expect("series");
+        assert!(!series.has(planet) && !series.root.join(planet).exists());
+        let old = Command::new("git")
+            .current_dir(&series.root)
+            .args(["show", &format!("HEAD~1:{planet}")])
+            .output()?;
+        assert_eq!(String::from_utf8_lossy(&old.stdout), "Dark");
+        Ok(())
+    }
+
+    /// The app, and something to do in the frame.
+    struct Then<'a, F: FnMut(&mut Writer, &mut Cx)>(&'a mut Writer, F);
+
+    impl<F: FnMut(&mut Writer, &mut Cx)> View for Then<'_, F> {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            (self.1)(self.0, cx);
+            self.0.render(cx)
+        }
+    }
+
+    #[test]
+    fn the_chat_proposes_changes_that_the_owner_accepts() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-changes-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let one = "Stories/Rain/Chapters/Chapter One.md";
+        let series = app.series.as_mut().expect("series");
+        series.save(one, "It rained.")?;
+        series.save(
+            "World/ABC.md",
+            "See [one](../Stories/Rain/Chapters/Chapter%20One.md).",
+        )?;
+        series.save("World/Old.md", "Old")?;
+        app.leave();
+        app.open("Night");
+        app.place = Place::Chat;
+        let desk = app.store.join("Night/Desk");
+        let mut ui = Ui::new(Theme::dark());
+        let file = "Changes/Tidy.md";
+        fs::write(
+            desk.join(file),
+            format!("- rename {one} -> 01 - Chapter One\n- delete World/Old.md\n"),
+        )?;
+        until(&mut ui, &mut app, "the changes", |app| {
+            app.master.as_ref().is_some_and(|m| m.front() == Some(file))
+        });
+        click(&mut ui, &mut app, "take-changes");
+        assert!(app.changes.len() == 2 && app.series.as_ref().expect("series").has(one));
+        click(&mut ui, &mut app, "changes-yes");
+        assert!(
+            app.dialog.is_none() && !app.failed,
+            "{}{}",
+            app.problem,
+            app.status
+        );
+        assert_eq!(
+            titles(&app),
+            ["Chapters/01 - Chapter One.md", "World/ABC.md"]
+        );
+        let link = "See [one](../Stories/Rain/Chapters/01%20-%20Chapter%20One.md).";
+        assert_eq!(
+            fs::read_to_string(desk.join("Accepted/World/ABC.md"))?,
+            link
+        );
+        assert!(log(&app)?.starts_with("Rename 1 and delete 1 pages\n"));
+        assert!(!desk.join(file).exists() && desk.join("Taken").join(file).is_file());
+        assert!(app.master.as_ref().expect("chat").files.is_empty());
+
+        let draft = "Drafts/Stories/Rain/Chapters/The Bar.md";
+        fs::create_dir_all(desk.join("Drafts/Stories/Rain/Chapters"))?;
+        fs::write(desk.join(draft), "She swung.")?;
+        until(&mut ui, &mut app, "the draft", |app| {
+            app.master
+                .as_ref()
+                .is_some_and(|m| m.front() == Some(draft))
+        });
+        click(&mut ui, &mut app, "take-proposal");
+        assert_eq!(app.key, "Stories/Rain/Chapters/02 - The Bar.md");
+        assert_eq!(app.draft.text, "She swung.");
+        click(&mut ui, &mut app, "save");
+        assert!(app.master.as_ref().expect("chat").files.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_change_of_pages_is_whole_or_nothing() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-whole-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut series = Series::open(&dir.0, "Night")?;
+        let [a, b, c] = ["World/A.md", "World/B.md", "World/C.md"].map(str::to_owned);
+        series.save(&a, "[b](B.md)")?;
+        series.save(&b, "Two")?;
+        fs::write(series.root.join(&c), "Outside")?;
+        let to = |from: &String, to: &String| [(from.clone(), to.clone())];
+        for renames in [
+            to(&a, &b),
+            to(&a, &c),
+            to(&a, &"Plans/A.md".into()),
+            to(&a, &"World/../A.md".into()),
+            to(&"World/../A.md".into(), &a),
+        ] {
+            assert!(series.change(&[], &renames).is_err(), "{renames:?}");
+        }
+        assert_eq!(fs::read_to_string(series.root.join(&c))?, "Outside");
+
+        let hook = series.root.join(".git/hooks/pre-commit");
+        fs::create_dir_all(hook.parent().expect("hooks"))?;
+        fs::write(&hook, "#!/bin/sh\nexit 1\n")?;
+        fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        let d = "World/D.md".to_owned();
+        assert!(
+            series
+                .change(std::slice::from_ref(&a), &to(&b, &d))
+                .is_err()
+        );
+        assert!(series.change(&[], &to(&b, &d)).is_err());
+        assert!(series.pages.len() == 2 && !series.root.join(&d).exists());
+        assert_eq!(fs::read_to_string(series.root.join(&a))?, "[b](B.md)");
+        assert_eq!(fs::read_to_string(series.root.join(&b))?, "Two");
+        fs::remove_file(hook)?;
+
+        series.change(std::slice::from_ref(&a), &to(&b, &a))?;
+        assert_eq!(fs::read_to_string(series.root.join(&a))?, "Two");
+        assert!(!series.root.join(&b).exists());
+        fs::write(series.root.join(&a), "External edit")?;
+        assert!(series.change(std::slice::from_ref(&a), &[]).is_err());
         Ok(())
     }
 
@@ -993,6 +1283,9 @@ mod tests {
                 inside(&ui, id, 0., 272.);
             }
             inside(&ui, &format!("page-{chapter}"), 0., 272.);
+            let story = "A story whose name is also much longer than it should be";
+            inside(&ui, &format!("more-{story}"), 0., 272.);
+            inside(&ui, &format!("add-to-{story}"), 0., 272.);
             for id in [
                 "page-view",
                 "discuss",
@@ -1027,7 +1320,30 @@ mod tests {
                 "{preset:?}: {kinds:?} {yes:?}"
             );
             inside(&ui, "new-yes", 0., width);
+            let name = chapter.clone();
+            app.changes = (0..12)
+                .map(|_| changes::Change {
+                    key: name.clone(),
+                    to: Some(name.clone()),
+                    on: true,
+                })
+                .collect();
+            for batch in [changes::Batch::Plans, changes::Batch::Chat] {
+                app.dialog = Some(Dialog::Changes(batch));
+                frames(&mut ui, &mut app);
+                for id in ["changes", "changes-no", "changes-yes"] {
+                    inside(&ui, id, 0., width);
+                }
+            }
+            app.changing.clone_from(&name);
+            app.dialog = Some(Dialog::Rename);
+            frames(&mut ui, &mut app);
+            inside(&ui, "rename-yes", 0., width);
             app.dialog = None;
+            app.open_menu(changes::Menu::Page(name), Point::new(200., height - 4.));
+            frames(&mut ui, &mut app);
+            inside(&ui, "page-menu", 0., width);
+            app.menu = None;
             app.place = Place::Book;
             for _ in 0..20 {
                 frames(&mut ui, &mut app);

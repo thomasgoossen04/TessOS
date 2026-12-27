@@ -1,6 +1,10 @@
 //! A finished book out of saved pages: its chapters as a tree that the PDF and the EPUB are made from.
 
-use crate::{layout::Layout, series::Library, series::page_parts};
+use crate::{
+    layout::Layout,
+    numbers::order,
+    series::{Library, page_parts},
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Node {
@@ -53,6 +57,8 @@ impl Book {
     pub(crate) fn new(series: &str, pages: &Library, title: &str, layout: &Layout) -> Self {
         let mut chapters = Vec::new();
         let mut add = |of: usize, story: &str| {
+            let mut pages = pages.iter().collect::<Vec<_>>();
+            pages.sort_by_cached_key(|(key, _)| order(key));
             for (key, text) in pages {
                 if let Some((mode, in_story, name)) = page_parts(key)
                     && mode == of

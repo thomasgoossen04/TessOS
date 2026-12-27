@@ -1,7 +1,7 @@
 //! The questions the app asks: what to make, where to back up and whether to discard.
 
 use crate::{
-    Dialog, Writer, button, primary,
+    Dialog, Writer, button, numbers, primary,
     series::{self, Library, MODES, page_parts},
 };
 use g1::ui::{Cx, Element, column, label, row};
@@ -15,24 +15,6 @@ const KINDS: [&str; 4] = [
     "Someone who can appear in every story.",
     "An outline. Name a story, or leave that empty to plan the whole series.",
 ];
-
-fn is_number(text: &str) -> bool {
-    text.chars().all(|c| c.is_ascii_digit())
-}
-
-/// The number after the highest one that starts a chapter of `story`.
-fn next_chapter<'a>(keys: impl Iterator<Item = &'a String>, story: &str) -> String {
-    let last = keys
-        .filter_map(|key| page_parts(key))
-        .filter(|(mode, of, _)| *mode == 0 && *of == story)
-        .filter_map(|(_, _, title)| {
-            let end = title.find(|c: char| !c.is_ascii_digit());
-            title[..end.unwrap_or(title.len())].parse::<u32>().ok()
-        })
-        .max()
-        .unwrap_or(0);
-    format!("{:02}", last.saturating_add(1))
-}
 
 /// The story of the first chapter there is, for a series that has only one.
 fn only_story(pages: &Library) -> &str {
@@ -67,25 +49,32 @@ impl Writer {
         self.focus_dialog = true;
     }
 
-    /// Suggests the next number as the title of a chapter, unless the owner typed one.
+    /// Suggests the next chapter as the title, unless the owner typed one.
     fn number(&mut self) {
-        if !is_number(&self.title.text) {
+        if !self.title.text.is_empty() && self.title.text != self.suggested {
             return;
         }
-        let story = self.story.text.trim();
-        let title = match &self.series {
-            Some(series) if self.mode == 0 => {
-                next_chapter(series.pages.keys().chain(series.drafts.keys()), story)
-            }
-            _ => String::new(),
+        self.suggested = if self.mode == 0 {
+            numbers::suggestion(self.next_chapter())
+        } else {
+            String::new()
         };
-        self.title.set_text(title);
+        self.title.set_text(&self.suggested);
+    }
+
+    fn next_chapter(&self) -> u32 {
+        self.series.as_ref().map_or(1, |series| {
+            numbers::next_chapter(series.keys().into_iter(), self.story.text.trim())
+        })
     }
 
     pub(crate) fn overlay(&mut self, cx: &mut Cx) -> Option<Element> {
         match self.dialog? {
             Dialog::New => Some(self.new_page(cx)),
             Dialog::Backup => Some(self.backup_dialog(cx)),
+            Dialog::Rename => Some(self.rename_dialog(cx)),
+            Dialog::DeletePage => Some(self.delete_page_dialog(cx)),
+            Dialog::Changes(batch) => Some(self.changes_dialog(cx, batch)),
             Dialog::Delete => {
                 let mut open = true;
                 let dialog = alert_dialog(
@@ -130,7 +119,7 @@ impl Writer {
         }
     }
 
-    fn with_problem(&self, body: Element) -> Element {
+    pub(crate) fn with_problem(&self, body: Element) -> Element {
         if self.problem.is_empty() {
             return body;
         }
@@ -172,7 +161,7 @@ impl Writer {
         body = body.child(field(
             if self.mode == 2 { "Name" } else { "Title" },
             if self.mode == 0 {
-                "Chapters are sorted by title, so start with a number, such as 01 The Bar."
+                "Chapters are read by number. A title without one gets the next number in front."
             } else {
                 ""
             },
@@ -196,7 +185,12 @@ impl Writer {
             } else if title.is_empty() {
                 self.problem = "Give the page a title.".into();
             } else {
-                match series::page(self.mode, story, title) {
+                let title = if self.mode == 0 {
+                    numbers::numbered(title, self.next_chapter())
+                } else {
+                    title.to_owned()
+                };
+                match series::page(self.mode, story, &title) {
                     Ok(key) => {
                         open = false;
                         self.select(key);
@@ -308,7 +302,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_chapter_gets_the_next_number_of_its_story() {
+    fn the_only_story_is_filled_in() {
         let pages: Library = [
             "Stories/One/Chapters/01 Rain.md",
             "Stories/One/Chapters/09.md",
@@ -317,8 +311,6 @@ mod tests {
         ]
         .map(|key| (key.to_owned(), String::new()))
         .into();
-        assert_eq!(next_chapter(pages.keys(), "One"), "10");
-        assert_eq!(next_chapter(pages.keys(), "Two"), "01");
         assert_eq!(only_story(&pages), "One");
     }
 }

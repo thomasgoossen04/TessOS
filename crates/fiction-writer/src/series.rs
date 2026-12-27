@@ -1,9 +1,10 @@
 //! A series owns one repository. Only the director's accepted page enters history.
 
+use crate::{links, numbers};
 use g1::fs::{FileLock, write_atomic};
 use g1::llm::{DeJson, SerJson};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     process::Command,
@@ -184,6 +185,10 @@ impl Series {
         } else {
             next.remove(key);
         }
+        self.keep_drafts(next)
+    }
+
+    fn keep_drafts(&mut self, next: BTreeMap<String, Draft>) -> io::Result<()> {
         write_atomic(
             self.root.join(".git/drafts.json"),
             next.serialize_json().as_bytes(),
@@ -220,21 +225,205 @@ impl Series {
         }
         write_atomic(&path, text.as_bytes()).map_err(io::Error::other)?;
         self.pages.insert(key.into(), text.into());
-        git(&self.root, &["add", "--", key])?;
-        if !git(&self.root, &["diff", "--cached", "--name-only", "--", key])?.is_empty() {
-            git(
-                &self.root,
-                &[
-                    "commit",
-                    "--only",
-                    "-m",
-                    &format!("Revise {key}"),
-                    "--",
-                    key,
-                ],
-            )?;
-        }
+        self.git_on(&["add"], &[key])?;
+        self.commit(&format!("Revise {key}"), &[key])?;
         self.remember(key, None)
+    }
+
+    fn git_on(&self, args: &[&str], keys: &[&str]) -> io::Result<String> {
+        git(&self.root, &[args, &["--"], keys].concat())
+    }
+
+    /// Commits the staged changes of these pages, if there are any.
+    fn commit(&self, message: &str, keys: &[&str]) -> io::Result<()> {
+        if !self
+            .git_on(&["diff", "--cached", "--name-only"], keys)?
+            .is_empty()
+        {
+            self.git_on(&["commit", "--only", "-m", message], keys)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.pages.contains_key(key) || self.drafts.contains_key(key)
+    }
+
+    /// The saved and unsaved pages, in the order they are read in.
+    pub(crate) fn keys(&self) -> Vec<&String> {
+        let mut keys = self
+            .pages
+            .keys()
+            .chain(
+                self.drafts
+                    .keys()
+                    .filter(|key| !self.pages.contains_key(*key)),
+            )
+            .collect::<Vec<_>>();
+        keys.sort_by_cached_key(|key| numbers::order(key));
+        keys
+    }
+
+    /// Whether every page to rename gets a name of its own that nothing has.
+    fn check(&self, deletes: &[String], renames: &[(String, String)]) -> io::Result<()> {
+        let mut from = BTreeSet::new();
+        for key in deletes.iter().chain(renames.iter().map(|(old, _)| old)) {
+            if !valid_key(key) || !from.insert(key) {
+                return Err(io::Error::other(format!("Cannot change {key} like this.")));
+            }
+        }
+        let mut to = BTreeSet::new();
+        for (old, new) in renames {
+            let folder = |key: &str| key.rsplit_once('/').map(|(folder, _)| folder.to_owned());
+            if !valid_key(new) || folder(old) != folder(new) {
+                return Err(io::Error::other(format!("Cannot rename {old} to {new}.")));
+            }
+            let free = !self.has(new) && self.root.join(new).symlink_metadata().is_err();
+            if !to.insert(new) || !(free || deletes.contains(new)) {
+                let title = page_parts(new).map_or(&**new, |(_, _, title)| title);
+                return Err(io::Error::other(format!(
+                    "There is already a page named “{title}” here."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts what these files hold in the history, so that it can be found there after a change.
+    fn record(&self, keys: &[&str]) -> io::Result<()> {
+        for key in keys {
+            let path = self.root.join(key);
+            let same = path.symlink_metadata().is_ok_and(|m| m.is_file())
+                && fs::read_to_string(&path).ok().as_ref() == self.pages.get(*key);
+            if !same {
+                return Err(io::Error::other(format!(
+                    "{key} changed outside the app. Reopen the series first."
+                )));
+            }
+        }
+        if keys.is_empty() {
+            return Ok(());
+        }
+        self.git_on(&["add"], keys)?;
+        self.commit("Keep pages as they are", keys)
+    }
+
+    /// Deletes and renames pages with their unsaved text, and updates the references to renamed ones.
+    /// The files change in one commit, or not at all.
+    pub(crate) fn change(
+        &mut self,
+        deletes: &[String],
+        renames: &[(String, String)],
+    ) -> io::Result<()> {
+        self.check(deletes, renames)?;
+        let mut pages = self.pages.clone();
+        let mut drafts = self.drafts.clone();
+        for key in deletes {
+            pages.remove(key);
+            drafts.remove(key);
+        }
+        let mut moves = Vec::new();
+        for (old, new) in renames {
+            if let Some(text) = pages.remove(old) {
+                pages.insert(new.clone(), text);
+                moves.push((&**old, &**new));
+            }
+            if let Some(draft) = drafts.remove(old) {
+                drafts.insert(new.clone(), draft);
+            }
+        }
+        let mut edited = Vec::new();
+        for (key, text) in &mut pages {
+            if let Some(followed) = links::follow(text, key, renames) {
+                *text = followed;
+                edited.push(key.clone());
+            }
+        }
+        for (key, draft) in &mut drafts {
+            for text in [&mut draft.text, &mut draft.direction] {
+                if let Some(followed) = links::follow(text, key, renames) {
+                    *text = followed;
+                }
+            }
+        }
+        let gone = deletes
+            .iter()
+            .map(String::as_str)
+            .filter(|key| self.pages.contains_key(*key))
+            .collect::<Vec<_>>();
+        let edits = edited
+            .iter()
+            .map(|key| (&**key, &*pages[key]))
+            .collect::<Vec<_>>();
+        self.change_files(&gone, &moves, &edits)?;
+        self.pages = pages;
+        self.keep_drafts(drafts)
+    }
+
+    fn change_files(
+        &self,
+        gone: &[&str],
+        moves: &[(&str, &str)],
+        edits: &[(&str, &str)],
+    ) -> io::Result<()> {
+        let made = moves.iter().map(|(_, new)| *new).collect::<Vec<_>>();
+        let mut before = gone.to_vec();
+        before.extend(moves.iter().map(|(old, _)| *old));
+        before.extend(
+            edits
+                .iter()
+                .map(|(key, _)| *key)
+                .filter(|key| !made.contains(key)),
+        );
+        if before.is_empty() {
+            return Ok(());
+        }
+        self.record(&before)?;
+        let message = match (gone, moves) {
+            ([key], []) => format!("Delete {key}"),
+            ([], [(old, new)]) => format!("Rename {old} to {new}"),
+            (_, []) => format!("Delete {} pages", gone.len()),
+            ([], _) => format!("Rename {} pages", moves.len()),
+            _ => format!("Rename {} and delete {} pages", moves.len(), gone.len()),
+        };
+        let run = || {
+            if !gone.is_empty() {
+                self.git_on(&["rm", "-q"], gone)?;
+            }
+            for (old, new) in moves {
+                self.git_on(&["mv"], &[old, new])?;
+            }
+            for (key, text) in edits {
+                write_atomic(self.root.join(key), text.as_bytes()).map_err(io::Error::other)?;
+                self.git_on(&["add"], &[key])?;
+            }
+            let mut all = [&*before, &*made].concat();
+            all.sort_unstable();
+            all.dedup();
+            self.commit(&message, &all)
+        };
+        run().map_err(|e| match self.put_back(&before, &made) {
+            Ok(()) => e,
+            Err(back) => io::Error::other(format!(
+                "{e}. Some files could not be put back: {back}. They are in the series history."
+            )),
+        })
+    }
+
+    /// Undoes a change of files that stopped halfway. The history has what was in `before`.
+    fn put_back(&self, before: &[&str], made: &[&str]) -> io::Result<()> {
+        for key in made.iter().filter(|key| !before.contains(key)) {
+            self.git_on(&["rm", "-q", "--cached", "--ignore-unmatch"], &[key])?;
+            match fs::remove_file(self.root.join(key)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        self.git_on(
+            &["restore", "--source=HEAD", "--staged", "--worktree"],
+            before,
+        )?;
+        Ok(())
     }
 }
 

@@ -1,17 +1,20 @@
 //! An interactive master per series, with a working folder separate from the Git checkout.
 
-use crate::series::{Library, directory, valid_key};
+use crate::{
+    links::{self, COPIES},
+    series::{Library, directory, valid_key},
+};
 use g1::{
     fs::{Watcher, write_atomic},
     llm::JsonValue,
     terminal::Terminal,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tess_code::PreviewTabs;
 use tess_ui::Appearance;
@@ -22,12 +25,15 @@ const RULES: &str = r#"You are the story editor in the story chat of Fiction Wri
 Read and search Accepted/ for the series canon. Working/ contains drafts shared by the human. Never modify either folder. Check Active.txt for the last page shared. Only the human accepts changes, with Open in editor beside this chat and then Save to series.
 For proposed worldbuilding, plans and revisions, write complete Markdown under Drafts/ using one of these paths:
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
+Start the title of every new chapter with its number in two digits and a dash, such as Stories/<book>/Chapters/01 - Chapter One.md and 02 - The Bar.md. Use that same title for its brief and its plan. For a page that exists, use its exact path from Accepted/. The human can rename and delete pages at any time, so list Accepted/ before you propose a page and never bring back a path that is gone from there unless they ask.
+To rename or delete pages of the series, write a Markdown file under Changes/ with one change on each line: `- rename <path> -> <new title>` or `- delete <path>`, such as `- rename Stories/<book>/Chapters/Chapter One.md -> 01 - Chapter One`. Paths are those under Accepted/. A page stays in its folder. You can say why on other lines. It opens beside us and the human accepts it with Review changes. Then the file leaves Changes/, Accepted/ has the result, and proposals and drafts of a renamed page have its new name. Proposals and drafts of a deleted page move to Taken/. Never rename or delete by moving files or writing copies, and propose a deletion only when the human wants it.
 For a chapter, delegate the prose by writing the director's beats, constraints and relevant references to Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
-Drafts and briefs open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To propose a change to it, write the complete page under Drafts/ again.
+Drafts, briefs and changes open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To propose a change to it, write the complete page under Drafts/ again.
 The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
 To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt."#;
 
-fn put(root: &Path, key: &str, text: impl AsRef<[u8]>) -> io::Result<()> {
+/// Where a file of the folder goes, with the folders above it made.
+fn place(root: &Path, key: &str) -> io::Result<PathBuf> {
     let mut path = root.to_owned();
     let mut parts = key.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -44,7 +50,36 @@ fn put(root: &Path, key: &str, text: impl AsRef<[u8]>) -> io::Result<()> {
             "Refusing to overwrite a link or directory.",
         ));
     }
-    write_atomic(path, text.as_ref()).map_err(io::Error::other)
+    Ok(path)
+}
+
+fn put(root: &Path, key: &str, text: impl AsRef<[u8]>) -> io::Result<()> {
+    write_atomic(place(root, key)?, text.as_ref()).map_err(io::Error::other)
+}
+
+/// The pages below a folder, by their path under it.
+fn pages_in(folder: &Path) -> io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(next)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_file()
+                && let Some(key) = entry
+                    .path()
+                    .strip_prefix(folder)
+                    .ok()
+                    .and_then(Path::to_str)
+                && valid_key(key)
+            {
+                found.push(key.to_owned());
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// What the agent wants of the book page.
@@ -123,6 +158,8 @@ pub(crate) struct Master {
     pub ratio: f32,
     pub files: BTreeSet<String>,
     pub asked: Vec<Ask>,
+    /// Files the app moved or changed itself, and when, which don't open as something new.
+    own: BTreeMap<String, SystemTime>,
     root: PathBuf,
     watcher: Watcher,
 }
@@ -136,7 +173,7 @@ impl Master {
         directory(&root)?;
         let root = root.canonicalize()?;
         for dir in [
-            "Writer", "Drafts", "Briefs", "Pages", "Working", "Accepted", "Taken",
+            "Writer", "Drafts", "Briefs", "Changes", "Pages", "Working", "Accepted", "Taken",
         ] {
             directory(&root.join(dir))?;
         }
@@ -146,6 +183,11 @@ impl Master {
         for (key, text) in pages {
             put(&root, &format!("Accepted/{key}"), text)?;
         }
+        for key in pages_in(&root.join("Accepted"))? {
+            if !pages.contains_key(&key) {
+                fs::remove_file(root.join("Accepted").join(key))?;
+            }
+        }
         let watcher = Watcher::new(&root).map_err(io::Error::other)?;
         let mut master = Self {
             terminal: None,
@@ -154,10 +196,11 @@ impl Master {
             ratio: 0.5,
             files: BTreeSet::new(),
             asked: Vec::new(),
+            own: BTreeMap::new(),
             root,
             watcher,
         };
-        for dir in ["Writer", "Drafts", "Briefs", "Pages"] {
+        for dir in ["Writer", "Drafts", "Briefs", "Changes", "Pages"] {
             master.scan(&master.root.join(dir), false)?;
         }
         for (key, text) in pages {
@@ -228,6 +271,107 @@ impl Master {
         Ok(())
     }
 
+    /// Notes a file as changed by the app.
+    fn owned(&mut self, file: &str) -> io::Result<()> {
+        let changed = self.root.join(file).metadata()?.modified()?;
+        self.own.insert(file.to_owned(), changed);
+        Ok(())
+    }
+
+    /// Moves a file of the folder, with its place in the list and its tab. One that isn't there is fine.
+    fn carry(&mut self, from: &str, to: &str) -> io::Result<()> {
+        let old = self.root.join(from);
+        if !old.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Ok(());
+        }
+        if !old.canonicalize()?.starts_with(&self.root) {
+            return Err(io::Error::other("This file is outside the chat's folder."));
+        }
+        let new = place(&self.root, to)?;
+        fs::rename(&old, &new)?;
+        if to.starts_with("Taken/") {
+            self.tabs.close(Some(&old));
+        } else {
+            self.tabs.renamed(&old, &new);
+        }
+        self.owned(to)?;
+        if self.files.remove(from) && !to.starts_with("Taken/") {
+            self.files.insert(to.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Takes a proposal off the list and keeps it in `Taken`.
+    pub(crate) fn dismiss(&mut self, file: &str) -> io::Result<()> {
+        self.carry(file, &format!("Taken/{file}"))
+    }
+
+    /// A proposal that already has the name one of these pages gets, so that none is replaced.
+    pub(crate) fn in_the_way(&self, renames: &[(String, String)]) -> Option<String> {
+        let is = |file: &str| self.root.join(file).symlink_metadata().is_ok();
+        renames
+            .iter()
+            .flat_map(|(old, new)| {
+                ["Drafts", "Briefs", "Writer"]
+                    .map(|dir| (format!("{dir}/{old}"), format!("{dir}/{new}")))
+            })
+            .find(|(old, new)| is(old) && is(new))
+            .map(|(_, new)| new)
+    }
+
+    /// Brings every copy of deleted and renamed pages in line with the series.
+    pub(crate) fn changed(
+        &mut self,
+        deletes: &[String],
+        renames: &[(String, String)],
+        pages: &Library,
+    ) -> io::Result<()> {
+        for key in deletes {
+            for dir in ["Working", "Drafts", "Briefs", "Writer"] {
+                self.dismiss(&format!("{dir}/{key}"))?;
+            }
+            let file = self.root.join("Accepted").join(key);
+            if file.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                fs::remove_file(&file)?;
+                self.tabs.close(Some(&file));
+            }
+        }
+        let taken = COPIES.map(|dir| format!("Taken/{dir}"));
+        let folders = COPIES.into_iter().chain(taken.iter().map(String::as_str));
+        for dir in folders.clone() {
+            for (old, new) in renames {
+                self.carry(&format!("{dir}/{old}"), &format!("{dir}/{new}"))?;
+            }
+        }
+        for dir in folders {
+            let folder = self.root.join(dir);
+            if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
+            for key in pages_in(&folder)? {
+                let file = format!("{dir}/{key}");
+                let Ok(text) = self.read(&file) else { continue };
+                let text = match pages.get(&key) {
+                    Some(saved) if dir == "Accepted" => (*saved != text).then(|| saved.clone()),
+                    _ => links::follow(&text, &key, renames),
+                };
+                if let Some(text) = text {
+                    put(&self.root, &file, text)?;
+                    self.owned(&file)?;
+                }
+            }
+        }
+        let active = self.read("Active.txt").unwrap_or_default();
+        if let Some((_, key)) = active.trim().split_once('/') {
+            if deletes.iter().any(|deleted| deleted == key) {
+                put(&self.root, "Active.txt", "")?;
+            } else if let Some(active) = links::follow(&active, "", renames) {
+                put(&self.root, "Active.txt", active)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn show(&mut self, file: &str) -> io::Result<()> {
         self.tabs
             .show(&self.root, &self.root.join(file))
@@ -288,7 +432,7 @@ impl Master {
         };
         if !matches!(
             key.split('/').next(),
-            Some("Drafts" | "Briefs" | "Pages" | "Writer")
+            Some("Drafts" | "Briefs" | "Changes" | "Pages" | "Writer")
         ) {
             return Ok(());
         }
@@ -302,7 +446,7 @@ impl Master {
             }
         } else if meta.is_file() && tess_code::can_preview(path) {
             self.files.insert(key.into());
-            if show {
+            if show && self.own.get(key).copied() != meta.modified().ok() {
                 self.show(key)?;
             }
         }
@@ -479,6 +623,7 @@ impl Writer {
         }
         let mut import = None;
         let mut edit = None;
+        let mut review = None;
         let mut problem = None;
         match master.tabs.view(cx, "master-pages") {
             Ok(Some(page)) => {
@@ -520,6 +665,19 @@ impl Writer {
                         right = right.child(row().child(writers));
                     }
                     right = right.child(row().child(take));
+                } else if let Some(file) = master.front().filter(|f| f.starts_with("Changes/")) {
+                    let look = primary("Review changes")
+                        .id("take-changes")
+                        .disabled(self.job.is_some());
+                    if look.clicked() && self.job.is_none() {
+                        review = Some(file.to_owned());
+                    }
+                    right = right
+                        .child(
+                            muted("The AI wants to rename or delete pages. Nothing happens until you accept it.")
+                                .text_size(12.5),
+                        )
+                        .child(row().child(look));
                 } else if let Some((folder, key)) =
                     master.front().and_then(|path| path.split_once('/'))
                     && matches!(folder, "Working" | "Accepted")
@@ -553,6 +711,17 @@ impl Writer {
             self.select(key);
             cx.request_redraw();
         }
+        if let Some(file) = review {
+            self.ask_proposed(&file);
+            cx.request_redraw();
+        }
+        let import = import.and_then(|(key, brief, text)| match self.numbered_proposal(key) {
+            Ok(key) => Some((key, brief, text)),
+            Err(e) => {
+                self.fail(e);
+                None
+            }
+        });
         if let Some((key, brief, text)) = import
             && self.remember()
         {
@@ -708,6 +877,61 @@ mod tests {
         let library = Library::from([(bear.into(), "A bear, revised".into())]);
         let master = Master::open(&dir.0, "Series", &library)?;
         assert!(master.files.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn every_copy_follows_a_renamed_page() -> io::Result<()> {
+        let dir = folder("follows")?;
+        let [old, new, gone] = ["Chapter One", "01 - Chapter One", "Chapter Two"]
+            .map(|title| format!("Stories/One/Chapters/{title}.md"));
+        let page = |key: &str| (key.to_owned(), "Rain".to_owned());
+        let mut master = Master::open(&dir.0, "Series", &Library::from([page(&old), page(&gone)]))?;
+        for dir in ["Drafts", "Briefs", "Writer"] {
+            for key in [&old, &gone] {
+                let file = format!("{dir}/{key}");
+                put(&master.root, &file, format!("{dir} of {old}"))?;
+                wait(&mut master, Some(&file))?;
+            }
+        }
+        master.share(&old, "Unsaved", false)?;
+        let front = format!("Working/{old}");
+        assert_eq!(master.front(), Some(&*front));
+        let renames = [(old.clone(), new.clone())];
+        master.changed(
+            std::slice::from_ref(&gone),
+            &renames,
+            &Library::from([page(&new)]),
+        )?;
+        let front = format!("Working/{new}");
+        for _ in 0..10 {
+            master.changes()?;
+            assert_eq!(
+                master.front(),
+                Some(&*front),
+                "moved files don't open again"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(master.read("Active.txt")?, front);
+        for dir in ["Accepted", "Working", "Drafts", "Briefs", "Writer"] {
+            for key in [&old, &gone] {
+                assert!(!master.root.join(dir).join(key).exists(), "{dir}/{key}");
+            }
+            assert!(master.root.join(dir).join(&new).is_file(), "{dir}");
+        }
+        assert_eq!(
+            master.read(&format!("Briefs/{new}"))?,
+            format!("Briefs of {new}")
+        );
+        assert!(master.root.join("Taken/Writer").join(&gone).is_file());
+        assert_eq!(master.files.len(), 3);
+
+        put(&master.root, &format!("Drafts/{old}"), "Again")?;
+        assert!(master.in_the_way(&renames).is_some());
+        drop(master);
+        let master = Master::open(&dir.0, "Series", &Library::new())?;
+        assert!(!master.root.join("Accepted").join(&new).exists());
         Ok(())
     }
 

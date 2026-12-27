@@ -13,12 +13,19 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   A page shows formatted (`reading`, a `DocumentView`) or as text. A saved page without changes opens formatted.
 - `src/sidebar.rs` lists every page by what it is. It collects one `Go` per frame and follows it after
   the elements are built. A click on a page opens the editor from everywhere.
+- `src/changes.rs` renames and deletes pages. The sidebar's right-click menu, the dialogs and the chat's
+  `Changes/` files all make a list of `Change`, and only `apply` carries one out: `Series::change` first,
+  then `Master::changed` for the chat's folder, then the open page. Always ask the owner before `apply`.
+- `src/numbers.rs` reads chapter numbers in digits or English words, puts them in front of titles and has
+  `order`, which sorts pages everywhere. Don't list the keys of a `Library` unsorted.
+- `src/links.rs` makes Markdown links and whole paths follow a renamed page. A page stays in its folder.
 - `src/home.rs` holds the list of series and the overview. `src/dialogs.rs` holds the new page, backup
-  and discard dialogs.
+  and discard dialogs, and calls the ones of `changes.rs`.
 - `src/master.rs` runs the story chat, an interactive CLI called the master in the code, in a per-series Desk outside the Git checkout. Keep Pi's
   provider config separate from the owner's global settings. Use `tess_code::PreviewTabs` for live
   pages. `take` copies a proposal to `Taken/` when the owner opens it, and `saved`
-  removes it once its page is saved, unless the agent changed it in between. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
+  removes it once its page is saved, unless the agent changed it in between. `carry` moves a file with its
+  tab, and `own` notes files the app moved itself, so the watcher doesn't open them as new. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
   the agents to the folder names, validated page keys, the names of the buttons and the writer handoff. The working folder is
   separate storage, not a sandbox. Keep CLI permissions visible to the owner.
 - `src/layout.rs` has every setting of a book in one table, `settings`. The page, `Layout.txt` and its
@@ -35,6 +42,8 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/series.rs` owns the repository lock, Markdown paths, recovery file, scoped commits and optional pushes.
   Validate all path components including recovered keys. Skip links. Keep unfinished drafts out of the index
   of references and out of Git history. Only the human accepts changes.
+  `change` renames and deletes in one commit. It commits what the files hold first, so the history always
+  has it, and puts everything back when a step fails.
   Deleting a series moves it and its chat folder to the trash with `gio`, under the series lock.
 
 Use the owner's words in the interface: story chat, page, save, backup. Keep words such as master, desk,

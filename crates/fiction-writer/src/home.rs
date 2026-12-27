@@ -219,7 +219,10 @@ impl Writer {
         let mut open = None;
         if !series.drafts.is_empty() {
             body = body.child(heading("Pick up where you left off", 3));
-            for key in series.drafts.keys() {
+            for key in series.keys() {
+                if !series.drafts.contains_key(key) {
+                    continue;
+                }
                 let Some((mode, story, title)) = page_parts(key) else {
                     continue;
                 };

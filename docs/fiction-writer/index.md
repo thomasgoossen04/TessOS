@@ -29,6 +29,9 @@ chapter. Clicking a page opens it. A saved page shows formatted, and **Read** an
 switch between that and its Markdown text. *Unsaved* marks a page with changes that
 are not in the series. A search field appears once a series has eight pages.
 
+Right-click a page to rename or delete it, a story to number its chapters or delete plans, and a proposal
+to dismiss it. See [Rename, number and delete pages](#rename-number-and-delete-pages).
+
 While the AI writes, a bar at the bottom says so and has a **Stop** button. Other pages open when it is done.
 
 ## Write a page
@@ -48,6 +51,29 @@ While the AI writes, a bar at the bottom says so and has a **Stop** button. Othe
 The AI can make mistakes or add details, so read a draft before saving it. Leaving a page or closing
 the window keeps unsaved text and notes in `.git/drafts.json`.
 
+## Rename, number and delete pages
+
+Right-click a page in the sidebar and choose **Rename…** or **Delete…**. The dots beside a story open its
+own menu.
+
+- **Rename…** changes the name of the file. The text, its history, unsaved changes and the chat's
+  proposals and drafts for the page keep together, and links to it from other pages follow. A name that
+  another page has is refused.
+- **Delete…** asks first. The saved text stays in the series history. Unsaved text and notes don't, and
+  the question says so when there are any.
+- **Number chapters…** on a story lists chapters and plans that spell their number, such as *Chapter One*
+  or *Chapter 12*, and puts it in front: *01 - Chapter One*. Untick what should keep its name.
+- **Delete chapter plans…** on a story lists its plans to tick. **Select plans of saved chapters** ticks
+  the ones whose chapter, by number or name, is in the series.
+
+Chapters and plans are listed, and chapters come in the book, by their number, whether it is `2`, `02` or
+*Chapter Two*. Those without a number come last. A new chapter is called after the next one, such as
+*11 - Chapter Eleven*, and a title of your own without a number gets the number in front.
+
+Each change is one commit. To bring back a deleted page, find that commit in the series folder with
+`git log --diff-filter=D --name-only` and take the file from the one before it:
+`git restore --source=<commit>~1 -- "<path>"`. Then open the series again and save the page.
+
 ## Talk about your story
 
 Open **Story chat**, choose **Pi · Tess**, **Codex**, **agy** or **Claude Code**, and choose
@@ -65,6 +91,13 @@ For a chapter, say what happens and ask for a brief. Read it beside the chat, ch
 and choose **Write chapter**. The writer gets that brief directly, and its chapter opens in
 another tab. Ask the chat to review it, or change the brief and write it again.
 
+A new chapter that the AI proposes gets a number in front of its name when it has none.
+
+Ask the chat to rename or delete pages, such as “the plans of finished chapters can go”. It lists the
+changes in a file that opens beside the chat. **Review changes** shows each one with a tick, and nothing
+happens until you accept. **Dismiss**, on a right-click in **From the story chat**, takes a proposal off
+the list and keeps it in `Taken/`.
+
 Ask the chat to change how the book looks too, such as “wider margins and a larger font, and show me
 a page in the dark colors”. See [Make a book](#make-a-book).
 
@@ -79,8 +112,15 @@ requests and use a local Tess endpoint with Pi for local conversations.
 
 The chat runs in `~/.local/share/tessos/fiction-writer/<series>/Desk`. This folder persists
 outside the series repository. It contains copies of accepted pages in `Accepted/`, shared drafts
-in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/` and `Pages/`.
-`Taken/` keeps each proposal as it was when you opened it in the editor.
+in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/`, `Changes/` and `Pages/`.
+`Taken/` keeps each proposal as it was when you opened it in the editor, dismissed ones, and the proposals
+and drafts of deleted pages. A file in `Changes/` has a line for each page:
+
+```
+- rename Stories/Rain/Chapters/Chapter One.md -> 01 - Chapter One
+- delete Stories/Rain/Plans/Chapter One.md
+```
+
 The AI can open a local preview by writing its relative path to `Open.txt` and close one
 through `Close.txt`. A star closes all tabs. `Active.txt` points to the last shared page or writer output.
 The folder separates proposals from Git history. It provides no process sandbox.
@@ -88,7 +128,7 @@ The folder separates proposals from Git history. It provides no process sandbox.
 ## Make a book
 
 **Book and export** makes books out of saved pages. Every story with chapters is one, in the order of
-the chapter titles. The world and character pages make a *world guide*. Unsaved text and plans stay out.
+the chapter numbers. The world and character pages make a *world guide*. Unsaved text and plans stay out.
 
 1. Choose the book, and set the paper, margins, fonts, spacing, headings, page numbers and colors on
    the left. The preview shows the real pages. Two of them lie open side by side when the window is wide.
@@ -96,7 +136,7 @@ the chapter titles. The world and character pages make a *world guide*. Unsaved 
    `~/Fiction/Exports/<series>/` and replace the ones from before. **Show files** opens the folder.
 
 A chapter takes its title from the heading that starts its page, or else from the page's name:
-`01 The Bar` becomes *The Bar* with a 1 above it. A line of `***` is a scene break. HTML comments
+`01 - The Bar` becomes *The Bar* with a 1 above it. A line of `***` is a scene break. HTML comments
 (`<!-- -->`) stay out of the book.
 
 **Mirror for two-sided print** swaps the inside and outside margins on left pages. Use it with
@@ -138,8 +178,8 @@ with a local server for local writing. **Stop** cancels the work and keeps your 
 
 ## Files and backup
 
-Each series has its own Git repository under `~/Fiction/<series>/`. Chapter titles sort as text,
-so use numbers like `01` and `02` for reading order.
+Each series has its own Git repository under `~/Fiction/<series>/`. Chapter files
+start with their number, such as `01 - Chapter One.md`, so other programs list them in reading order too.
 
 | Page | File |
 |---|---|
