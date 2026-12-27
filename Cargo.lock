@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "tess-fiction-writer"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "g1",
  "tess-agent",
