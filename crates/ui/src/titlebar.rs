@@ -26,6 +26,8 @@ enum Kind {
 #[derive(Clone, Copy)]
 struct Bar {
     theme: UicTheme,
+    /// Whether the owner chose see-through windows, or solid ones, over the theme's own.
+    translucent: Option<bool>,
     family: &'static str,
     buttons: ButtonSide,
 }
@@ -48,7 +50,18 @@ impl Bar {
             || self.theme.style.material == Material::Game
     }
 
+    /// The fill, the text and the text without focus.
     fn colors(self) -> (Color, Color, Color) {
+        let (fill, text, inactive) = self.theme_colors();
+        let fill = match self.translucent {
+            Some(true) => fill.with_alpha(fill.a.min(crate::theme::PANEL_OPACITY)),
+            Some(false) => fill.with_alpha(1.),
+            None => fill,
+        };
+        (fill, text, inactive)
+    }
+
+    fn theme_colors(self) -> (Color, Color, Color) {
         let p = self.theme.palette;
         if self.theme.style.title_style == TitleStyle::Bar {
             return (p.accent, p.on_accent, p.on_accent.lerp(p.accent, 0.2));
@@ -65,7 +78,8 @@ impl Bar {
         let (fill, text, inactive) = self.colors();
         let hex = |color: Color| color.with_alpha(1.).to_hex();
         // The fill keeps its alpha: a translucent material's bar is frosted glass.
-        let blur = fill.a < 1. && self.theme.surface_blur() > 0.;
+        let blur =
+            fill.a < 1. && (self.translucent == Some(true) || self.theme.surface_blur() > 0.);
         let align = if self.centered() { "center" } else { "left" };
         let buttons = self.buttons.name();
         let style = self.theme.style;
@@ -378,6 +392,7 @@ impl Appearance {
                 ..self
             }
             .theme(),
+            translucent: self.translucent,
             family,
             buttons: self.buttons.unwrap_or(if preset == Glass {
                 ButtonSide::Left
@@ -520,6 +535,17 @@ mod tests {
         .expect("on")
         .style();
         assert!(glass_bar.contains("blur=true"), "{glass_bar}");
+        for preset in ThemePreset::ALL {
+            for on in [true, false] {
+                let look = Appearance {
+                    preset,
+                    translucent: Some(on),
+                    ..Default::default()
+                };
+                let style = look.bar().expect("on").style();
+                assert!(style.contains(&format!("blur={on}")), "{style}");
+            }
+        }
         assert!(
             glass_bar
                 .lines()

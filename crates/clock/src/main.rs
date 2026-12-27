@@ -123,7 +123,11 @@ impl View for Clock {
                     .nowrap(),
             );
         ornate(|| match self.style {
-            Style::Card => card().full_size().shadows(Shadows::default()).child(lines),
+            Style::Card => card()
+                .full_size()
+                .background(self.look.surface_fill())
+                .shadows(Shadows::default())
+                .child(lines),
             Style::Plain => div().full_size().child(lines),
         })
     }

@@ -1795,7 +1795,7 @@ impl View for BarView {
         let (fill, blur) = if dark_panel {
             (Color::BLACK, 0.0)
         } else {
-            (theme.surface_fill(), theme.surface_blur())
+            (self.look.surface_fill(), theme.surface_blur())
         };
         let border_color = if colors.panel_border.a > 0.0 {
             colors.panel_border

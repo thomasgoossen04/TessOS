@@ -11,13 +11,15 @@ What it offers and why: `docs/ui/index.md`.
 
 - `src/theme.rs`: `Appearance`, the installation and personal theme files, including RGB seeds, the
   palette (`scheme`, `hue`) and the owner's icon set (`icons`, `ICON_SETS`), which `theme` applies, so every app follows it, and
-  the window opacity of see-through themes (`see_through`, `window_opacity`, `window_fill`).
+  see-through windows (`translucent`, set with `with_see_through`, over the theme's own; `see_through`,
+  `window_opacity`, `window_fill`). Ask `see_through`, never whether the material is Glass.
   Every picker of colors goes over `palettes` and `accents`, which give whole looks: compare with
   `==`, take one by assigning it. A `hue` that is the palette's own accent is always `None`, or
   equal looks would differ.
   An app that paints `window_fill` also calls `cx.set_blur_behind(look.see_through())` after
   `use_theme`, for KWin, which blurs only windows that ask.
-  `panel_fill` is the background of every panel that floats over the desktop; its least opacity is in
+  `Appearance::surface_fill` is the background of every card on the desktop and `panel_fill` of every panel
+  that floats over windows, not the theme's `surface_fill`, which misses the owner's choice; its least opacity is in
   one place, `PANEL_OPACITY`.
   `use_theme` is how every app sets its theme each frame: comparing only g1-ui's theme misses a
   change of icon set.

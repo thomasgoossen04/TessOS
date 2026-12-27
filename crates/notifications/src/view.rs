@@ -207,6 +207,7 @@ impl View for Overlay {
         ornate(|| {
             card()
                 .full_size()
+                .background(self.look.surface_fill())
                 .shadows(Shadows::default())
                 .padding(14.0)
                 .clip()

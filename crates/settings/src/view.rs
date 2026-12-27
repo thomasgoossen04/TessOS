@@ -849,7 +849,7 @@ mod tests {
         let mut ui = Ui::new(Theme::dark());
         let tall = Size::new(1000.0, 3000.0);
         assert_eq!(settings.appearance.blur, tess_bar::Blur::Fast);
-        let high = ElementId::new("blur").child(2);
+        let high = ElementId::new("blur").child(3);
         click_in(&mut ui, &mut settings, high, tall);
         assert_eq!(settings.appearance.blur, tess_bar::Blur::High);
     }
@@ -977,6 +977,22 @@ mod tests {
         settings.appearance.look.preset = ThemePreset::Glass;
         frames(&mut ui, &mut settings, 3);
         assert!(ui.rect_of(ElementId::new("window-opacity")).is_some());
+    }
+
+    #[test]
+    fn any_theme_can_be_see_through_or_solid() {
+        let tall = Size::new(1000.0, 3000.0);
+        for preset in ThemePreset::ALL {
+            let mut settings = simulated(Page::Appearance);
+            settings.appearance.look.preset = preset;
+            let own = settings.appearance.look;
+            let mut ui = Ui::new(Theme::dark());
+            for wanted in [!own.see_through(), own.see_through()] {
+                click_in(&mut ui, &mut settings, ElementId::new("see-through"), tall);
+                assert_eq!(settings.appearance.look.see_through(), wanted, "{preset:?}");
+            }
+            assert_eq!(settings.appearance.look, own);
+        }
     }
 
     #[test]

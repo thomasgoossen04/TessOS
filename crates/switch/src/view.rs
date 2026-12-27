@@ -177,7 +177,7 @@ impl View for Switcher<'_> {
         let panel = ornate(|| {
             card()
                 .padding(12.0)
-                .background(tess_ui::panel_fill(&theme))
+                .background(self.look.panel_fill())
                 .shadows(Shadows::default())
                 .child(tiles)
         });

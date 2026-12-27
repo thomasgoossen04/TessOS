@@ -256,7 +256,7 @@ impl View for Panel {
         ornate(|| {
             card()
                 .full_size()
-                .background(tess_ui::panel_fill(&theme))
+                .background(self.look.panel_fill())
                 .shadows(Shadows::default())
                 .gap(8.0)
                 .child(search)

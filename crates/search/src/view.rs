@@ -718,7 +718,7 @@ impl View for SpotlightView {
                 );
             }
 
-            let overlay_fill = tess_ui::panel_fill(&t);
+            let overlay_fill = self.look.panel_fill();
 
             card()
                 .full_size()

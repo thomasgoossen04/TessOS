@@ -718,7 +718,7 @@ impl View for PopupView {
                 Content::Tray(menu) => menu.render(&colors, &mut outcome),
                 Content::App(menu) => menu.render(&colors, &mut outcome, simulate),
             };
-            let overlay_fill = tess_ui::panel_fill(&theme);
+            let overlay_fill = look.panel_fill();
             let panel = card()
                 .id("popup-panel")
                 .interactive()

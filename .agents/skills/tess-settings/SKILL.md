@@ -17,7 +17,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   window's `min_size`; every dropdown is `select_scrolling` with `MENU_ROWS`, and a switch that
   needs its own id is `switch(id, on)`, since `.id(..)` on g1's switch stops its clicks. The sidebar and page
   are built in `ornate`, `app_shell` outside it, which keeps the theme's backdrop off; its
-  background is `Appearance::window_fill`, see-through in Glass for Hyprland's blur, in a window
+  background is `Appearance::window_fill`, see-through in Glass, or in any theme by choice, for Hyprland's blur, in a window
   that is always `transparent`.
 - `src/accounts.rs`: the Accounts page and the owner's card at the top of the sidebar, which opens it;
   the page is in no group and draws its own title. `src/people.rs`: reading the accounts and the

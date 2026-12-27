@@ -281,7 +281,7 @@ impl View {
         card()
             .full_size()
             .gap(12.0)
-            .background(tess_ui::panel_fill(&self.look.theme()))
+            .background(self.look.panel_fill())
             .child(tess_ui::section_header(&self.title, ""))
             .child(body)
             .child(spacer())

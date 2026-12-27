@@ -119,6 +119,7 @@ impl View for Widget {
         ornate(|| {
             card()
                 .full_size()
+                .background(self.look.surface_fill())
                 .padding(16.0)
                 .shadows(Shadows::default())
                 .child(contents(feed, player, height, &theme.colors()))

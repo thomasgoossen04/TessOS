@@ -11,9 +11,11 @@ hl.config({
     xwayland = { force_zero_scaling = true },
 })
 -- Windows and bars show the wallpaper blurred once, not everything behind them blurred each time it
--- changes. "High quality" in Settings undoes both lines in desktop.lua.
+-- changes. "High quality" in Settings undoes the next two lines in desktop.lua.
 hl.config({ decoration = { blur = { xray = true } } })
 hl.layer_rule({ match = { namespace = "^tess-(bar|taskbar)$" }, xray = true })
+-- The password window, blurred as the other panels are in hyprland.lua.
+hl.layer_rule({ match = { namespace = "^tess-auth$" }, blur = true, ignore_alpha = 0.2 })
 
 -- Qt 5 scales itself only when asked, and then rounds. Both are Qt 6's defaults.
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")

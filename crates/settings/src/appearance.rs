@@ -248,17 +248,10 @@ impl AppearancePage {
         settings_section(
             "Style",
             "TessOS apps, GTK and Qt apps, the terminal and window borders follow these choices.",
-            {
-                let mut rows = vec![
-                    settings_row("Mode", "Light or dark colors for every theme.", mode),
-                    self.icons(),
-                ];
-                if self.look.see_through() {
-                    rows.push(self.opacity());
-                }
-                rows.push(self.blur());
-                rows
-            },
+            vec![
+                settings_row("Mode", "Light or dark colors for every theme.", mode),
+                self.icons(),
+            ],
         )
     }
 
@@ -287,6 +280,20 @@ impl AppearancePage {
         )
     }
 
+    /// Whether windows let the desktop through, which any theme can.
+    fn see_through(&mut self) -> Element {
+        let mut on = self.look.see_through();
+        let control = crate::view::switch("see-through", &mut on);
+        if on != self.look.see_through() {
+            self.look = self.look.with_see_through(on);
+        }
+        settings_row(
+            "See-through windows",
+            "Lets the desktop through TessOS windows, title bars and panels, in any theme.",
+            control,
+        )
+    }
+
     fn blur(&mut self) -> Element {
         let active = Blur::ALL.iter().position(|blur| *blur == self.blur);
         let control = segmented("blur", &Blur::ALL.map(Blur::label), active.unwrap_or(0));
@@ -298,8 +305,8 @@ impl AppearancePage {
         }
         settings_row(
             "Blur",
-            "Fast shows the blurred wallpaper behind windows and bars. High quality shows other \
-             windows through them too, and asks more of the graphics card.",
+            "What shows through see-through windows and bars. Fast blurs only the wallpaper. High \
+             quality blurs other windows too and asks more of the graphics card.",
             control,
         )
     }
@@ -502,11 +509,16 @@ impl AppearancePage {
         if list.changed() {
             self.look.titlebar = choices[index].1;
         }
-        let mut rows = vec![settings_row(
+        let mut rows = vec![self.see_through()];
+        if self.look.see_through() {
+            rows.push(self.opacity());
+        }
+        rows.push(self.blur());
+        rows.push(settings_row(
             "Title bars",
             "Shown on floating windows.",
             list,
-        )];
+        ));
         if self.look.titlebar != Titlebar::Off {
             let sides = [None, Some(ButtonSide::Left), Some(ButtonSide::Right)];
             let active = sides.iter().position(|side| *side == self.look.buttons);
@@ -526,7 +538,7 @@ impl AppearancePage {
         }
         settings_section(
             "Windows",
-            "Floating windows can carry a title bar in the style of any theme.",
+            "What shows through windows, and the title bars of floating ones, in the style of any theme.",
             rows,
         )
     }

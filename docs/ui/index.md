@@ -15,13 +15,16 @@ each app, so it has no package.
   icon set; without it each theme has its own.
   `buttons=` (`left` or `right`) is the side of the [title bars' buttons](../titlebars/index.md);
   without it their theme chooses.
-  `opacity=` (30 to 100, 80 without it) is how opaque windows are in a see-through theme (Glass);
+  `see-through=` (`on` or `off`) lets the desktop through windows, title bars, panels and widgets in any
+  theme, or in none; without it Glass does.
+  `opacity=` (30 to 100, 80 without it) is how opaque see-through windows are;
   an app with a transparent window paints `Appearance::window_fill` behind it. Hyprland blurs what
   shows through on its own. KWin does it only for windows that ask, so these apps also pass
   `Appearance::see_through` to `Cx::set_blur_behind` each frame.
   `Appearance::theme` gives the g1-uic theme, icon set included.
-- **Panels over the desktop.** `panel_fill` is the background of the bar's popups, Spotlight, Tess,
-  the clipboard, the window switcher and the power menu. In a see-through theme Hyprland frosts the
+- **Panels over the desktop.** `Appearance::surface_fill` is the background of the bar, the widgets and
+  the notifications. `Appearance::panel_fill` is the background of the bar's popups, Spotlight, Tess,
+  the clipboard, the window switcher and the power menu. With see-through windows Hyprland frosts the
   desktop behind it, and it is at least 72% opaque so that text reads on any wallpaper.
 - **Cards inside a window.** `section_header` is a card's header without the window buttons of Glass
   and the title bar of Classic, which belong only to a panel that stands for a window.

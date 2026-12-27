@@ -231,7 +231,7 @@ impl View for PowerMenuView {
             let t = current_theme();
             let p = &t.palette;
             let box_r = t.style.radius;
-            let overlay_fill = tess_ui::panel_fill(&t);
+            let overlay_fill = self.look.panel_fill();
 
             let mut tiles = row().grow(1.0).align(Align::Stretch).gap(10.0);
             for (idx, action) in actions.iter().enumerate() {

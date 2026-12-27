@@ -12,8 +12,8 @@ word typed ("volume" finds Sound, "resolution" Displays) and unfolds their group
 
 The window has the theme's background color, without its decorative backdrop. In a see-through theme
 (Glass) that color lets part of the desktop through, which Hyprland blurs, so the window is frosted
-glass. **Window opacity** on the Appearance page, shown for those themes, sets how much: 80% unless
-chosen, from 30% to 100%. The window opens transparent in every theme so that switching to Glass
+glass. **See-through windows** on the Appearance page gives any theme such windows, or Glass solid ones, and
+**Window opacity**, shown while windows are see-through, sets how much shows: 80% unless chosen, from 30% to 100%. The window opens transparent in every theme so that switching to Glass
 shows it at once. The window is at least 752 by 480 pixels, so rows keep their text on one line; a tiling layout
 that makes it narrower cuts the page off at the right instead. Dropdowns show eight options and
 scroll the rest.
@@ -28,7 +28,7 @@ computer. On an installed system, run `tess-settings`.
 | Page | What it changes |
 |------|-----------------|
 | Accounts | [Who can log in](#accounts): their picture, name, password and permissions, and adding or deleting accounts |
-| Appearance | The theme, light or dark, the icon set, window opacity, the [blur](#blur), the accent color, the title bars and the side of their buttons |
+| Appearance | The theme, light or dark, the icon set, see-through windows and their opacity, the [blur](#blur), the accent color, the title bars and the side of their buttons |
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
 | Displays | [How the monitors are arranged](#displays), and each one's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
@@ -113,15 +113,19 @@ What see-through windows, their title bars and the bars show of what is behind t
 
 | Choice | Behind windows and bars | Cost |
 |--------|-------------------------|------|
+| **Off** | Everything there, sharp | None |
 | **Fast** (the default) | The wallpaper, which Hyprland blurs once and keeps until it or something else on the desktop's own layer changes | One texture read per pixel |
 | **High quality** | Everything there, other windows too | A blur of the area and 112 pixels around it each time something in it changes |
 
-Both blur equally strongly. On a Radeon 780M at 1920 by 1080, a window of 1200 by 800 takes 0.2 ms
+Fast and High quality blur equally strongly. On a Radeon 780M at 1920 by 1080, a window of 1200 by 800 takes 0.2 ms
 from the kept blur and 0.9 ms with a new one, and a bar 0.02 instead of 0.3 ms. Popups, Spotlight, Tess
 and the other panels that open over windows are blurred anew in both, since they are small and shown briefly, and so
 is the clock. A moving wallpaper makes the kept blur anew with each of its frames.
 
-Fast is Hyprland's `xray`, set in `session.lua` of [`tess-shell`](../shell/index.md). High quality turns it off
+**See-through windows** decides whether anything shows through at all: the windows of TessOS apps, title bars,
+panels and widgets, and Firefox. A full-width bar stays solid unless `bar.conf` makes it transparent.
+
+Fast is Hyprland's `xray`, set in `session.lua` of [`tess-shell`](../shell/index.md). The other two are written
 between the markers `-- tess-settings: blur` and `-- tess-settings: end of blur` in `desktop.lua`, which
 desktop setup keeps. Hyprland's blur shaders stay as they are: replacing them saves a few percent, and
 Hyprland ends the session when a replaced shader stops compiling after an update.

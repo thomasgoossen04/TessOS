@@ -26,6 +26,9 @@ pub struct Appearance {
     pub buttons: Option<ButtonSide>,
     /// The icon set of every TessOS interface; `None` is the theme's own.
     pub icons: Option<IconSet>,
+    /// Whether windows and panels let the desktop through; `None` is as the theme has it, which
+    /// only Glass does for windows.
+    pub translucent: Option<bool>,
     /// How opaque windows are, in percent, in a theme that lets the desktop through them;
     /// `None` is [`WINDOW_OPACITY`].
     pub opacity: Option<u8>,
@@ -50,14 +53,7 @@ pub const ICON_SETS: [(IconSet, &str); 9] = [
 ];
 
 /// The least opaque a panel over the desktop is, so that text reads on any wallpaper.
-const PANEL_OPACITY: f32 = 0.72;
-
-/// The background of a panel that floats over the desktop, such as a popup of the bar. Hyprland
-/// blurs what shows through it.
-pub fn panel_fill(theme: &UicTheme) -> Color {
-    let fill = theme.surface_fill();
-    fill.with_alpha(fill.a.max(PANEL_OPACITY))
-}
+pub(crate) const PANEL_OPACITY: f32 = 0.72;
 
 /// The title bars of floating windows.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -167,9 +163,39 @@ impl Appearance {
             }
     }
 
-    /// Whether the theme's windows let the compositor's blur of the desktop through them.
+    /// Whether windows let the desktop, which Hyprland blurs, through them.
     pub fn see_through(self) -> bool {
-        self.theme().style.material == Material::Glass
+        self.translucent
+            .unwrap_or_else(|| self.theme().style.material == Material::Glass)
+    }
+
+    /// This look with see-through windows or without.
+    pub fn with_see_through(self, on: bool) -> Appearance {
+        let own = Appearance {
+            translucent: None,
+            ..self
+        };
+        Appearance {
+            translucent: (own.see_through() != on).then_some(on),
+            ..self
+        }
+    }
+
+    /// The background of a card that lies on the desktop, such as a bar or a widget.
+    pub fn surface_fill(self) -> Color {
+        let fill = self.theme().surface_fill();
+        match self.translucent {
+            Some(true) => fill.with_alpha(fill.a.min(PANEL_OPACITY)),
+            Some(false) => fill.with_alpha(1.0),
+            None => fill,
+        }
+    }
+
+    /// The background of a panel that floats over windows, such as a popup of the bar: as
+    /// [`Appearance::surface_fill`], but never too clear to read on.
+    pub fn panel_fill(self) -> Color {
+        let fill = self.surface_fill();
+        fill.with_alpha(fill.a.max(PANEL_OPACITY))
     }
 
     /// The opacity of windows in a see-through theme, in percent, within [`OPACITY_RANGE`].
@@ -218,11 +244,14 @@ impl Appearance {
             .iter()
             .find(|(set, _)| Some(*set) == self.icons)
             .map_or(String::new(), |(_, name)| format!("icons={name}\n"));
+        let translucent = self.translucent.map_or(String::new(), |on| {
+            format!("see-through={}\n", if on { "on" } else { "off" })
+        });
         let opacity = self
             .opacity
             .map_or(String::new(), |percent| format!("opacity={percent}\n"));
         format!(
-            "theme={}\nmode={mode}\nseed={}\n{scheme}{hue}{titlebar}{buttons}{icons}{opacity}",
+            "theme={}\nmode={mode}\nseed={}\n{scheme}{hue}{titlebar}{buttons}{icons}{translucent}{opacity}",
             self.preset.name(),
             seed
         )
@@ -243,6 +272,8 @@ impl Appearance {
                 }
                 Some(("palette", name)) => look.scheme = Scheme::from_name(name),
                 Some(("accent", name)) => look.hue = Hue::from_name(name),
+                Some(("see-through", "on")) => look.translucent = Some(true),
+                Some(("see-through", "off")) => look.translucent = Some(false),
                 Some(("opacity", value)) => {
                     look.opacity = value
                         .trim()
@@ -424,6 +455,20 @@ mod tests {
             assert_eq!(look.see_through(), preset == ThemePreset::Glass);
             if preset != ThemePreset::Glass {
                 assert_eq!(look.window_fill().a, 1.0, "{preset:?}");
+            }
+        }
+        for preset in ThemePreset::ALL {
+            let own = Appearance { preset, ..glass };
+            for on in [true, false] {
+                let look = own.with_see_through(on);
+                assert_eq!(look.see_through(), on, "{preset:?}");
+                assert_eq!(Appearance::parse(&look.file()), look);
+                assert_eq!(look.window_fill().a < 1.0, on, "{preset:?}");
+                if look != own {
+                    assert_eq!(look.surface_fill().a < 1.0, on, "{preset:?}");
+                    assert_eq!(look.panel_fill().a < 1.0, on, "{preset:?}");
+                }
+                assert_eq!(look.with_see_through(own.see_through()), own);
             }
         }
         assert_eq!(Appearance::parse("opacity=5\n").opacity, None);

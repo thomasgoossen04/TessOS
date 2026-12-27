@@ -17,8 +17,8 @@ are those of any Firefox.
 | Firefox's own pages, such as its settings and add-ons | Colors, corners and font | When Firefox is started again |
 | Websites | Light or dark, for those that offer both | At once |
 
-After the plugin is turned on, or in a new profile, shapes need one restart of Firefox. In Glass the
-window lets the desktop through behind the tabs and toolbars, by the opacity chosen in Settings, where
+After the plugin is turned on, or in a new profile, shapes need one restart of Firefox. With see-through windows, as
+in Glass, the window lets the desktop through behind the tabs and toolbars, by the opacity chosen in Settings, where
 Firefox draws its own title bar; pages and menus are opaque.
 
 The owner's choice wins: with any theme other than "System theme" chosen in Firefox, that theme shows

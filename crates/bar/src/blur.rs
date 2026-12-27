@@ -4,6 +4,8 @@ use crate::Block;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Blur {
+    /// What is behind shows sharp, which costs the graphics card nothing.
+    Off,
     /// The wallpaper is blurred once and shown behind windows and bars until it changes, as
     /// `session.lua` of `tess-shell` sets it.
     #[default]
@@ -13,10 +15,11 @@ pub enum Blur {
 }
 
 impl Blur {
-    pub const ALL: [Blur; 2] = [Blur::Fast, Blur::High];
+    pub const ALL: [Blur; 3] = [Blur::Off, Blur::Fast, Blur::High];
 
     pub fn label(self) -> &'static str {
         match self {
+            Blur::Off => "Off",
             Blur::Fast => "Fast",
             Blur::High => "High quality",
         }
@@ -24,7 +27,10 @@ impl Blur {
 
     /// The choice in a `desktop.lua`.
     pub fn read(text: &str) -> Blur {
-        if Block::Blur.lua(text).contains("xray = false") {
+        let lua = Block::Blur.lua(text);
+        if lua.contains("enabled = false") {
+            Blur::Off
+        } else if lua.contains("xray = false") {
             Blur::High
         } else {
             Blur::Fast
@@ -34,6 +40,7 @@ impl Blur {
     /// What [`Block::Blur`] holds for the choice.
     pub fn lua(self) -> &'static str {
         match self {
+            Blur::Off => "hl.config({ decoration = { blur = { enabled = false } } })\n",
             Blur::Fast => "",
             Blur::High => {
                 "hl.config({ decoration = { blur = { xray = false } } })\n\
@@ -51,10 +58,12 @@ mod tests {
     fn the_choice_survives_desktop_lua_and_setup() {
         let base = "hl.config({ decoration = { blur = { enabled = true } } })\n";
         assert_eq!(Blur::read(base), Blur::Fast);
-        let high = Block::Blur.set(base, Blur::High.lua());
-        assert_eq!(Blur::read(&high), Blur::High);
-        assert_eq!(crate::keep_settings_blocks(&high, base), high);
-        assert_eq!(Block::Blur.set(&high, Blur::Fast.lua()), base);
+        for blur in Blur::ALL {
+            let text = Block::Blur.set(base, blur.lua());
+            assert_eq!(Blur::read(&text), blur);
+            assert_eq!(crate::keep_settings_blocks(&text, base), text);
+            assert_eq!(Block::Blur.set(&text, Blur::Fast.lua()), base);
+        }
     }
 
     #[test]

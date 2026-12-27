@@ -402,14 +402,11 @@ pub(crate) fn chrome(look: Appearance) -> String {
         "background-color",
         "var(--lwt-accent-color-inactive)".to_owned(),
     )];
-    let mut selector = String::from(":root[customtitlebar][style*=\"tessos-glass-\"] body");
-    if look.see_through() {
-        let _ = write!(
-            selector,
-            ",\n{} body",
-            STARTING.replacen("[", "[customtitlebar][", 1)
-        );
-    }
+    // Any theme can be see-through, and in the others this color is as opaque as the frame's.
+    let selector = format!(
+        ":root[customtitlebar][style*=\"tessos-\"] body,\n{} body",
+        STARTING.replacen("[", "[customtitlebar][", 1)
+    );
     let _ = write!(
         css,
         "@media (-moz-gtk-csd-transparency-available) {{\n{}}}\n",
@@ -554,16 +551,18 @@ mod tests {
     }
 
     #[test]
-    fn only_glass_is_translucent() {
-        for look in looks() {
+    fn only_see_through_windows_are_translucent() {
+        for look in looks().flat_map(|look| {
+            [
+                look,
+                look.with_see_through(true),
+                look.with_see_through(false),
+            ]
+        }) {
             let message = message(Some(look));
             let window = message.split("frame_inactive\":\"").nth(1).expect("window");
             let color = window.split('"').next().expect("color");
-            let expected = if look.preset == ThemePreset::Glass {
-                9
-            } else {
-                7
-            };
+            let expected = if look.see_through() { 9 } else { 7 };
             assert_eq!(color.len(), expected, "{color}");
         }
     }
