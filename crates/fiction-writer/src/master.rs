@@ -23,7 +23,7 @@ Read and search Accepted/ for the series canon. Working/ contains drafts shared 
 For proposed worldbuilding, plans and revisions, write complete Markdown under Drafts/ using one of these paths:
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
 For a chapter, delegate the prose by writing the director's beats, constraints and relevant references to Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
-Drafts and briefs open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts."#;
+Drafts and briefs open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To propose a change to it, write the complete page under Drafts/ again."#;
 
 fn put(root: &Path, key: &str, text: &str) -> io::Result<()> {
     let mut path = root.to_owned();
@@ -124,7 +124,9 @@ impl Master {
         let root = base.join("Desk");
         directory(&root)?;
         let root = root.canonicalize()?;
-        for dir in ["Writer", "Drafts", "Briefs", "Pages", "Working", "Accepted"] {
+        for dir in [
+            "Writer", "Drafts", "Briefs", "Pages", "Working", "Accepted", "Taken",
+        ] {
             directory(&root.join(dir))?;
         }
         for file in ["AGENTS.md", "CLAUDE.md"] {
@@ -145,6 +147,9 @@ impl Master {
         };
         for dir in ["Writer", "Drafts", "Briefs", "Pages"] {
             master.scan(&master.root.join(dir), false)?;
+        }
+        for (key, text) in pages {
+            master.settle(key, |_, _, proposal| proposal == text)?;
         }
         Ok(master)
     }
@@ -175,6 +180,40 @@ impl Master {
         put(&self.root, &file, text)?;
         put(&self.root, "Active.txt", &file)?;
         self.show(&file)
+    }
+
+    /// Reads a proposal for the editor or the writer, and keeps what it said in `Taken`.
+    pub(crate) fn take(&self, file: &str) -> io::Result<String> {
+        let text = self.read(file)?;
+        put(&self.root, &format!("Taken/{file}"), &text)?;
+        Ok(text)
+    }
+
+    /// Clears the proposals that a saved page came from. One that the agent changed since the
+    /// owner took it stays.
+    pub(crate) fn saved(&mut self, key: &str, text: &str) -> io::Result<()> {
+        self.settle(key, |master, file, proposal| {
+            proposal == text
+                || master
+                    .read(&format!("Taken/{file}"))
+                    .is_ok_and(|taken| taken == proposal)
+        })
+    }
+
+    fn settle(&mut self, key: &str, done: impl Fn(&Self, &str, &str) -> bool) -> io::Result<()> {
+        for dir in ["Drafts", "Writer", "Briefs"] {
+            let file = format!("{dir}/{key}");
+            if self.files.contains(&file)
+                && let Ok(proposal) = self.read(&file)
+                && done(self, &file, &proposal)
+            {
+                let path = self.root.join(&file);
+                fs::remove_file(&path)?;
+                self.tabs.close(Some(&path));
+                self.files.remove(&file);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn show(&mut self, file: &str) -> io::Result<()> {
@@ -411,7 +450,7 @@ impl Writer {
                         && self.job.is_none()
                         && let Some(file) = master.front()
                     {
-                        match master.read(file) {
+                        match master.take(file) {
                             Ok(text) if !text.trim().is_empty() => {
                                 import = Some((key.to_owned(), brief, text))
                             }
@@ -497,6 +536,7 @@ impl Writer {
                 self.start(cx, Action::Chapter, move || task.run(cancel));
             } else {
                 self.place = Place::Page;
+                self.reading = false;
                 self.previous = Some(self.draft.text.clone());
                 self.draft.set_text(&text);
                 self.say(
@@ -591,6 +631,37 @@ mod tests {
         assert!(master.show("Pages/Link/secret.md").is_err());
         assert!(master.read("Pages/Link/secret.md").is_err());
         assert!(put(&master.root, "Pages/Link/secret.md", "rewrite").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_saved_proposal_leaves_the_list() -> io::Result<()> {
+        let dir = folder("saved")?;
+        let mut master = Master::open(&dir.0, "Series", &Library::new())?;
+        let (mara, bear) = ("Characters/Mara.md", "Characters/The Bear.md");
+        let [first, second] = [mara, bear].map(|key| format!("Drafts/{key}"));
+        put(&master.root, &first, "A boxer")?;
+        wait(&mut master, Some(&first))?;
+        put(&master.root, &second, "A bear")?;
+        wait(&mut master, Some(&second))?;
+        master.show(&first)?;
+
+        assert_eq!(master.take(&first)?, "A boxer");
+        master.saved(mara, "A retired boxer")?;
+        master.changes()?;
+        assert_eq!(master.files, BTreeSet::from([second.clone()]));
+        assert_eq!(master.front(), Some(&*second));
+        assert_eq!(master.read(&format!("Taken/{first}"))?, "A boxer");
+
+        master.take(&second)?;
+        put(&master.root, &second, "A bear, revised")?;
+        master.saved(bear, "A brown bear")?;
+        assert!(master.files.contains(&second), "a newer proposal stays");
+        drop(master);
+
+        let library = Library::from([(bear.into(), "A bear, revised".into())]);
+        let master = Master::open(&dir.0, "Series", &library)?;
+        assert!(master.files.is_empty());
         Ok(())
     }
 

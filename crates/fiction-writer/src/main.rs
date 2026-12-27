@@ -8,6 +8,7 @@ mod series;
 mod sidebar;
 
 use agents::{PROVIDERS, Task};
+use g1::doc::{Document, DocumentView, Look};
 use g1::ui::{
     AppOptions, Cx, Element, Key, LinuxOptions, TextField, View, WindowOptions, column, label, row,
     scroll_y,
@@ -75,6 +76,10 @@ struct Writer {
 
     key: String,
     draft: TextArea,
+    /// Whether the page shows formatted instead of as the text to edit.
+    reading: bool,
+    /// The formatted page and the text it was made from.
+    formatted: Option<(String, DocumentView)>,
     direction: TextArea,
     previous: Option<String>,
     feedback: String,
@@ -161,6 +166,8 @@ impl Writer {
             self.draft.set_text(saved);
             self.direction.set_text("");
         }
+        self.reading = !saved.is_empty() && self.draft.text == saved;
+        self.formatted = None;
         self.key = key;
         self.previous = None;
         self.feedback.clear();
@@ -296,9 +303,11 @@ impl Writer {
         self.say("Saved to your series.");
         self.back_up(cx);
         if let Some(master) = &mut self.master
-            && let Err(e) = master.share(&self.key, &self.draft.text, true)
+            && let Err(e) = master
+                .saved(&self.key, &self.draft.text)
+                .and_then(|()| master.share(&self.key, &self.draft.text, true))
         {
-            self.fail(format!("Saved, but the story chat cannot see it: {e}"));
+            self.fail(format!("Saved, but the story chat is not up to date: {e}"));
         }
         cx.request_redraw();
     }
@@ -435,6 +444,35 @@ impl Writer {
         tools.child(accordion("choose-ai", &title, &mut self.choose_ai, roles))
     }
 
+    /// The page as it reads, with its Markdown formatted.
+    fn formatted(&mut self, cx: &mut Cx, height: f32) -> Element {
+        let text = &self.draft.text;
+        if self.formatted.as_ref().is_none_or(|(of, _)| of != text) {
+            let document = Document::html(&g1::doc::markdown(text));
+            if let Some((of, view)) = &mut self.formatted {
+                of.clone_from(text);
+                view.update_document(document);
+            } else {
+                let mut view = DocumentView::new(document);
+                view.look = Look::Reader;
+                self.formatted = Some((text.clone(), view));
+            }
+        }
+        let theme = current_theme();
+        let page = column()
+            .id("formatted")
+            .full_width()
+            .height(height)
+            .rounded(theme.style.panel_radius.min(12.))
+            .background(theme.surface_fill())
+            .backdrop_blur(theme.surface_blur())
+            .clip();
+        match &mut self.formatted {
+            Some((_, view)) => page.child(view.view(cx, "formatted-page")),
+            None => page,
+        }
+    }
+
     fn page(&mut self, cx: &mut Cx) -> Element {
         let (mode, story, title) = page_parts(&self.key).unwrap_or_default();
         let (title, place) = (title.to_owned(), series::place(mode, story));
@@ -474,6 +512,12 @@ impl Writer {
                 self.discuss(cx);
             }
         }
+        let reading = self.reading && !empty;
+        let views = segmented("page-view", &["Read", "Edit"], usize::from(!reading));
+        if let Some(i) = views.selected() {
+            self.reading = i == 0;
+            cx.request_redraw();
+        }
         let header = row()
             .gap(8.)
             .align_center()
@@ -490,6 +534,7 @@ impl Writer {
                             .child(badge(state, tone)),
                     ),
             )
+            .child(views)
             .child(discuss)
             .child(discard)
             .child(save);
@@ -500,7 +545,9 @@ impl Writer {
             0.
         };
         let height = (cx.viewport().height - 176. - notice).max(240.);
-        let text = if busy {
+        let text = if reading {
+            self.formatted(cx, height)
+        } else if busy {
             scroll_y("pending")
                 .height(height)
                 .padding(10.)
@@ -697,6 +744,8 @@ mod tests {
             ..Default::default()
         };
         app.select(chapter.clone());
+        assert!(app.reading, "a saved page opens formatted");
+        app.reading = false;
         app.draft.set_text("Unapproved");
         app.direction.set_text("Keep it short");
         let mut ui = Ui::new(Theme::dark());
@@ -827,6 +876,12 @@ mod tests {
         app.discard();
         assert_eq!(app.draft.text, "It rained.");
 
+        frames(&mut ui, &mut app);
+        assert!(app.reading && ui.rect_of(app.draft.id()).is_none());
+        assert!(rect(&ui, "formatted", "formatted page").height > 200.);
+        app.reading = false;
+        frames(&mut ui, &mut app);
+        rect(&ui, app.draft.id(), "text");
         click(&mut ui, &mut app, "discuss");
         assert!(app.place == Place::Chat && !app.failed, "{}", app.status);
         click(&mut ui, &mut app, &format!("page-{chapter}"));
@@ -922,7 +977,14 @@ mod tests {
                 inside(&ui, id, 0., 272.);
             }
             inside(&ui, &format!("page-{chapter}"), 0., 272.);
-            for id in ["discuss", "discard", "save", "undo-ai", "dismiss"] {
+            for id in [
+                "page-view",
+                "discuss",
+                "discard",
+                "save",
+                "undo-ai",
+                "dismiss",
+            ] {
                 inside(&ui, id, 272., width);
             }
             let panel = rect(&ui, "direction", "direction");

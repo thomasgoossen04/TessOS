@@ -10,13 +10,15 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/main.rs` owns the themed window, the page editor, local recovery and background agent and push jobs.
   An agent job locks the other pages, since its answer goes to the open page. A push locks nothing.
   Report results with `say` and `fail`, which show in the bar at the bottom.
+  A page shows formatted (`reading`, a `DocumentView`) or as text. A saved page without changes opens formatted.
 - `src/sidebar.rs` lists every page by what it is. It collects one `Go` per frame and follows it after
   the elements are built. A click on a page opens the editor from everywhere.
 - `src/home.rs` holds the list of series and the overview. `src/dialogs.rs` holds the new page, backup
   and discard dialogs.
 - `src/master.rs` runs the story chat, an interactive CLI called the master in the code, in a per-series Desk outside the Git checkout. Keep Pi's
   provider config separate from the owner's global settings. Use `tess_code::PreviewTabs` for live
-  pages. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
+  pages. `take` copies a proposal to `Taken/` when the owner opens it, and `saved`
+  removes it once its page is saved, unless the agent changed it in between. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
   the agents to the folder names, validated page keys, the names of the buttons and the writer handoff. The working folder is
   separate storage, not a sandbox. Keep CLI permissions visible to the owner.
 - `src/agents.rs` handles page actions and the writer. A master brief skips the editor call. Keep Tess on

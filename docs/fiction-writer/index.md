@@ -17,13 +17,14 @@ The sidebar stays the same wherever you are:
 |---|---|
 | Arrow beside the name | Goes back to all series |
 | **Overview** and **Story chat** | The start page, and the conversation with an AI |
-| **From the story chat** | What the AI proposed. These pages are outside the series until you save them |
+| **From the story chat** | What the AI proposed. These pages are outside the series until you save them, which takes them off this list |
 | **Stories** | Each story with its chapters and plans. Click its name to fold it |
 | **World**, **Characters**, **Series plans** | Pages that every story shares |
 | Bottom row | Whether the series is backed up, and the backup settings |
 
 The **+** beside a heading makes a page of that kind, and the one beside a story adds its next
-chapter. Clicking a page always opens it in the editor. *Unsaved* marks a page with changes that
+chapter. Clicking a page opens it. A saved page shows formatted, and **Read** and **Edit** at the top
+switch between that and its Markdown text. *Unsaved* marks a page with changes that
 are not in the series. A search field appears once a series has eight pages.
 
 While the AI writes, a bar at the bottom says so and has a **Stop** button. Other pages open when it is done.
@@ -55,6 +56,7 @@ Try “Planet ABC has no sunlight. Ask me about its inhabitants before you write
 What the AI proposes opens beside the chat and changes while it works. Drag the divider for more room.
 The [Code Preview plugin](../code/index.md#plugins) shows up to four live tabs.
 **Open in editor** takes a proposal to its page, where you can change and save it.
+Saving clears the proposal, unless the AI has changed it since you opened it.
 **Discuss in chat** in the editor lets the AI read that page with its unsaved changes.
 
 For a chapter, say what happens and ask for a brief. Read it beside the chat, choose who writes it
@@ -73,6 +75,7 @@ requests and use a local Tess endpoint with Pi for local conversations.
 The chat runs in `~/.local/share/tessos/fiction-writer/<series>/Desk`. This folder persists
 outside the series repository. It contains copies of accepted pages in `Accepted/`, shared drafts
 in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/` and `Pages/`.
+`Taken/` keeps each proposal as it was when you opened it in the editor.
 The AI can open a local preview by writing its relative path to `Open.txt` and close one
 through `Close.txt`. A star closes all tabs. `Active.txt` points to the last shared page or writer output.
 The folder separates proposals from Git history. It provides no process sandbox.
