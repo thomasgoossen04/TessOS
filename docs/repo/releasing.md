@@ -47,6 +47,11 @@ public repository. `.github/arch.sh` starts a container with Arch in them, where
 The release workflow also tests and builds the ISO creator on each system. All actions are pinned to a
 commit, and only the step that signs gets the key.
 
+A build that takes more than 40 minutes is stopped; one takes about 15. “The hosted runner lost
+communication with the server”, without a log of the step, usually means that it ran out of memory. So a
+`PKGBUILD` says how many compilers run at once: `cmake --build build --parallel "$(nproc)"`. Without the
+number, `make` starts all of them together.
+
 If a release fails half way, delete its draft and run the workflow again. If a nightly build fails, the
 next night tries again. GitHub stops the schedule of a public repository without activity for 60 days,
 and says so by mail.

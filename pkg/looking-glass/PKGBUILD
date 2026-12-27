@@ -30,7 +30,7 @@ prepare() {
 
 build() {
     cmake -S "$pkgname-$pkgver/client" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-    cmake --build build --parallel
+    cmake --build build --parallel "$(nproc)"
 }
 
 package() {

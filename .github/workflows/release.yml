@@ -69,6 +69,7 @@ jobs:
   release:
     needs: creator
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     environment: release
     permissions:
       contents: write

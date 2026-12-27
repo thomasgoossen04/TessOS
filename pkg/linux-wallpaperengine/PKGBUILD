@@ -67,7 +67,7 @@ prepare() {
 build() {
     cmake -S "$pkgname-$_commit" -B build -Wno-dev -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr/lib/linux-wallpaperengine -DBUILD_TESTING=OFF
-    cmake --build build --parallel
+    cmake --build build --parallel "$(nproc)"
 }
 
 package() {
