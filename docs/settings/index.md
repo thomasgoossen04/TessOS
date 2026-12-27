@@ -139,6 +139,11 @@ undoes itself. Kept settings are `hl.monitor` lines between the markers
 after the catch-all monitor rule of `hyprland.lua`. Desktop setup keeps the block when it writes
 the file again.
 
+A line names its monitor by its description (`desc:` with the make, model and serial number), because
+connector names such as `DP-1` can change with each start: on a computer with two graphics cards they
+are counted in the order the cards' drivers load. Monitors whose descriptions don't tell them apart,
+such as two of one model without serial numbers, are named by their connectors.
+
 With more than one monitor, the page starts with a map of them. A monitor dragged on it goes to the
 nearest free side of another when it is let go, lined up with it when it nearly is, and the others
 close the gap it left: the mouse can't cross a gap between monitors, and Hyprland reports ones that

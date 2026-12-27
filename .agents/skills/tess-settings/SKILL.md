@@ -35,7 +35,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/wallpaper.rs`: the Wallpaper page over `tess_wallpaper`'s `Config`, `Scene`, `catalog` and `engine`. One
   download at a time; pictures of the tiles are decoded by `magick` on a thread. The icons on the
   desktop are `tess_bar::set_desktop_icons`.
-- `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
+- `src/displays.rs`: `j/monitors all` into `Display`, `monitor_lua`, whose `output` picks the
+  description over the connector, which can change with each start, `fitting_scale` (Hyprland reports any other scale as an error), the try-then-keep flow
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
 - `src/arrange.rs`: the map on the Displays page. `map` draws it and follows the drag; `drop_at`,
   `resize`, `snap` and `join` are the geometry, on `Area`s in logical pixels: monitors always touch

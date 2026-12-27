@@ -6,6 +6,14 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Keep each monitor's OLED protection when its connector changes
+`oled.conf` and what follows from it (Hypridle, the title bars, the window rules) name monitors by
+connector, which can change with each start on a computer with two graphics cards. An OLED monitor then
+loses its protection, or another monitor gets it. The sections of `wallpaper.conf` and `monitor` in
+`shell.conf` have the same problem.
+- **Done when:** after a restart that swaps the connector names, each monitor has its own protection,
+  wallpaper and widgets, and files that name connectors still work.
+
 ### Run the TessOS desktop on Tess Compositor
 An experimental Rust compositor (`tess-compositor`) on Smithay, so owners can try a more integrated
 desktop while Hyprland stays the stable default. It reads Hyprland's Lua config and answers its IPC,

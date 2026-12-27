@@ -165,8 +165,25 @@ fn connector(name: &str) -> String {
         .collect()
 }
 
-/// The `hl.monitor` call that gives `display` its settings.
-pub(crate) fn monitor_lua(display: &Display) -> String {
+/// What the rule for `display` matches: the monitor itself by its description, since its connector
+/// can have another name after a restart. The connector when the description doesn't tell it apart
+/// from the others in `all`.
+fn output(display: &Display, all: &[Display]) -> String {
+    // Hyprland takes the start of a description for a match.
+    let description = display.description.trim();
+    let matches = all
+        .iter()
+        .filter(|d| d.description.trim().starts_with(description))
+        .count();
+    if description.is_empty() || description.contains(char::is_control) || matches > 1 {
+        return connector(&display.name);
+    }
+    let escaped = description.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("desc:{escaped}")
+}
+
+/// The `hl.monitor` call that gives `display`, one of `all`, its settings.
+fn monitor_lua(display: &Display, all: &[Display]) -> String {
     let mode: String = display
         .mode
         .chars()
@@ -174,7 +191,7 @@ pub(crate) fn monitor_lua(display: &Display) -> String {
         .collect();
     format!(
         "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"{}x{}\", scale = {}, transform = {} }})",
-        connector(&display.name),
+        output(display, all),
         display.position.0,
         display.position.1,
         display.scale,
@@ -183,7 +200,10 @@ pub(crate) fn monitor_lua(display: &Display) -> String {
 }
 
 fn displays_lua(displays: &[Display]) -> String {
-    displays.iter().map(|d| monitor_lua(d) + "\n").collect()
+    displays
+        .iter()
+        .map(|d| monitor_lua(d, displays) + "\n")
+        .collect()
 }
 
 fn read() -> Result<Vec<Display>, String> {
@@ -192,7 +212,7 @@ fn read() -> Result<Vec<Display>, String> {
 
 fn apply(displays: &[Display]) -> Result<(), String> {
     // In one go, so that no monitor lies over one that has yet to move.
-    let lua: Vec<String> = displays.iter().map(monitor_lua).collect();
+    let lua: Vec<String> = displays.iter().map(|d| monitor_lua(d, displays)).collect();
     crate::hypr::eval(&lua.join("; "))
 }
 
@@ -562,13 +582,37 @@ mod tests {
     fn the_lua_names_the_monitor_and_cannot_be_broken_out_of() {
         let mut d = sample().remove(0);
         assert_eq!(
-            monitor_lua(&d),
-            "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@60.00\", position = \"0x0\", scale = 1.5, transform = 0 })"
+            monitor_lua(&d, &sample()),
+            "hl.monitor({ output = \"desc:Dell Inc. DELL U2720Q\", mode = \"3840x2160@60.00\", position = \"0x0\", scale = 1.5, transform = 0 })"
         );
+        d.description = "a\" }) os.execute(\"x\\".into();
+        assert_eq!(output(&d, &[]), r#"desc:a\" }) os.execute(\"x\\"#);
+        d.description.clear();
         d.name = "DP-1\" }) os.execute(\"x".into();
         d.mode = "1x1\"); bad".into();
-        let lua = monitor_lua(&d);
+        let lua = monitor_lua(&d, &[]);
         assert_eq!(lua.matches('"').count(), 6, "{lua}");
+    }
+
+    #[test]
+    fn a_rule_names_the_monitor_and_not_its_connector() {
+        let mut all = sample();
+        let saved = displays_lua(&all);
+        all[0].name = "DP-4".into();
+        assert_eq!(displays_lua(&all), saved);
+
+        // Two of the same model without serial numbers.
+        all[1].description = all[0].description.clone();
+        assert_eq!(output(&all[0], &all), "DP-4");
+        assert_eq!(output(&all[1], &all), "HDMI-A-1");
+
+        // One description that starts with the other, which would match both.
+        all[1].description += " 42";
+        assert_eq!(output(&all[0], &all), "DP-4");
+        assert_eq!(output(&all[1], &all), "desc:Dell Inc. DELL U2720Q 42");
+
+        all[0].description = "bad\nname".into();
+        assert_eq!(output(&all[0], &all), "DP-4");
     }
 
     #[test]
