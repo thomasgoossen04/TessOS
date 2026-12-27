@@ -295,7 +295,7 @@ impl Page {
                 "user users account picture avatar name password add delete administrator admin permissions groups login automatic"
             }
             Page::Appearance => {
-                "theme dark light mode accent color colour colors colours palette scheme black white title bars style look"
+                "theme dark light mode accent color colour colors colours palette scheme black white title bars style look blur opacity glass"
             }
             Page::Wallpaper => {
                 "background picture image video animated moving live desktop icons files folders monitor pause battery speed frame rate fps resolution volume sound scaling wallpaper engine"
@@ -841,6 +841,17 @@ mod tests {
             (look.palette_name(), look.accent_name()),
             ("Theme's own", "Teal")
         );
+    }
+
+    #[test]
+    fn the_blur_is_chosen() {
+        let mut settings = simulated(Page::Appearance);
+        let mut ui = Ui::new(Theme::dark());
+        let tall = Size::new(1000.0, 3000.0);
+        assert_eq!(settings.appearance.blur, tess_bar::Blur::Fast);
+        let high = ElementId::new("blur").child(2);
+        click_in(&mut ui, &mut settings, high, tall);
+        assert_eq!(settings.appearance.blur, tess_bar::Blur::High);
     }
 
     #[test]

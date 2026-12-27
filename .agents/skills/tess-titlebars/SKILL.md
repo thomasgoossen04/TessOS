@@ -29,7 +29,8 @@ What it does and the files it reads: `docs/titlebars/index.md`.
   filled from below: Hyprland lays its blur over what is there, which shows as an arc on the soft
   edge of the rounding. For those (`cornersGoOver`) `CTopCorners`, a decoration above the window,
   draws the corners of every surface again as unrounded surface pass elements (`CCornerPass`),
-  which Hyprland blurs with what was behind the window before it was drawn. A translucent `fill` with `blur=true` uses live blur (`needsLiveBlur`). This follows hyprbars for the same Hyprland.
+  which Hyprland blurs with what was behind the window before it was drawn. A translucent `fill` with `blur=true` uses the kept blur of the
+  wallpaper when the window does (`blurIsCached`, Settings' *Fast* blur) and live blur otherwise. This follows hyprbars for the same Hyprland.
 - A press on a maximized window's bar calls `tess_raise` of `crates/shell/files/stacking.lua`,
   because the plugin takes the press before Hyprland's mouse shortcuts, which call it elsewhere.
 - Windows with the tag `tess-own-bar` get [no bar](../../../docs/titlebars/index.md#programs-with-their-own-bar):

@@ -6,6 +6,7 @@ pub mod audio;
 pub mod backlight;
 pub mod battery;
 pub mod bluetooth;
+mod blur;
 mod gaps;
 pub mod icons;
 pub mod oled;
@@ -601,6 +602,7 @@ impl SetupPanels {
 /// The name of the window rule in `desktop.lua` that floats every window in the floating layout.
 /// The bar's layout button turns it on and off while Hyprland runs.
 pub const FLOAT_RULE: &str = "tess-float";
+pub use blur::Blur;
 pub use gaps::float_gaps_lua;
 pub use tess_ui::TITLEBARS_PLUGIN;
 
@@ -733,10 +735,18 @@ pub enum Block {
     Keybinds,
     /// The windows on OLED monitors.
     Oled,
+    /// How see-through windows and bars are blurred ([`Blur`]).
+    Blur,
 }
 
 impl Block {
-    pub const ALL: [Block; 4] = [Block::Displays, Block::Input, Block::Keybinds, Block::Oled];
+    pub const ALL: [Block; 5] = [
+        Block::Displays,
+        Block::Input,
+        Block::Keybinds,
+        Block::Oled,
+        Block::Blur,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -744,6 +754,7 @@ impl Block {
             Block::Input => "input",
             Block::Keybinds => "keybinds",
             Block::Oled => "oled",
+            Block::Blur => "blur",
         }
     }
 

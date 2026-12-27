@@ -12,7 +12,7 @@ use g1::uic::{
     Mode, Seed, Size, ThemePreset, Tone, UiIcon, Variant, btn, callout, current_theme, segmented,
     select_scrolling, settings_row, settings_section, slider, text_field, ui_icon,
 };
-use tess_bar::theme;
+use tess_bar::{Block, Blur, theme};
 use tess_ui::{Appearance, ButtonSide, ICON_SETS, OPACITY_RANGE, Titlebar, custom_seed};
 
 use crate::admin::{Admin, Outcome};
@@ -26,6 +26,10 @@ pub(crate) struct AppearancePage {
     pub(crate) look: Appearance,
     /// What the system has, or is being given by `job`.
     applied: Appearance,
+    /// `None` until read.
+    applied_blur: Option<Blur>,
+    pub(crate) blur: Blur,
+    blur_load: Option<Receiver<Blur>>,
     accent: TextField,
     titlebar_open: bool,
     icons_open: bool,
@@ -47,6 +51,9 @@ impl AppearancePage {
         AppearancePage {
             look,
             applied: look,
+            applied_blur: None,
+            blur: Blur::default(),
+            blur_load: None,
             accent: TextField::new(&accent).with_placeholder("#607ccb"),
             titlebar_open: false,
             icons_open: false,
@@ -59,10 +66,18 @@ impl AppearancePage {
         }
     }
 
-    /// Reads the theme of the disk unlock screen.
+    /// Reads the blur and the theme of the disk unlock screen.
     pub(crate) fn refresh(&mut self, work: &Work) {
         if work.simulated() {
             return;
+        }
+        if !self.busy()
+            && let Some(home) = work.home.clone()
+        {
+            self.blur_load =
+                Some(work.spawn(move || {
+                    Blur::read(&crate::hypr::desktop_lua(&home).unwrap_or_default())
+                }));
         }
         self.boot_load = Some(work.spawn(|| {
             std::fs::read_to_string(BOOT_THEME)
@@ -76,6 +91,10 @@ impl AppearancePage {
         if let Some(result) = self.job.poll() {
             self.job = None;
             self.error = result.err().unwrap_or_default();
+        }
+        if let Some(blur) = self.blur_load.poll() {
+            self.blur = blur;
+            self.applied_blur = Some(blur);
         }
         if let Some(boot) = self.boot_load.poll() {
             self.boot = boot;
@@ -111,10 +130,29 @@ impl AppearancePage {
                 });
             }
         }
+        // After the look, as both change desktop.lua.
+        if self.job.is_none()
+            && self
+                .applied_blur
+                .is_some_and(|applied| applied != self.blur)
+        {
+            self.applied_blur = Some(self.blur);
+            if let Some(home) = work.home.clone() {
+                let blur = self.blur;
+                self.job = Some(work.spawn(move || {
+                    crate::hypr::save_block(&home, Block::Blur, blur.lua())?;
+                    crate::hypr::request("reload").map(drop)
+                }));
+            }
+        }
     }
 
     pub(crate) fn busy(&self) -> bool {
-        self.job.is_some() || self.look != self.applied
+        self.job.is_some()
+            || self.look != self.applied
+            || self
+                .applied_blur
+                .is_some_and(|applied| applied != self.blur)
     }
 
     pub(crate) fn render(&mut self, admin: &mut Admin) -> Element {
@@ -124,7 +162,7 @@ impl AppearancePage {
         } else {
             if !self.error.is_empty() {
                 page = page.child(callout(
-                    "The theme was only partly applied",
+                    "The change was only partly applied",
                     &self.error,
                     Tone::Danger,
                 ));
@@ -218,6 +256,7 @@ impl AppearancePage {
                 if self.look.see_through() {
                     rows.push(self.opacity());
                 }
+                rows.push(self.blur());
                 rows
             },
         )
@@ -245,6 +284,23 @@ impl AppearancePage {
             "Window opacity",
             "Lower lets more of the blurred desktop through.",
             row().gap(10.0).align_center().child(bar).child(value),
+        )
+    }
+
+    fn blur(&mut self) -> Element {
+        let active = Blur::ALL.iter().position(|blur| *blur == self.blur);
+        let control = segmented("blur", &Blur::ALL.map(Blur::label), active.unwrap_or(0));
+        // Until the file is read, a click would be taken for what it holds.
+        if let Some(index) = control.selected()
+            && self.blur_load.is_none()
+        {
+            self.blur = Blur::ALL[index];
+        }
+        settings_row(
+            "Blur",
+            "Fast shows the blurred wallpaper behind windows and bars. High quality shows other \
+             windows through them too, and asks more of the graphics card.",
+            control,
         )
     }
 

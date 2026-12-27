@@ -30,7 +30,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   `tess_bar::theme::apply`, which quick settings shares: `theme.conf`,
   the window frame and title bar plugin in `desktop.lua` (`tess_bar::set_window_frame`,
   `set_desktop_layout`), `tess_ui::Appearance::apply_desktop`, `tess_ui::prompt::refresh`, then
-  `hyprctl reload`. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
+  `hyprctl reload`. The blur choice is `tess_bar::Blur`, kept in `desktop.lua` (`Block::Blur`) and saved by the
+  same `job`, so that the two never write the file at once. Its section *Start of the computer* compares `/etc/tessos/boot-theme.conf`
   with the theme and runs `tess-boot-theme` through `Admin`.
 - `src/wallpaper.rs`: the Wallpaper page over `tess_wallpaper`'s `Config`, `Scene`, `catalog` and `engine`. One
   download at a time; pictures of the tiles are decoded by `magick` on a thread. The icons on the

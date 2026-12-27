@@ -28,7 +28,7 @@ computer. On an installed system, run `tess-settings`.
 | Page | What it changes |
 |------|-----------------|
 | Accounts | [Who can log in](#accounts): their picture, name, password and permissions, and adding or deleting accounts |
-| Appearance | The theme, light or dark, the icon set, window opacity, the accent color, the title bars and the side of their buttons |
+| Appearance | The theme, light or dark, the icon set, window opacity, the [blur](#blur), the accent color, the title bars and the side of their buttons |
 | Wallpaper | The [wallpaper](#wallpaper) of all monitors or one, when moving ones pause, downloads, and the icons on the desktop |
 | Bar & dock | The bar mode, and the edge and style of the bar and of the taskbar or dock |
 | Displays | [How the monitors are arranged](#displays), and each one's resolution and refresh rate, scale and rotation. The scales on offer are the ones nearest to 100, 125, 150, 175, 200 and 300% that divide the resolution into whole pixels, because Hyprland refuses others. And each monitor's [OLED protection](#oled-protection) |
@@ -106,6 +106,25 @@ The disk unlock screen and boot splash belong to the whole computer, so they kee
 [the dialog](#the-password-dialog) and runs `tess-boot-theme` with the theme file, which writes
 `/etc/tessos/boot-theme.conf` and the Plymouth artwork and rebuilds the initramfs. The section shows
 the theme the unlock screen has and whether it matches the desktop.
+
+#### Blur
+
+What see-through windows, their title bars and the bars show of what is behind them:
+
+| Choice | Behind windows and bars | Cost |
+|--------|-------------------------|------|
+| **Fast** (the default) | The wallpaper, which Hyprland blurs once and keeps until it or something else on the desktop's own layer changes | One texture read per pixel |
+| **High quality** | Everything there, other windows too | A blur of the area and 112 pixels around it each time something in it changes |
+
+Both blur equally strongly. On a Radeon 780M at 1920 by 1080, a window of 1200 by 800 takes 0.2 ms
+from the kept blur and 0.9 ms with a new one, and a bar 0.02 instead of 0.3 ms. Popups, Spotlight, Tess
+and the other panels that open over windows are blurred anew in both, since they are small and shown briefly, and so
+is the clock. A moving wallpaper makes the kept blur anew with each of its frames.
+
+Fast is Hyprland's `xray`, set in `session.lua` of [`tess-shell`](../shell/index.md). High quality turns it off
+between the markers `-- tess-settings: blur` and `-- tess-settings: end of blur` in `desktop.lua`, which
+desktop setup keeps. Hyprland's blur shaders stay as they are: replacing them saves a few percent, and
+Hyprland ends the session when a replaced shader stops compiling after an update.
 
 ### Wallpaper
 

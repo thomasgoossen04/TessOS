@@ -205,6 +205,11 @@ bool cornersGoOver(Render::CRenderContext& ctx, PHLWINDOW window, float a, const
     return style.blur && *blurOn && style.fill.a * a < 1.F && !ctx.m_renderingSnapshot && !window->effects().hasActiveTransformers() && window->shouldBlur(presentation);
 }
 
+// Whether Hyprland blurs only the wallpaper behind this window, once. Its bar then does the same.
+bool blurIsCached(Render::CRenderContext& ctx, PHLWINDOW window) {
+    return window && g_pHyprRenderer->shouldUseNewBlurOptimizations(ctx, nullptr, window);
+}
+
 class CTitleBar : public IHyprWindowDecoration {
   public:
     CTitleBar(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window), m_ownBar(drawsOwnBar(window)) {
@@ -456,12 +461,11 @@ class CTitleBarPass : public IPassElement {
         m_bar->render(ctx, ctx.m_data.pMonitor.lock(), m_a, m_cornersOver);
         return {};
     }
-    bool needsLiveBlur(Render::CRenderContext&) override {
-        static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
-        return style.blur && *blurOn && style.fill.a * m_a < 1.F;
+    bool needsLiveBlur(Render::CRenderContext& ctx) override {
+        return blurs() && !blurIsCached(ctx, m_bar->owner());
     }
-    bool needsPrecomputeBlur(Render::CRenderContext&) override {
-        return false;
+    bool needsPrecomputeBlur(Render::CRenderContext& ctx) override {
+        return blurs() && blurIsCached(ctx, m_bar->owner());
     }
     std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override {
         auto box = m_bar->boxGlobal();
@@ -478,6 +482,11 @@ class CTitleBarPass : public IPassElement {
     }
 
   private:
+    bool blurs() const {
+        static auto blurOn = CConfigValue<Config::INTEGER>("decoration:blur:enabled");
+        return style.blur && *blurOn && style.fill.a * m_a < 1.F;
+    }
+
     CTitleBar* m_bar;
     float      m_a;
     bool       m_cornersOver;
@@ -624,7 +633,7 @@ void CTitleBar::render(Render::CRenderContext& ctx, PHLMONITOR monitor, float a,
     CRegion    barDamage = bar;
     barDamage.intersect(ctx.m_data.damage);
     if (!barDamage.empty())
-        g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.damage = &barDamage, .round = radius, .roundingPower = power, .blur = blur, .blurA = a});
+        g_pHyprOpenGL->renderRect(ctx, fillBox, fill, {.damage = &barDamage, .round = radius, .roundingPower = power, .blur = blur, .blurA = a, .xray = blur && blurIsCached(ctx, window)});
 
     // Hyprland rounds all four corners of each of the window's surfaces. Fill the top-left and
     // top-right corner cutouts with the window's own textures so the content meets the bar with

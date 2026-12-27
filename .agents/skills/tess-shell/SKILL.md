@@ -42,7 +42,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   title bar plugin. Test it in the VM with overlapping, maximized and new windows.
 - `files/session.lua`, loaded by `stacking.lua`, so that updates reach installed systems whose
   `hyprland.lua` the installer wrote: [shortcuts, gestures and pointer defaults](../../../docs/shell/index.md#keys-touchpad-and-pointer)
-  (new ones go here, not in `hyprland.lua`), the layer rule that keeps the screen saver above the
+  (new ones go here, not in `hyprland.lua`), the [kept blur](../../../docs/settings/index.md#blur) of windows and
+  bars, whose two lines `tess_bar::Blur::High` repeats with `false`, the layer rule that keeps the screen saver above the
   lock screen, the Super key's start menu, [window sizes](../../../docs/shell/index.md#window-sizes)
   and `tess_fit`, which `tess-bar` calls when it switches to floating windows. It also makes
   [dead keys work in GTK](../../../docs/desktop/index.md#dead-keys), with `files/gtk-compose`.
