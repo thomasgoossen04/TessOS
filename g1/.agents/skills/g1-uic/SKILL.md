@@ -134,6 +134,10 @@ User-facing docs live in [docs/uic/index.md](../../../docs/uic/index.md). The
   while closing so clicks immediately reach controls underneath. `popover_menu` is `.interactive()`
   for callers that float it with `.overlay`.
 
+- **Ids of inputs**: never set `.id(..)` on what `text_field` or `text_area` returns: it then takes no
+  typing or pasting. Focus or find it by the `id()` of its `TextField` or `TextArea`. Other stateful
+  controls keep their id too; see [Ids of controls](../../../docs/ui/controls.md#ids-of-controls).
+
 - **Dismissal**: overlays take `&mut open` and call `motion::dismiss` (Escape through
   `take_escape`, which hands one press to one overlay); `persistent` turns it off.
 
