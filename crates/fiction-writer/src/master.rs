@@ -23,9 +23,11 @@ Read and search Accepted/ for the series canon. Working/ contains drafts shared 
 For proposed worldbuilding, plans and revisions, write complete Markdown under Drafts/ using one of these paths:
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
 For a chapter, delegate the prose by writing the director's beats, constraints and relevant references to Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
-Drafts and briefs open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To propose a change to it, write the complete page under Drafts/ again."#;
+Drafts and briefs open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To propose a change to it, write the complete page under Drafts/ again.
+The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
+To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt."#;
 
-fn put(root: &Path, key: &str, text: &str) -> io::Result<()> {
+fn put(root: &Path, key: &str, text: impl AsRef<[u8]>) -> io::Result<()> {
     let mut path = root.to_owned();
     let mut parts = key.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -42,7 +44,15 @@ fn put(root: &Path, key: &str, text: &str) -> io::Result<()> {
             "Refusing to overwrite a link or directory.",
         ));
     }
-    write_atomic(path, text.as_bytes()).map_err(io::Error::other)
+    write_atomic(path, text.as_ref()).map_err(io::Error::other)
+}
+
+/// What the agent wants of the book page.
+pub(crate) enum Ask {
+    /// `Layout.txt` changed.
+    Layout,
+    /// The contents of `Export.txt`.
+    Export(String),
 }
 
 fn pi_config(settings: &tess_agent::Strata) -> String {
@@ -71,7 +81,7 @@ fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
                 .ok_or_else(|| io::Error::other("Configure Tess in Settings → AI first."))?;
             let config = root.with_file_name("pi");
             directory(&config)?;
-            put(&config, "models.json", &pi_config(&settings))?;
+            put(&config, "models.json", pi_config(&settings))?;
             command.env("PI_CODING_AGENT_DIR", config).args([
                 "--provider",
                 "tess",
@@ -112,6 +122,7 @@ pub(crate) struct Master {
     pub tabs: PreviewTabs,
     pub ratio: f32,
     pub files: BTreeSet<String>,
+    pub asked: Vec<Ask>,
     root: PathBuf,
     watcher: Watcher,
 }
@@ -142,6 +153,7 @@ impl Master {
             tabs: PreviewTabs::default(),
             ratio: 0.5,
             files: BTreeSet::new(),
+            asked: Vec::new(),
             root,
             watcher,
         };
@@ -249,6 +261,27 @@ impl Master {
         fs::read_to_string(path)
     }
 
+    pub(crate) fn write(&self, file: &str, bytes: &[u8]) -> io::Result<()> {
+        put(&self.root, file, bytes)
+    }
+
+    /// Shows pages of the book in place of the ones before, and returns their files.
+    pub(crate) fn pictures(&mut self, pages: &[Vec<u8>]) -> io::Result<Vec<String>> {
+        let mut names = Vec::new();
+        for at in 0..4 {
+            let name = format!("Pages/Book preview {}.png", at + 1);
+            if let Some(page) = pages.get(at) {
+                put(&self.root, &name, page)?;
+                names.push(name);
+            } else if self.files.remove(&name) {
+                let path = self.root.join(&name);
+                self.tabs.close(Some(&path));
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(names)
+    }
+
     fn scan(&mut self, path: &Path, show: bool) -> io::Result<()> {
         let Some(key) = path.strip_prefix(&self.root).ok().and_then(Path::to_str) else {
             return Ok(());
@@ -295,6 +328,19 @@ impl Master {
                 break;
             };
             let path = event.path;
+            if path == self.root.join("Layout.txt") {
+                self.asked.push(Ask::Layout);
+                continue;
+            }
+            if path == self.root.join("Export.txt") {
+                if let Ok(text) = self.read("Export.txt")
+                    && !text.trim().is_empty()
+                {
+                    fs::remove_file(&path)?;
+                    self.asked.push(Ask::Export(text));
+                }
+                continue;
+            }
             if path == self.root.join("Open.txt") || path == self.root.join("Close.txt") {
                 if !path.is_file() {
                     continue;

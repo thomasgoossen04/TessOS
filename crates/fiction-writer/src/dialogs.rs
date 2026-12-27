@@ -59,7 +59,7 @@ impl Writer {
             _ => story.to_owned(),
         };
         self.mode = mode;
-        self.book.set_text(story);
+        self.story.set_text(story);
         self.title.set_text("");
         self.number();
         self.problem.clear();
@@ -72,7 +72,7 @@ impl Writer {
         if !is_number(&self.title.text) {
             return;
         }
-        let story = self.book.text.trim();
+        let story = self.story.text.trim();
         let title = match &self.series {
             Some(series) if self.mode == 0 => {
                 next_chapter(series.pages.keys().chain(series.drafts.keys()), story)
@@ -152,7 +152,7 @@ impl Writer {
             .child(muted(KINDS[self.mode]).text_size(12.5));
         let mut enter = false;
         if matches!(self.mode, 0 | 3) {
-            let story = text_field(&mut self.book);
+            let story = text_field(&mut self.story);
             enter |= story.submitted();
             if story.changed() {
                 self.number();
@@ -179,8 +179,8 @@ impl Writer {
             title,
         ));
         if std::mem::take(&mut self.focus_dialog) {
-            cx.focus(if self.mode == 0 && self.book.text.is_empty() {
-                self.book.id()
+            cx.focus(if self.mode == 0 && self.story.text.is_empty() {
+                self.story.id()
             } else {
                 self.title.id()
             });
@@ -189,7 +189,7 @@ impl Writer {
         let create = primary("Create page").id("new-yes");
         let mut open = !cancel.clicked();
         if create.clicked() || enter {
-            let story = self.book.text.trim();
+            let story = self.story.text.trim();
             let title = self.title.text.trim();
             if self.mode == 0 && story.is_empty() {
                 self.problem = "Name the story this chapter belongs to.".into();

@@ -19,6 +19,7 @@ enum Go {
     Library,
     Home,
     Chat,
+    Book,
     Page(String),
     New(usize, String),
     Proposal(String),
@@ -90,14 +91,21 @@ impl Writer {
                 Place::Chat,
                 if running { "Open" } else { "" },
             ),
+            (
+                "nav-book",
+                UiIcon::BookOpen,
+                "Book and export",
+                Place::Book,
+                "",
+            ),
         ] {
             let item = sidebar_item_ui_icon(id, icon, text, self.place == place, badge)
                 .disabled(locked && place == Place::Home);
             if item.clicked() {
-                go = Some(if place == Place::Home {
-                    Go::Home
-                } else {
-                    Go::Chat
+                go = Some(match place {
+                    Place::Home => Go::Home,
+                    Place::Book => Go::Book,
+                    _ => Go::Chat,
                 });
             }
             side = side.child(item);
@@ -308,6 +316,10 @@ impl Writer {
             Go::Chat => {
                 self.status.clear();
                 self.place = Place::Chat;
+            }
+            Go::Book => {
+                self.status.clear();
+                self.place = Place::Book;
             }
             Go::Fold(name) => {
                 if !self.folded.remove(&name) {

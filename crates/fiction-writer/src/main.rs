@@ -1,9 +1,14 @@
 //! Fiction Writer keeps the director's working draft separate from approved series pages.
 
 mod agents;
+mod book;
 mod dialogs;
+mod epub;
+mod export;
 mod home;
+mod layout;
 mod master;
+mod pdf;
 mod series;
 mod sidebar;
 
@@ -42,6 +47,7 @@ enum Place {
     Home,
     Chat,
     Page,
+    Book,
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +68,7 @@ struct Writer {
     place: Place,
     name: TextField,
     find: TextField,
+    book: export::BookPage,
     /// The parts of the sidebar that are closed, by story.
     folded: BTreeSet<String>,
 
@@ -71,7 +78,7 @@ struct Writer {
     /// The series the delete dialog asks about.
     deleting: String,
     mode: usize,
-    book: TextField,
+    story: TextField,
     title: TextField,
 
     key: String,
@@ -301,6 +308,7 @@ impl Writer {
         self.previous = None;
         self.direction.set_text("");
         self.say("Saved to your series.");
+        self.book.changed();
         self.back_up(cx);
         if let Some(master) = &mut self.master
             && let Err(e) = master
@@ -592,6 +600,7 @@ impl Writer {
             Place::Home => self.overview(cx),
             Place::Chat => self.chat(cx),
             Place::Page => self.page(cx),
+            Place::Book => self.book_page(cx),
         }
     }
 
@@ -621,7 +630,11 @@ impl Writer {
             } else {
                 Tone::Success
             };
-            let bar = banner(&self.status, tone, Some(close.clone()));
+            let actions = match self.exported() {
+                Some(show) => row().gap(8.).child(show).child(close.clone()),
+                None => close.clone(),
+            };
+            let bar = banner(&self.status, tone, Some(actions));
             if close.clicked() {
                 self.status.clear();
                 cx.request_redraw();
@@ -636,11 +649,11 @@ impl Writer {
 
 impl View for Writer {
     fn on_close(&mut self) -> bool {
-        if self.job.is_some() || self.backup.is_some() {
+        if self.job.is_some() || self.backup.is_some() || self.book.busy() {
             if self.job.is_some() {
                 self.cancel.cancel();
             } else {
-                self.say("Finishing the backup, then closing…");
+                self.say("Finishing the backup or export, then closing…");
             }
             self.closing = true;
             return false;
@@ -650,7 +663,7 @@ impl View for Writer {
 
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll(cx);
-        if self.closing && self.job.is_none() && self.backup.is_none() {
+        if self.closing && self.job.is_none() && self.backup.is_none() && !self.book.busy() {
             self.closing = false;
             if self.remember() {
                 cx.close();
@@ -661,6 +674,7 @@ impl View for Writer {
         {
             self.fail(e);
         }
+        self.poll_book(cx);
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         let sidebar = self.series.is_some().then(|| ornate(|| self.sidebar(cx)));
@@ -679,7 +693,7 @@ fn main() -> Result<(), String> {
         look: Appearance::load(),
         remote: TextField::default().with_placeholder("git@github.com:you/series.git"),
         name: TextField::default().with_placeholder("Name of your series"),
-        book: TextField::default().with_placeholder("Name of the story"),
+        story: TextField::default().with_placeholder("Name of the story"),
         title: TextField::default(),
         find: TextField::default().with_placeholder("Find a page"),
         direction: TextArea::default().with_placeholder("In your own words…"),
@@ -849,7 +863,7 @@ mod tests {
         assert_eq!(app.title.text, "01");
         click(&mut ui, &mut app, "new-yes");
         assert!(app.dialog.is_some() && !app.problem.is_empty());
-        app.book.set_text("Rain");
+        app.story.set_text("Rain");
         click(&mut ui, &mut app, "new-yes");
         let chapter = "Stories/Rain/Chapters/01.md";
         assert!(app.dialog.is_none() && app.place == Place::Page);
@@ -863,7 +877,7 @@ mod tests {
         );
 
         click(&mut ui, &mut app, "add-to-Rain");
-        assert_eq!((&*app.book.text, &*app.title.text), ("Rain", "02"));
+        assert_eq!((&*app.story.text, &*app.title.text), ("Rain", "02"));
         click(&mut ui, &mut app, "new-no");
         assert!(app.dialog.is_none());
         app.draft.set_text("It poured.");
@@ -945,6 +959,8 @@ mod tests {
         app.draft.set_text("It rained.");
         app.previous = Some(String::new());
         app.choose_ai = true;
+        let series = app.series.as_mut().expect("series");
+        series.save("World/ABC.md", "Dark")?;
         for preset in g1::uic::ThemePreset::ALL {
             app.look.preset = preset;
             let mut ui = Ui::new(Theme::dark());
@@ -1012,11 +1028,115 @@ mod tests {
             );
             inside(&ui, "new-yes", 0., width);
             app.dialog = None;
+            app.place = Place::Book;
+            for _ in 0..20 {
+                frames(&mut ui, &mut app);
+            }
+            for id in ["export-light", "export-all", "layout"] {
+                inside(&ui, id, 272., width);
+            }
+            let (panel, menu) = (
+                rect(&ui, "layout", "layout"),
+                rect(&ui, "layout-page_numbers", "page numbers"),
+            );
+            assert!(
+                menu.x + menu.width <= panel.x + panel.width,
+                "{preset:?}: {menu:?}"
+            );
             app.place = Place::Chat;
             frames(&mut ui, &mut app);
             inside(&ui, "chat-resume", 272., width);
             inside(&ui, "master-provider", 272., width);
         }
+        Ok(())
+    }
+
+    fn until(ui: &mut Ui, app: &mut Writer, what: &str, done: impl Fn(&Writer) -> bool) {
+        for _ in 0..1000 {
+            frames(ui, app);
+            if done(app) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("{what}: {}", app.status);
+    }
+
+    #[test]
+    fn a_book_is_exported_by_the_owner_and_the_agent() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-book-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut app, "nav-book");
+        assert!(app.place == Place::Book && ui.rect_of("export-epub").is_none());
+        for (key, text) in pdf::tests::sample() {
+            app.select(key);
+            app.draft.set_text(&text);
+            click(&mut ui, &mut app, "save");
+        }
+        click(&mut ui, &mut app, "nav-book");
+        click(&mut ui, &mut app, "export-epub");
+        let files = app.home.join("Exports/Night");
+        let desk = app.store.join("Night/Desk");
+        until(&mut ui, &mut app, "the EPUB", |_| {
+            files.join("Rain.epub").is_file()
+        });
+        until(&mut ui, &mut app, "the notice", |app| {
+            app.status.starts_with("Exported Rain.epub")
+        });
+        assert!(ui.rect_of("show-exports").is_some());
+
+        let say = |file: &str, text: &str| fs::write(desk.join(file), text);
+        let answer = || fs::read_to_string(desk.join("Result.txt")).unwrap_or_default();
+        say("Layout.txt", "size = 99")?;
+        until(&mut ui, &mut app, "a mistake", |_| {
+            answer().contains("line 1: size")
+        });
+        assert_eq!(app.book.layout.size, 11.);
+        say("Layout.txt", "size = 12\nauthor = Me")?;
+        until(&mut ui, &mut app, "the layout", |_| {
+            answer().contains("in use.")
+        });
+        assert!(app.book.layout.size == 12. && app.book.layout.author == "Me");
+        click(&mut ui, &mut app, "layout-undo");
+        assert_eq!(app.book.layout.size, 11.);
+        until(&mut ui, &mut app, "the file", |_| {
+            fs::read_to_string(desk.join("Layout.txt")).is_ok_and(|t| t.contains("size = 11\n"))
+        });
+        say("Export.txt", "book = Snow\nformats = epub")?;
+        until(&mut ui, &mut app, "an answer", |_| {
+            answer().contains("no book `Snow`")
+        });
+        assert!(answer().contains("Rain") && !desk.join("Export.txt").exists());
+        if pdf::typst().is_none() {
+            return Ok(());
+        }
+        say(
+            "Export.txt",
+            "formats = pdf-dark, preview-dark\npages = 3-4",
+        )?;
+        until(&mut ui, &mut app, "pictures", |_| {
+            answer().contains("Look at")
+        });
+        assert!(files.join("Rain (dark).pdf").is_file());
+        assert!(desk.join("Pages/Book preview 2.png").is_file());
+        assert!(!desk.join("Pages/Book preview 3.png").exists());
+        click(&mut ui, &mut app, "nav-book");
+        until(&mut ui, &mut app, "the preview", |_| true);
+        for _ in 0..50 {
+            frames(&mut ui, &mut app);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        click(&mut ui, &mut app, "page-back");
+        app.leave();
+        app.open("Night");
+        assert_eq!(app.book.layout.size, 11.);
         Ok(())
     }
 

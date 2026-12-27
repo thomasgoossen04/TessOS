@@ -21,6 +21,14 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   removes it once its page is saved, unless the agent changed it in between. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
   the agents to the folder names, validated page keys, the names of the buttons and the writer handoff. The working folder is
   separate storage, not a sandbox. Keep CLI permissions visible to the owner.
+- `src/layout.rs` has every setting of a book in one table, `settings`. The page, `Layout.txt` and its
+  checks all come from it, so a new setting needs the field, its default, a line there and its use in
+  `pdf.rs` or `epub.rs`.
+- `src/book.rs` makes the chapters of a book from saved pages, as a small tree out of g1's Markdown.
+  `src/pdf.rs` turns that into typst source, with all text as escaped strings, and runs `typst` in a
+  private folder. `src/epub.rs` writes the EPUB and its ZIP file. Keep it valid for `epubcheck`.
+- `src/export.rs` holds the book page, its threads and the agent's requests. `Master` reports
+  `Layout.txt` and `Export.txt` as `Ask`, and answers go to `Result.txt`.
 - `src/agents.rs` handles page actions and the writer. A master brief skips the editor call. Keep Tess on
   `tess_agent::Strata::load_saved` with only the series lookup tool. One-shot CLI programs get a disposable copy
   of accepted pages, with the working text and instructions on stdin.
@@ -34,7 +42,8 @@ accept and origin out of it. Leave `width(0.)` off growing columns that hold wra
 measured one letter wide. The tests click through the app and check that it fits the smallest window in
 every theme. Give a control an id and add it there when it could be cut off.
 
-Run `cargo test -p tess-fiction-writer` and `cargo build -p tess-fiction-writer`. Tests use a fake server,
+Run `cargo test -p tess-fiction-writer` and `cargo build -p tess-fiction-writer`. Tests that need typst
+pass without it, so have it on the PATH when you change `pdf.rs`. Tests use a fake server,
 a stand-in CLI and a temporary local repository. Keep tests offline and never push. For installation,
 build with `cargo xtask dev --pkg tess-fiction-writer --pkg tess-store` and use Discover in the VM.
 Keep the package, desktop ID, icon and Store catalog entry in sync. The app is optional.

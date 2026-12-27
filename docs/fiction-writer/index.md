@@ -9,6 +9,7 @@ The app opens on your series. Pick one, or name a new one and choose **Create se
 starts on its **Overview**, which lists unsaved pages and what you can make.
 
 The trash button beside a series in the list moves it to the trash after asking, with its chat folder.
+Exported books stay.
 Restore both from the trash in Files to get everything back. An online backup stays as it is.
 
 The sidebar stays the same wherever you are:
@@ -17,6 +18,7 @@ The sidebar stays the same wherever you are:
 |---|---|
 | Arrow beside the name | Goes back to all series |
 | **Overview** and **Story chat** | The start page, and the conversation with an AI |
+| **Book and export** | How the finished book looks, and its PDF and EPUB files |
 | **From the story chat** | What the AI proposed. These pages are outside the series until you save them, which takes them off this list |
 | **Stories** | Each story with its chapters and plans. Click its name to fold it |
 | **World**, **Characters**, **Series plans** | Pages that every story shares |
@@ -63,6 +65,9 @@ For a chapter, say what happens and ask for a brief. Read it beside the chat, ch
 and choose **Write chapter**. The writer gets that brief directly, and its chapter opens in
 another tab. Ask the chat to review it, or change the brief and write it again.
 
+Ask the chat to change how the book looks too, such as “wider margins and a larger font, and show me
+a page in the dark colors”. See [Make a book](#make-a-book).
+
 ### Programs and data
 
 Install and sign in to the CLIs you use. Fiction Writer looks for `pi`, `codex`, `agy` and `claude`
@@ -79,6 +84,45 @@ in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/` and `Pages/`.
 The AI can open a local preview by writing its relative path to `Open.txt` and close one
 through `Close.txt`. A star closes all tabs. `Active.txt` points to the last shared page or writer output.
 The folder separates proposals from Git history. It provides no process sandbox.
+
+## Make a book
+
+**Book and export** makes books out of saved pages. Every story with chapters is one, in the order of
+the chapter titles. The world and character pages make a *world guide*. Unsaved text and plans stay out.
+
+1. Choose the book, and set the paper, margins, fonts, spacing, headings, page numbers and colors on
+   the left. The preview shows the real pages. Two of them lie open side by side when the window is wide.
+2. Choose **Light PDF**, **Dark PDF**, **EPUB** or **Export all**. The files go to
+   `~/Fiction/Exports/<series>/` and replace the ones from before. **Show files** opens the folder.
+
+A chapter takes its title from the heading that starts its page, or else from the page's name:
+`01 The Bar` becomes *The Bar* with a 1 above it. A line of `***` is a scene break. HTML comments
+(`<!-- -->`) stay out of the book.
+
+**Mirror for two-sided print** swaps the inside and outside margins on left pages. Use it with
+**right page** for chapters when the book is printed and bound. **Undo change** goes back to the layout
+from before the AI changed it or you reset it.
+
+An EPUB has no pages, so paper, margins, page numbers and colors do nothing there. The reading app also
+picks the font, its size and light or dark. The EPUB takes over spacing, indents, justification,
+hyphenation, headings, the scene break and the contents.
+
+[typst](https://typst.app) sets the PDFs and the preview. It brings the font Libertinus Serif, and any
+installed font works. The fonts are embedded in the PDF. The layout belongs to the whole series.
+
+### For the AI in the chat
+
+The chat controls the same things through files in its folder, so it works with every program:
+
+| File | What it does |
+|---|---|
+| `Layout.txt` | Every setting, with a comment that says what it may be. A change is used at once |
+| `Fonts.txt` | The fonts there are |
+| `Export.txt` | A request, such as `book = Rain`, `formats = pdf-dark, epub, preview-light` and `pages = 5-8`. The app removes it when it starts |
+| `Result.txt` | What was made, or which line is wrong. A layout with a mistake is not used |
+
+Previews for the chat are pictures in `Pages/` that open beside it, at most four pages at a time.
+`Layout.txt` is in the chat folder and so not in the backup.
 
 ## Choose the AI for a page
 

@@ -2,6 +2,7 @@
 
 use crate::{
     Dialog, Place, Writer,
+    export::BookPage,
     master::Master,
     primary,
     series::{self, Series, page_parts},
@@ -163,7 +164,17 @@ impl Writer {
                 self.name.set_text(name);
                 self.origin = series::origin(&series.root);
                 match Master::open(&self.store, name, &series.pages) {
-                    Ok(master) => self.master = Some(master),
+                    Ok(master) => {
+                        let (book, read) =
+                            BookPage::open(master.read("Layout.txt").ok().as_deref());
+                        self.book = book;
+                        if let Err(e) = read {
+                            self.fail(format!(
+                                "Layout.txt has mistakes, so the book has the usual layout: {e}"
+                            ));
+                        }
+                        self.master = Some(master);
+                    }
                     Err(e) => self.fail(format!("Cannot open the story chat: {e}")),
                 }
                 self.series = Some(series);
@@ -184,6 +195,7 @@ impl Writer {
         self.find.set_text("");
         self.folded.clear();
         self.master = None;
+        self.book = BookPage::default();
         self.series = None;
         self.origin = None;
         self.backup = None;
@@ -264,6 +276,17 @@ impl Writer {
             }
             body = body.child(item);
         }
+        let export = choice(
+            "do-book",
+            UiIcon::BookOpen,
+            "Make a book",
+            "Choose the page, margins and type, and export a light or dark PDF or an EPUB.",
+        );
+        if export.clicked() {
+            self.place = Place::Book;
+            cx.request_redraw();
+        }
+        body = body.child(export);
         if let Some(mode) = new {
             self.ask_new(mode, "");
             cx.request_redraw();
