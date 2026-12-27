@@ -1130,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "tess-code"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "g1",
  "tess-code-executor",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "tess-fiction-writer"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "g1",
  "tess-agent",
