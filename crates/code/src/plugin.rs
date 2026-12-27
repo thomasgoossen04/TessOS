@@ -150,6 +150,18 @@ impl Pages {
         self.front = still.unwrap_or(self.open.len().saturating_sub(1));
         before - self.open.len()
     }
+
+    /// Keeps the page of `from` open where it is, as the one of `to`.
+    pub(crate) fn renamed(&mut self, from: &Path, to: &Path) {
+        if self.open.iter().any(|page| page.path == from) {
+            self.close(|page| page.path == to);
+        }
+        for page in &mut self.open {
+            if page.path == from {
+                to.clone_into(&mut page.path);
+            }
+        }
+    }
 }
 
 /// What the owner did with a page.
@@ -278,6 +290,11 @@ impl PreviewTabs {
             .close(|page| file.is_none_or(|file| page.path == file));
     }
 
+    /// Follows a file that got another name.
+    pub fn renamed(&mut self, from: &Path, to: &Path) {
+        self.pages.renamed(from, to);
+    }
+
     pub fn view(&mut self, cx: &mut Cx, id: &str) -> Result<Option<Element>, String> {
         let Some((view, action)) = self.beside.view(cx, id, &self.pages, false) else {
             return Ok(None);
@@ -372,7 +389,10 @@ mod tests {
             pages.show(page(name));
         }
         assert_eq!((pages.open.len(), front(&pages)), (MOST, "4".into()));
-        assert_eq!(pages.close(|_| true), MOST);
+        pages.renamed(Path::new("4"), Path::new("2"));
+        assert_eq!((pages.open.len(), front(&pages)), (MOST - 1, "2".into()));
+        pages.renamed(Path::new("gone"), Path::new("2"));
+        assert_eq!(pages.close(|_| true), MOST - 1);
         assert!(pages.open.is_empty());
     }
 }
