@@ -151,7 +151,7 @@ fn wrap_lines(text: &str, font: Font, size: f32, max_w: f32) -> Vec<WrapLine> {
                         });
                         line_start = sp + 1;
                         last_space = None;
-                        width = font.measure_width(size, &para[line_start..=idx]);
+                        width = font.measure_width(size, &para[line_start..idx + ch.len_utf8()]);
                     } else {
                         lines.push(WrapLine {
                             start: para_start + line_start,
@@ -450,4 +450,20 @@ pub fn text_area(area: &mut TextArea, height: f32) -> Element {
         .focus_visual(Visual::default().with_border(t.focus_color()))
         .child(canvas)
         .mark_changed(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_wraps_between_characters_of_any_length() {
+        let text = "“It’s” she’d said… ‘né’ — 日本語 🚀’’’ and\n’“🚀” wouldn’t";
+        for width in 32..400 {
+            let lines = wrap_lines(text, Font::REGULAR, 13.0, width as f32);
+            let shown: String = lines.iter().map(|l| &text[l.start..l.end]).collect();
+            let letters = |s: &str| s.replace([' ', '\n'], "");
+            assert_eq!(letters(&shown), letters(text), "at {width}");
+        }
+    }
 }
