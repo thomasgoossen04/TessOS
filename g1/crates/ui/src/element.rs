@@ -65,6 +65,7 @@ pub struct Element {
     pub(crate) active: Option<Visual>,
     pub(crate) focus: Option<Visual>,
     pub(crate) disabled_visual: Option<Visual>,
+    pub(crate) disabled_image: Option<Image>,
     pub(crate) on_click: Option<Action>,
     pub(crate) cursor: Option<Cursor>,
     pub(crate) shortcuts: Vec<(Shortcut, Action)>,
@@ -497,6 +498,12 @@ impl Element {
 
     pub fn disabled_visual(mut self, visual: Visual) -> Element {
         self.disabled_visual = Some(visual);
+        self
+    }
+
+    /// What an [`image`] shows instead while it, or an element around it, is disabled.
+    pub fn disabled_image(mut self, image: &Image) -> Element {
+        self.disabled_image = Some(image.clone());
         self
     }
 

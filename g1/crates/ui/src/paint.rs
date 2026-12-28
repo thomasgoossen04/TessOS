@@ -239,6 +239,8 @@ fn dashes(r: Rect, width: f32) -> Vec<Rect> {
 struct Painter<'a> {
     state: &'a mut State,
     out: &'a mut DrawList,
+    /// Whether the element being painted, or one around it, is disabled.
+    disabled: bool,
 }
 
 /// Paints `root` into `out` and replaces the state's hit regions, rectangles and shortcuts.
@@ -253,7 +255,11 @@ pub(crate) fn paint(root: &Element, text: ResolvedText, state: &mut State, out: 
     out.background = state.theme.background;
     let viewport = Rect::new(0.0, 0.0, state.viewport.width, state.viewport.height);
     let mut overlays = Vec::new();
-    let mut painter = Painter { state, out };
+    let mut painter = Painter {
+        state,
+        out,
+        disabled: false,
+    };
     painter.element(root, viewport, 1.0, text, None, &mut overlays);
     let mut i = 0;
     while i < overlays.len() {
@@ -317,6 +323,8 @@ impl Painter<'_> {
                 state.scroll.insert(el.id, el.scroll_offset, state.frame);
             }
         }
+        let around = self.disabled;
+        self.disabled |= el.disabled;
         if !rect.intersect(clip).is_empty() {
             self.own_shapes(el, &style, clip, text, opacity);
         }
@@ -357,6 +365,7 @@ impl Painter<'_> {
         if rounds {
             self.out.commands.push(DrawCommand::PopClip);
         }
+        self.disabled = around;
     }
 
     fn own_shapes(
@@ -492,7 +501,12 @@ impl Painter<'_> {
         match &el.content {
             Content::Text(s) => self.text(s, el, inner, clip, text, opacity),
             Content::Image(image) => self.out.commands.push(DrawCommand::Image {
-                image: image.clone(),
+                image: el
+                    .disabled_image
+                    .as_ref()
+                    .filter(|_| self.disabled)
+                    .unwrap_or(image)
+                    .clone(),
                 rect: inner,
                 clip,
                 corner_radius,
@@ -612,5 +626,40 @@ impl Painter<'_> {
             border_width: 0.0,
             border_color: Color::TRANSPARENT,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disabled_element_shows_the_other_image_of_those_inside() {
+        use crate::{Cx, Image, Size, Theme, Ui, View, column, image};
+
+        struct One(Image, Image, bool);
+        impl View for One {
+            fn render(&mut self, _: &mut Cx) -> Element {
+                let inside = image(&self.0).disabled_image(&self.1);
+                column()
+                    .child(column().disabled(self.2).child(inside))
+                    .child(image(&self.0).disabled_image(&self.1))
+            }
+        }
+        let on = Image::from_rgba(1, 1, vec![255; 4]);
+        let off = Image::from_rgba(1, 1, vec![0; 4]);
+        let drawn = |disabled| {
+            let mut view = One(on.clone(), off.clone(), disabled);
+            let mut ui = Ui::new(Theme::dark());
+            let list = ui.frame(&mut view, Size::new(10.0, 10.0), 1.0, 0.0);
+            let images = list.commands.iter().filter_map(|command| match command {
+                DrawCommand::Image { image, .. } => Some(image.clone()),
+                _ => None,
+            });
+            images.collect::<Vec<_>>()
+        };
+        assert!(drawn(false) == [on.clone(), on.clone()]);
+        // The one outside the disabled element keeps its own.
+        assert!(drawn(true) == [off.clone(), on.clone()]);
     }
 }
