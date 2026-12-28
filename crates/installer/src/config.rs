@@ -76,17 +76,34 @@ impl Encryption {
         }
     }
 
-    pub(crate) fn passphrase_problem(self, value: &str) -> Option<&'static str> {
+    pub(crate) fn passphrase_problem(self, value: &str) -> Option<PassphraseProblem> {
         if !self.enabled() {
             return None;
         }
         if value.is_empty() {
-            return Some("The disk passphrase is empty.");
+            return Some(PassphraseProblem::Empty);
         }
         if !value.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
-            return Some("Use printable US characters, which every unlock prompt can type.");
+            return Some(PassphraseProblem::Unprintable);
         }
         None
+    }
+}
+
+/// Why a disk passphrase can't be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PassphraseProblem {
+    Empty,
+    Unprintable,
+}
+
+impl PassphraseProblem {
+    /// In English, for the command line.
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Self::Empty => "The disk passphrase is empty.",
+            Self::Unprintable => "Use printable US characters, which every unlock prompt can type.",
+        }
     }
 }
 
@@ -191,7 +208,7 @@ impl Config {
             local.check()?;
         }
         if let Some(problem) = self.encryption.passphrase_problem(&self.passphrase) {
-            return Err(problem.into());
+            return Err(problem.text().into());
         }
         let checks = [
             (

@@ -16,7 +16,8 @@ use g1::ui::{
 use g1::uic::{ornate, tr};
 
 use crate::config::{
-    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, valid_hostname, valid_user,
+    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, PassphraseProblem,
+    valid_hostname, valid_user,
 };
 use crate::install::Progress;
 use crate::machine::{Disk, Firmware, Machine, Security, Wifi, Windows};
@@ -296,16 +297,13 @@ impl Wizard {
             Page::Encryption if self.encryption.enabled() => {
                 secret(&self.passphrase, &self.passphrase_again).or_else(|| {
                     self.encryption
-                    .passphrase_problem(&self.passphrase.text)
-                    .map(|msg| match msg {
-                        "The disk passphrase is empty." => {
-                            tr!("The disk passphrase is empty.")
-                        }
-                        "Use printable US characters, which every unlock prompt can type." => {
-                            tr!("Use printable US characters, which every unlock prompt can type.")
-                        }
-                        other => other.to_owned(),
-                    })
+                        .passphrase_problem(&self.passphrase.text)
+                        .map(|problem| match problem {
+                            PassphraseProblem::Empty => tr!("The disk passphrase is empty."),
+                            PassphraseProblem::Unprintable => tr!(
+                                "Use printable US characters, which every unlock prompt can type."
+                            ),
+                        })
                 })
             }
             Page::Account if !valid_user(&self.user.text) => Some(tr!(
