@@ -9,6 +9,7 @@ use crate::config::{self, MonitorRule};
 use crate::desk::Rect;
 use crate::render::Screen;
 use crate::state::State;
+use crate::timing::Timing;
 
 /// The mode a rule asks for, or the nearest there is.
 fn choose(modes: &[Mode], wanted: &config::Mode) -> Option<Mode> {
@@ -28,6 +29,7 @@ fn choose(modes: &[Mode], wanted: &config::Mode) -> Option<Mode> {
             let nearest = sized.min_by_key(|m| (i64::from(m.rate) - i64::from(rate)).abs());
             nearest.or_else(preferred)
         }
+        config::Mode::Line(_) => preferred(),
     };
     found.copied()
 }
@@ -69,6 +71,18 @@ impl State {
         own.unwrap_or_else(|| self.config.monitor(&head.name, &head.description()))
     }
 
+    /// A mode the monitor doesn't list, if one is asked for.
+    fn made_mode(&mut self, head: &Head, wanted: &config::Mode) -> Option<Mode> {
+        let timing = match *wanted {
+            config::Mode::Line(timing) => timing,
+            config::Mode::Size(w, h, rate) if !head.modes.iter().any(|m| (m.w, m.h) == (w, h)) => {
+                Timing::reduced(w, h, rate)?
+            }
+            _ => return None,
+        };
+        self.backend.make_mode(&head.name, timing)
+    }
+
     /// Turns monitors on and off and puts them where the rules say.
     pub(crate) fn apply_monitors(&mut self) {
         let heads = self.backend.heads();
@@ -88,6 +102,7 @@ impl State {
                 }
                 _ => None,
             };
+            let custom = custom.or_else(|| self.made_mode(&head, &rule.mode));
             let mode = custom.or_else(|| choose(&head.modes, &rule.mode));
             if let Some(mode) = mode.filter(|_| !rule.disabled) {
                 wanted.push((head, rule, mode));
@@ -160,6 +175,10 @@ impl State {
                 .backend
                 .enable(&head.name, &output, &mut self.gfx, deep, vrr == 1);
             if let Err(problem) = started {
+                if self.backend.refuse_made(&head.name) {
+                    tracing::warn!("{} doesn't take its mode: {problem}", head.name);
+                    return self.apply_monitors();
+                }
                 tracing::warn!("{} stays off: {problem}", head.name);
                 self.drop_screen(&head.name);
                 continue;

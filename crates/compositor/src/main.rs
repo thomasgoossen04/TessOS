@@ -31,6 +31,7 @@ mod shell;
 mod state;
 mod text;
 mod tiling;
+mod timing;
 mod titlebar;
 mod value;
 mod wayland;

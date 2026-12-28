@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bitflags = { workspace = true }
+drm-ffi = { workspace = true }
 g1 = { workspace = true, features = ["ui"] }
 smithay = { workspace = true }
 tracing = { workspace = true }

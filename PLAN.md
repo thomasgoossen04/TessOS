@@ -33,11 +33,6 @@ so both sessions share themes, display settings, shortcuts and layouts, and no a
   workspaces.
 - **Needs:** switching from Settings.
 
-### Compare Tess Compositor with Hyprland
-- **Done when:** the docs hold idle memory (PSS) and frame times of both under the same workload in
-  the VM, with the script that measures them.
-- **Needs:** the desktop on Tess Compositor.
-
 ### Notice every closed connection on macOS
 In about 1 of 200 runs on a Mac, the test `large_messages_go_through_and_oversized_ones_are_refused` of
 `g1-ipc` hangs: one side called `close`, and the reader of the other side stays in `recvmsg`. No descriptors
