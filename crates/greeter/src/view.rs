@@ -31,8 +31,8 @@ struct Greeter {
     password: TextField,
     attempt: Option<Receiver<Result<(), String>>>,
     error: String,
-    /// What the owner should know before they log in.
-    notice: String,
+    /// The name of the desktop that failed, if one did.
+    failed: String,
     focused: bool,
 }
 
@@ -81,7 +81,7 @@ impl Greeter {
             password: TextField::default().with_secret(),
             attempt: None,
             error: String::new(),
-            notice: String::new(),
+            failed: String::new(),
             focused: false,
         }
     }
@@ -104,8 +104,7 @@ impl Greeter {
             return;
         };
         let name = self.sessions.iter().find(|s| s.id == failed);
-        let name = name.map_or(failed, |s| s.name.as_str());
-        self.notice = tr!("{name} stopped with an error. Hyprland is chosen now.");
+        self.failed = name.map_or(failed, |s| s.name.as_str()).into();
         let user = self.users.get(self.user).cloned().unwrap_or_default();
         self.choose(&user, crate::session::HYPRLAND);
     }
@@ -189,8 +188,12 @@ impl Greeter {
             .child(field(&tr!("User"), "", user))
             .child(field(&tr!("Password"), "", password))
             .child(field(&tr!("Session"), "", session));
-        if !self.notice.is_empty() && self.error.is_empty() {
-            panel = panel.child(callout(&tr!("Another desktop"), &self.notice, Tone::Accent));
+        if !self.failed.is_empty() && self.error.is_empty() {
+            let notice = tr!(
+                "{desktop} stopped with an error. Hyprland is chosen now.",
+                desktop = self.failed
+            );
+            panel = panel.child(callout(&tr!("Another desktop"), &notice, Tone::Accent));
         }
         if !self.error.is_empty() {
             panel = panel.child(callout(&tr!("Login failed"), &self.error, Tone::Danger));
@@ -291,6 +294,6 @@ mod tests {
         assert_eq!(greeter.session, 0);
         greeter.avoid(Some("gnome"));
         assert_eq!((greeter.user, greeter.session), (1, 1));
-        assert!(greeter.notice.starts_with("gnome"));
+        assert!(greeter.failed == "gnome");
     }
 }

@@ -11,7 +11,7 @@ the Wayland entries in `/usr/share/wayland-sessions` and `/usr/local/share/wayla
 desktops install; X11 sessions are not listed. The last login is preselected, kept in
 `/var/lib/tess-greeter/last`.
 
-With "one password" chosen during the installation, greetd starts the owner's Hyprland session once
+With "one password" chosen during the installation, greetd starts the owner's session once
 after each start without showing the greeter (`initial_session` in `/etc/greetd/config.toml`; remove
 it to turn this off). The disk passphrase has then already been asked for.
 
@@ -22,6 +22,19 @@ password, the greeter asks it for the chosen session and exits, and greetd start
 
 The keyboard layout is the one chosen during the installation or, later, in
 [Settings → Keyboard & mouse](../settings/index.md#keyboard--mouse).
+
+## Changing the compositor
+
+The Hyprland session and Tess Compositor's run inside `tess-greeter session <id>`, so that the
+compositor can change without a new login. It starts the compositor, notes it in
+`~/.local/state/tessos/session`, which an automatic login goes by, and waits. When the compositor
+ends and `$XDG_RUNTIME_DIR/tess-session-next` names a session, it ends the programs that are left and
+starts that one. [Settings](../settings/index.md#compositor) writes that file.
+
+When Tess Compositor ends with an error, the session is over: the login screen says so and has
+Hyprland chosen, and the next automatic login starts Hyprland too. Nothing starts Tess Compositor
+again by itself, so it can't fail in a circle. `/tmp/tess-session-failed` tells the login screen,
+which is another user. The compositor's messages are in `~/.local/state/tessos/tess-compositor.log`.
 
 ## When it fails
 

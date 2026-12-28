@@ -16,6 +16,7 @@ use crate::ai::AiPage;
 use crate::appearance::AppearancePage;
 use crate::bar::BarPage;
 use crate::bluetooth::BluetoothPage;
+use crate::compositor::CompositorSection;
 use crate::datetime::DateTimePage;
 use crate::default_apps::DefaultAppsPage;
 use crate::displays::DisplaysPage;
@@ -304,7 +305,7 @@ impl Page {
                 "taskbar panel mode position edge top bottom left right open windows start menu"
             }
             Page::Displays => {
-                "monitor screen arrange arrangement position order left right multiple resolution refresh rate scale zoom rotation hz oled burn-in protection auto-hide dim bar dock"
+                "monitor screen arrange arrangement position order left right multiple resolution refresh rate scale zoom rotation hz oled burn-in protection auto-hide dim bar dock compositor hyprland tess session"
             }
             Page::Graphics => {
                 "gpu graphics card hybrid igpu dgpu nvidia amd intel dedicated integrated prime games battery performance"
@@ -404,6 +405,7 @@ pub(crate) struct Settings {
     wallpaper: WallpaperPage,
     bar: BarPage,
     pub(crate) displays: DisplaysPage,
+    pub(crate) compositor: CompositorSection,
     pub(crate) graphics: GraphicsPage,
     sound: SoundPage,
     network: NetworkPage,
@@ -444,6 +446,7 @@ impl Settings {
             wallpaper: WallpaperPage::new(),
             bar: BarPage::new(),
             displays: DisplaysPage::new(),
+            compositor: CompositorSection::default(),
             graphics: GraphicsPage::new(),
             sound: SoundPage::new(),
             network: NetworkPage::new(),
@@ -575,7 +578,10 @@ impl Settings {
             Page::Appearance => self.appearance.render(&mut self.admin),
             Page::Wallpaper => self.wallpaper.render(cx, &self.work, self.appearance.look),
             Page::Bar => self.bar.render(),
-            Page::Displays => self.displays.render(cx, &self.work),
+            Page::Displays => column()
+                .gap(24.0)
+                .child(self.displays.render(cx, &self.work))
+                .child(self.compositor.render()),
             Page::Graphics => self.graphics.render(&self.work),
             Page::Sound => self.sound.render(),
             Page::Network => self.network.render(cx, &self.work),
@@ -632,7 +638,10 @@ impl Settings {
             Page::Appearance => self.appearance.refresh(&self.work),
             Page::Wallpaper => self.wallpaper.refresh(&self.work),
             Page::Bar => self.bar.refresh(&self.work),
-            Page::Displays => self.displays.refresh(&self.work),
+            Page::Displays => {
+                self.displays.refresh(&self.work);
+                self.compositor.refresh(&self.work);
+            }
             Page::Graphics => self.graphics.refresh(&self.work),
             Page::Sound => self.sound.refresh(&self.work),
             Page::Ai => self.ai.refresh(&self.work),
@@ -670,6 +679,7 @@ impl View for Settings {
         self.wallpaper.poll(&self.work);
         self.bar.poll(&self.work);
         self.displays.poll(cx, &self.work);
+        self.compositor.poll(&self.work);
         self.graphics.poll();
         self.sound.poll(&self.work);
         self.ai.poll(&self.work);
@@ -710,6 +720,8 @@ impl View for Settings {
         let sidebar = ornate(|| self.sidebar());
         let content = ornate(|| self.content(cx));
         let dialog = ornate(|| self.admin.render(cx, &self.work));
+        let dialog =
+            dialog.or_else(|| ornate(|| self.compositor.dialog(&self.work, &mut self.admin)));
         let root = app_shell(Some(sidebar), None, content, None, dialog)
             .background(self.appearance.look.window_fill());
         if self.page != page || self.appearance.look.theme() != theme {
@@ -1368,6 +1380,24 @@ mod tests {
         for wait in ["idle-lock", "idle-battery", "idle-suspend"] {
             assert!(ui.rect_of(ElementId::new(wait).child(0)).is_some());
         }
+    }
+
+    #[test]
+    fn another_compositor_asks_before_it_closes_the_apps() {
+        let size = Size::new(1000.0, 3600.0);
+        let mut settings = simulated(Page::Displays);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        let tess = ElementId::new("compositor").child(2);
+        click_in(&mut ui, &mut settings, tess, size);
+        assert_eq!(settings.compositor.runs(), Some("hyprland"));
+        let cancel = ElementId::new("compositor-cancel");
+        click_in(&mut ui, &mut settings, cancel, size);
+        assert_eq!(settings.compositor.runs(), Some("hyprland"));
+        click_in(&mut ui, &mut settings, tess, size);
+        let restart = ElementId::new("compositor-restart");
+        click_in(&mut ui, &mut settings, restart, size);
+        assert_eq!(settings.compositor.runs(), Some("tess-compositor"));
     }
 
     #[test]

@@ -177,6 +177,15 @@ counted from the top left of all of them, so the arrangement is the same whichev
 
 [X11 programs](../desktop/x11.md) follow the first monitor's scale, some once they start again.
 
+### Compositor
+
+At the end of the Displays page: Hyprland, or the experimental
+[Tess Compositor](../compositor/index.md). A change asks first, because it restarts the session and
+closes every app; **Cancel** leaves everything as it was. Tess Compositor is installed first if it is
+missing, with the password. The other compositor then starts without a new login
+([how](../greeter/index.md#changing-the-compositor)). In a session that began before `tess-greeter`
+could do that, the login screen comes up and the dialog says which session to choose there.
+
 ### OLED protection
 
 Below the monitors, each has a section for its [OLED protection](../oled/index.md): a preset, and

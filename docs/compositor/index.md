@@ -1,8 +1,10 @@
 # Tess Compositor
 
 `tess-compositor` is an experimental Wayland compositor in Rust on
-[Smithay](https://github.com/Smithay/smithay). Hyprland is the desktop TessOS installs and starts; no
-package contains this one.
+[Smithay](https://github.com/Smithay/smithay). Hyprland is the desktop TessOS installs and starts. The
+package `tess-compositor` adds this one as a second session, which Settings installs when the owner
+[changes to it](../settings/index.md#compositor). If it fails, the
+[login screen](../greeter/index.md#changing-the-compositor) chooses Hyprland.
 
 It runs the same config as Hyprland and answers `hyprctl`, so themes, shortcuts, display settings,
 window rules and the TessOS apps need no second version. `src/lua.rs` loads the system's `liblua`, and

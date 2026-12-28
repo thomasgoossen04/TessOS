@@ -14,24 +14,22 @@ loses its protection, or another monitor gets it. The sections of `wallpaper.con
 - **Done when:** after a restart that swaps the connector names, each monitor has its own protection,
   wallpaper and widgets, and files that name connectors still work.
 
-### Run the TessOS desktop on Tess Compositor
-An experimental Rust compositor (`tess-compositor`) on Smithay, so owners can try a more integrated
-desktop while Hyprland stays the stable default. It reads Hyprland's Lua config and answers its IPC,
-so both sessions share themes, display settings, shortcuts and layouts, and no app needs to know.
-- **Done when:** in the VM, a session on it shows the bar, the widgets and windows in the floating,
-  tiling and scrolling layouts, with the owner's theme, shortcuts and display settings; the screen
-  locks; and X11 programs open.
-
-### Switch between Hyprland and Tess Compositor from Settings
-- **Done when:** in the VM, Settings warns that apps will close and lets the owner cancel or switch
-  either way by restarting the graphical session without rebooting. If Tess Compositor fails to
-  start, the greeter offers Hyprland without a restart loop, including after automatic login.
-- **Needs:** the desktop on Tess Compositor.
-
 ### Reopen apps after switching compositors
 - **Done when:** in the VM, supported apps that were open before a switch are open after it, on their
   workspaces.
-- **Needs:** switching from Settings.
+
+### Close the gaps between Tess Compositor and Hyprland
+What Hyprland does and `tess-compositor` doesn't: HDR and color management, tearing, screen shaders,
+the newer blur kinds and glow, leasing a monitor to a headset, dragging a tab out into a window,
+sharing the keyboard and mouse with another computer, recording a workspace, and buffers that fit the
+monitor for fullscreen windows.
+- **Done when:** each works in the VM, or on a computer where the VM can't show it, or the docs say
+  why it is left out.
+
+### Try Tess Compositor on real graphics cards
+It ran in a VM only. NVIDIA, AMD and Intel cards, two cards in one computer, variable refresh rates,
+suspend and touchpads need a computer of their own.
+- **Done when:** the owner used it for a day on theirs, and what went wrong is fixed.
 
 ### Notice every closed connection on macOS
 In about 1 of 200 runs on a Mac, the test `large_messages_go_through_and_oversized_ones_are_refused` of

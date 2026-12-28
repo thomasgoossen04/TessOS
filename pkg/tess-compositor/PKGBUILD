@@ -1,0 +1,24 @@
+# Built from this checkout by `cargo xtask repo`; the version is the crate's.
+pkgname=tess-compositor
+_root=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$_root/crates/compositor/Cargo.toml")
+pkgrel=1
+pkgdesc="An experimental Wayland compositor for the TessOS desktop"
+arch=('x86_64')
+license=('MIT')
+# hyprctl and the wallpaper, lock and idle programs of the desktop come with Hyprland.
+depends=('gcc-libs' 'glibc' 'hyprland' 'libdrm' 'libglvnd' 'libinput' 'libxkbcommon' 'lua'
+    'mesa' 'seatd' 'systemd-libs' 'wayland')
+optdepends=('xorg-xwayland: X11 programs')
+options=('!debug' '!lto')
+
+build() {
+    cargo build --release --locked --package tess-compositor \
+        --manifest-path "$_root/Cargo.toml" --target-dir "$_root/target"
+}
+
+package() {
+    install -Dm755 "$_root/target/release/tess-compositor" -t "$pkgdir/usr/bin"
+    install -Dm644 "$_root/crates/compositor/files/tess-compositor.desktop" \
+        -t "$pkgdir/usr/share/wayland-sessions"
+}
