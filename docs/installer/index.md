@@ -116,7 +116,7 @@ enter the same characters with your desktop layout for sudo and subsequent login
 | Desktop services | [Sound, password prompts, the keyring, fonts, swap and apps for files](../desktop/index.md) |
 | Bluetooth | BlueZ, with `bluetooth.service` enabled |
 | Power | power-profiles-daemon, with `power-profiles-daemon.service` enabled |
-| User | one user in `wheel` with sudo; root is locked |
+| User | one user in `wheel` with sudo; root is locked. Names that the system's own users and groups have, such as `mail` or `video`, are refused before anything is erased |
 | Session | greetd shows [the login screen](../greeter/index.md), then starts Hyprland |
 
 ## Why

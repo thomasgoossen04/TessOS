@@ -16,7 +16,7 @@ use g1::ui::{
 use g1::uic::{ornate, tr};
 
 use crate::config::{
-    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, PassphraseProblem,
+    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, PassphraseProblem, taken_user,
     valid_hostname, valid_user,
 };
 use crate::install::Progress;
@@ -306,9 +306,12 @@ impl Wizard {
                         })
                 })
             }
-            Page::Account if !valid_user(&self.user.text) => Some(tr!(
-                "The user name is lower case letters, digits, - and _, and not root."
-            )),
+            Page::Account if !valid_user(&self.user.text) => {
+                Some(tr!("The user name is lower case letters, digits, - and _."))
+            }
+            Page::Account if taken_user(&self.user.text) => {
+                Some(tr!("That name is taken by the system. Choose another."))
+            }
             Page::Account if !valid_hostname(&self.hostname.text) => {
                 Some(tr!("The computer name is letters, digits and dashes."))
             }

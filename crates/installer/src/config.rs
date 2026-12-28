@@ -43,12 +43,39 @@ fn word(s: &str, extra: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
 }
 
+/// The users and groups of Arch's base system and of the packages that TessOS and its plugins
+/// install. `useradd` refuses them, when the disk is erased already.
+const TAKEN: &str = "adm alpm audio avahi bin clock daemon dbus disk empower floppy ftp gamemode games git \
+     greeter http input kmem kvm libvirt libvirt-qemu lock log lp mail mem network nobody \
+     nvidia-persistenced openvpn optical pcscd polkitd power proc qemu rdma render rfkill root \
+     rtkit scanner seat sgx smmsp spice-webdavd storage sys systemd-coredump systemd-imds \
+     systemd-journal systemd-journal-remote systemd-network systemd-oom systemd-resolve \
+     systemd-timesync tss tty users utmp uucp uuidd video virtlogin wheel";
+
+/// Whether `user` is a user or group that the new system has for something else. The system
+/// accounts of the live system count too; its own login doesn't.
+pub(crate) fn taken_user(user: &str) -> bool {
+    let read = |file| std::fs::read_to_string(file).unwrap_or_default();
+    TAKEN.split_whitespace().any(|name| name == user)
+        || system_account(&read("/etc/passwd"), user)
+        || system_account(&read("/etc/group"), user)
+}
+
+/// Whether `file`, in the form of passwd or group, has `name` with the id of a system account.
+fn system_account(file: &str, name: &str) -> bool {
+    file.lines().any(|line| {
+        let mut fields = line.split(':');
+        let id = |id: &str| id.parse().is_ok_and(|id: u32| !(1000..60000).contains(&id));
+        fields.next() == Some(name) && fields.nth(1).is_some_and(id)
+    })
+}
+
+/// Whether `user` can be written into commands and files; [`taken_user`] says whether it is free.
 pub(crate) fn valid_user(user: &str) -> bool {
     user.starts_with(|c: char| c.is_ascii_lowercase())
         && user.len() <= 32
         && word(user, "_-")
         && !user.chars().any(|c| c.is_ascii_uppercase())
-        && user != "root"
 }
 
 pub(crate) fn valid_hostname(hostname: &str) -> bool {
@@ -215,9 +242,10 @@ impl Config {
                 self.disk.starts_with("/dev/"),
                 "disk must be a path in /dev",
             ),
+            (valid_user(&self.user), "user must be a lower case name"),
             (
-                valid_user(&self.user),
-                "user must be a lower case name other than root",
+                !taken_user(&self.user),
+                "that user name is taken by the system; choose another",
             ),
             (
                 valid_hostname(&self.hostname),
@@ -340,6 +368,22 @@ mod tests {
             change(&mut config);
             assert!(config.check().is_err(), "{config:?}");
         }
+    }
+
+    #[test]
+    fn names_the_new_system_has_are_taken() {
+        for name in [
+            "root", "mail", "games", "video", "audio", "users", "http", "greeter",
+        ] {
+            let mut config = example();
+            config.user = name.into();
+            assert!(config.check().is_err_and(|e| e.contains("taken")), "{name}");
+        }
+        let passwd = "live:x:1000:1000::/home/live:/bin/sh\nodd:x:973:973::/:/bin/false\n";
+        assert!(system_account(passwd, "odd"));
+        assert!(!system_account(passwd, "live"));
+        assert!(system_account("nobody:x:65534:\n", "nobody"));
+        assert!(!taken_user("alex"));
     }
 
     #[test]
