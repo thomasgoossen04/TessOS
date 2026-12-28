@@ -11,9 +11,8 @@ use g1::ui::{
 };
 use g1::uic::{
     Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, btn, current_theme,
-    dialog_card, empty_state, heading, modal_backdrop, muted, ornate, panel_frame, search_input,
-    segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, text_field, toast_layer, tr, trn,
-    ui_icon, ui_icon_muted,
+    empty_state, heading, muted, ornate, panel_frame, search_input, segmented,
+    sidebar_item_ui_icon, sidebar_toggle, status_bar, toast_layer, tr, trn, ui_icon, ui_icon_muted,
 };
 use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
@@ -25,6 +24,7 @@ use tess_store::snapshots_ui::SnapshotsView;
 use tess_store::updates_ui::{render_update_report, source_tone};
 use tess_ui::Appearance;
 
+use crate::auth::{Answer, Auth};
 use crate::work::{Event, Worker};
 
 pub(crate) const CONTENT_MIN: f32 = 640.0;
@@ -190,10 +190,8 @@ pub(crate) struct AppStore {
     busy: Option<String>,
     /// Of the running update, once the password was accepted.
     progress: Option<Progress>,
-    pending_auth: Option<PendingAction>,
-    auth_open: bool,
-    secret: TextField,
-    auth_error: Option<String>,
+    /// The action that waits for the password, with its dialog.
+    auth: Option<(PendingAction, Auth)>,
 
     toasts: Toasts,
 }
@@ -235,10 +233,7 @@ impl AppStore {
             snapshots_view: SnapshotsView::default(),
             busy: None,
             progress: None,
-            pending_auth: None,
-            auth_open: false,
-            secret: TextField::default().with_secret(),
-            auth_error: None,
+            auth: None,
             toasts,
         }
     }
@@ -329,16 +324,8 @@ impl AppStore {
     }
 
     fn trigger_action(&mut self, action: PendingAction) {
-        if self.busy.is_some() {
-            return;
-        }
-        if self.simulate {
-            self.dispatch_action(action, None);
-        } else {
-            self.pending_auth = Some(action);
-            self.auth_open = true;
-            self.auth_error = None;
-            self.secret.set_text("");
+        if self.busy.is_none() && self.auth.is_none() {
+            self.auth = Some((action, Auth::new()));
         }
     }
 
@@ -727,7 +714,9 @@ impl AppStore {
 
         self.search_field.placeholder = tr!("Search Arch repos and AUR (press Enter or Search)");
         let search = search_input("store-pkg-search", &mut self.search_field, "");
-        let enter_pressed = cx.key_presses().iter().any(|press| press.key == Key::Enter);
+        // While the password dialog is open, its keys are not the page's.
+        let enter_pressed =
+            self.auth.is_none() && cx.key_presses().iter().any(|press| press.key == Key::Enter);
         let search_btn = btn(&tr!("Search"), Variant::Primary, Size::Sm);
         let seg_all = tr!("Official + AUR");
         let seg_official = tr!("Official only");
@@ -1203,51 +1192,16 @@ impl AppStore {
 
     fn overlay(&mut self, cx: &mut Cx) -> Option<Element> {
         let mut layers = Vec::new();
-        if self.auth_open
-            && let Some(pending) = self.pending_auth.clone()
-        {
-            let submit_key = cx.key_presses().iter().any(|press| press.key == Key::Enter);
-            let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md);
-            let confirm = btn(&tr!("Authenticate"), Variant::Primary, Size::Md);
-            self.secret.placeholder = tr!("Account password");
-            let mut body = column().gap(8.0).child(text_field(&mut self.secret));
-            if let Some(err) = &self.auth_error {
-                body = body.child(
-                    label(err)
-                        .text_size(12.0)
-                        .text_color(current_theme().palette.danger),
-                );
-            }
-            if cancel.clicked() {
-                self.auth_open = false;
-                self.pending_auth = None;
-                self.secret.set_text("");
-            } else if confirm.clicked() || submit_key {
-                let pw = self.secret.text.clone();
-                if pw.is_empty() {
-                    self.auth_error = Some(tr!("Enter your account password."));
-                } else {
-                    self.auth_open = false;
-                    self.pending_auth = None;
-                    self.secret.set_text("");
-                    self.dispatch_action(pending.clone(), Some(pw));
+        if let Some((action, auth)) = &mut self.auth {
+            match auth.render(cx, &action.description(), self.simulate) {
+                Answer::Open(dialog) => layers.push(*dialog),
+                Answer::Cancelled => self.auth = None,
+                Answer::Confirmed(password) => {
+                    if let Some((action, _)) = self.auth.take() {
+                        self.dispatch_action(action, Some(password));
+                    }
                 }
             }
-            let dlg = modal_backdrop(
-                dialog_card(
-                    &tr!("Administrator password"),
-                    &pending.description(),
-                    body,
-                    row().gap(8.0).child(cancel).child(confirm),
-                )
-                .id(ElementId::new("store-auth-dialog")),
-                &mut self.auth_open,
-            );
-            if !self.auth_open {
-                self.pending_auth = None;
-                self.secret.set_text("");
-            }
-            layers.push(dlg);
         }
         if !self.toasts.is_empty() {
             layers.push(toast_layer(&mut self.toasts));
@@ -1271,7 +1225,7 @@ impl View for AppStore {
         let cat_before = self.category;
         let collapsed_before = self.sidebar_collapsed;
         let filter_before = (self.installed_filter, self.search_include_aur);
-        let auth_before = self.auth_open;
+        let auth_before = self.auth.is_some();
 
         let sidebar = ornate(|| self.sidebar());
         let content = ornate(|| self.content(cx));
@@ -1285,7 +1239,7 @@ impl View for AppStore {
             || self.category != cat_before
             || self.sidebar_collapsed != collapsed_before
             || (self.installed_filter, self.search_include_aur) != filter_before
-            || self.auth_open != auth_before
+            || self.auth.is_some() != auth_before
         {
             cx.request_redraw();
         }
@@ -1314,7 +1268,7 @@ mod tests {
         panic!("worker did not deliver initial package list");
     }
 
-    fn click(ui: &mut Ui, app: &mut AppStore, id: &str) {
+    fn click(ui: &mut Ui, app: &mut AppStore, id: impl Into<ElementId>) {
         struct Probe<'a>(&'a mut AppStore, f32);
         impl View for Probe<'_> {
             fn render(&mut self, cx: &mut Cx) -> Element {
@@ -1326,7 +1280,7 @@ mod tests {
         let mut probe = Probe(app, 1.0);
         ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
         let zoom = probe.1;
-        let rect = ui.rect_of(ElementId::new(id)).expect("element present");
+        let rect = ui.rect_of(id.into()).expect("element present");
         let pt = Point::new(
             (rect.x + rect.width * 0.5) * zoom,
             (rect.y + rect.height * 0.5) * zoom,
@@ -1336,6 +1290,73 @@ mod tests {
         ui.push_event(InputEvent::MouseUp(MouseButton::Left));
         ui.frame(app, WIN, 1.0, 1.0 / 60.0);
         ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+    }
+
+    fn frame(ui: &mut Ui, app: &mut AppStore) {
+        ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+    }
+
+    /// Types `password` into the open dialog and waits for the check.
+    fn authenticate(ui: &mut Ui, app: &mut AppStore, password: &str) {
+        assert!(app.auth.is_some(), "no password dialog");
+        frame(ui, app);
+        ui.push_event(InputEvent::Text(password.into()));
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        for _ in 0..200 {
+            frame(ui, app);
+            if app.auth.as_ref().is_none_or(|(_, auth)| auth.failed()) {
+                frame(ui, app);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the password was not checked");
+    }
+
+    #[test]
+    fn a_wrong_password_keeps_the_dialog_for_another_try() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        wait_loaded(&mut ui, &mut app);
+        click(&mut ui, &mut app, "disc-rm-firefox");
+        authenticate(&mut ui, &mut app, "wrong");
+        assert!(app.auth.is_some() && app.busy.is_none());
+        // The field is empty and has the keyboard, so typing again is all it takes.
+        authenticate(&mut ui, &mut app, "right");
+        assert!(app.auth.is_none());
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if !app.installed_map.contains_key("firefox") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("firefox was not removed");
+    }
+
+    #[test]
+    fn enter_in_the_dialog_does_not_search_again() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Search);
+        wait_loaded(&mut ui, &mut app);
+        app.search_field.set_text("blender");
+        app.run_search();
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if !app.search_results.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let asked = app.search_id;
+        click(&mut ui, &mut app, ElementId::new("sr-inst").child(0));
+        // The search field had the keyboard until the dialog opened.
+        authenticate(&mut ui, &mut app, "right");
+        assert!(app.auth.is_none());
+        assert_eq!(app.search_id, asked);
     }
 
     #[test]
@@ -1372,6 +1393,9 @@ mod tests {
         wait_loaded(&mut ui, &mut app);
         let mut act = |button: &str, installed: bool, on: bool| {
             click(&mut ui, &mut app, button);
+            if app.auth.is_some() {
+                authenticate(&mut ui, &mut app, "right");
+            }
             for _ in 0..100 {
                 if app.busy.is_none() {
                     break;
@@ -1401,6 +1425,7 @@ mod tests {
         ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
         assert!(ui.rect_of(id).is_some());
         app.trigger_action(PendingAction::UpdateSystem { include_aur: true });
+        authenticate(&mut ui, &mut app, "right");
         for _ in 0..500 {
             ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
             if app.busy.is_none() {
@@ -1431,9 +1456,11 @@ mod tests {
         };
         wait(&mut app, &mut ui, &|l| l.snapshots.len() == 3);
         click(&mut ui, &mut app, "snapshot-create");
+        authenticate(&mut ui, &mut app, "right");
         wait(&mut app, &mut ui, &|l| l.snapshots.len() == 4);
         click(&mut ui, &mut app, "snapshot-details-14");
         click(&mut ui, &mut app, "snapshot-back-14");
+        authenticate(&mut ui, &mut app, "right");
         wait(&mut app, &mut ui, &|l| l.state == State::Restart);
         assert!(ui.rect_of(ElementId::new("snapshot-restart")).is_some());
         assert!(ui.rect_of(ElementId::new("snapshot-create")).is_none());

@@ -1,6 +1,7 @@
 //! `tess-store`, the TessOS App Store: discover, search, install, remove and update packages.
 //! See `docs/store/index.md`.
 
+mod auth;
 mod view;
 mod work;
 

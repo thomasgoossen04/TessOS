@@ -34,7 +34,9 @@ What it offers and why: `docs/store/index.md`.
 - `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
   updates and live theme reloads (`Appearance::load()`).
 - `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Plugins, Search, virtualized
-  Installed table, Updates, floating secret `TextField` password modal, status bar and toasts).
+  Installed table, Updates, status bar and toasts).
+- `src/auth.rs`: the password dialog. `pacman::check_password`, which the dialog of `tess-settings`
+  uses too, runs off the UI thread before the action is sent to the worker.
 - `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
 
 ## Invariants
@@ -44,7 +46,9 @@ What it offers and why: `docs/store/index.md`.
 - Package names pass `is_valid_pkg_name` and are placed after `--` before invoking `pacman` or
   `yay`.
 - `--simulate` never runs `sudo`, `pacman` or `yay`.
-- All I/O and package commands run on the background worker thread; `render` never blocks.
+- All I/O and package commands run on the background worker thread or one of their own; `render`
+  never blocks.
+- While the password dialog is open the page behind it reads no keys.
 
 - `tess-snapshots report` runs without a password (`files/sudoers`), so it only reads.
 - A rollback never leaves `@` missing: the new root is complete before the exchange, and the kernel

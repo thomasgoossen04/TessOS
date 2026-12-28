@@ -71,8 +71,7 @@ const MARK: &str = "tess-settings-input";
 const SKIP: &str =
     r#"while IFS= read -r line; do [ "$line" = "$1" ] && shift && exec "$@"; done; exit 1"#;
 
-/// `sudo` with the password on its input, then `input` for [`SKIP`]; with no program it only checks
-/// the password.
+/// `sudo` with the password on its input, then `input` for [`SKIP`].
 fn sudo(password: &str, program: &str, args: &[&str], input: Option<&str>) -> Result<(), String> {
     let mut child = command(password, program, args)?
         .stdin(Stdio::piped())
@@ -99,12 +98,8 @@ fn command(password: &str, program: &str, args: &[&str]) -> Result<Command, Stri
         return Err(tr!("Enter your account password."));
     }
     let mut command = Command::new("/usr/bin/sudo");
-    command.args(["-k", "-S", "-p", ""]);
-    if program.is_empty() {
-        command.arg("-v");
-    } else {
-        command.arg("--").arg(program).args(args);
-    }
+    command.args(["-k", "-S", "-p", "", "--"]);
+    command.arg(program).args(args);
     Ok(command)
 }
 
@@ -282,7 +277,7 @@ impl Admin {
                 if simulated {
                     Ok(password)
                 } else {
-                    sudo(&password, "", &[], None).map(|()| password)
+                    tess_store::pacman::check_password(&password).map(|()| password)
                 }
             }));
         }

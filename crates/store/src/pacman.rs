@@ -432,6 +432,29 @@ fn unnamed_file() -> std::io::Result<File> {
     Ok(file)
 }
 
+/// Whether `password` is the owner's. `-k` keeps a password `sudo` remembers from answering for
+/// this one.
+pub fn check_password(password: &str) -> Result<(), String> {
+    if password.is_empty() || password.contains(['\n', '\r', '\0']) {
+        return Err(tr!("Enter your account password."));
+    }
+    let mut sudo = Command::new("/usr/bin/sudo");
+    sudo.args(["-k", "-S", "-p", "", "-v"]);
+    let (status, said) = follow(&mut sudo, Some(&format!("{password}\n")), |_| {})
+        .map_err(|e| tr!("can't run sudo: {error}", error = e))?;
+    if status.success() {
+        return Ok(());
+    }
+    let lower = said.to_lowercase();
+    if lower.contains("incorrect password") || lower.contains("try again") {
+        Err(tr!("That password is wrong."))
+    } else if said.is_empty() {
+        Err(tr!("{program} failed.", program = "sudo"))
+    } else {
+        Err(said)
+    }
+}
+
 /// Runs a command via `sudo -S -p ""`; with an empty `program`, validates the password (`sudo -v`).
 pub fn run_sudo(password: &str, program: &str, args: &[&str]) -> Result<(), String> {
     follow_sudo(password, program, args, |_| {})

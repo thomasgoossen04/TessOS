@@ -2809,6 +2809,7 @@
   "The passphrase always works too. Keep it: a firmware update can make the TPM hold back.": "The passphrase always works too. Keep it: a firmware update can make the TPM hold back.",
   "The passphrase unlocks the disk from now on.": "The passphrase unlocks the disk from now on.",
   "The password can't hold line breaks.": "The password can't hold line breaks.",
+  "The password could not be checked.": "The password could not be checked.",
   "The password is changed.": "The password is changed.",
   "The password is unchanged. Check your current password.": "The password is unchanged. Check your current password.",
   "The passwords are not the same.": "The passwords are not the same.",
