@@ -305,6 +305,9 @@ fn newest_input_mtime(
             }
             bump(&mut newest, g1_mtime);
         }
+        if app == "setup" {
+            record_file_mtime(&root.join("crates/installer/files/tessos-esp"), &mut newest);
+        }
         if app == "wallpaper" {
             walk_newest_mtime(&root.join("assets").join("live-wallpapers"), &mut newest);
         }

@@ -16,6 +16,8 @@ What it does, its options and the reasons for the disk and boot layout: `docs/in
   compiles this module too so the ISO includes every option and its dependencies.
 - `src/boot.rs`: initramfs hook selection, the optional kernel copy on EFI, the GRUB menu, and
   `/etc/tessos/boot.conf` for [tess-boot](../tess-setup/SKILL.md), which sets up systemd-boot. Run [tess-boot-theme](../tess-setup/SKILL.md) in the target after configuring the boot hooks.
+- `files/tessos-esp`: the initramfs hook for partial encryption. `tess-setup` ships it too and updates
+  installed copies: see [its skill](../tess-setup/SKILL.md) before changing it.
 - `src/install.rs`: runs the steps, to the terminal or as `Progress` messages, and unmounts after a
   failure.
 - `src/machine.rs`: `Machine`, the live system or made-up hardware (`--simulate`): disks, GPUs, Wi-Fi,

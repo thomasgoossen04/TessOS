@@ -96,7 +96,9 @@ The rest of this page on GRUB and its prompts is about the first.
 Every mode leaves the EFI bootloader and menu readable. Encryption alone does not authenticate
 the bootloader. In partial mode the EFI boot images are also exposed to replacement.
 The `/etc/initcpio/post/tessos-esp` hook refreshes those copies after each initramfs build. Both new
-files are written and synced before either replaces the one in use.
+files are written and synced before either replaces the one in use. Updating `tess-setup` replaces an
+unchanged copy of an earlier hook with the current one, so installed systems get it too; a hook the
+owner changed stays.
 
 Snapshots use the kernel and initramfs stored with their own modules. Both encrypted modes
 therefore ask twice for snapshot boots. GRUB uses US keys. Enter the same characters again

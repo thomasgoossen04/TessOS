@@ -39,7 +39,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-snip` | [The snipping tool (`Super+S`)](../snip/index.md) |
 | `tess-clipboard` | [The clipboard history (`Super+V`)](../clipboard/index.md) |
 | `tess-switch` | [The window switcher (`Alt+Tab`)](../switch/index.md) |
-| `tess-setup` | [Desktop setup](../setup/index.md), wallpapers, `tess-boot-theme`, [`tess-boot`](../setup/boot.md) and the `tess-unlock` initramfs hooks and binary |
+| `tess-setup` | [Desktop setup](../setup/index.md), wallpapers, `tess-boot-theme`, [`tess-boot`](../setup/boot.md) and the `tess-unlock` initramfs hooks and binary. Updating it also replaces an unchanged earlier copy of the installer's [EFI copy hook](../installer/index.md#encryption) |
 | `tess-titlebars` | [Title bars](../titlebars/index.md), a Hyprland plugin in C++ |
 | `tess-plugins` | [Installs plugins](../plugins/index.md) and turns them on and off |
 | `tess-code` | [Coding agents side by side](../code/index.md), and [the executor](../code-executor/index.md) for other devices |

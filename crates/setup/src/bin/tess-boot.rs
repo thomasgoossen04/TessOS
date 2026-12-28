@@ -1069,4 +1069,93 @@ mod tests {
         );
         std::fs::remove_dir_all(&images).expect("clean");
     }
+
+    /// The installer's hooks before the current one, as `pkg/tess-setup/tess-setup.install` lists.
+    const OLD_HOOKS: [&str; 2] = [
+        r#"#!/bin/sh
+# Partial encryption boots the current kernel and initramfs from EFI.
+set -e
+mkdir -p /efi/tessos
+for file in "$1" "$2"; do
+    cp "$file" "/efi/tessos/${file##*/}.new"
+    mv "/efi/tessos/${file##*/}.new" "/efi/tessos/${file##*/}"
+done
+"#,
+        r#"#!/bin/sh
+# Run by mkinitcpio after each image: the boot menu starts the current system from the EFI
+# partition, which is not encrypted, so that the boot screen can ask for the disk passphrase.
+# Snapshots keep their own kernel inside the encrypted root.
+set -e
+mkdir -p /efi/tessos
+for file in "$1" "$2"; do
+    cp "$file" "/efi/tessos/${file##*/}.new"
+    mv "/efi/tessos/${file##*/}.new" "/efi/tessos/${file##*/}"
+done
+"#,
+    ];
+    const HOOK: &str = include_str!("../../../installer/files/tessos-esp");
+
+    /// Runs the package's function on `hook` with `new` to replace it with.
+    fn update_hook(hook: &Path, new: &Path) {
+        let script = include_str!("../../../../pkg/tess-setup/tess-setup.install");
+        let status = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &format!("set -e\n{script}\n_tessos_esp \"$1\" \"$2\""),
+                "hook",
+            ])
+            .args([hook, new])
+            .status()
+            .expect("bash");
+        assert!(status.success(), "a package update must go on");
+    }
+
+    #[test]
+    fn only_an_unchanged_old_hook_is_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("esp-hook");
+        let (hook, new) = (dir.join("post/tessos-esp"), dir.join("new"));
+        put(new.clone(), HOOK);
+        std::fs::create_dir_all(dir.join("post")).expect("post");
+        let files = || std::fs::read_dir(dir.join("post")).expect("post").count();
+        let read = |file: &Path| std::fs::read_to_string(file).expect("the hook");
+
+        update_hook(&hook, &new);
+        assert_eq!(files(), 0, "no hook is made");
+        let changed = format!("{}# mine\n", OLD_HOOKS[0]);
+        for kept in [changed.as_str(), HOOK] {
+            put(hook.clone(), kept);
+            update_hook(&hook, &new);
+            assert_eq!(read(&hook), kept);
+        }
+        for old in OLD_HOOKS {
+            put(hook.clone(), old);
+            // A copy that fails leaves the old hook.
+            update_hook(&hook, &dir.join("missing"));
+            assert_eq!(read(&hook), old);
+            update_hook(&hook, &new);
+            assert_eq!(read(&hook), HOOK);
+            let mode = std::fs::metadata(&hook).expect("hook").permissions().mode();
+            assert_eq!((mode & 0o777, files()), (0o755, 1));
+        }
+        std::fs::remove_dir_all(&dir).expect("clean");
+    }
+
+    #[test]
+    fn a_changed_hook_is_listed_for_the_systems_that_have_the_one_before() {
+        const CURRENT: &str = "c76081279e694783646e9a6dfee94d4f332fe19d73acdbb5f5f57c1fc90a4b7f";
+        let dir = folder("esp-sum");
+        put(dir.join("hook"), HOOK);
+        let out = std::process::Command::new("sha256sum")
+            .arg(dir.join("hook"))
+            .output()
+            .expect("sha256sum");
+        let sum = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            sum.starts_with(CURRENT),
+            "tessos-esp changed: add {CURRENT} to the list in pkg/tess-setup/tess-setup.install, \
+             its text to OLD_HOOKS, and put the new sum, {sum}, in CURRENT"
+        );
+        std::fs::remove_dir_all(&dir).expect("clean");
+    }
 }

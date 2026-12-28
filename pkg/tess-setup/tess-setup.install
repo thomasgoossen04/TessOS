@@ -1,0 +1,34 @@
+# The mkinitcpio hook that copies the boot files to the EFI partition (partial encryption) is written
+# by the installer and belongs to no package. An unchanged copy of an older one gets the current one;
+# a hook the owner changed stays, and none is made where there is none.
+#
+# The sha256 of every earlier crates/installer/files/tessos-esp.
+_tessos_esp_old="
+7cf5afe2544f0c332292ae1b72f349468366a139f1cef99352df6b59d5d8247c
+81d51b24b5deac57a70762917c17c2949f7c7adc3bb225628e194b67a5f8f9e0
+"
+
+# Replaces the hook $1 with $2.
+_tessos_esp() {
+    local hook=$1 new=$2 sum temp old
+    [ -f "$hook" ] && [ ! -L "$hook" ] || return 0
+    sum=$(sha256sum <"$hook") || return 0
+    for old in $_tessos_esp_old; do
+        [ "${sum%% *}" = "$old" ] || continue
+        # mkinitcpio runs what is in this folder, but no file whose name starts with a dot.
+        temp=${hook%/*}/.${hook##*/}.new
+        if install -m 755 "$new" "$temp" && sync "$temp" && mv -f "$temp" "$hook"; then
+            sync "${hook%/*}" || true
+        else
+            rm -f "$temp"
+            echo "tess-setup: could not update $hook; the earlier one stays" >&2
+        fi
+        break
+    done
+    return 0
+}
+
+# Runs before the hooks of the transaction, so the initramfs that this upgrade builds uses it.
+post_upgrade() {
+    _tessos_esp /etc/initcpio/post/tessos-esp /usr/lib/tessos/tessos-esp
+}
