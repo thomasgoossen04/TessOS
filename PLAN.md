@@ -15,7 +15,7 @@ loses its protection, or another monitor gets it. The sections of `wallpaper.con
   wallpaper and widgets, and files that name connectors still work.
 
 ### Wrap Fiction Writer for translation
-Its interface is the only one that is English in every language. The rules of the story chat name
+Its interface is English in every language. The rules of the story chat name
 buttons that the owner is told to click, so the AI has to know those names in the owner's language.
 What is parsed, stored or sent to a model stays English.
 - **Done when:** its text is in `translations/en.json`, a chat in another language names the buttons as
