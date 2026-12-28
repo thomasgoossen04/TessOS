@@ -42,7 +42,8 @@ subvolume, has no effect. `tess-snapshots rollback` does this instead:
    signed image of them there, and the [TPM setting](../setup/boot.md) stays as it is, because the
    key it is about is on the disk and not in the snapshot. They have to fit the modules in the root.
 4. It swaps the copy with `@` in one step and renames the kernel files into place. When that fails,
-   the old root returns.
+   the old root returns. If it can't, the rollback stands and the error says so; the roots are left
+   as they are, since the running system is one of them.
 
 The running system stays on the old root, renamed to `@old-1`, until the restart. Then
 `tess-snapshots-clean.service` or the next rollback removes it. One that holds subvolumes with content, such as

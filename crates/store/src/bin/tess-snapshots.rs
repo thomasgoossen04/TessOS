@@ -439,11 +439,21 @@ fn roll_back(number: u32) -> Result<(), String> {
         &from.to_string_lossy(),
         &next,
     ])?;
-    let result = switch(&top, &next);
-    if result.is_err() {
-        clean(&top);
+    match switch(&top, &next) {
+        Ok(()) => {
+            finish(&top, &next);
+            Ok(())
+        }
+        Err(failed) => {
+            if failed.swapped {
+                // The running system is where the copy was prepared.
+                mark_done();
+            } else {
+                clean(&top);
+            }
+            Err(failed.message)
+        }
     }
-    result
 }
 
 /// A free name for a root that is no longer used.
@@ -452,62 +462,102 @@ fn old_name(top: &Top) -> PathBuf {
     names.find(|path| !path.exists()).expect("a free number")
 }
 
+/// Why a rollback failed.
+#[derive(Debug)]
+struct Failed {
+    message: String,
+    /// The roots stay exchanged: the copy is now `@` and what runs is where the copy was. Nothing
+    /// there may be removed.
+    swapped: bool,
+}
+
+impl From<String> for Failed {
+    fn from(message: String) -> Failed {
+        Failed {
+            message,
+            swapped: false,
+        }
+    }
+}
+
 /// Puts the prepared root in the place of `@`.
-fn switch(top: &Top, next: &str) -> Result<(), String> {
+fn switch(top: &Top, next: &str) -> Result<(), Failed> {
     // A snapshot from the start of a transaction holds pacman's lock.
     let lock = Path::new(next).join(PACMAN).join("db.lck");
     match std::fs::remove_file(&lock) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("can't remove {}: {e}", lock.display()));
+            return Err(format!("can't remove {}: {e}", lock.display()).into());
         }
         _ => {}
     }
     let kept = keep_tpm(&top.0.join("@"), Path::new(next));
     let files = kept.and_then(|()| prepare_boot(Path::new(next)));
-    let swapped = files.and_then(|files| {
+    let exchange = || {
         run(&[
             "/usr/bin/mv",
             "--exchange",
             "--no-target-directory",
             next,
             &top.path("@"),
-        ])?;
-        Ok(files)
-    });
+        ])
+    };
+    let swapped = files.and_then(|files| exchange().map(|()| files));
     let files = match swapped {
         Ok(files) => files,
         Err(e) => {
             remove_prepared();
-            return Err(e);
+            return Err(e.into());
         }
     };
-    for (new, file) in &files {
+    place(&files, exchange, || {
+        prepare_boot(&top.0.join("@"))?
+            .iter()
+            .try_for_each(|(new, file)| std::fs::rename(new, file))
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Renames the kernel files of the new root into place. The kernel has to fit the modules of the
+/// root, so when that fails `exchange` brings the old root back and `restore` its kernel.
+fn place(
+    files: &[(PathBuf, PathBuf)],
+    exchange: impl FnOnce() -> Result<(), String>,
+    restore: impl FnOnce() -> Result<(), String>,
+) -> Result<(), Failed> {
+    for (new, file) in files {
         if let Err(e) = std::fs::rename(new, file) {
-            // The kernel has to fit the modules of the root, so the old root returns.
-            run(&[
-                "/usr/bin/mv",
-                "--exchange",
-                "--no-target-directory",
-                next,
-                &top.path("@"),
-            ])?;
-            prepare_boot(&top.0.join("@"))?
-                .iter()
-                .try_for_each(|(new, file)| std::fs::rename(new, file))
-                .map_err(|e| format!("can't restore the kernel: {e}"))?;
-            return Err(format!("can't replace {}: {e}", file.display()));
+            let failed = format!("can't replace {}: {e}", file.display());
+            exchange().map_err(|e| Failed {
+                message: format!(
+                    "{failed}, and the old system can't be put back: {e}. The next start uses the \
+                     system you went back to; if it doesn't start, choose a snapshot in the boot menu"
+                ),
+                swapped: true,
+            })?;
+            restore().map_err(|e| format!("{failed}; can't restore the kernel: {e}"))?;
+            return Err(failed.into());
         }
     }
-    // The system still runs on it until the restart.
-    let old = std::fs::rename(next, old_name(top));
+    Ok(())
+}
+
+fn mark_done() {
     if let Err(e) = File::create(DONE) {
         eprintln!("tess-snapshots: can't create {DONE}: {e}");
     }
-    run(&["/usr/bin/sync"])?;
+}
+
+/// What follows a rollback that is made. Failing here does not undo it, so it is only said.
+fn finish(top: &Top, next: &str) {
+    // The system still runs on it until the restart.
+    let old = std::fs::rename(next, old_name(top));
+    mark_done();
+    if let Err(e) = run(&["/usr/bin/sync"]) {
+        eprintln!("tess-snapshots: rolled back, but {e}");
+    }
     if let Err(e) = old {
         eprintln!("tess-snapshots: can't rename the old root: {e}");
     }
-    Ok(())
 }
 
 fn remove_copies(efi: &Path) {
@@ -649,6 +699,23 @@ mod tests {
         let now = "options=x\nluks=1\ntpm=pin\nsealed=yes\n";
         let kept = with_tpm_of(old, now);
         assert_eq!(kept, "options=a b=c\nluks=1\ntpm=pin\nsealed=yes\n");
+    }
+
+    #[test]
+    fn a_swap_that_stands_is_said_to() {
+        let base = std::env::temp_dir().join(format!("tess-place-{}", std::process::id()));
+        std::fs::create_dir_all(&base).expect("a folder");
+        let missing = [(base.join("none.back"), base.join("vmlinuz-linux"))];
+        let done = || Ok(());
+        let fails = || Err("busy".to_string());
+        assert!(place(&[], fails, fails).is_ok());
+        let swapped = |result: Result<(), Failed>| result.expect_err("no kernel").swapped;
+        // Exchanged back: the prepared copy is not in use.
+        assert!(!swapped(place(&missing, done, done)));
+        assert!(!swapped(place(&missing, done, fails)));
+        // Exchanging back failed: what runs is where the copy was.
+        assert!(swapped(place(&missing, fails, done)));
+        std::fs::remove_dir_all(&base).expect("clean");
     }
 
     #[test]
