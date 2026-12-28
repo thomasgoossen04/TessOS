@@ -42,8 +42,8 @@ itself, and cutting the power leads back to Hyprland:
 
 When Tess Compositor ends with an error, the session is over, with everything in it: the login screen says so and has
 Hyprland chosen, and the next automatic login starts Hyprland too. Nothing starts Tess Compositor
-again by itself, so it can't fail in a circle. `/tmp/tess-session-failed` tells the login screen,
-which is another user. The compositor's messages are in `~/.local/state/tessos/tess-compositor.log`.
+again by itself, so it can't fail in a circle. `/tmp/tess-session-failed-<uid>` tells the login
+screen, which is another user and believes only a file that belongs to that uid. The compositor's messages are in `~/.local/state/tessos/tess-compositor.log`.
 
 ## When it fails
 

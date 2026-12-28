@@ -541,6 +541,15 @@ impl State {
         let keymap = &self.keymap;
         let main = self.last_keyboard.clone();
         let all = self.backend.devices();
+        // Hyprland has a main keyboard before anyone types.
+        let main = if main.is_empty() {
+            let first = all
+                .iter()
+                .find(|d| d.has_capability(DeviceCapability::Keyboard));
+            first.map(crate::input::device_name).unwrap_or_default()
+        } else {
+            main
+        };
         let found = all.iter().enumerate().filter_map(|(at, device)| {
             let has = |what| device.has_capability(what);
             let name = crate::input::device_name(device);

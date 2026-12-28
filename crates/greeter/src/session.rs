@@ -6,8 +6,9 @@
 //! until the owner kept Tess Compositor in a window it shows, and at each later start until it has
 //! run for a while and answers. A computer that is switched off before then starts Hyprland.
 
-use std::fs::File;
+use std::fs::{File, Permissions};
 use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
@@ -17,8 +18,9 @@ use crate::accounts::{self, Session};
 
 pub(crate) const HYPRLAND: &str = "hyprland";
 const TESS: &str = "tess-compositor";
-/// Tells the login screen which session failed. The two are different users.
-const FAILED: &str = "/tmp/tess-session-failed";
+/// The start of a file that tells the login screen, which is another user, which session failed.
+/// The user's number follows.
+const FAILED: &str = "tess-session-failed-";
 /// How long Tess Compositor has to be kept, or to run if it was kept before.
 const TRIAL: Duration = Duration::from_secs(60);
 
@@ -101,7 +103,7 @@ pub(crate) fn run(id: Option<&str>) -> ExitCode {
             if let Some(choice) = &choice {
                 write(choice, HYPRLAND);
             }
-            write(Path::new(FAILED), &id);
+            report(&std::env::temp_dir(), &id);
             // Helpers that outlive it would keep those of the next login from starting.
             clear();
         }
@@ -324,12 +326,47 @@ fn ancestors(pid: u32, parent: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
     std::iter::successors(Some(pid), |pid| parent(*pid).filter(|pid| *pid > 1)).collect()
 }
 
+/// Says that a session of this user failed. Everyone can write to `folder`, so nothing that is
+/// there already is written to.
+fn report(folder: &Path, id: &str) {
+    let write = || {
+        let uid = std::fs::metadata("/proc/self")?.uid();
+        let path = folder.join(format!("{FAILED}{uid}"));
+        let _ = std::fs::remove_file(&path);
+        let mut file = File::create_new(&path)?;
+        file.set_permissions(Permissions::from_mode(0o644))?;
+        writeln!(file, "{id}")
+    };
+    if let Err(e) = write() {
+        eprintln!("tess-greeter: can't report the failure: {e}");
+    }
+}
+
 /// The session that failed since the last login, if one did.
 pub(crate) fn failed(last_login: &Path) -> Option<String> {
-    let time = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let failed = time(Path::new(FAILED))?;
-    let since = time(last_login).is_none_or(|login| login < failed);
-    read(Path::new(FAILED)).filter(|_| since)
+    let last = std::fs::metadata(last_login)
+        .and_then(|m| m.modified())
+        .ok();
+    newest(&std::env::temp_dir(), last)
+}
+
+/// The newest report in `folder` after `last` that is from the user whose number it has.
+fn newest(folder: &Path, last: Option<SystemTime>) -> Option<String> {
+    let reports = std::fs::read_dir(folder).ok()?.flatten();
+    let known = reports.filter_map(|entry| {
+        let uid: u32 = entry
+            .file_name()
+            .to_str()?
+            .strip_prefix(FAILED)?
+            .parse()
+            .ok()?;
+        // Not of what a link points to.
+        let about = std::fs::symlink_metadata(entry.path()).ok()?;
+        let when = about.modified().ok()?;
+        let theirs = about.is_file() && about.uid() == uid && about.len() < 64;
+        (theirs && last.is_none_or(|last| last < when)).then(|| (when, entry.path()))
+    });
+    read(&known.max()?.1)
 }
 
 #[cfg(test)]
@@ -358,6 +395,25 @@ mod tests {
         assert_eq!(step(true, false, soon, yes), Step::Wait);
         assert_eq!(step(true, false, late, yes), Step::Store);
         assert_eq!(step(true, false, late, no), Step::Wait);
+    }
+
+    #[test]
+    fn a_failure_is_believed_only_from_its_user() {
+        let folder = std::env::temp_dir().join(format!("tess-greeter-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let uid = std::fs::metadata("/proc/self").expect("process").uid();
+        report(&folder, TESS);
+        report(&folder, TESS);
+        assert_eq!(newest(&folder, None), Some(TESS.into()));
+        assert_eq!(newest(&folder, Some(SystemTime::now() + TRIAL)), None);
+        let own = folder.join(format!("{FAILED}{uid}"));
+        // In the name of another user, and as a link.
+        std::fs::rename(&own, folder.join(format!("{FAILED}{}", uid + 1))).expect("rename");
+        assert_eq!(newest(&folder, None), None);
+        std::fs::write(folder.join("other"), "tess-compositor\n").expect("file");
+        std::os::unix::fs::symlink(folder.join("other"), &own).expect("link");
+        assert_eq!(newest(&folder, None), None);
+        std::fs::remove_dir_all(&folder).expect("remove");
     }
 
     #[test]

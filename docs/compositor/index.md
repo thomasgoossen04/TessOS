@@ -53,6 +53,7 @@ These make a compositor of them:
 | `gamma`, `extras` | colors of monitors, global shortcuts, focus grabs and other small protocols |
 | `outputs`, `backend` | choosing modes and places of monitors, and the graphics cards behind them |
 | `render`, `paint`, `blur` | what a frame consists of, how a part of it is drawn, and glass |
+| `filter` | `decoration.screen_shader`, the shader of the owner over every finished picture |
 | `timing` | modes that a monitor doesn't list, made by VESA's rules or from a `modeline` |
 | `titlebar`, `text`, `cursor`, `notice` | title bars, their text, the mouse pointer and messages on the screen |
 

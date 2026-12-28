@@ -94,6 +94,8 @@ pub(crate) enum What {
         color: [f32; 4],
     },
     Frost(Frosted),
+    /// The shader of the owner over everything.
+    Filter(crate::filter::Filtered),
 }
 
 #[derive(Debug, Clone)]
@@ -536,6 +538,7 @@ impl RenderElement<GlesRenderer> for Part {
                 shape(frame, self.clip.unwrap_or(whole), look)
             }
             What::Frost(frost) => self.draw_frost(frame, frost, damage),
+            What::Filter(filter) => frame.with_context(|gl| filter.paint(gl)),
         }
     }
 

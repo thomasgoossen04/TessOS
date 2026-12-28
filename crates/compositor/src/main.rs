@@ -9,6 +9,7 @@ mod cursor;
 mod desk;
 mod dispatch;
 mod extras;
+mod filter;
 mod focus;
 mod gamma;
 mod heads;

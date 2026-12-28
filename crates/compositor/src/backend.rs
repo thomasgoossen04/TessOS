@@ -15,7 +15,7 @@ use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface}
 use smithay::backend::renderer::damage::{Error as DamageError, OutputDamageTracker};
 use smithay::backend::renderer::element::RenderElementStates;
 use smithay::backend::renderer::gles::{Capability, GlesRenderer, GlesTexture};
-use smithay::backend::renderer::{Bind, Offscreen};
+use smithay::backend::renderer::{Bind, ImportDma, Offscreen};
 use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
 use smithay::backend::udev::{UdevBackend, UdevEvent, primary_gpu};
@@ -29,7 +29,9 @@ use smithay::reexports::drm::control::{
 use smithay::reexports::input::{Device, DeviceCapability, Led, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
+use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
 use smithay::utils::{DeviceFd, Physical, Size};
+use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
 
 use crate::render::{Gfx, Part, Shown};
 use crate::state::State;
@@ -578,6 +580,30 @@ impl Backend {
             empty: done.is_empty,
             states: done.states,
         })
+    }
+
+    /// The buffers a monitor can show as they are, before those that have to be drawn.
+    pub(crate) fn feedback(&self, name: &str, gfx: &Gfx) -> Option<DmabufFeedback> {
+        let cards = &self.hardware.as_ref()?.cards;
+        let (card, monitor) = cards.iter().find_map(|card| {
+            let monitor = card.monitors.iter().find(|m| m.head.name == name)?;
+            Some((card, monitor))
+        })?;
+        let screen = card.manager.device().device_fd().dev_id().ok()?;
+        let known = gfx.renderer.dmabuf_formats();
+        let pipe = monitor.pipe.as_ref()?;
+        let direct: Vec<_> = pipe.with_compositor(|c| {
+            let formats = &c.surface().plane_info().formats;
+            formats
+                .iter()
+                .filter(|f| known.contains(f))
+                .copied()
+                .collect()
+        });
+        let made = DmabufFeedbackBuilder::new(gfx.node?.dev_id(), known)
+            .add_preference_tranche(screen, Some(TrancheFlags::Scanout), direct)
+            .build();
+        made.ok()
     }
 
     /// Sends the picture that was drawn to the monitor.

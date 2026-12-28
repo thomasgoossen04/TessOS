@@ -19,10 +19,11 @@ loses its protection, or another monitor gets it. The sections of `wallpaper.con
   workspaces.
 
 ### Close the gaps between Tess Compositor and Hyprland
-What Hyprland does and `tess-compositor` doesn't: HDR and color management, tearing, screen shaders,
+What Hyprland does and `tess-compositor` doesn't: HDR and color management, tearing,
 the newer blur kinds and glow, leasing a monitor to a headset, dragging a tab out into a window,
-sharing the keyboard and mouse with another computer, recording a workspace, and buffers that fit the
-monitor for fullscreen windows.
+sharing the keyboard and mouse with another computer, recording a workspace, and the texts of
+`hyprctl descriptions`. Buffers that a monitor can show directly are offered to fullscreen windows, but
+no program that asks for them has been tried: the VM has none.
 - **Done when:** each works in the VM, or on a computer where the VM can't show it, or the docs say
   why it is left out.
 

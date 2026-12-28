@@ -742,15 +742,7 @@ impl State {
         if json {
             return value.json();
         }
-        let part = |(kind, list): &(String, Value)| {
-            let all: String = list
-                .items()
-                .iter()
-                .map(|device| lines("\t", device))
-                .collect();
-            format!("{kind}:\n{all}\n")
-        };
-        value.members().iter().map(part).collect()
+        value.members().iter().map(devices_of).collect()
     }
 }
 
@@ -782,6 +774,51 @@ fn plain(value: &Value) -> String {
         Value::List(items) => items.iter().map(plain).collect::<Vec<String>>().join(","),
         value => value.text().unwrap_or_default(),
     }
+}
+
+/// The devices of one kind, in the words of Hyprland.
+fn devices_of((kind, list): &(String, Value)) -> String {
+    let (title, one) = match kind.as_str() {
+        "mice" => ("mice", "Mouse"),
+        "keyboards" => ("Keyboards", "Keyboard"),
+        "tablets" => ("Tablets", "Tablet"),
+        "touch" => ("Touch", "Touch Device"),
+        _ => ("Switches", "Switch Device"),
+    };
+    let device = |device: &Value| {
+        let text = |name: &str| plain(device.get(name));
+        let yes = |name: &str| if text(name) == "true" { "yes" } else { "no" };
+        let address = text("address");
+        let mut all = format!(
+            "\t{one} at {}:\n\t\t{}\n",
+            address.trim_start_matches("0x"),
+            text("name")
+        );
+        if kind == "mice" {
+            let speed = device.get("defaultSpeed").num().unwrap_or(0.);
+            all += &format!("\t\t\tdefault speed: {speed:.5}\n");
+        }
+        if kind == "keyboards" {
+            all += &format!(
+                "\t\t\trules: r \"{}\", m \"{}\", l \"{}\", v \"{}\", o \"{}\"\n\
+                 \t\t\tactive layout index: {}\n\t\t\tactive keymap: {}\n\
+                 \t\t\tcapsLock: {}\n\t\t\tnumLock: {}\n\t\t\tmain: {}\n",
+                text("rules"),
+                text("model"),
+                text("layout"),
+                text("variant"),
+                text("options"),
+                text("active_layout_index"),
+                text("active_keymap"),
+                yes("capsLock"),
+                yes("numLock"),
+                yes("main"),
+            );
+        }
+        all
+    };
+    let all: String = list.items().iter().map(device).collect();
+    format!("{title}:\n{all}\n")
 }
 
 /// A title with a line for each member below it.

@@ -51,10 +51,10 @@ pub(crate) struct Frost {
 }
 
 #[derive(Debug)]
-struct Level {
-    texture: GlesTexture,
-    target: u32,
-    size: (i32, i32),
+pub(crate) struct Level {
+    pub(crate) texture: GlesTexture,
+    pub(crate) target: u32,
+    pub(crate) size: (i32, i32),
 }
 
 thread_local! {
@@ -62,10 +62,9 @@ thread_local! {
     static LEFT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
-impl Drop for Frost {
+impl Drop for Level {
     fn drop(&mut self) {
-        let left = self.levels.iter().map(|level| level.target);
-        LEFT.with_borrow_mut(|all| all.extend(left));
+        LEFT.with_borrow_mut(|all| all.push(self.target));
     }
 }
 
@@ -116,14 +115,16 @@ impl Programs {
     }
 }
 
+/// Compiles and links a program. An attribute `pos` gets the first place.
+///
 /// # Safety
 /// The context of `gl` has to be current.
-unsafe fn program(gl: &ffi::Gles2, fragment: &str) -> Result<Program, String> {
+pub(crate) unsafe fn link(gl: &ffi::Gles2, vertex: &str, fragment: &str) -> Result<u32, String> {
     // SAFETY: as the caller promises; every text is passed with its length.
     unsafe {
         let id = gl.CreateProgram();
         for (kind, text) in [
-            (ffi::VERTEX_SHADER, include_str!("shaders/full.vert")),
+            (ffi::VERTEX_SHADER, vertex),
             (ffi::FRAGMENT_SHADER, fragment),
         ] {
             let shader = gl.CreateShader(kind);
@@ -137,17 +138,31 @@ unsafe fn program(gl: &ffi::Gles2, fragment: &str) -> Result<Program, String> {
                 let mut len = 0;
                 gl.GetShaderInfoLog(shader, 1024, &raw mut len, log.as_mut_ptr().cast());
                 log.truncate(len.max(0) as usize);
+                gl.DeleteShader(shader);
+                gl.DeleteProgram(id);
                 return Err(String::from_utf8_lossy(&log).into_owned());
             }
             gl.AttachShader(id, shader);
             gl.DeleteShader(shader);
         }
+        gl.BindAttribLocation(id, 0, c"pos".as_ptr().cast());
         gl.LinkProgram(id);
         let mut ok = 0;
         gl.GetProgramiv(id, ffi::LINK_STATUS, &raw mut ok);
         if ok == 0 {
-            return Err("its blur doesn't link".into());
+            gl.DeleteProgram(id);
+            return Err("the shader doesn't link".into());
         }
+        Ok(id)
+    }
+}
+
+/// # Safety
+/// The context of `gl` has to be current.
+unsafe fn program(gl: &ffi::Gles2, fragment: &str) -> Result<Program, String> {
+    // SAFETY: as the caller promises.
+    unsafe {
+        let id = link(gl, include_str!("shaders/full.vert"), fragment)?;
         let at = |name: &std::ffi::CStr| gl.GetUniformLocation(id, name.as_ptr().cast());
         Ok(Program {
             id,
@@ -155,6 +170,51 @@ unsafe fn program(gl: &ffi::Gles2, fragment: &str) -> Result<Program, String> {
             spread: at(c"spread"),
             contrast: at(c"contrast"),
             vibrancy: at(c"vibrancy"),
+        })
+    }
+}
+
+impl Level {
+    /// A picture that can be drawn into.
+    pub(crate) fn new(renderer: &mut GlesRenderer, size: (i32, i32)) -> Result<Level, GlesError> {
+        let (texture, target) = renderer.with_context(|gl| {
+            // SAFETY: the context is current, and what is made goes with the `Level`.
+            unsafe {
+                let (mut texture, mut target, mut before) = (0, 0, 0);
+                gl.GetIntegerv(ffi::FRAMEBUFFER_BINDING, &raw mut before);
+                gl.GenTextures(1, &raw mut texture);
+                gl.BindTexture(ffi::TEXTURE_2D, texture);
+                gl.TexStorage2D(ffi::TEXTURE_2D, 1, ffi::RGBA8, size.0, size.1);
+                for (what, to) in [
+                    (ffi::TEXTURE_MIN_FILTER, ffi::LINEAR),
+                    (ffi::TEXTURE_MAG_FILTER, ffi::LINEAR),
+                    (ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE),
+                    (ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE),
+                ] {
+                    gl.TexParameteri(ffi::TEXTURE_2D, what, to as i32);
+                }
+                gl.BindTexture(ffi::TEXTURE_2D, 0);
+                gl.GenFramebuffers(1, &raw mut target);
+                gl.BindFramebuffer(ffi::FRAMEBUFFER, target);
+                gl.FramebufferTexture2D(
+                    ffi::FRAMEBUFFER,
+                    ffi::COLOR_ATTACHMENT0,
+                    ffi::TEXTURE_2D,
+                    texture,
+                    0,
+                );
+                gl.BindFramebuffer(ffi::FRAMEBUFFER, before as u32);
+                (texture, target)
+            }
+        })?;
+        let area = Size::<i32, Buffer>::from(size);
+        // SAFETY: the texture was made in this context, and only Smithay deletes it now.
+        let texture =
+            unsafe { GlesTexture::from_raw(renderer, Some(ffi::RGBA8), true, texture, area) };
+        Ok(Level {
+            texture,
+            target,
+            size,
         })
     }
 }
@@ -184,45 +244,7 @@ impl Frost {
         }
         *self = Frost::default();
         for size in wanted {
-            let (texture, target) = renderer.with_context(|gl| {
-                // SAFETY: the context is current, and what is made goes with the `Frost`.
-                unsafe {
-                    let (mut texture, mut target, mut before) = (0, 0, 0);
-                    gl.GetIntegerv(ffi::FRAMEBUFFER_BINDING, &raw mut before);
-                    gl.GenTextures(1, &raw mut texture);
-                    gl.BindTexture(ffi::TEXTURE_2D, texture);
-                    gl.TexStorage2D(ffi::TEXTURE_2D, 1, ffi::RGBA8, size.0, size.1);
-                    for (what, to) in [
-                        (ffi::TEXTURE_MIN_FILTER, ffi::LINEAR),
-                        (ffi::TEXTURE_MAG_FILTER, ffi::LINEAR),
-                        (ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE),
-                        (ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE),
-                    ] {
-                        gl.TexParameteri(ffi::TEXTURE_2D, what, to as i32);
-                    }
-                    gl.BindTexture(ffi::TEXTURE_2D, 0);
-                    gl.GenFramebuffers(1, &raw mut target);
-                    gl.BindFramebuffer(ffi::FRAMEBUFFER, target);
-                    gl.FramebufferTexture2D(
-                        ffi::FRAMEBUFFER,
-                        ffi::COLOR_ATTACHMENT0,
-                        ffi::TEXTURE_2D,
-                        texture,
-                        0,
-                    );
-                    gl.BindFramebuffer(ffi::FRAMEBUFFER, before as u32);
-                    (texture, target)
-                }
-            })?;
-            let area = Size::<i32, Buffer>::from(size);
-            // SAFETY: the texture was made in this context, and only Smithay deletes it now.
-            let texture =
-                unsafe { GlesTexture::from_raw(renderer, Some(ffi::RGBA8), true, texture, area) };
-            self.levels.push(Level {
-                texture,
-                target,
-                size,
-            });
+            self.levels.push(Level::new(renderer, size)?);
         }
         Ok(())
     }

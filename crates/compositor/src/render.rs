@@ -37,15 +37,17 @@ use smithay::utils::{
 };
 use smithay::wayland::commit_timing::CommitTimerBarrierStateUserData;
 use smithay::wayland::compositor::{CompositorHandler, with_states};
+use smithay::wayland::dmabuf::{DmabufFeedback, SurfaceDmabufFeedbackState};
 use smithay::wayland::fifo::FifoBarrierCachedState;
 use smithay::wayland::presentation::Refresh;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::Layer as Level;
 
 use crate::anim::Moving;
-use crate::blur::{Settings, SharedFrost};
+use crate::blur::{Level as Picture, Settings, SharedFrost};
 use crate::config::Gradient;
 use crate::desk::{Full, Monitor, Rect, Sides, Win, WinId, Ws};
+use crate::filter::{Filter, Filtered};
 use crate::shell::popups;
 use crate::state::State;
 
@@ -68,6 +70,7 @@ pub(crate) mod mark {
     pub(crate) const CURSOR: u8 = 10;
     pub(crate) const AROUND: u8 = 11;
     pub(crate) const PRIVATE: u8 = 12;
+    pub(crate) const FILTER: u8 = 13;
     /// And those after it: two for each tab.
     pub(crate) const TABS: u8 = 32;
     /// And those after it: the glass of popups.
@@ -80,6 +83,10 @@ pub(crate) struct Gfx {
     pub(crate) shaders: Rc<Shaders>,
     pub(crate) brush: SoftwareRenderer,
     pub(crate) node: Option<DrmNode>,
+    /// What programs hear about buffers, unless their window fills a monitor.
+    pub(crate) feedback: Option<DmabufFeedback>,
+    /// The path of the screen shader and, if it works, the shader.
+    pub(crate) filter: Option<(String, Option<Rc<Filter>>)>,
 }
 
 impl Gfx {
@@ -89,6 +96,8 @@ impl Gfx {
             renderer,
             brush: SoftwareRenderer::new(),
             node,
+            feedback: None,
+            filter: None,
         })
     }
 
@@ -215,6 +224,10 @@ pub(crate) struct Screen {
     /// The blurred wallpaper that glass shares.
     wall: SharedFrost,
     look: Look,
+    /// The picture before the shader of the owner.
+    unfiltered: Rc<RefCell<Option<Picture>>>,
+    /// The window that knows which buffers this screen could show without drawing.
+    tuned: Option<WlSurface>,
     /// When something that moves by itself wants the next frame.
     wake: Option<Duration>,
     pub(crate) frames: u64,
@@ -239,6 +252,8 @@ impl Screen {
             special_at: Moving::new(0.),
             wall: SharedFrost::default(),
             look: Look::default(),
+            unfiltered: Rc::default(),
+            tuned: None,
             wake: None,
             frames: 0,
             global: None,
@@ -1417,6 +1432,7 @@ impl State {
             self.magnify(at, &mut parts);
         }
         settle_frost(&mut parts);
+        let filter_moves = self.add_filter(at, &mut parts, now);
 
         let clear = self.background();
         let scanout = !(self.config.is_set("render.direct_scanout")
@@ -1437,6 +1453,7 @@ impl State {
         };
         let roots = self.roots_on(source);
         let feedback = self.note_shown(&roots, &output, &rendered.states);
+        self.tune(source, at, scanout);
         let refresh = self.screens[at].refresh();
         self.release(&roots, now + refresh * 2);
         self.screens[at].waiting = true;
@@ -1462,10 +1479,102 @@ impl State {
             self.screens[at].slide = None;
             self.screens[at].dirty = true;
         }
-        if self.is_moving(source, now) {
+        if filter_moves || self.is_moving(source, now) {
             self.screens[at].dirty = true;
         } else if let Some(after) = wake {
             self.wake_after(at, after.max(refresh));
+        }
+    }
+
+    /// Puts the shader of the owner over everything. Whether it changes the picture by itself.
+    fn add_filter(&mut self, at: usize, parts: &mut Vec<Part>, now: Duration) -> bool {
+        let path = self.config.text("decoration.screen_shader");
+        let path = if path == "[[EMPTY]]" {
+            String::new()
+        } else {
+            path
+        };
+        if self.gfx.filter.as_ref().map_or("", |(known, _)| known) != path {
+            if let Some((_, Some(old))) = self.gfx.filter.take() {
+                old.drop_from(&mut self.gfx.renderer);
+            }
+            if !path.is_empty() {
+                let made = Filter::read(&mut self.gfx.renderer, &path);
+                let made = made.map_err(|problem| self.complain(problem)).ok();
+                self.gfx.filter = Some((path, made.map(Rc::new)));
+            }
+        }
+        let Some((_, Some(filter))) = self.gfx.filter.clone() else {
+            return false;
+        };
+        let (Some(canvas), Some(mode)) = (self.canvas(at), self.screens[at].output.current_mode())
+        else {
+            return false;
+        };
+        let (size, picture) = (
+            (mode.size.w, mode.size.h),
+            self.screens[at].unfiltered.clone(),
+        );
+        if picture.borrow().as_ref().map(|p| p.size) != Some(size) {
+            match Picture::new(&mut self.gfx.renderer, size) {
+                Ok(made) => *picture.borrow_mut() = Some(made),
+                Err(problem) => {
+                    tracing::warn!("no room for the screen shader: {problem}");
+                    return false;
+                }
+            }
+        }
+        let moves = filter.moves();
+        let mut hasher = DefaultHasher::new();
+        parts.iter().for_each(|part| part.sign(&mut hasher));
+        moves.then_some(now).hash(&mut hasher);
+        let of = hasher.finish();
+        let what = What::Filter(Filtered {
+            filter,
+            picture,
+            output: at as i32,
+            time: now.as_secs_f32(),
+        });
+        let look = &self.screens[at].look;
+        let part = self
+            .gfx
+            .part(look, mark::FILTER, of, canvas.whole(), 1., what);
+        parts.insert(0, part);
+        moves
+    }
+
+    /// Tells the window that fills a monitor which buffers that could show without drawing, and
+    /// the one that filled it before that this is over.
+    fn tune(&mut self, source: usize, at: usize, scanout: bool) {
+        let name = self.screens[at].output.name();
+        let window = if scanout && source == at && !self.lock.on {
+            let monitor = self.desk.monitor(&name);
+            let win = monitor.and_then(|monitor| self.desk.filling(monitor));
+            win.and_then(|win| self.windows.get(&win.id)?.window.wl_surface())
+        } else {
+            None
+        };
+        if self.screens[at].tuned.as_ref() == window.as_deref() {
+            return;
+        }
+        let tell = |surface: &WlSurface, feedback: &DmabufFeedback| {
+            with_surfaces_surface_tree(surface, |_, states| {
+                if let Some(state) = SurfaceDmabufFeedbackState::from_states(states) {
+                    state.set_feedback(feedback);
+                }
+            });
+        };
+        let before = std::mem::replace(&mut self.screens[at].tuned, window.as_deref().cloned());
+        let Some(usual) = &self.gfx.feedback else {
+            return;
+        };
+        if let Some(before) = before.filter(Resource::is_alive) {
+            tell(&before, usual);
+        }
+        if let Some(surface) = &window
+            && let Some(feedback) = self.backend.feedback(&name, &self.gfx)
+        {
+            tell(surface, &feedback);
         }
     }
 

@@ -503,6 +503,88 @@ mod tests {
     }
 
     #[test]
+    fn the_shader_of_the_owner_changes_the_whole_picture() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        desktop.window(&mut program, "red", 0xffff_0000);
+        let file = std::env::temp_dir().join(format!("tess-shader-{}.glsl", std::process::id()));
+        let use_shader = |desktop: &mut Desktop, code: &str| {
+            std::fs::write(&file, code).unwrap();
+            desktop.eval("hl.config({ decoration = { screen_shader = '' } })");
+            desktop.picture();
+            let path = file.display();
+            desktop.eval(&format!(
+                "hl.config({{ decoration = {{ screen_shader = '{path}' }} }})"
+            ));
+        };
+        // The upper half has red and blue the other way round.
+        use_shader(
+            &mut desktop,
+            "#version 300 es
+             precision mediump float;
+             in vec2 v_texcoord;
+             uniform sampler2D tex;
+             out vec4 color;
+             void main() {
+                 vec4 was = texture(tex, v_texcoord);
+                 color = v_texcoord.y < 0.5 ? was.bgra : was;
+             }",
+        );
+        let picture = desktop.picture();
+        shows(&picture, 200, 100, 0x00_00ff);
+        shows(&picture, 200, 200, 0xff_0000);
+        use_shader(
+            &mut desktop,
+            "precision mediump float;
+             varying vec2 v_texcoord;
+             uniform sampler2D tex;
+             void main() { gl_FragColor = vec4(1.0) - texture2D(tex, v_texcoord).gbra; }",
+        );
+        let picture = desktop.picture();
+        shows(&picture, 200, 100, 0xff_ff00);
+        // One that doesn't work changes nothing, and `hyprctl configerrors` has it.
+        std::fs::write(&file, "nonsense").unwrap();
+        let path = file.display().to_string();
+        let lua = desktop.state.lua.clone();
+        let code = format!("hl.config({{ decoration = {{ screen_shader = '{path} ' }} }})");
+        lua.run(&mut desktop.state, &code, "test").unwrap();
+        shows(&desktop.picture(), 200, 100, 0xff_0000);
+        assert!(!desktop.state.config.errors.is_empty());
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_window_that_closes_fades() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        let window = desktop.window(&mut program, "red", 0xffff_0000);
+        shows(&desktop.picture(), 200, 150, 0xff_0000);
+        desktop.eval(
+            "hl.config({ animations = { enabled = true } })
+             hl.animation({ leaf = 'fadeOut', enabled = true, speed = 5, bezier = 'default' })",
+        );
+        program.send(window.top, 0, vec![]);
+        desktop.talk(&mut program);
+        let red = |picture: Vec<Vec<u32>>| picture[150][200] >> 16;
+        let start = std::time::Instant::now();
+        let mut between = 0;
+        loop {
+            let now = red(desktop.picture());
+            if now <= 0x10 {
+                break;
+            }
+            between += usize::from(now < 0xf0);
+            assert!(start.elapsed().as_secs() < 5, "it stays at {now:x}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(between > 2);
+    }
+
+    #[test]
     fn a_window_that_a_command_floats_chooses_its_size() {
         let Some(mut desktop) = Desktop::new(PLAIN) else {
             return;

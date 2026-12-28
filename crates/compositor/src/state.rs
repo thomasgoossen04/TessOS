@@ -624,6 +624,7 @@ impl State {
                     .dmabuf
                     .create_global_with_default_feedback::<State>(&self.dh, &feedback);
                 self.proto.dmabuf_global = Some(global);
+                self.gfx.feedback = Some(feedback);
             }
             Err(problem) => tracing::warn!("programs can't draw with the graphics card: {problem}"),
         }
