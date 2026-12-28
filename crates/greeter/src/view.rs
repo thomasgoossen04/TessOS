@@ -31,6 +31,8 @@ struct Greeter {
     password: TextField,
     attempt: Option<Receiver<Result<(), String>>>,
     error: String,
+    /// What the owner should know before they log in.
+    notice: String,
     focused: bool,
 }
 
@@ -45,6 +47,7 @@ pub(crate) fn run(simulate: bool) -> Result<(), String> {
     );
     let (user, session) = accounts::last();
     greeter.choose(&user, &session);
+    greeter.avoid(crate::session::failed(accounts::LAST.as_ref()).as_deref());
     let options = AppOptions {
         window: WindowOptions {
             title: "TessOS Login".into(),
@@ -79,6 +82,7 @@ impl Greeter {
                 .with_secret(),
             attempt: None,
             error: String::new(),
+            notice: String::new(),
             focused: false,
         }
     }
@@ -93,6 +97,18 @@ impl Greeter {
             // Without a last login, the desktop TessOS installs.
             .or_else(|| self.sessions.iter().position(|s| s.id == "hyprland"))
             .unwrap_or(0);
+    }
+
+    /// Chooses Hyprland after another session failed.
+    fn avoid(&mut self, failed: Option<&str>) {
+        let Some(failed) = failed else {
+            return;
+        };
+        let name = self.sessions.iter().find(|s| s.id == failed);
+        let name = name.map_or("The desktop", |s| s.name.as_str());
+        self.notice = format!("{name} stopped with an error. Hyprland is chosen now.");
+        let user = self.users.get(self.user).cloned().unwrap_or_default();
+        self.choose(&user, crate::session::HYPRLAND);
     }
 
     fn submit(&mut self) {
@@ -167,6 +183,9 @@ impl Greeter {
             .child(field("User", "", user))
             .child(field("Password", "", password))
             .child(field("Session", "", session));
+        if !self.notice.is_empty() && self.error.is_empty() {
+            panel = panel.child(callout("Another desktop", &self.notice, Tone::Accent));
+        }
         if !self.error.is_empty() {
             panel = panel.child(callout("Login failed", &self.error, Tone::Danger));
         }
@@ -262,5 +281,10 @@ mod tests {
         assert_eq!((greeter.user, greeter.session), (0, 1));
         greeter.choose("sam", "gnome");
         assert_eq!((greeter.user, greeter.session), (1, 0));
+        greeter.avoid(None);
+        assert_eq!(greeter.session, 0);
+        greeter.avoid(Some("gnome"));
+        assert_eq!((greeter.user, greeter.session), (1, 1));
+        assert!(greeter.notice.starts_with("gnome"));
     }
 }
