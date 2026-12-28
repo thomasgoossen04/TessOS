@@ -23,7 +23,7 @@ g1::error! {
         AuthFailed => "sudo authentication failed; check your password",
         Failed { program: String } => "{program} failed",
         Incomplete => "model returned an incomplete answer",
-        Limit => "model exceeded the session tool limit",
+        Limit => "stopped, because the model kept repeating a tool call or reading guides",
         Invalid => "unsupported tool, invalid argument or file outside tool limits",
     }
 }

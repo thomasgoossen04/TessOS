@@ -78,8 +78,9 @@ sudo snapper -c root list
 ```
 
 Look for the pair of snapshots snap-pac took around the install in the list. Check the exact
-package before approving. A failed package command ends the turn. A turn accepts at most 16 tool
-calls.
+package before approving. A failed package command ends the turn. A turn has no limit on
+the actions you approve. It stops when the model makes the same call, or only reads guides, more than
+16 times in a row.
 
 Passwords and privileged command output stay on the terminal. Use pacman's query above to
 verify installation independently of the answer.

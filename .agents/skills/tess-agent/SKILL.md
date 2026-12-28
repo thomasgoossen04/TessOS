@@ -14,7 +14,8 @@ See [the agent guide](../../../docs/agent/index.md) for the CLI and VM test.
   real sessions started as root.
 - `src/session.rs` holds `Conversation` (multi-turn streaming via `chat_stream`, `StreamEvent`,
   `Cancel`) and single-shot `ask`, validating tool arguments. A failed turn is dropped from the
-  conversation.
+  conversation. Calls have no total limit, since the owner approves them; `IDLE_CALLS` ends a turn
+  whose model repeats one call or only reads guides.
 - `guides/tessos.md` is the system prompt: how to operate TessOS. When an app gains a command or a
   setting an owner would ask for, or a docs topic is added, update it and the `guide` tool's topics.
 - `src/action.rs` previews and executes actions (`perform` for `/dev/tty` and `perform_with_password`

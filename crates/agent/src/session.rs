@@ -1,4 +1,4 @@
-//! Strata tool declarations, validation and the bounded streaming conversation.
+//! Strata tool declarations, validation and the streaming conversation.
 
 use crate::{
     Error,
@@ -9,8 +9,9 @@ use g1::llm::{Cancel, Client, DeJson, Event, FinishReason, Message, Request, Sch
 const SYSTEM_PROMPT: &str = include_str!("../guides/tessos.md");
 /// Where `tess-source` puts TessOS's documentation.
 pub(crate) const DOCS: &str = "/usr/share/tessos/source/docs";
-/// The most tool calls for one prompt.
-const CALLS: usize = 16;
+/// The most calls in a row that repeat the one before or only read a guide, which nobody approves.
+/// Other calls have no limit, since the owner sees each one.
+const IDLE_CALLS: usize = 16;
 
 #[derive(Schema, DeJson)]
 #[nserde(crate = "g1::llm::nanoserde")]
@@ -197,7 +198,8 @@ impl Conversation {
         execute: &mut dyn FnMut(Action) -> Result<String, Error>,
     ) -> Result<String, Error> {
         self.messages.push(Message::user(prompt));
-        let mut remaining = CALLS;
+        let mut idle = 0;
+        let mut last = None;
         loop {
             let request = Request {
                 messages: self.messages.clone(),
@@ -221,13 +223,19 @@ impl Conversation {
                 FinishReason::ToolCalls if !reply.tool_calls.is_empty() => {}
                 _ => return Err(Error::Incomplete),
             }
-            if reply.tool_calls.len() > remaining {
-                return Err(Error::Limit);
-            }
-            remaining -= reply.tool_calls.len();
             self.messages.push(reply.message());
             for call in &reply.tool_calls {
                 let act = action(call)?;
+                let this = Some((call.name.clone(), call.arguments.clone()));
+                if matches!(act, Action::Guide(_)) || this == last {
+                    idle += 1;
+                } else {
+                    idle = 0;
+                }
+                last = this;
+                if idle > IDLE_CALLS {
+                    return Err(Error::Limit);
+                }
                 let preview = act.preview();
                 on_event(StreamEvent::ToolStart {
                     name: call.name.clone(),
@@ -373,19 +381,41 @@ mod tests {
         }
     }
 
-    #[test]
-    fn repeated_calls_stop_at_the_limit() {
-        let server = FakeServer::start((0..=CALLS).map(|_| install()).collect()).expect("server");
+    /// The calls that run before the turn ends, and how it ends.
+    fn run(replies: Vec<FakeReply>) -> (usize, Result<String, Error>) {
+        let server = FakeServer::start(replies).expect("server");
         let mut calls = 0;
-        let result = ask(
-            &Client::new(server.options()),
-            "install htop".into(),
-            |_| {
-                calls += 1;
-                Ok("simulated".into())
-            },
-        );
+        let result = ask(&Client::new(server.options()), "go".into(), |_| {
+            calls += 1;
+            Ok("simulated".into())
+        });
+        (calls, result)
+    }
+
+    #[test]
+    fn a_long_task_runs_to_its_end() {
+        let count = 5 * IDLE_CALLS;
+        let mut replies: Vec<FakeReply> = (0..count)
+            .map(|i| FakeReply::tool_call("shell", format!(r#"{{"command":"echo {i}"}}"#)))
+            .collect();
+        replies.push(FakeReply::text("Done."));
+        let (calls, result) = run(replies);
+        assert_eq!(calls, count);
+        assert_eq!(result.expect("answer"), "Done.");
+    }
+
+    #[test]
+    fn a_stuck_model_is_stopped() {
+        let (calls, result) = run((0..2 * IDLE_CALLS).map(|_| install()).collect());
         assert!(matches!(result, Err(Error::Limit)));
-        assert_eq!(calls, CALLS);
+        assert_eq!(calls, IDLE_CALLS + 1);
+
+        let guide = |i| {
+            let topic = ["themes", "index"][i % 2];
+            FakeReply::tool_call("guide", format!(r#"{{"topic":"{topic}"}}"#))
+        };
+        let (calls, result) = run((0..2 * IDLE_CALLS).map(guide).collect());
+        assert!(matches!(result, Err(Error::Limit)));
+        assert_eq!(calls, IDLE_CALLS);
     }
 }
