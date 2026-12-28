@@ -6,6 +6,7 @@
 
 mod accounts;
 mod greetd;
+mod power;
 mod session;
 mod view;
 
