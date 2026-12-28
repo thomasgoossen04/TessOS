@@ -1,5 +1,6 @@
 //! Files and folders as the lists show them: reading a folder, sorting, kinds and sizes.
 
+use g1::uic::tr;
 use std::cmp::Ordering;
 use std::fs;
 use std::io;
@@ -131,6 +132,24 @@ impl Kind {
             Kind::Archive => "Archive",
             Kind::Program => "Program",
             Kind::Other => "File",
+        }
+    }
+
+    /// [`Self::label`] in the interface's language.
+    pub(crate) fn title(self) -> String {
+        match self {
+            Kind::Folder => tr!("Folder"),
+            Kind::Document => tr!("Document"),
+            Kind::Sheet => tr!("Spreadsheet"),
+            Kind::Text => tr!("Text"),
+            Kind::Code => tr!("Code"),
+            Kind::Image => tr!("Image"),
+            Kind::Video => tr!("Video"),
+            Kind::Audio => tr!("Audio"),
+            Kind::Model => tr!("3D model"),
+            Kind::Archive => tr!("Archive"),
+            Kind::Program => tr!("Program"),
+            Kind::Other => tr!("File"),
         }
     }
 }
@@ -270,6 +289,16 @@ impl SortBy {
             SortBy::Modified => "Modified",
         }
     }
+
+    /// [`Self::label`] in the interface's language.
+    pub(crate) fn title(self) -> String {
+        match self {
+            SortBy::Name => tr!("Name"),
+            SortBy::Size => tr!("Size"),
+            SortBy::Kind => tr!("Type"),
+            SortBy::Modified => tr!("Modified"),
+        }
+    }
 }
 
 /// Sorts folders first, then by `by`, with the name deciding between equals.
@@ -316,9 +345,22 @@ fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+fn month_name(index: usize) -> String {
+    match index {
+        0 => tr!("Jan"),
+        1 => tr!("Feb"),
+        2 => tr!("Mar"),
+        3 => tr!("Apr"),
+        4 => tr!("May"),
+        5 => tr!("Jun"),
+        6 => tr!("Jul"),
+        7 => tr!("Aug"),
+        8 => tr!("Sep"),
+        9 => tr!("Oct"),
+        10 => tr!("Nov"),
+        _ => tr!("Dec"),
+    }
+}
 
 pub(crate) fn date_text(seconds: i64, now: i64) -> String {
     let then = sys::local(seconds);
@@ -326,12 +368,12 @@ pub(crate) fn date_text(seconds: i64, now: i64) -> String {
     let time = format!("{:02}:{:02}", then.hour, then.minute);
     let day = |l: sys::Local| (l.year, l.month, l.day);
     if day(then) == day(today) {
-        return format!("Today {time}");
+        return tr!("Today {time}", time = time);
     }
     if day(then) == day(sys::local(now - 86_400)) {
-        return format!("Yesterday {time}");
+        return tr!("Yesterday {time}", time = time);
     }
-    let month = MONTHS[(then.month - 1).clamp(0, 11) as usize];
+    let month = month_name((then.month - 1).clamp(0, 11) as usize);
     if then.year == today.year {
         format!("{} {month} {time}", then.day)
     } else {

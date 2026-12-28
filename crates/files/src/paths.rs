@@ -1,5 +1,6 @@
 //! Folders and addresses: the owner's own folders, `file://` addresses and names that are free.
 
+use g1::uic::tr;
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
@@ -130,13 +131,13 @@ pub fn from_uri(uri: &str) -> Option<PathBuf> {
 }
 
 /// Why `name` can't name a file, if it can't.
-pub fn bad_name(name: &str) -> Option<&'static str> {
+pub fn bad_name(name: &str) -> Option<String> {
     if name.trim().is_empty() {
-        Some("Enter a name.")
+        Some(tr!("Enter a name."))
     } else if name == "." || name == ".." || name.contains(['/', '\0']) {
-        Some("A name can't hold a slash.")
+        Some(tr!("A name can't hold a slash."))
     } else if name.len() > 255 {
-        Some("That name is too long.")
+        Some(tr!("That name is too long."))
     } else {
         None
     }

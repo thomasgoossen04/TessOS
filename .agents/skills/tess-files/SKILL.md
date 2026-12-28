@@ -92,3 +92,7 @@ What it offers and why: `docs/files/index.md`.
 - `Super+F` is bound in `crates/installer/files/hyprland.lua` and listed in
   `crates/settings/src/keybinds.rs`; a test there keeps the two the same.
 - A new program it calls goes into `pkg/tess-files/PKGBUILD`.
+
+Interface text is wrapped for translation, by the rules in the `new-app` skill. `label()` of
+`Kind` and `SortBy` is parsed, stored and sent to the search model, so it stays English; `title()`
+is what the window shows. File names the app makes and the picker window's title stay as they are.

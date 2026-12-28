@@ -2,6 +2,7 @@
 //! that throwing away a large file there copies nothing. It follows the freedesktop.org
 //! [trash specification](https://specifications.freedesktop.org/trash-spec/latest/).
 
+use g1::uic::tr;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -88,7 +89,7 @@ fn put_in(path: &Path, home: &Can, top_of: impl Fn(&Path) -> PathBuf) -> io::Res
     // own target.
     let path = match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) => parent.canonicalize()?.join(name),
-        _ => return Err(io::Error::other("That can't be moved to the trash.")),
+        _ => return Err(io::Error::other(tr!("That can't be moved to the trash."))),
     };
     path.symlink_metadata()?;
     match throw(&path, home) {
@@ -98,7 +99,7 @@ fn put_in(path: &Path, home: &Can, top_of: impl Fn(&Path) -> PathBuf) -> io::Res
                 | io::ErrorKind::PermissionDenied
                 | io::ErrorKind::ReadOnlyFilesystem
                 | io::ErrorKind::Unsupported => {
-                    io::Error::new(io::ErrorKind::Unsupported, "This place has no trash.")
+                    io::Error::new(io::ErrorKind::Unsupported, tr!("This place has no trash."))
                 }
                 _ => e,
             }),
@@ -108,7 +109,7 @@ fn put_in(path: &Path, home: &Can, top_of: impl Fn(&Path) -> PathBuf) -> io::Res
 
 fn throw(path: &Path, can: &Can) -> io::Result<Trashed> {
     if path.starts_with(&can.dir) || can.dir.starts_with(path) {
-        return Err(io::Error::other("The trash can't be moved to itself."));
+        return Err(io::Error::other(tr!("The trash can't be moved to itself.")));
     }
     let mut private = fs::DirBuilder::new();
     private.recursive(true).mode(0o700);
@@ -164,7 +165,7 @@ fn throw(path: &Path, can: &Can) -> io::Result<Trashed> {
             when,
         });
     }
-    Err(io::Error::other("The trash is full."))
+    Err(io::Error::other(tr!("The trash is full.")))
 }
 
 /// Everything in the trash of every drive, the newest first.

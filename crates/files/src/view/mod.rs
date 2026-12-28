@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use g1::Mutex;
 use g1::ui::{Color, Cx, Element, ElementId, Key, Point, TextField, View, column, div, label, row};
-use g1::uic::{ToastPosition, Toasts, Tone, UicTheme, current_theme, ornate, toast_layer};
+use g1::uic::{ToastPosition, Toasts, Tone, UicTheme, current_theme, ornate, toast_layer, tr};
 use tess_ui::Appearance;
 
 use crate::drives::Drive;
@@ -153,7 +153,7 @@ impl Tab {
             loading: true,
             problem: String::new(),
             space: None,
-            query: TextField::default().with_placeholder("Search"),
+            query: TextField::default(),
             everywhere: false,
             results: Vec::new(),
             related: Vec::new(),
@@ -174,7 +174,7 @@ impl Tab {
 
     fn title(&self) -> String {
         match &self.at {
-            Where::Trash => "Trash".into(),
+            Where::Trash => tr!("Trash"),
             Where::Folder(path) => folder_name(path),
         }
     }
@@ -197,10 +197,10 @@ impl Tab {
 
 pub(crate) fn folder_name(path: &Path) -> String {
     if path == paths::home() {
-        return "Home".into();
+        return tr!("Home");
     }
     path.file_name()
-        .map_or("Computer".into(), |n| n.to_string_lossy().into_owned())
+        .map_or(tr!("Computer"), |n| n.to_string_lossy().into_owned())
 }
 
 /// An operation under way.
@@ -335,7 +335,7 @@ impl Files {
             typed: (String::new(), 0.0),
             toasts,
             picker: picker.map(|request| Picker {
-                name: TextField::new(request.name.clone()).with_placeholder("Name"),
+                name: TextField::new(request.name.clone()),
                 filter: request.filter as usize,
                 filter_open: false,
                 choices: request
@@ -693,7 +693,7 @@ impl Files {
                     let waiting = Arc::clone(&stop);
                     reply.send(move |app, _| {
                         if let Some(n) = app.found(id, &waiting) {
-                            app.tabs[n].note = "Loading the model".into();
+                            app.tabs[n].note = tr!("Loading the model");
                         }
                     });
                     std::thread::sleep(Duration::from_millis(500));
@@ -712,7 +712,7 @@ impl Files {
                     String::new(),
                 ),
                 Ok(Answer::Failed(why)) => (Vec::new(), why),
-                _ => (Vec::new(), "The model doesn't answer.".into()),
+                _ => (Vec::new(), tr!("The model doesn't answer.")),
             };
             reply.send(move |app, _| {
                 if let Some(n) = app.found(id, &stop) {
@@ -759,21 +759,21 @@ impl Files {
         if let Some(first) = done.failed.first() {
             let more = done.failed.len() - 1;
             let text = if more > 0 {
-                format!("{first} And {more} more.")
+                tr!("{first} And {more} more.", first = first, more = more)
             } else {
                 first.clone()
             };
             let title = if undoing {
-                "Not undone"
+                tr!("Not undone")
             } else {
-                "Not everything worked"
+                tr!("Not everything worked")
             };
             self.toasts.push(title, text, Tone::Danger);
         } else if done.stopped {
             self.toasts
-                .push("Stopped", done.text.clone(), Tone::Warning);
+                .push(tr!("Stopped"), done.text.clone(), Tone::Warning);
         } else if undoing {
-            self.toasts.push("Undone", "", Tone::Success);
+            self.toasts.push(tr!("Undone"), "", Tone::Success);
         }
         if !done.undo.is_empty() {
             self.undo.push(done.undo);
@@ -843,14 +843,10 @@ impl Files {
     }
 
     /// Runs what can fail off the UI thread, reporting only a failure.
-    fn attempt(
-        &self,
-        title: &'static str,
-        job: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) {
+    fn attempt(&self, title: String, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
         self.work.run(move |reply| {
             if let Err(why) = job() {
-                reply.send(move |app, _| app.fail(title, why));
+                reply.send(move |app, _| app.fail(&title, why));
             }
         });
     }
@@ -862,8 +858,8 @@ impl Files {
             .partition(|e| e.dir);
         if self.here().at == Where::Trash {
             self.toasts.push(
-                "Restore it first",
-                "What is in the trash can't be opened.",
+                tr!("Restore it first"),
+                tr!("What is in the trash can't be opened."),
                 Tone::Neutral,
             );
             return;
@@ -903,7 +899,7 @@ impl Files {
                     let path = path.clone();
                     reply.send(move |files, _| files.ask_launch(path, app));
                 } else if let Err(why) = app.launch() {
-                    reply.send(move |files, _| files.fail("It didn't start", why));
+                    reply.send(move |files, _| files.fail(&tr!("It didn't start"), why));
                 }
                 false
             });
@@ -911,7 +907,7 @@ impl Files {
             match result {
                 Ok(()) => {}
                 Err(apps::Unopened::Failed(why)) => {
-                    reply.send(move |app, _| app.fail("It didn't open", why));
+                    reply.send(move |app, _| app.fail(&tr!("It didn't open"), why));
                 }
                 Err(apps::Unopened::NoApp(path)) => {
                     reply.send(move |app, _| app.ask_program(path));
@@ -935,10 +931,10 @@ impl Files {
             Act::OpenWith(path) => self.ask_program(path),
             Act::Go(to) => self.go(to, cx),
             Act::Tab(path) => self.add_tab(path),
-            Act::Window(path) => self.attempt("No window opened", move || apps::window(&path)),
-            Act::Show(path) => self.attempt("No preview opened", move || apps::preview(&path)),
+            Act::Window(path) => self.attempt(tr!("No window opened"), move || apps::window(&path)),
+            Act::Show(path) => self.attempt(tr!("No preview opened"), move || apps::preview(&path)),
             Act::Terminal(path) => {
-                self.attempt("No terminal opened", move || {
+                self.attempt(tr!("No terminal opened"), move || {
                     apps::terminal(Some(&path), &[])
                 });
             }
@@ -970,7 +966,7 @@ impl Files {
                     cut: matches!(act, Act::Cut),
                     files: chosen,
                 };
-                self.attempt("Not copied", move || clipboard::set(&clip));
+                self.attempt(tr!("Not copied"), move || clipboard::set(&clip));
             }
             Act::Paste(to) => self.work.run(move |reply| {
                 let clip = clipboard::get();
@@ -982,8 +978,9 @@ impl Files {
                             app.list(app.tab);
                         }),
                         None => reply.send(|app, _| {
-                            let text = "There are no files on the clipboard.";
-                            app.toasts.push("Nothing to paste", text, Tone::Neutral);
+                            let text = tr!("There are no files on the clipboard.");
+                            app.toasts
+                                .push(tr!("Nothing to paste"), text, Tone::Neutral);
                         }),
                     };
                     return;
@@ -1044,7 +1041,7 @@ impl Files {
                 reply.send(move |app, _| {
                     app.bookmarks = list;
                     if let Err(why) = result {
-                        app.fail("The bookmark wasn't kept", why);
+                        app.fail(&tr!("The bookmark wasn't kept"), why);
                     }
                 });
             }),
@@ -1104,26 +1101,29 @@ impl Files {
                 self.leave(drive.mount.as_deref(), cx);
                 let all = self.drives.clone();
                 let title = if drive.removable {
-                    "Ejecting"
+                    tr!("Ejecting")
                 } else {
-                    "Unmounting"
+                    tr!("Unmounting")
                 };
                 let name = drive.name.clone();
                 self.toasts.push(
-                    format!("{title} {name}"),
-                    "Writing what is left.",
+                    tr!("{title} {name}", title = title, name = name),
+                    tr!("Writing what is left."),
                     Tone::Neutral,
                 );
                 self.work.run(move |reply| {
                     let result = drives::eject(&drive, &all);
                     reply.send(move |app, _| match result {
                         Ok(()) if drive.removable => {
-                            let text = "You can unplug it now.";
-                            app.toasts
-                                .push(format!("{name} is ejected"), text, Tone::Success);
+                            let text = tr!("You can unplug it now.");
+                            app.toasts.push(
+                                tr!("{name} is ejected", name = name),
+                                text,
+                                Tone::Success,
+                            );
                         }
                         Ok(()) => {}
-                        Err(why) => app.fail("The drive can't be ejected", why),
+                        Err(why) => app.fail(&tr!("The drive can't be ejected"), why),
                     });
                 });
             }
@@ -1136,7 +1136,7 @@ impl Files {
                     reply.send(move |app, _| {
                         app.shares = list;
                         if let Err(why) = result {
-                            app.fail("It stays connected", why);
+                            app.fail(&tr!("It stays connected"), why);
                         }
                     });
                 });
@@ -1146,7 +1146,7 @@ impl Files {
             Act::MoveToMonitor(monitor) if !chosen.is_empty() => {
                 self.move_to_monitor(&chosen, &monitor);
             }
-            Act::Wallpaper => self.attempt("The settings didn't open", apps::wallpaper),
+            Act::Wallpaper => self.attempt(tr!("The settings didn't open"), apps::wallpaper),
             Act::Menu(menu) => self.menu = Some((menu, cx.mouse_position())),
             Act::Accept => self.accept(cx),
             Act::Cancel => cx.close(),
@@ -1215,7 +1215,7 @@ impl Files {
             Pick::Save => {
                 let name = picker.name.text.trim().to_owned();
                 if let Some(why) = paths::bad_name(&name) {
-                    return self.fail("It can't be saved", why);
+                    return self.fail(&tr!("It can't be saved"), why);
                 }
                 let path = folder.join(name);
                 if path.is_dir() {
@@ -1455,10 +1455,20 @@ impl Files {
     fn dragged(&self, drag: &Drag, cx: &Cx) -> Element {
         let t = current_theme();
         let at = cx.mouse_position();
-        let verb = if cx.modifiers().ctrl { "Copy" } else { "Move" };
-        let to = match &self.drop {
-            Some(dir) => format!(" to {}", folder_name(dir)),
-            None => String::new(),
+        let items = ops::items(drag.files.len());
+        let what = match (&self.drop, cx.modifiers().ctrl) {
+            (Some(dir), true) => tr!(
+                "Copy {items} to {folder}",
+                items = items,
+                folder = folder_name(dir)
+            ),
+            (Some(dir), false) => tr!(
+                "Move {items} to {folder}",
+                items = items,
+                folder = folder_name(dir)
+            ),
+            (None, true) => tr!("Copy {items}", items = items),
+            (None, false) => tr!("Move {items}", items = items),
         };
         row()
             .absolute(at.x + 14.0, at.y + 14.0)
@@ -1466,7 +1476,7 @@ impl Files {
             .rounded(t.style.radius)
             .background(t.palette.accent)
             .child(
-                label(format!("{verb} {}{to}", ops::items(drag.files.len())))
+                label(what)
                     .text_size(12.0)
                     .text_color(t.palette.on_accent)
                     .nowrap(),

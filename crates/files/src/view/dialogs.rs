@@ -9,7 +9,7 @@ use g1::Mutex;
 use g1::ui::{Cx, Element, ElementId, Key, TextField, column, div, label, row, scroll_y};
 use g1::uic::{
     Size, Tone, Variant, btn, checkbox, current_theme, dialog_card, modal_backdrop, muted,
-    progress_bar, radio_group, search_input, segmented, text_field,
+    progress_bar, radio_group, search_input, segmented, text_field, tr,
 };
 
 use super::bars::{fact, info};
@@ -115,7 +115,7 @@ struct Told {
 }
 
 fn buttons(word: &str, variant: Variant, ready: bool) -> (Element, Told) {
-    let no = btn("Cancel", Variant::Outline, Size::Md).id("files-dialog-no");
+    let no = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("files-dialog-no");
     let yes = btn(word, variant, Size::Md)
         .id("files-dialog-yes")
         .disabled(!ready);
@@ -204,12 +204,16 @@ impl Files {
             name.into_owned()
         };
         let taken = match taken {
-            [one] => format!("{} is already in {}.", name(one), folder_name(&to)),
-            many => format!(
-                "{} and {} more are already in {}.",
-                many.first().map(name).unwrap_or_default(),
-                many.len() - 1,
-                folder_name(&to)
+            [one] => tr!(
+                "{name} is already in {folder}.",
+                name = name(one),
+                folder = folder_name(&to)
+            ),
+            many => tr!(
+                "{name} and {n} more are already in {folder}.",
+                name = many.first().map(name).unwrap_or_default(),
+                n = many.len() - 1,
+                folder = folder_name(&to)
             ),
         };
         let dialog = Dialog::Clash {
@@ -270,7 +274,7 @@ impl Files {
                 Ok(entry) => entry,
                 Err(why) => {
                     let why = ops::plain(&why);
-                    reply.send(move |app, _| app.fail("It can't be read", why));
+                    reply.send(move |app, _| app.fail(&tr!("It can't be read"), why));
                     return;
                 }
             };
@@ -280,7 +284,7 @@ impl Files {
             let facts = Facts {
                 opens: apps::for_mime(&mime)
                     .first()
-                    .map_or("No program".into(), |a| a.name.clone()),
+                    .map_or(tr!("No program"), |a| a.name.clone()),
                 target: std::fs::read_link(&path).ok(),
                 space: entry.dir.then(|| tess_disks::space(&path)).flatten(),
                 program: entry.mode & 0o100 != 0,
@@ -304,7 +308,7 @@ impl Files {
         let focus = Some(address.id());
         let dialog = Dialog::Connect {
             address,
-            user: TextField::default().with_placeholder("Empty to connect as a guest"),
+            user: TextField::default().with_placeholder(tr!("Empty to connect as a guest")),
             password: TextField::default().with_secret(),
             ask: Ask::default(),
         };
@@ -352,17 +356,17 @@ impl Files {
     fn card(&mut self, dialog: &mut Dialog, open: &mut bool, cx: &mut Cx) -> Element {
         match dialog {
             Dialog::Rename { from, name, ext } => {
-                let (field, mut entered) = named("Name", name);
+                let (field, mut entered) = named(&tr!("Name"), name);
                 let mut fields = row().gap(8.0).child(field.grow(1.0).min_width(0.0));
                 let mut full = name.text.trim().to_owned();
                 if let Some(ext) = ext {
-                    let (field, also) = named("Ending", ext);
+                    let (field, also) = named(&tr!("Ending"), ext);
                     entered |= also;
                     fields = fields.child(field.width(96.0).shrink(0.0));
                     full.push_str(ext.text.trim());
                 }
                 let bad = paths::bad_name(&full);
-                let (footer, told) = buttons("Rename", Variant::Primary, bad.is_none());
+                let (footer, told) = buttons(&tr!("Rename"), Variant::Primary, bad.is_none());
                 if told.yes || entered && bad.is_none() {
                     *open = false;
                     if from.file_name() != Some(full.as_ref()) {
@@ -376,15 +380,15 @@ impl Files {
                 let body = column()
                     .gap(8.0)
                     .child(fields)
-                    .children(bad.and_then(problem));
-                dialog_card("Rename", "", body, footer)
+                    .children(bad.as_deref().and_then(problem));
+                dialog_card(&tr!("Rename"), "", body, footer)
             }
             Dialog::New { dir, folder, name } => {
-                let (field, entered) = named("Name", name);
+                let (field, entered) = named(&tr!("Name"), name);
                 let path = dir.join(name.text.trim());
                 let bad = paths::bad_name(name.text.trim())
-                    .or_else(|| paths::exists(&path).then_some("This name is taken."));
-                let (footer, told) = buttons("Create", Variant::Primary, bad.is_none());
+                    .or_else(|| paths::exists(&path).then_some(tr!("This name is taken.")));
+                let (footer, told) = buttons(&tr!("Create"), Variant::Primary, bad.is_none());
                 if told.yes || entered && bad.is_none() {
                     *open = false;
                     self.run_op(if *folder {
@@ -394,13 +398,17 @@ impl Files {
                     });
                 }
                 *open &= !told.no;
-                let title = if *folder { "New folder" } else { "New file" };
-                let text = format!("In {}", paths::short(dir));
+                let title = if *folder {
+                    tr!("New folder")
+                } else {
+                    tr!("New file")
+                };
+                let text = tr!("In {folder}", folder = paths::short(dir));
                 let body = column()
                     .gap(8.0)
                     .child(field)
-                    .children(bad.and_then(problem));
-                dialog_card(title, &text, body, footer)
+                    .children(bad.as_deref().and_then(problem));
+                dialog_card(&title, &text, body, footer)
             }
             Dialog::Compress {
                 dir,
@@ -408,15 +416,15 @@ impl Files {
                 name,
                 format,
             } => {
-                let (field, entered) = named("Name", name);
+                let (field, entered) = named(&tr!("Name"), name);
                 let kinds = segmented("files-format", &Format::ALL.map(Format::ext), *format);
                 *format = kinds.selected().unwrap_or(*format);
                 let full = format!("{}{}", name.text.trim(), Format::ALL[*format].ext());
                 let path = dir.join(&full);
                 let empty = name.text.trim().is_empty();
                 let bad = paths::bad_name(if empty { "" } else { &full })
-                    .or_else(|| paths::exists(&path).then_some("This name is taken."));
-                let (footer, told) = buttons("Compress", Variant::Primary, bad.is_none());
+                    .or_else(|| paths::exists(&path).then_some(tr!("This name is taken.")));
+                let (footer, told) = buttons(&tr!("Compress"), Variant::Primary, bad.is_none());
                 if told.yes || entered && bad.is_none() {
                     *open = false;
                     self.run_op(Op::Compress {
@@ -429,9 +437,9 @@ impl Files {
                     .gap(10.0)
                     .child(field)
                     .child(kinds)
-                    .children(bad.and_then(problem));
-                let text = format!("Packs {} into one file.", items(files.len()));
-                dialog_card("Compress", &text, body, footer)
+                    .children(bad.as_deref().and_then(problem));
+                let text = tr!("Packs {items} into one file.", items = items(files.len()));
+                dialog_card(&tr!("Compress"), &text, body, footer)
             }
             Dialog::Clash {
                 files,
@@ -441,20 +449,24 @@ impl Files {
                 choice,
             } => {
                 let options = [
-                    "Keep both, with a number in the new name",
-                    "Replace files and merge folders",
-                    "Skip those",
+                    tr!("Keep both, with a number in the new name"),
+                    tr!("Replace files and merge folders"),
+                    tr!("Skip those"),
                 ];
-                let body = radio_group("files-clash", &options, choice);
-                let word = if *moving { "Move" } else { "Copy" };
-                let (footer, told) = buttons(word, Variant::Primary, true);
+                let body = radio_group(
+                    "files-clash",
+                    &options.each_ref().map(String::as_str),
+                    choice,
+                );
+                let word = if *moving { tr!("Move") } else { tr!("Copy") };
+                let (footer, told) = buttons(&word, Variant::Primary, true);
                 if told.yes {
                     *open = false;
                     let clash = [Clash::KeepBoth, Clash::Replace, Clash::Skip][(*choice).min(2)];
                     self.run_op(transfer_op(files.clone(), to.clone(), *moving, clash));
                 }
                 *open &= !told.no;
-                dialog_card("Some names are taken", taken, body, footer)
+                dialog_card(&tr!("Some names are taken"), taken, body, footer)
             }
             Dialog::Delete { files, no_trash } => {
                 let what = match files.as_slice() {
@@ -462,11 +474,11 @@ impl Files {
                     many => items(many.len()),
                 };
                 let text = if *no_trash {
-                    "This drive has no trash, so it can't be brought back."
+                    tr!("This drive has no trash, so it can't be brought back.")
                 } else {
-                    "It can't be brought back."
+                    tr!("It can't be brought back.")
                 };
-                let (footer, told) = buttons("Delete forever", Variant::Danger, true);
+                let (footer, told) = buttons(&tr!("Delete forever"), Variant::Danger, true);
                 if told.yes {
                     *open = false;
                     let mut trashed = self.here().trashed.clone();
@@ -478,10 +490,15 @@ impl Files {
                     });
                 }
                 *open &= !told.no;
-                dialog_card(&format!("Delete {what} forever?"), text, div(), footer)
+                dialog_card(
+                    &tr!("Delete {what} forever?", what = what),
+                    &text,
+                    div(),
+                    footer,
+                )
             }
             Dialog::Empty => {
-                let (footer, told) = buttons("Empty the trash", Variant::Danger, true);
+                let (footer, told) = buttons(&tr!("Empty the trash"), Variant::Danger, true);
                 if told.yes {
                     *open = false;
                     self.work.run(|reply| {
@@ -494,43 +511,43 @@ impl Files {
                     });
                 }
                 *open &= !told.no;
-                let text = "Everything in it is deleted and can't be brought back.";
-                dialog_card("Empty the trash?", text, div(), footer)
+                let text = tr!("Everything in it is deleted and can't be brought back.");
+                dialog_card(&tr!("Empty the trash?"), &text, div(), footer)
             }
             Dialog::Overwrite(path) => {
-                let (footer, told) = buttons("Replace", Variant::Danger, true);
+                let (footer, told) = buttons(&tr!("Replace"), Variant::Danger, true);
                 if told.yes {
                     *open = false;
                     self.give(vec![path.clone()], cx);
                 }
                 *open &= !told.no;
-                let title = format!("Replace {}?", folder_name(path));
-                let text = "A file with this name exists. What is in it is lost.";
-                dialog_card(&title, text, div(), footer)
+                let title = tr!("Replace {name}?", name = folder_name(path));
+                let text = tr!("A file with this name exists. What is in it is lost.");
+                dialog_card(&title, &text, div(), footer)
             }
             Dialog::Launch(path, app) => {
-                let (footer, told) = buttons("Trust and start", Variant::Primary, true);
+                let (footer, told) = buttons(&tr!("Trust and start"), Variant::Primary, true);
                 if told.yes {
                     *open = false;
                     let (path, app) = (path.clone(), app.clone());
-                    self.attempt("It didn't start", move || {
+                    self.attempt(tr!("It didn't start"), move || {
                         apps::trust(&path)?;
                         app.launch()
                     });
                 }
                 *open &= !told.no;
-                let title = format!("Start {}?", app.name);
-                let text = "This shortcut may come from a download. It runs this command:";
+                let title = tr!("Start {name}?", name = app.name);
+                let text = tr!("This shortcut may come from a download. It runs this command:");
                 let command = label(app.command()).text_size(12.5);
-                dialog_card(&title, text, command, footer)
+                dialog_card(&title, &text, command, footer)
             }
             Dialog::Program { .. } => self.program_card(dialog, open),
             Dialog::Properties(facts) => {
-                let close = btn("Close", Variant::Primary, Size::Md).id("files-dialog-yes");
+                let close = btn(&tr!("Close"), Variant::Primary, Size::Md).id("files-dialog-yes");
                 let enter = cx.key_presses().iter().any(|k| k.key == Key::Enter);
                 *open &= !(close.clicked() || enter);
                 let body = self.facts(facts);
-                dialog_card(&facts.entry.name, facts.entry.kind.label(), body, close)
+                dialog_card(&facts.entry.name, &facts.entry.kind.title(), body, close)
             }
             Dialog::Connect {
                 address,
@@ -538,14 +555,18 @@ impl Files {
                 password,
                 ask,
             } => {
-                let (first, a) = named("Address", address);
-                let (second, b) = named("User", user);
-                let (third, c) = named("Password", password);
-                let word = if ask.busy { "Connecting" } else { "Connect" };
-                let (footer, told) = buttons(word, Variant::Primary, !ask.busy);
+                let (first, a) = named(&tr!("Address"), address);
+                let (second, b) = named(&tr!("User"), user);
+                let (third, c) = named(&tr!("Password"), password);
+                let word = if ask.busy {
+                    tr!("Connecting")
+                } else {
+                    tr!("Connect")
+                };
+                let (footer, told) = buttons(&word, Variant::Primary, !ask.busy);
                 if (told.yes || a || b || c) && !ask.busy {
                     match shares::address(&address.text) {
-                        Err(why) => ask.problem = why.into(),
+                        Err(why) => ask.problem = why,
                         Ok(address) => {
                             ask.busy = true;
                             ask.problem.clear();
@@ -564,18 +585,22 @@ impl Files {
                     .child(second)
                     .child(third)
                     .children(problem(&ask.problem));
-                let text = "A Windows share, or a server over SFTP, FTP, WebDAV or NFS.";
-                dialog_card("Connect to a server", text, body, footer)
+                let text = tr!("A Windows share, or a server over SFTP, FTP, WebDAV or NFS.");
+                dialog_card(&tr!("Connect to a server"), &text, body, footer)
             }
             Dialog::Unlock {
                 drive,
                 password,
                 ask,
             } => {
-                let (field, entered) = named("Passphrase", password);
+                let (field, entered) = named(&tr!("Passphrase"), password);
                 let ready = !ask.busy && !password.text.is_empty();
-                let word = if ask.busy { "Unlocking" } else { "Unlock" };
-                let (footer, told) = buttons(word, Variant::Primary, ready);
+                let word = if ask.busy {
+                    tr!("Unlocking")
+                } else {
+                    tr!("Unlock")
+                };
+                let (footer, told) = buttons(&word, Variant::Primary, ready);
                 if told.yes || entered && ready {
                     ask.busy = true;
                     ask.problem.clear();
@@ -590,8 +615,8 @@ impl Files {
                     .gap(8.0)
                     .child(field)
                     .children(problem(&ask.problem));
-                let title = format!("Unlock {}", drive.name);
-                dialog_card(&title, "This drive is encrypted.", body, footer)
+                let title = tr!("Unlock {name}", name = drive.name);
+                dialog_card(&title, &tr!("This drive is encrypted."), body, footer)
             }
             Dialog::Meaning {
                 password,
@@ -625,7 +650,7 @@ impl Files {
                 ask.busy = false;
                 ask.problem = why;
             }
-            (Err(why), _) => self.fail("It didn't open", why),
+            (Err(why), _) => self.fail(&tr!("It didn't open"), why),
         }
     }
 
@@ -677,8 +702,8 @@ impl Files {
                         .grow(1.0),
                 );
             if *n < *fitting {
-                let note = if *n == 0 { "Default" } else { "Fits" };
-                line = line.child(muted(note).text_size(11.5));
+                let note = if *n == 0 { tr!("Default") } else { tr!("Fits") };
+                line = line.child(muted(&note).text_size(11.5));
             }
             if on {
                 line = line.background(selection(&t));
@@ -693,20 +718,20 @@ impl Files {
             list = list.child(
                 row()
                     .padding(12.0)
-                    .child(muted("No program has this name.")),
+                    .child(muted(&tr!("No program has this name."))),
             );
         }
         let app = apps
             .iter()
             .find(|a| Some(&a.id) == chosen.as_ref())
             .cloned();
-        let (footer, told) = buttons("Open", Variant::Primary, app.is_some());
+        let (footer, told) = buttons(&tr!("Open"), Variant::Primary, app.is_some());
         if (told.yes || entered || twice)
             && let Some(app) = app
         {
             *open = false;
             let (file, mime, always) = (file.clone(), mime.clone(), *always);
-            self.attempt("It didn't open", move || {
+            self.attempt(tr!("It didn't open"), move || {
                 if always {
                     apps::set_default(&[mime.as_str()], &app)?;
                 }
@@ -714,60 +739,69 @@ impl Files {
             });
         }
         *open &= !told.no;
-        let body = column()
-            .gap(10.0)
-            .child(search)
-            .child(list)
-            .child(checkbox("Always use it for this kind of file", always));
-        dialog_card("Open with", &folder_name(file), body, footer)
+        let body = column().gap(10.0).child(search).child(list).child(checkbox(
+            &tr!("Always use it for this kind of file"),
+            always,
+        ));
+        dialog_card(&tr!("Open with"), &folder_name(file), body, footer)
     }
 
     fn facts(&mut self, facts: &mut Facts) -> Element {
         let entry = &facts.entry;
         let place = entry.path.parent().unwrap_or(Path::new("/"));
-        let mut body = column().gap(2.0).child(fact("In", &paths::short(place)));
+        let mut body = column()
+            .gap(2.0)
+            .child(fact(&tr!("In"), &paths::short(place)));
         if let Some(target) = &facts.target {
-            body = body.child(fact("Links to", &paths::short(target)));
+            body = body.child(fact(&tr!("Links to"), &paths::short(target)));
         }
         if entry.dir {
             let weight = *facts.weight.lock();
             let text = match weight {
                 Some((bytes, files)) => {
-                    format!("{} in {}", entry::size_text(bytes), items(files as usize))
+                    tr!(
+                        "{size} in {items}",
+                        size = entry::size_text(bytes),
+                        items = items(files as usize)
+                    )
                 }
-                None => "Counting".into(),
+                None => tr!("Counting"),
             };
-            body = body.child(fact("Holds", &text));
+            body = body.child(fact(&tr!("Holds"), &text));
         } else {
-            let text = format!("{} ({} bytes)", entry::size_text(entry.size), entry.size);
+            let text = tr!(
+                "{size} ({bytes} bytes)",
+                size = entry::size_text(entry.size),
+                bytes = entry.size
+            );
             body = body
-                .child(fact("Size", &text))
-                .child(fact("Type", &facts.mime))
-                .child(fact("Opens with", &facts.opens));
+                .child(fact(&tr!("Size"), &text))
+                .child(fact(&tr!("Type"), &facts.mime))
+                .child(fact(&tr!("Opens with"), &facts.opens));
         }
         let when = sys::local(entry.modified);
         body = body
             .child(fact(
-                "Modified",
+                &tr!("Modified"),
                 &format!(
                     "{}-{:02}-{:02} {:02}:{:02}:{:02}",
                     when.year, when.month, when.day, when.hour, when.minute, when.second
                 ),
             ))
-            .child(fact("Access", &entry::mode_text(entry.mode)));
+            .child(fact(&tr!("Access"), &entry::mode_text(entry.mode)));
         if let Some((free, total)) = facts.space {
-            let text = format!(
-                "{} free of {}",
-                entry::size_text(free),
-                entry::size_text(total)
+            let text = tr!(
+                "{free} free of {total}",
+                free = entry::size_text(free),
+                total = entry::size_text(total)
             );
-            body = body.child(fact("Drive", &text));
+            body = body.child(fact(&tr!("Drive"), &text));
         }
         if !entry.dir {
-            let run = checkbox("Can run as a program", &mut facts.program);
+            let run = checkbox(&tr!("Can run as a program"), &mut facts.program);
             if run.changed() {
                 let (path, on, mode) = (entry.path.clone(), facts.program, entry.mode);
-                self.attempt("Its access stays the same", move || {
+                self.attempt(tr!("Its access stays the same"), move || {
                     use std::os::unix::fs::PermissionsExt;
                     // Whoever can read it can also run it.
                     let bits = (mode & 0o444) >> 2;
@@ -788,10 +822,10 @@ impl Files {
         why: &mut String,
         open: &mut bool,
     ) -> Element {
-        let title = "Search by meaning";
+        let title = tr!("Search by meaning");
         if let Some(setup) = self.meaning.setup.clone() {
-            let close = btn("Close", Variant::Outline, Size::Md).id("files-dialog-no");
-            let stop = btn("Stop", Variant::Danger, Size::Md).id("files-dialog-stop");
+            let close = btn(&tr!("Close"), Variant::Outline, Size::Md).id("files-dialog-no");
+            let stop = btn(&tr!("Stop"), Variant::Danger, Size::Md).id("files-dialog-stop");
             if stop.clicked() {
                 setup.stop.store(true, Ordering::Relaxed);
             }
@@ -800,14 +834,14 @@ impl Files {
             let body = if setup.installing.load(Ordering::Relaxed) {
                 column()
                     .gap(8.0)
-                    .child(muted("Installing llama.cpp"))
+                    .child(muted(&tr!("Installing llama.cpp")))
                     .child(g1::ui::progress(None))
             } else {
                 let far = done as f32 / engine::SIZE as f32;
-                let text = format!(
-                    "{} of {}",
-                    entry::size_text(done),
-                    entry::size_text(engine::SIZE)
+                let text = tr!(
+                    "{done} of {total}",
+                    done = entry::size_text(done),
+                    total = entry::size_text(engine::SIZE)
                 );
                 column()
                     .gap(8.0)
@@ -815,10 +849,10 @@ impl Files {
                     .child(muted(&text))
             };
             let footer = row().gap(8.0).child(close).child(stop);
-            return dialog_card(title, "Getting the model.", body, footer);
+            return dialog_card(&title, &tr!("Getting the model."), body, footer);
         }
         if self.meaning.on {
-            return self.meaning_on(title, open);
+            return self.meaning_on(&title, open);
         }
         let mut body = column()
             .gap(10.0)
@@ -832,16 +866,16 @@ impl Files {
             ));
         let mut entered = false;
         if !installed {
-            let (field, enter) = named("Your password, to install llama.cpp", password);
+            let (field, enter) = named(&tr!("Your password, to install llama.cpp"), password);
             entered = enter;
             body = body.child(field);
         }
         body = body.children(problem(why));
         let ready = installed || !password.text.is_empty();
         let word = if engine::model().is_some() {
-            "Turn on".to_owned()
+            tr!("Turn on")
         } else {
-            format!("Download {}", entry::size_text(engine::SIZE))
+            tr!("Download {size}", size = entry::size_text(engine::SIZE))
         };
         let (footer, told) = buttons(&word, Variant::Primary, ready);
         *open &= !told.no;
@@ -852,7 +886,7 @@ impl Files {
         }
         let text = "Finds files by what they are about, with a small AI model: \"holiday plans\" \
                     also finds a list of hotels.";
-        dialog_card(title, text, body, footer)
+        dialog_card(&title, text, body, footer)
     }
 
     fn set_up_meaning(&mut self, password: Option<String>) {
@@ -877,9 +911,9 @@ impl Files {
                 match (result, &mut app.dialog) {
                     (Ok(()), _) => {
                         app.meaning.on = true;
-                        let text = "It gets better while it reads your files.";
+                        let text = tr!("It gets better while it reads your files.");
                         app.toasts
-                            .push("Search by meaning is on", text, Tone::Success);
+                            .push(tr!("Search by meaning is on"), text, Tone::Success);
                     }
                     (
                         Err(why),
@@ -901,29 +935,35 @@ impl Files {
 
     fn meaning_on(&mut self, title: &str, open: &mut bool) -> Element {
         let status = match &self.meaning.status {
-            None => "The model is starting.".into(),
+            None => tr!("The model is starting."),
             Some(s) if !s.problem.is_empty() => s.problem.clone(),
-            Some(s) if !s.ready => "Looking through your files.".into(),
+            Some(s) if !s.ready => tr!("Looking through your files."),
             Some(s) if s.waiting > 0 => {
-                format!("Knows {} files, {} to go.", s.known, s.waiting)
+                tr!(
+                    "Knows {known} files, {waiting} to go.",
+                    known = s.known,
+                    waiting = s.waiting
+                )
             }
-            Some(s) => format!("Knows all {} files.", s.known),
+            Some(s) => tr!("Knows all {n} files.", n = s.known),
         };
-        let close = btn("Close", Variant::Primary, Size::Md).id("files-dialog-yes");
-        let off = btn("Turn off", Variant::Outline, Size::Md).id("files-dialog-off");
+        let close = btn(&tr!("Close"), Variant::Primary, Size::Md).id("files-dialog-yes");
+        let off = btn(&tr!("Turn off"), Variant::Outline, Size::Md).id("files-dialog-off");
         let forget =
-            btn("Turn off and delete", Variant::Danger, Size::Md).id("files-dialog-forget");
+            btn(&tr!("Turn off and delete"), Variant::Danger, Size::Md).id("files-dialog-forget");
         if off.clicked() || forget.clicked() {
             let delete = forget.clicked();
             self.meaning.on = false;
             self.meaning.status = None;
-            self.attempt("Not everything was removed", move || {
+            self.attempt(tr!("Not everything was removed"), move || {
                 index::turn_off(delete)
             });
             *open = false;
         }
         *open &= !close.clicked();
-        let body = info("Turning it off and deleting also removes the model and what it learned.");
+        let body = info(&tr!(
+            "Turning it off and deleting also removes the model and what it learned."
+        ));
         let footer = row().gap(8.0).child(forget).child(off).child(close);
         dialog_card(title, &status, body, footer)
     }

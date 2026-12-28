@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use g1::ui::{Color, Cx, Element, ElementId, Visual, column, label, row, scroll_y};
 use g1::uic::{
-    Size, Tone, UiIcon, Variant, current_theme, muted, overline, progress_bar, ui_icon,
+    Size, Tone, UiIcon, Variant, current_theme, muted, overline, progress_bar, tr, ui_icon,
     ui_icon_button, ui_icon_muted,
 };
 
@@ -38,7 +38,7 @@ impl Files {
 
         for place in self.places.clone() {
             let item = Item {
-                id: format!("place-{}", place.name),
+                id: format!("place-{}", place.path.display()),
                 icon: place.icon,
                 name: &place.name,
                 path: Some(&place.path),
@@ -50,10 +50,11 @@ impl Files {
             list = list.child(self.item(cx, &item, go, Some(menu), None));
         }
         if self.picker.is_none() {
+            let trash_name = tr!("Trash");
             let item = Item {
                 id: "place-trash".into(),
                 icon: UiIcon::Trash,
-                name: "Trash",
+                name: &trash_name,
                 path: None,
                 open: self.here().at == Where::Trash,
                 eject: false,
@@ -63,7 +64,7 @@ impl Files {
         }
 
         if !self.bookmarks.is_empty() {
-            list = list.child(section("Bookmarks"));
+            list = list.child(section(&tr!("Bookmarks")));
         }
         for place in self.bookmarks.clone() {
             let item = Item {
@@ -79,11 +80,12 @@ impl Files {
             list = list.child(self.item(cx, &item, go, Some(menu), None));
         }
 
-        list = list.child(section("Drives"));
+        list = list.child(section(&tr!("Drives")));
+        let computer = tr!("Computer");
         let root = Item {
             id: "place-root".into(),
             icon: UiIcon::HardDrive,
-            name: "Computer",
+            name: &computer,
             path: None,
             open: at(Path::new("/")),
             eject: false,
@@ -108,7 +110,7 @@ impl Files {
             list = list.child(self.item(cx, &item, go, Some(menu), Some(eject)));
         }
 
-        list = list.child(section("Network"));
+        list = list.child(section(&tr!("Network")));
         for share in self.shares.clone() {
             let item = Item {
                 id: format!("share-{}", share.path.display()),
@@ -123,10 +125,11 @@ impl Files {
             let eject = Act::Disconnect(share.path.clone());
             list = list.child(self.item(cx, &item, go, Some(menu), Some(eject)));
         }
+        let connect_name = tr!("Connect to a server");
         let connect = Item {
             id: "place-connect".into(),
             icon: UiIcon::Plus,
-            name: "Connect to a server",
+            name: &connect_name,
             path: None,
             open: false,
             eject: false,
@@ -243,7 +246,11 @@ impl Files {
             let far = match progress.fraction() {
                 Some(far) => {
                     let total = progress.total.load(Ordering::Relaxed);
-                    let text = format!("{} of {}", entry::size_text(done), entry::size_text(total));
+                    let text = tr!(
+                        "{done} of {total}",
+                        done = entry::size_text(done),
+                        total = entry::size_text(total)
+                    );
                     column()
                         .gap(4.0)
                         .child(progress_bar(far, Tone::Accent))

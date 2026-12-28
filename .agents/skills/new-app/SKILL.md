@@ -16,7 +16,9 @@ Everything a person reads in an interface is wrapped so it can be
 - `main` calls `tess_ui::i18n::init()` first.
 - Translate when drawing, not once: set a text field's `placeholder` in `render`, and keep no
   translated text in constants or long-lived state.
-- Element ids are fixed strings, never translated text.
+- Plain buttons and checkboxes keep the id g1 takes from their label. Give a fixed `.id(..)`
+  where code or a test looks the id up, or would build it from a label; in a list it includes the
+  item's key.
 - Never translate what is parsed, compared, stored, logged or sent to a model.
 - Run `cargo xtask translations` after changing text, and commit `translations/en.json` with it.
 

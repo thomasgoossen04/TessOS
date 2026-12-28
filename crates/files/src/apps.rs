@@ -1,6 +1,7 @@
 //! Which program opens a file: file types from the shared MIME database, programs from their
 //! `.desktop` files and the owner's choices from `mimeapps.list`.
 
+use g1::uic::tr;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
@@ -243,7 +244,9 @@ impl App {
             let mut command = if self.terminal {
                 ghostty(dir, &command)
             } else {
-                let (program, args) = command.split_first().ok_or("It has no command.")?;
+                let (program, args) = command
+                    .split_first()
+                    .ok_or_else(|| tr!("It has no command."))?;
                 let mut process = Command::new(program);
                 process.args(args);
                 process
@@ -380,7 +383,7 @@ fn start(command: &mut Command, dir: Option<&Path>) -> Result<(), String> {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        .map_err(|e| format!("{name} can't start: {e}"))?;
+        .map_err(|e| tr!("{name} can't start: {error}", name = name, error = e))?;
     // Waiting for it keeps ended programs from piling up.
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -564,11 +567,14 @@ pub fn set_default(mimes: &[&str], app: &App) -> Result<(), String> {
         .args(mimes)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("xdg-mime can't run: {e}"))?;
+        .map_err(|e| tr!("xdg-mime can't run: {error}", error = e))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("{} could not be made the default.", app.name))
+        Err(tr!(
+            "{name} could not be made the default.",
+            name = app.name
+        ))
     }
 }
 
