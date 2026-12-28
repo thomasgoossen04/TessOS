@@ -9,7 +9,7 @@ use g1::uic::{
     Material, Mode, Size, ThemePreset, TitleStyle, Tone, UiIcon, Variant, alert_dialog, badge,
     btn_danger, btn_outline, btn_primary, btn_secondary, callout, card, card_header, checkbox,
     current_theme, field, heading, kv_text, menu_item, muted, popover_menu, progress_bar,
-    search_input, select_scrolling, text_field, theme_backdrop, ui_icon_button, ui_icon_styled,
+    search_input, select_scrolling, text_field, theme_backdrop, tr, ui_icon_button, ui_icon_styled,
 };
 
 use super::{BACK, CLOSE_MENU, LOCALES, LOG, Page, Wizard};
@@ -27,8 +27,6 @@ const FOCUS: f32 = 2.0;
 /// The width of one of two columns of choices, and of one of six theme tiles.
 const HALF: f32 = 300.0;
 const TILE: f32 = 96.0;
-/// The parts of the setup shown above a page.
-const PHASES: [&str; 4] = ["Personalize", "Connect", "Set up", "Install"];
 
 impl Wizard {
     pub(super) fn draw(&mut self, cx: &mut Cx) -> Element {
@@ -56,10 +54,14 @@ impl Wizard {
             .padding(FOCUS)
             .child(body);
         if !self.keyboard_error.is_empty() {
-            content = content.child(callout("Keyboard", &self.keyboard_error, Tone::Danger));
+            content = content.child(callout(
+                &tr!("Keyboard"),
+                &self.keyboard_error,
+                Tone::Danger,
+            ));
         }
         if !self.notice.is_empty() {
-            content = content.child(callout("Terminal", &self.notice, Tone::Accent));
+            content = content.child(callout(&tr!("Terminal"), &self.notice, Tone::Accent));
         }
         // A scrolled column is as high as its content, so it is told how much room there is.
         let height = cx.rect_of("page").map_or(0.0, |r| r.height);
@@ -88,7 +90,7 @@ impl Wizard {
             .max_width(PANEL.0)
             .height(PANEL.1)
             .gap(12.0)
-            .child(card_header("TessOS Setup", "").shrink(0.0))
+            .child(card_header(&tr!("TessOS Setup"), "").shrink(0.0))
             .child(self.header(cx).shrink(0.0))
             .child(line())
             .child(main)
@@ -135,13 +137,21 @@ impl Wizard {
             Page::Review | Page::Installing | Page::Done | Page::Failed => 3,
         };
         let mut phases = row().gap(22.0);
-        for (i, name) in PHASES.iter().enumerate() {
+        for (i, name) in [
+            tr!("Personalize"),
+            tr!("Connect"),
+            tr!("Set up"),
+            tr!("Install"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let line = if i <= phase { p.accent } else { p.line };
             let text = if i == phase { p.text } else { p.muted };
             phases = phases.child(
                 column()
                     .gap(5.0)
-                    .child(label(*name).text_size(12.0).text_color(text).nowrap())
+                    .child(label(name).text_size(12.0).text_color(text).nowrap())
                     .child(div().height(2.0).background(line)),
             );
         }
@@ -152,7 +162,7 @@ impl Wizard {
             .child(phases)
             .child(spacer());
         if self.machine.is_simulated() {
-            header = header.child(badge("Simulation: nothing changes", Tone::Warning));
+            header = header.child(badge(&tr!("Simulation: nothing changes"), Tone::Warning));
         }
         let dots = ui_icon_button("menu", UiIcon::MoreHorizontal, Variant::Ghost, Size::Sm)
             .id("menu-button")
@@ -177,7 +187,8 @@ impl Wizard {
             self.menu_open = false;
             cx.request_redraw();
         }
-        let terminal = menu_item("menu-terminal", "Open terminal", "", false).id("menu-terminal");
+        let terminal =
+            menu_item("menu-terminal", &tr!("Open terminal"), "", false).id("menu-terminal");
         if terminal.clicked() {
             self.open_terminal();
             cx.request_redraw();
@@ -193,73 +204,79 @@ impl Wizard {
         let (symbol, title, about) = match self.page {
             Page::Appearance => (
                 UiIcon::Palette,
-                "Make it yours",
-                "Pick the look of your desktop. You can change it at any time.",
+                tr!("Make it yours"),
+                tr!("Pick the look of your desktop. You can change it at any time."),
             ),
             Page::Keyboard => (
                 UiIcon::Keyboard,
-                "Welcome to TessOS",
-                "Choose your keyboard layout and try it here. You can review all choices before erasing the disk.",
+                tr!("Welcome to TessOS"),
+                tr!(
+                    "Choose your keyboard layout and try it here. You can review all choices before erasing the disk."
+                ),
             ),
             Page::Region => (
                 UiIcon::Globe,
-                "Language & region",
-                "How dates, numbers and messages look, and your clock.",
+                tr!("Language & region"),
+                tr!("How dates, numbers and messages look, and your clock."),
             ),
             Page::Network => (
                 UiIcon::Wifi,
-                "Network",
-                "You can install offline. Connect now to save Wi-Fi settings for first boot.",
+                tr!("Network"),
+                tr!("You can install offline. Connect now to save Wi-Fi settings for first boot."),
             ),
             Page::Disk => (
                 UiIcon::HardDrive,
-                "Where to install",
-                "TessOS uses the whole disk. Everything on it will be erased.",
+                tr!("Where to install"),
+                tr!("TessOS uses the whole disk. Everything on it will be erased."),
             ),
             Page::Loader => (
                 UiIcon::AppWindow,
-                "Boot loader",
-                "The program that starts TessOS. Both can start earlier snapshots of the system.",
+                tr!("Boot loader"),
+                tr!(
+                    "The program that starts TessOS. Both can start earlier snapshots of the system."
+                ),
             ),
             Page::Encryption => (
                 UiIcon::HardDrive,
-                "Disk encryption",
-                "Choose how to protect your files. The EFI bootloader stays unencrypted in every mode.",
+                tr!("Disk encryption"),
+                tr!(
+                    "Choose how to protect your files. The EFI bootloader stays unencrypted in every mode."
+                ),
             ),
             Page::Account => (
                 UiIcon::User,
-                "Your account",
-                "The one user of this computer, who may use sudo.",
+                tr!("Your account"),
+                tr!("The one user of this computer, who may use sudo."),
             ),
             Page::Drivers => (
                 UiIcon::Monitor,
-                "Graphics",
-                "The drivers for your graphics hardware. What was found is already ticked.",
+                tr!("Graphics"),
+                tr!("The drivers for your graphics hardware. What was found is already ticked."),
             ),
             Page::Updates => (
                 UiIcon::Download,
-                "Updates",
-                "Which versions of TessOS this computer gets. Settings can change it later.",
+                tr!("Updates"),
+                tr!("Which versions of TessOS this computer gets. Settings can change it later."),
             ),
             Page::Review => (
                 UiIcon::ClipboardCheck,
-                "Ready to install",
-                "Check your choices. Go back to change any of them.",
+                tr!("Ready to install"),
+                tr!("Check your choices. Go back to change any of them."),
             ),
             Page::Installing => (
                 UiIcon::Download,
-                "Installing TessOS",
-                "Keep the computer on and the installation media plugged in.",
+                tr!("Installing TessOS"),
+                tr!("Keep the computer on and the installation media plugged in."),
             ),
             Page::Done => (
                 UiIcon::CheckCircle,
-                "TessOS is installed",
-                "Remove the install medium and restart.",
+                tr!("TessOS is installed"),
+                tr!("Remove the install medium and restart."),
             ),
             Page::Failed => (
                 UiIcon::Warning,
-                "The installation failed",
-                "The log shows what happened. You can change your choices and try again.",
+                tr!("The installation failed"),
+                tr!("The log shows what happened. You can change your choices and try again."),
             ),
         };
         let accent = current_theme().palette.accent;
@@ -283,10 +300,10 @@ impl Wizard {
                     .align(Align::Center)
                     .gap(12.0)
                     .child(badge)
-                    .child(page_title(title).id("page-title")),
+                    .child(page_title(&title).id("page-title")),
             )
             .child(
-                muted(about)
+                muted(&about)
                     .id("page-description")
                     .text_size(13.5)
                     .line_height(1.5),
@@ -300,7 +317,7 @@ impl Wizard {
             self.page,
             Page::Keyboard | Page::Installing | Page::Done | Page::Failed
         ) {
-            let back = btn_outline("Back");
+            let back = btn_outline(&tr!("Back"));
             if back.clicked() {
                 self.back();
             }
@@ -308,12 +325,16 @@ impl Wizard {
         }
         bar = bar.child(spacer());
         if let Some(problem) = self.problem() {
-            bar = bar.child(muted(problem));
+            bar = bar.child(muted(&problem));
         }
         match self.page {
-            Page::Installing => bar.child(btn_primary("Installing…").disabled(true).opacity(0.45)),
+            Page::Installing => bar.child(
+                btn_primary(&tr!("Installing…"))
+                    .disabled(true)
+                    .opacity(0.45),
+            ),
             Page::Done => {
-                let restart = btn_primary("Restart now");
+                let restart = btn_primary(&tr!("Restart now"));
                 if restart.clicked() {
                     match self.machine.restart() {
                         Ok(()) if self.machine.is_simulated() => cx.close(),
@@ -324,21 +345,21 @@ impl Wizard {
                 bar.child(restart)
             }
             Page::Failed => {
-                let back = btn_primary("Back to review");
+                let back = btn_primary(&tr!("Back to review"));
                 if back.clicked() {
                     self.back();
                 }
                 bar.child(back)
             }
             Page::Review => {
-                let erase = btn_danger("Erase disk and install");
+                let erase = btn_danger(&tr!("Erase disk and install"));
                 if erase.clicked() {
                     self.confirming = true;
                 }
                 bar.child(erase)
             }
             _ => {
-                let next = btn_primary("Next").disabled(self.problem().is_some());
+                let next = btn_primary(&tr!("Next")).disabled(self.problem().is_some());
                 if next.clicked() {
                     self.next();
                 }
@@ -353,25 +374,38 @@ impl Wizard {
             return None;
         }
         let disk = self.chosen_disk()?;
-        let windows = match &disk.windows {
-            Windows::StartsHere(_) if !self.erase_windows => {
-                " Only the partition that Windows starts from stays."
-            }
-            Windows::StartsHere(_) => " Windows on your other disk will no longer start.",
-            Windows::Installed => " That includes Windows and its files.",
-            Windows::None => "",
+        let capacity = disk.capacity();
+        let what = match &disk.windows {
+            Windows::StartsHere(_) if !self.erase_windows => tr!(
+                "Everything on {model} ({capacity}, {path}) will be erased. Only the partition that Windows starts from stays. This can't be undone.",
+                model = disk.model,
+                capacity = capacity,
+                path = disk.path,
+            ),
+            Windows::StartsHere(_) => tr!(
+                "Everything on {model} ({capacity}, {path}) will be erased. Windows on your other disk will no longer start. This can't be undone.",
+                model = disk.model,
+                capacity = capacity,
+                path = disk.path,
+            ),
+            Windows::Installed => tr!(
+                "Everything on {model} ({capacity}, {path}) will be erased. That includes Windows and its files. This can't be undone.",
+                model = disk.model,
+                capacity = capacity,
+                path = disk.path,
+            ),
+            Windows::None => tr!(
+                "Everything on {model} ({capacity}, {path}) will be erased. This can't be undone.",
+                model = disk.model,
+                capacity = capacity,
+                path = disk.path,
+            ),
         };
-        let what = format!(
-            "Everything on {} ({}, {}) will be erased.{windows} This can't be undone.",
-            disk.model,
-            disk.capacity(),
-            disk.path
-        );
         let dialog = alert_dialog(
             "erase",
-            "Erase this disk?",
+            &tr!("Erase this disk?"),
             &what,
-            "Erase and install",
+            &tr!("Erase and install"),
             true,
             &mut self.confirming,
         );
@@ -384,8 +418,11 @@ impl Wizard {
     fn appearance_page(&mut self) -> Element {
         let chosen = self.appearance;
         let mut modes = row().gap(8.0);
-        for (mode, name) in [(Mode::Light, "Light"), (Mode::Dark, "Dark")] {
-            let item = choice(name, name, "", mode == chosen.mode, true).grow(1.0);
+        for (mode, key, name) in [
+            (Mode::Light, "Light", tr!("Light")),
+            (Mode::Dark, "Dark", tr!("Dark")),
+        ] {
+            let item = choice(key, &name, "", mode == chosen.mode, true).grow(1.0);
             if item.clicked() {
                 self.appearance.mode = mode;
             }
@@ -416,24 +453,28 @@ impl Wizard {
             seeds = seeds.child(swatches);
         }
         let looks: Vec<Appearance> = chosen.palettes().collect();
-        let names: Vec<&str> = looks.iter().map(|look| look.palette_name()).collect();
+        let owned_names: Vec<String> = looks
+            .iter()
+            .map(|look| look.translated_palette_name())
+            .collect();
+        let names: Vec<&str> = owned_names.iter().map(String::as_str).collect();
         let mut index = looks.iter().position(|look| *look == chosen).unwrap_or(0);
         let palettes = select_scrolling("palette", &names, &mut index, &mut self.palettes_open, 6)
             .width(200.0);
         if palettes.changed() {
             self.appearance = looks[index];
         }
-        let accent = format!("Accent color: {}", chosen.accent_name());
+        let accent = tr!("Accent color: {color}", color = chosen.accent_name());
         page()
             .child(modes)
-            .child(heading("Theme", 3))
+            .child(heading(&tr!("Theme"), 3))
             .child(themes)
             .child(
                 row()
                     .gap(12.0)
                     .align_center()
                     .child(heading(&accent, 3).grow(1.0))
-                    .child(label("Colors"))
+                    .child(label(tr!("Colors")))
                     .child(palettes),
             )
             .child(seeds)
@@ -492,15 +533,15 @@ impl Wizard {
             .gap(8.0)
             .width(HALF)
             .grow(1.0)
-            .child(heading("Language and formats", 3))
+            .child(heading(&tr!("Language and formats"), 3))
             .child(scroll_y("locales").height(360.0).child(locales));
         let time = column()
             .gap(8.0)
             .width(HALF)
             .grow(1.0)
-            .child(heading("Time zone", 3))
+            .child(heading(&tr!("Time zone"), 3))
             .child(search)
-            .child(muted(&format!("Chosen: {}", self.timezone)))
+            .child(muted(&tr!("Chosen: {timezone}", timezone = self.timezone)))
             .child(scroll_y("zones").height(290.0).child(zones));
         page().child(row().gap(16.0).child(language).child(time))
     }
@@ -509,24 +550,28 @@ impl Wizard {
         let mut body = page();
         if self.online {
             body = body.child(callout(
-                "Connected",
-                "This computer is online.",
+                &tr!("Connected"),
+                &tr!("This computer is online."),
                 Tone::Success,
             ));
         }
         if !self.network_error.is_empty() {
-            body = body.child(callout("Network", &self.network_error, Tone::Danger));
+            body = body.child(callout(&tr!("Network"), &self.network_error, Tone::Danger));
         }
         let busy = self.network_job.is_some();
         let mut list = column().gap(6.0);
         let mut chosen = None;
         for network in &self.networks {
-            let detail = match network.security {
-                Security::Open => "Open network",
-                Security::Psk => "Password protected",
-                Security::Other => "Needs an account, which the setup can't enter",
+            let security = match network.security {
+                Security::Open => tr!("Open network"),
+                Security::Psk => tr!("Password protected"),
+                Security::Other => tr!("Needs an account, which the setup can't enter"),
             };
-            let detail = format!("{detail} · signal {}/4", network.strength);
+            let detail = tr!(
+                "{security} · signal {strength}/4",
+                security = security,
+                strength = network.strength,
+            );
             let selected = self.network.as_deref() == Some(&network.name);
             let usable = network.security != Security::Other;
             let item = choice(&network.name, &network.name, &detail, selected, usable);
@@ -556,25 +601,26 @@ impl Wizard {
                 submit = input.submitted();
                 body = body
                     .child(input)
-                    .child(checkbox("Show passwords", &mut self.show_secrets));
+                    .child(checkbox(&tr!("Show passwords"), &mut self.show_secrets));
             }
-            let connect = btn_secondary("Connect").disabled(busy);
+            let connect = btn_secondary(&tr!("Connect")).disabled(busy);
             if connect.clicked() || submit {
                 self.join();
             }
             body = body.child(row().child(connect));
         }
         if busy {
-            body = body.child(muted(if self.joining {
-                "Connecting…"
+            let status = if self.joining {
+                tr!("Connecting…")
             } else {
-                "Looking for Wi-Fi networks…"
-            }));
+                tr!("Looking for Wi-Fi networks…")
+            };
+            body = body.child(muted(&status));
         } else {
             if self.scanned && self.networks.is_empty() {
-                body = body.child(muted("No Wi-Fi networks found."));
+                body = body.child(muted(&tr!("No Wi-Fi networks found.")));
             }
-            let again = btn_outline("Scan again");
+            let again = btn_outline(&tr!("Scan again"));
             if again.clicked() {
                 self.online = self.machine.online();
                 self.scan();
@@ -587,29 +633,34 @@ impl Wizard {
     fn disk_page(&mut self) -> Element {
         let mut body = page();
         if !self.disk_error.is_empty() {
-            body = body.child(callout("Disks", &self.disk_error, Tone::Danger));
+            body = body.child(callout(&tr!("Disks"), &self.disk_error, Tone::Danger));
         }
         let mut list = column().gap(6.0);
         let mut chosen = None;
         for disk in &self.disks {
-            let why = if disk.in_use {
-                " · in use"
-            } else if !disk.usable() {
-                " · too small"
-            } else {
-                ""
-            };
             let title = if disk.model.is_empty() {
                 &disk.path
             } else {
                 &disk.model
             };
-            let detail = format!(
-                "{} · {} · {}{why}",
-                disk.capacity(),
-                disk.path,
-                disk.transport
-            );
+            let capacity = disk.capacity();
+            let detail = if disk.in_use {
+                tr!(
+                    "{capacity} · {path} · {transport} · in use",
+                    capacity = capacity,
+                    path = disk.path,
+                    transport = disk.transport,
+                )
+            } else if !disk.usable() {
+                tr!(
+                    "{capacity} · {path} · {transport} · too small",
+                    capacity = capacity,
+                    path = disk.path,
+                    transport = disk.transport,
+                )
+            } else {
+                format!("{capacity} · {} · {}", disk.path, disk.transport)
+            };
             let selected = self.disk.as_deref() == Some(&disk.path);
             let item = choice(&disk.path, title, &detail, selected, disk.usable());
             if item.clicked() {
@@ -624,24 +675,28 @@ impl Wizard {
         match self.chosen_disk().map(|disk| disk.windows.clone()) {
             Some(Windows::StartsHere(_)) => body
                 .child(callout(
-                    "Windows starts from this disk",
-                    "Windows itself is on another disk. TessOS keeps the partition it starts \
-                     from and erases the rest of this disk.",
+                    &tr!("Windows starts from this disk"),
+                    &tr!(
+                        "Windows itself is on another disk. TessOS keeps the partition it starts \
+                         from and erases the rest of this disk."
+                    ),
                     Tone::Warning,
                 ))
                 .child(checkbox(
-                    "Erase that partition too, so Windows no longer starts",
+                    &tr!("Erase that partition too, so Windows no longer starts"),
                     &mut self.erase_windows,
                 )),
             Some(Windows::Installed) => body
                 .child(callout(
-                    "Windows is on this disk",
-                    "Installing TessOS here erases Windows and its files. Choose another disk \
-                     to keep it.",
+                    &tr!("Windows is on this disk"),
+                    &tr!(
+                        "Installing TessOS here erases Windows and its files. Choose another disk \
+                         to keep it."
+                    ),
                     Tone::Danger,
                 ))
                 .child(checkbox(
-                    "Erase Windows and its files",
+                    &tr!("Erase Windows and its files"),
                     &mut self.erase_windows,
                 )),
             _ => body,
@@ -652,18 +707,15 @@ impl Wizard {
         let mut body = page().gap(8.0);
         for loader in Loader::ALL {
             let detail = match loader {
-                Loader::Grub => "Works with every kind of encryption. Secure Boot has to be off.",
-                Loader::Signed => {
-                    "Signed boot files, so Secure Boot can be on and the TPM can unlock the disk."
+                Loader::Grub => {
+                    tr!("Works with every kind of encryption. Secure Boot has to be off.")
                 }
+                Loader::Signed => tr!(
+                    "Signed boot files, so Secure Boot can be on and the TPM can unlock the disk."
+                ),
             };
-            let item = choice(
-                loader.name(),
-                loader.name(),
-                detail,
-                loader == self.loader,
-                true,
-            );
+            let name = loader_name(loader);
+            let item = choice(loader.name(), &name, &detail, loader == self.loader, true);
             if item.clicked() {
                 self.set_loader(loader);
             }
@@ -674,17 +726,21 @@ impl Wizard {
         }
         body.child(if self.firmware.setup_mode {
             callout(
-                "Secure Boot will be on",
-                "Your firmware takes new keys. The installer adds those of this computer and \
-                 Microsoft's, which Windows needs.",
+                &tr!("Secure Boot will be on"),
+                &tr!(
+                    "Your firmware takes new keys. The installer adds those of this computer and \
+                     Microsoft's, which Windows needs."
+                ),
                 Tone::Accent,
             )
         } else {
             callout(
-                "One step is left for you",
-                "Your firmware holds other Secure Boot keys. To have it take TessOS's, clear \
-                 them in the firmware settings (Setup Mode), now or later. Settings, Startup \
-                 then finishes the setup.",
+                &tr!("One step is left for you"),
+                &tr!(
+                    "Your firmware holds other Secure Boot keys. To have it take TessOS's, clear \
+                     them in the firmware settings (Setup Mode), now or later. Settings, Startup \
+                     then finishes the setup."
+                ),
                 Tone::Warning,
             )
         })
@@ -695,27 +751,22 @@ impl Wizard {
         for (mode, detail) in [
             (
                 Encryption::Full,
-                "Encrypt files and kernel. Unlock twice, starting in GRUB.",
+                tr!("Encrypt files and kernel. Unlock twice, starting in GRUB."),
             ),
             (
                 Encryption::Partial,
-                "Encrypt files. Keep boot images on EFI for one themed unlock.",
+                tr!("Encrypt files. Keep boot images on EFI for one themed unlock."),
             ),
             (
                 Encryption::None,
-                "Anyone with the disk can read your files.",
+                tr!("Anyone with the disk can read your files."),
             ),
         ] {
             if mode == Encryption::Full && self.loader == Loader::Signed {
                 continue;
             }
-            let item = choice(
-                mode.name(),
-                mode.name(),
-                detail,
-                mode == self.encryption,
-                true,
-            );
+            let name = encryption_name(mode);
+            let item = choice(mode.name(), &name, &detail, mode == self.encryption, true);
             if item.clicked() {
                 self.set_encryption(mode);
             }
@@ -725,13 +776,16 @@ impl Wizard {
             return body;
         }
         let hint = if self.encryption == Encryption::Full {
-            "US layout here and at boot. Repeat the same physical keys at both prompts.".to_string()
+            tr!("US layout here and at boot. Repeat the same physical keys at both prompts.")
         } else if self.loader == Loader::Signed {
-            format!("{} here and at startup.", self.keyboard().name)
+            tr!(
+                "{layout} here and at startup.",
+                layout = self.keyboard().name
+            )
         } else {
-            format!(
-                "{} here and at startup. GRUB uses US keys for snapshots.",
-                self.keyboard().name
+            tr!(
+                "{layout} here and at startup. GRUB uses US keys for snapshots.",
+                layout = self.keyboard().name
             )
         };
         body = body.child(muted(&hint));
@@ -739,19 +793,19 @@ impl Wizard {
         let again = secret_field(&mut self.passphrase_again, self.show_secrets);
         let submit = again.submitted();
         body = body
-            .child(field("Disk passphrase", "", first))
-            .child(field("Again", "", again))
-            .child(checkbox("Show passwords", &mut self.show_secrets));
+            .child(field(&tr!("Disk passphrase"), "", first))
+            .child(field(&tr!("Again"), "", again))
+            .child(checkbox(&tr!("Show passwords"), &mut self.show_secrets));
         if self.loader == Loader::Signed && self.firmware.tpm {
             body = body
                 .child(checkbox(
-                    "Let this computer's TPM unlock the disk",
+                    &tr!("Let this computer's TPM unlock the disk"),
                     &mut self.tpm,
                 ))
-                .child(muted(
+                .child(muted(&tr!(
                     "It starts once Secure Boot is on. Keep your passphrase: the TPM asks for \
-                     it when the firmware changes.",
-                ));
+                     it when the firmware changes."
+                )));
         }
         if submit {
             self.next();
@@ -763,39 +817,45 @@ impl Wizard {
         let user = text_field(&mut self.user);
         let hostname = text_field(&mut self.hostname);
         let mut body = page()
-            .child(field("User name", "Lower case, without spaces", user))
             .child(field(
-                "Computer name",
-                "How it appears on your network",
+                &tr!("User name"),
+                &tr!("Lower case, without spaces"),
+                user,
+            ))
+            .child(field(
+                &tr!("Computer name"),
+                &tr!("How it appears on your network"),
                 hostname,
             ));
         if self.encryption.enabled() {
             body = body.child(checkbox(
-                "Use my disk passphrase and sign me in at startup",
+                &tr!("Use my disk passphrase and sign me in at startup"),
                 &mut self.one_password,
             ));
         }
         if self.one_password && self.config().tpm {
             body = body.child(callout(
-                "Anyone could get in",
-                "The TPM unlocks the disk and this signs you in, so turning the computer on is \
-                 enough. Set a PIN in Settings, Startup, or leave one of the two off.",
+                &tr!("Anyone could get in"),
+                &tr!(
+                    "The TPM unlocks the disk and this signs you in, so turning the computer on is \
+                     enough. Set a PIN in Settings, Startup, or leave one of the two off."
+                ),
                 Tone::Warning,
             ));
         }
         if self.one_password {
-            return body.child(muted(
+            return body.child(muted(&tr!(
                 "Use the same characters with your desktop layout when \
-                 signing in again and for sudo.",
-            ));
+                 signing in again and for sudo."
+            )));
         }
         let first = secret_field(&mut self.password, self.show_secrets);
         let again = secret_field(&mut self.password_again, self.show_secrets);
         let submit = again.submitted();
         body = body
-            .child(field("Password", "", first))
-            .child(field("Again", "", again))
-            .child(checkbox("Show passwords", &mut self.show_secrets));
+            .child(field(&tr!("Password"), "", first))
+            .child(field(&tr!("Again"), "", again))
+            .child(checkbox(&tr!("Show passwords"), &mut self.show_secrets));
         if submit {
             self.next();
         }
@@ -807,12 +867,13 @@ impl Wizard {
         let mut body = page();
         let before = self.gpus;
         for (gpu, on) in Gpu::ALL.into_iter().zip(&mut self.gpus) {
-            let found = if detected.contains(&gpu) {
-                " (found)"
+            let name = gpu_name(gpu);
+            let label_text = if detected.contains(&gpu) {
+                tr!("{name} (found)", name = name)
             } else {
-                ""
+                name
             };
-            body = body.child(checkbox(&format!("{}{found}", gpu.name()), on));
+            body = body.child(checkbox(&label_text, on));
         }
         // NVIDIA's driver keeps nouveau out: choosing one drops the other.
         let index = |wanted| Gpu::ALL.iter().position(|gpu| *gpu == wanted);
@@ -830,11 +891,12 @@ impl Wizard {
         let mut body = page().gap(8.0);
         for channel in Channel::ALL {
             let detail = match channel {
-                Channel::Release => "Tested versions, published now and then.",
-                Channel::Nightly => "The latest changes each night, less tested.",
+                Channel::Release => tr!("Tested versions, published now and then."),
+                Channel::Nightly => tr!("The latest changes each night, less tested."),
             };
             let chosen = channel == self.channel;
-            let item = choice(channel.name(), channel.name(), detail, chosen, true);
+            let name = channel_name(channel);
+            let item = choice(channel.name(), &name, &detail, chosen, true);
             if item.clicked() {
                 self.channel = channel;
             }
@@ -846,70 +908,89 @@ impl Wizard {
     fn review(&mut self) -> Element {
         let config = self.config();
         let disk = self.chosen_disk().map_or_else(
-            || "none".into(),
+            || tr!("none"),
             |d| format!("{} · {} · {}", d.model, d.capacity(), d.path),
         );
-        let drivers: Vec<&str> = config.gpus.iter().map(|g| g.name()).collect();
+        let drivers: Vec<String> = config.gpus.iter().map(|&g| gpu_name(g)).collect();
         let drivers = if drivers.is_empty() {
-            "Mesa only".into()
+            tr!("Mesa only")
         } else {
             drivers.join(", ")
         };
         let look = self.appearance;
-        let look = format!(
-            "{}, {}, {}{} accent",
-            look.preset.name(),
-            if look.mode == Mode::Dark {
-                "dark"
-            } else {
-                "light"
-            },
-            look.scheme
-                .map_or(String::new(), |scheme| format!("{} colors, ", scheme.name)),
-            look.accent_name().to_lowercase()
-        );
+        let mode = if look.mode == Mode::Dark {
+            tr!("dark")
+        } else {
+            tr!("light")
+        };
+        let accent = look.accent_name().to_lowercase();
+        let look = match look.scheme {
+            Some(scheme) => tr!(
+                "{preset}, {mode}, {scheme} colors, {accent} accent",
+                preset = look.preset.name(),
+                mode = mode,
+                scheme = scheme.name,
+                accent = accent,
+            ),
+            None => tr!(
+                "{preset}, {mode}, {accent} accent",
+                preset = look.preset.name(),
+                mode = mode,
+                accent = accent,
+            ),
+        };
+        let loader = loader_name(self.loader);
+        let encryption = encryption_name(self.encryption);
+        let encryption = if config.tpm {
+            tr!("{encryption}, unlocked by the TPM", encryption = encryption)
+        } else {
+            encryption
+        };
+        let sign_in = if config.autologin {
+            tr!("Automatic at startup, with the disk passphrase")
+        } else {
+            tr!("With your password")
+        };
+        let channel = channel_name(self.channel);
         let summary = column()
             .gap(8.0)
-            .child(kv_text("Appearance", &look))
-            .child(kv_text("Keyboard", self.keyboard().name))
-            .child(kv_text("Language", &config.locale))
-            .child(kv_text("Time zone", &config.timezone))
-            .child(kv_text("Disk", &disk))
-            .child(kv_text("Boot loader", self.loader.name()))
-            .child(kv_text(
-                "Encryption",
-                &if config.tpm {
-                    format!("{}, unlocked by the TPM", self.encryption.name())
-                } else {
-                    self.encryption.name().into()
-                },
-            ))
-            .child(kv_text("User", &config.user))
-            .child(kv_text(
-                "Sign in",
-                if config.autologin {
-                    "Automatic at startup, with the disk passphrase"
-                } else {
-                    "With your password"
-                },
-            ))
-            .child(kv_text("Computer name", &config.hostname))
-            .child(kv_text("Graphics", &drivers))
-            .child(kv_text("Updates", self.channel.name()));
+            .child(kv_text(&tr!("Appearance"), &look))
+            .child(kv_text(&tr!("Keyboard"), self.keyboard().name))
+            .child(kv_text(&tr!("Language"), &config.locale))
+            .child(kv_text(&tr!("Time zone"), &config.timezone))
+            .child(kv_text(&tr!("Disk"), &disk))
+            .child(kv_text(&tr!("Boot loader"), &loader))
+            .child(kv_text(&tr!("Encryption"), &encryption))
+            .child(kv_text(&tr!("User"), &config.user))
+            .child(kv_text(&tr!("Sign in"), &sign_in))
+            .child(kv_text(&tr!("Computer name"), &config.hostname))
+            .child(kv_text(&tr!("Graphics"), &drivers))
+            .child(kv_text(&tr!("Updates"), &channel));
+        let warning = if config.esp.is_some() {
+            tr!(
+                "All files on {disk} are lost. Windows can still start.",
+                disk = disk
+            )
+        } else {
+            tr!("All files on {disk} are lost.", disk = disk)
+        };
         page().child(summary).child(callout(
-            "The disk will be erased",
-            &if config.esp.is_some() {
-                format!("All files on {disk} are lost. Windows can still start.")
-            } else {
-                format!("All files on {disk} are lost.")
-            },
+            &tr!("The disk will be erased"),
+            &warning,
             Tone::Danger,
         ))
     }
 
     fn installing(&mut self) -> Element {
         page()
-            .child(label(format!("{}… {}%", self.install.stage, self.install.percent)).medium())
+            .child(
+                label(tr!(
+                    "{stage}… {percent}%",
+                    stage = stage_label(self.install.stage),
+                    percent = self.install.percent,
+                ))
+                .medium(),
+            )
             .child(progress_bar(
                 f32::from(self.install.percent) / 100.0,
                 Tone::Accent,
@@ -931,35 +1012,86 @@ impl Wizard {
     }
 
     fn done(&mut self) -> Element {
-        let unlock = match self.encryption {
-            Encryption::Full => "Enter your disk passphrase twice using the US layout.",
-            Encryption::Partial => "Enter your disk passphrase using your chosen keyboard layout.",
-            Encryption::None => "",
-        };
         let login = if self.one_password {
-            "TessOS will sign you in automatically."
+            tr!("TessOS will sign you in automatically.")
         } else {
-            "Sign in with your account password."
+            tr!("Sign in with your account password.")
         };
-        let message = format!("{unlock} {login}");
-        let mut body = page().child(label(message.trim()).line_height(1.5));
+        let message = match self.encryption {
+            Encryption::Full => format!(
+                "{} {login}",
+                tr!("Enter your disk passphrase twice using the US layout.")
+            ),
+            Encryption::Partial => format!(
+                "{} {login}",
+                tr!("Enter your disk passphrase using your chosen keyboard layout.")
+            ),
+            Encryption::None => login,
+        };
+        let mut body = page().child(label(message).line_height(1.5));
         if self.loader == Loader::Signed && !self.firmware.setup_mode {
             body = body.child(callout(
-                "Secure Boot",
-                "Leave it off until the firmware takes TessOS's keys. Settings, Startup says how.",
+                &tr!("Secure Boot"),
+                &tr!(
+                    "Leave it off until the firmware takes TessOS's keys. Settings, Startup says how."
+                ),
                 Tone::Warning,
             ));
         }
         if !self.install.error.is_empty() {
-            body = body.child(callout("Restart", &self.install.error, Tone::Danger));
+            body = body.child(callout(&tr!("Restart"), &self.install.error, Tone::Danger));
         }
         body
     }
 
     fn failed(&mut self) -> Element {
         page()
-            .child(callout("Error", &self.install.error, Tone::Danger))
+            .child(callout(&tr!("Error"), &self.install.error, Tone::Danger))
             .child(self.log(LOG))
+    }
+}
+
+fn stage_label(stage: &str) -> String {
+    match stage {
+        "Preparing" => tr!("Preparing"),
+        "Preparing the disk" => tr!("Preparing the disk"),
+        "Installing packages from the ISO" => tr!("Installing packages from the ISO"),
+        "Setting up the system" => tr!("Setting up the system"),
+        "Installing the boot loader" => tr!("Installing the boot loader"),
+        "Finishing" => tr!("Finishing"),
+        other => other.to_owned(),
+    }
+}
+
+fn encryption_name(mode: Encryption) -> String {
+    match mode {
+        Encryption::Full => tr!("Full encryption"),
+        Encryption::Partial => tr!("Partial encryption"),
+        Encryption::None => tr!("No encryption"),
+    }
+}
+
+fn loader_name(loader: Loader) -> String {
+    match loader {
+        Loader::Grub => "GRUB".to_owned(),
+        Loader::Signed => tr!("systemd-boot with Secure Boot"),
+    }
+}
+
+fn channel_name(channel: Channel) -> String {
+    match channel {
+        Channel::Release => tr!("Release"),
+        Channel::Nightly => tr!("Nightly"),
+    }
+}
+
+fn gpu_name(gpu: Gpu) -> String {
+    match gpu {
+        Gpu::Amd => "AMD".to_owned(),
+        Gpu::Intel => "Intel".to_owned(),
+        Gpu::Nvidia => tr!("NVIDIA, GTX 16 and RTX 20 or newer"),
+        Gpu::Nouveau => tr!("NVIDIA, older (nouveau)"),
+        Gpu::Virtio => tr!("Virtual machine (virtio)"),
     }
 }
 
