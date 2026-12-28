@@ -12,7 +12,7 @@ use g1::ui::{
 use g1::uic::{
     Mode, Seed, ThemeColors, ThemePreset, Tone, UiIcon, badge, btn_outline, btn_primary, card,
     checkbox, code_block, drawer, heading, muted, ornate, panel_frame, presence, separator, slider,
-    switch_toggle, text_field, theme_backdrop, ui_icon_styled,
+    switch_toggle, text_field, theme_backdrop, tr, ui_icon_styled,
 };
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
@@ -44,11 +44,19 @@ enum LayoutMode {
 }
 
 impl LayoutMode {
-    fn label(self) -> &'static str {
+    fn id_name(self) -> &'static str {
         match self {
             LayoutMode::Floating => "Floating",
             LayoutMode::Tiled => "Tiled",
             LayoutMode::Scrolling => "Scrolling",
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            LayoutMode::Floating => tr!("Floating"),
+            LayoutMode::Tiled => tr!("Tiled"),
+            LayoutMode::Scrolling => tr!("Scrolling"),
         }
     }
 
@@ -96,11 +104,11 @@ enum NetStatus {
 }
 
 impl NetStatus {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            NetStatus::Wifi => "Wi-Fi",
-            NetStatus::Ethernet => "Ethernet",
-            NetStatus::Offline => "Offline",
+            NetStatus::Wifi => tr!("Wi-Fi"),
+            NetStatus::Ethernet => tr!("Ethernet"),
+            NetStatus::Offline => tr!("Offline"),
         }
     }
 
@@ -116,14 +124,56 @@ impl NetStatus {
 #[derive(Debug, Clone)]
 struct SimApp {
     id: &'static str,
-    title: &'static str,
     icon: UiIcon,
     workspace: i32,
     open: bool,
     focused: bool,
     pos: (f32, f32),
     size: (f32, f32),
-    preview_lines: [&'static str; 3],
+}
+
+impl SimApp {
+    fn title(&self) -> String {
+        match self.id {
+            "terminal" => "Ghostty — ~/Dev/TessOS".into(),
+            "browser" => tr!("Firefox — TessOS Docs"),
+            "files" => tr!("Files — ~/.config/tessos"),
+            "code" => tr!("Editor — crates/bar/src/view.rs"),
+            "music" => tr!("Music — Now Playing"),
+            _ => self.id.to_owned(),
+        }
+    }
+
+    fn preview_lines(&self) -> [String; 3] {
+        match self.id {
+            "terminal" => [
+                "thomas@tessos ~/Dev/TessOS $ cargo xtask check".into(),
+                "== cargo fmt --check / clippy / test".into(),
+                "xtask check: all passed".into(),
+            ],
+            "browser" => [
+                "https://tessos.local/docs/bar".into(),
+                tr!("Modular bar and taskbar supervised by tess-shell."),
+                tr!("Edit ~/.config/tessos/bar.conf for live reload."),
+            ],
+            "files" => [
+                "bar.conf      desktop.lua".into(),
+                "shell.conf    theme.conf".into(),
+                "themes/       prompt.bash".into(),
+            ],
+            "code" => [
+                "pub fn render(&mut self, cx: &mut Cx) -> Element {".into(),
+                "    let theme = self.look.theme();".into(),
+                "    ornate(|| panel_frame(surface))".into(),
+            ],
+            "music" => [
+                tr!("Playing: Ambient Synthwave Mix"),
+                "02:14 ━━━━━━━━━●───── 04:08".into(),
+                tr!("Output: PipeWire Default Sink"),
+            ],
+            _ => [String::new(), String::new(), String::new()],
+        }
+    }
 }
 
 struct DesktopSimulator {
@@ -165,7 +215,7 @@ impl Default for DesktopSimulator {
             look: Appearance::load(),
             panels: SetupPanels::from_preset(Preset::Mac),
             start_menu: StartMenuConfig::default(),
-            start_search: TextField::default().with_placeholder("Search apps, files, settings…"),
+            start_search: TextField::default(),
             popover: ActivePopover::None,
             bar_display: DisplayMode::Icon,
             taskbar_display: DisplayMode::Icon,
@@ -190,78 +240,48 @@ impl Default for DesktopSimulator {
             apps: vec![
                 SimApp {
                     id: "terminal",
-                    title: "Ghostty — ~/Dev/TessOS",
                     icon: UiIcon::Terminal,
                     workspace: 1,
                     open: true,
                     focused: true,
                     pos: (56.0, 48.0),
                     size: (460.0, 290.0),
-                    preview_lines: [
-                        "thomas@tessos ~/Dev/TessOS $ cargo xtask check",
-                        "== cargo fmt --check / clippy / test",
-                        "xtask check: all passed",
-                    ],
                 },
                 SimApp {
                     id: "browser",
-                    title: "Firefox — TessOS Docs",
                     icon: UiIcon::Globe,
                     workspace: 1,
                     open: true,
                     focused: false,
                     pos: (430.0, 128.0),
                     size: (490.0, 310.0),
-                    preview_lines: [
-                        "https://tessos.local/docs/bar",
-                        "Modular bar and taskbar supervised by tess-shell.",
-                        "Edit ~/.config/tessos/bar.conf for live reload.",
-                    ],
                 },
                 SimApp {
                     id: "files",
-                    title: "Files — ~/.config/tessos",
                     icon: UiIcon::Folder,
                     workspace: 2,
                     open: true,
                     focused: false,
                     pos: (110.0, 80.0),
                     size: (440.0, 270.0),
-                    preview_lines: [
-                        "bar.conf      desktop.lua",
-                        "shell.conf    theme.conf",
-                        "themes/       prompt.bash",
-                    ],
                 },
                 SimApp {
                     id: "code",
-                    title: "Editor — crates/bar/src/view.rs",
                     icon: UiIcon::Code,
                     workspace: 1,
                     open: false,
                     focused: false,
                     pos: (220.0, 96.0),
                     size: (470.0, 290.0),
-                    preview_lines: [
-                        "pub fn render(&mut self, cx: &mut Cx) -> Element {",
-                        "    let theme = self.look.theme();",
-                        "    ornate(|| panel_frame(surface))",
-                    ],
                 },
                 SimApp {
                     id: "music",
-                    title: "Music — Now Playing",
                     icon: UiIcon::Music,
                     workspace: 2,
                     open: false,
                     focused: false,
                     pos: (280.0, 140.0),
                     size: (380.0, 220.0),
-                    preview_lines: [
-                        "Playing: Ambient Synthwave Mix",
-                        "02:14 ━━━━━━━━━●───── 04:08",
-                        "Output: PipeWire Default Sink",
-                    ],
                 },
             ],
             settings_open: false,
@@ -283,6 +303,18 @@ struct ChipLook {
 }
 
 impl DesktopSimulator {
+    fn app_label(id: &str) -> String {
+        match id {
+            "terminal" | "ghostty" => tr!("Terminal"),
+            "browser" | "firefox" => tr!("Browser"),
+            "files" => tr!("Files"),
+            "code" => tr!("Code"),
+            "music" => tr!("Music"),
+            "settings" => tr!("Settings"),
+            _ => tr!("App"),
+        }
+    }
+
     fn refresh_clock(&mut self) {
         if let Ok(out) = Command::new("date").arg("+%H:%M%n%a %-d %b").output()
             && out.status.success()
@@ -529,13 +561,13 @@ impl DesktopSimulator {
                         let snapshot: Vec<_> = self
                             .apps
                             .iter()
-                            .map(|a| (a.id, a.title, a.icon, a.open, a.focused))
+                            .map(|a| (a.id, a.title(), a.icon, a.open, a.focused))
                             .collect();
                         for (app_id, title, glyph, open, focused) in snapshot {
                             if !open && !is_dock {
                                 continue;
                             }
-                            let short = title.split(" — ").next().unwrap_or(title);
+                            let short = title.split(" — ").next().unwrap_or(&title);
                             let (g, t) = Self::apply_display(bar.display, glyph, short, vertical);
                             let (fg, bg, border) = if focused && open {
                                 (colors.on_accent, colors.accent, Color::TRANSPARENT)
@@ -566,10 +598,11 @@ impl DesktopSimulator {
                         box_el = box_el.child(grp);
                     }
                     "layout" => {
+                        let layout_label = self.layout.label();
                         let (g, t) = Self::apply_display(
                             bar.display,
                             self.layout.icon(),
-                            self.layout.label(),
+                            &layout_label,
                             vertical,
                         );
                         let el = Self::render_chip(
@@ -600,8 +633,9 @@ impl DesktopSimulator {
                             StrataStatus::Error => (colors.danger, colors.field, colors.danger),
                             StrataStatus::Off => (colors.muted, colors.field, colors.border),
                         };
+                        let ai_label = tr!("AI");
                         let (g, t) =
-                            Self::apply_display(bar.display, UiIcon::Sparkles, "AI", vertical);
+                            Self::apply_display(bar.display, UiIcon::Sparkles, &ai_label, vertical);
                         let el = Self::render_chip(
                             &id,
                             g,
@@ -647,7 +681,7 @@ impl DesktopSimulator {
                             UiIcon::Volume
                         };
                         let text = if self.audio_muted {
-                            "Mute".to_owned()
+                            tr!("Mute")
                         } else {
                             format!("{}%", self.audio_percent)
                         };
@@ -687,8 +721,8 @@ impl DesktopSimulator {
                         } else {
                             colors.text
                         };
-                        let (g, t) =
-                            Self::apply_display(bar.display, glyph, self.network.label(), vertical);
+                        let net_label = self.network.label();
+                        let (g, t) = Self::apply_display(bar.display, glyph, &net_label, vertical);
                         let el = Self::render_chip(
                             &id,
                             g,
@@ -743,8 +777,9 @@ impl DesktopSimulator {
                         }
                     }
                     "tray" => {
+                        let tray_label = tr!("Tray");
                         let (g, t) =
-                            Self::apply_display(bar.display, UiIcon::Bell, "Tray", vertical);
+                            Self::apply_display(bar.display, UiIcon::Bell, &tray_label, vertical);
                         let el = Self::render_chip(
                             &id,
                             g,
@@ -926,8 +961,9 @@ impl DesktopSimulator {
                     .background(colors.surface.with_alpha(0.96)),
             );
 
+            let title = app.title();
             if self.layout == LayoutMode::Floating
-                && let Some(titlebar) = self.look.titlebar_preview(cx, app.title)
+                && let Some(titlebar) = self.look.titlebar_preview(cx, &title)
             {
                 win = win.child(titlebar);
             } else {
@@ -943,12 +979,12 @@ impl DesktopSimulator {
                             colors.field
                         })
                         .child(ui_icon_styled(app.icon, 14.0, colors.text))
-                        .child(label(app.title).text_size(12.0).text_color(colors.text)),
+                        .child(label(title).text_size(12.0).text_color(colors.text)),
                 );
             }
 
             let mut body = column().padding(14.0).gap(6.0);
-            for line in app.preview_lines {
+            for line in app.preview_lines() {
                 body = body.child(label(line).text_size(12.5).text_color(colors.muted));
             }
             win = win.child(body);
@@ -966,13 +1002,31 @@ impl DesktopSimulator {
     }
 
     fn render_settings_body(&mut self) -> Element {
+        let edge_label = |edge: Edge| match edge {
+            Edge::Top => tr!("Top"),
+            Edge::Bottom => tr!("Bottom"),
+            Edge::Left => tr!("Left"),
+            Edge::Right => tr!("Right"),
+        };
+        let display_mode_label = |mode: DisplayMode| match mode {
+            DisplayMode::Icon => tr!("Icon"),
+            DisplayMode::Both => tr!("Both"),
+            DisplayMode::Text => tr!("Text"),
+        };
+
         let mut preset_row = row().gap(6.0);
         for preset in Preset::ALL {
             let active = self.panels.matching_preset() == Some(preset);
+            let preset_label = match preset {
+                Preset::Mac => tr!("Top bar + bottom dock"),
+                Preset::Windows => tr!("Bottom taskbar"),
+                Preset::TopBar => tr!("Top bar only"),
+                Preset::None => tr!("Off"),
+            };
             let btn = if active {
-                btn_primary(preset.label())
+                btn_primary(&preset_label)
             } else {
-                btn_outline(preset.label())
+                btn_outline(&preset_label)
             };
             if btn.clicked() {
                 self.panels = SetupPanels::from_preset(preset);
@@ -1006,7 +1060,7 @@ impl DesktopSimulator {
         }
 
         let mut dark = self.look.mode == Mode::Dark;
-        let dark_toggle = switch_toggle("Dark mode", &mut dark);
+        let dark_toggle = switch_toggle(&tr!("Dark mode"), &mut dark);
         self.look.mode = if dark { Mode::Dark } else { Mode::Light };
 
         let mut seed_row = row().gap(6.0);
@@ -1018,21 +1072,21 @@ impl DesktopSimulator {
             Seed::Orange,
             Seed::Green,
         ] {
-            let name = match seed {
-                Seed::Original => "Original",
-                Seed::Blue => "Blue",
-                Seed::Teal => "Teal",
-                Seed::Violet => "Violet",
-                Seed::Orange => "Orange",
-                Seed::Green => "Green",
-                _ => "Custom",
+            let (id_name, seed_label) = match seed {
+                Seed::Original => ("Original", tr!("Original")),
+                Seed::Blue => ("Blue", tr!("Blue")),
+                Seed::Teal => ("Teal", tr!("Teal")),
+                Seed::Violet => ("Violet", tr!("Violet")),
+                Seed::Orange => ("Orange", tr!("Orange")),
+                Seed::Green => ("Green", tr!("Green")),
+                _ => ("Custom", tr!("Custom")),
             };
             let btn = if self.look.seed == seed {
-                btn_primary(name)
+                btn_primary(&seed_label)
             } else {
-                btn_outline(name)
+                btn_outline(&seed_label)
             }
-            .id(format!("sim-seed-{name}").as_str());
+            .id(format!("sim-seed-{id_name}").as_str());
             if btn.clicked() {
                 self.look.scheme = None;
                 self.look.hue = None;
@@ -1042,18 +1096,26 @@ impl DesktopSimulator {
         }
 
         let mut titlebar_row = row().gap(6.0);
-        for (name, tb) in [
-            ("As theme", Titlebar::Theme),
-            ("Off", Titlebar::Off),
-            ("Glass", Titlebar::Preset(ThemePreset::Glass)),
-            ("Classic", Titlebar::Preset(ThemePreset::Classic)),
+        for (id_name, tb_label, tb) in [
+            ("As theme", tr!("As theme"), Titlebar::Theme),
+            ("Off", tr!("Off"), Titlebar::Off),
+            (
+                "Glass",
+                ThemePreset::Glass.name().to_owned(),
+                Titlebar::Preset(ThemePreset::Glass),
+            ),
+            (
+                "Classic",
+                ThemePreset::Classic.name().to_owned(),
+                Titlebar::Preset(ThemePreset::Classic),
+            ),
         ] {
             let btn = if self.look.titlebar == tb {
-                btn_primary(name)
+                btn_primary(&tb_label)
             } else {
-                btn_outline(name)
+                btn_outline(&tb_label)
             }
-            .id(format!("sim-tb-{name}").as_str());
+            .id(format!("sim-tb-{id_name}").as_str());
             if btn.clicked() {
                 self.look.titlebar = tb;
             }
@@ -1061,13 +1123,14 @@ impl DesktopSimulator {
         }
 
         // Bar controls
-        let bar_enable = checkbox("Enable bar", &mut self.panels.bar_enabled);
+        let bar_enable = checkbox(&tr!("Enable bar"), &mut self.panels.bar_enabled);
         let mut bar_edges = row().gap(6.0);
         for edge in Edge::ALL {
+            let text = edge_label(edge);
             let btn = if self.panels.bar_edge == edge {
-                btn_primary(edge.label())
+                btn_primary(&text)
             } else {
-                btn_outline(edge.label())
+                btn_outline(&text)
             }
             .id(format!("sim-bar-edge-{}", edge.name()).as_str())
             .disabled(!self.panels.bar_enabled);
@@ -1078,10 +1141,11 @@ impl DesktopSimulator {
         }
         let mut bar_disp = row().gap(6.0);
         for mode in [DisplayMode::Icon, DisplayMode::Both, DisplayMode::Text] {
+            let text = display_mode_label(mode);
             let btn = if self.bar_display == mode {
-                btn_primary(mode.name())
+                btn_primary(&text)
             } else {
-                btn_outline(mode.name())
+                btn_outline(&text)
             }
             .id(format!("sim-bar-disp-{}", mode.name()).as_str())
             .disabled(!self.panels.bar_enabled);
@@ -1091,35 +1155,36 @@ impl DesktopSimulator {
             bar_disp = bar_disp.child(btn);
         }
         let mut bar_rad = row().gap(6.0);
-        for (name, rad) in [
-            ("Theme", Radius::Theme),
-            ("Pill", Radius::Pill),
-            ("Square", Radius::Px(0)),
+        for (id_name, rad_label, rad) in [
+            ("Theme", tr!("Theme"), Radius::Theme),
+            ("Pill", tr!("Pill"), Radius::Pill),
+            ("Square", tr!("Square"), Radius::Px(0)),
         ] {
             let btn = if self.bar_radius == rad {
-                btn_primary(name)
+                btn_primary(&rad_label)
             } else {
-                btn_outline(name)
+                btn_outline(&rad_label)
             }
-            .id(format!("sim-bar-rad-{name}").as_str())
+            .id(format!("sim-bar-rad-{id_name}").as_str())
             .disabled(!self.panels.bar_enabled);
             if btn.clicked() {
                 self.bar_radius = rad;
             }
             bar_rad = bar_rad.child(btn);
         }
-        let bar_border = checkbox("Outline border", &mut self.bar_border);
-        let bar_wins = checkbox("Open windows in bar", &mut self.panels.windows_in_bar)
+        let bar_border = checkbox(&tr!("Outline border"), &mut self.bar_border);
+        let bar_wins = checkbox(&tr!("Open windows in bar"), &mut self.panels.windows_in_bar)
             .disabled(!self.panels.bar_enabled);
 
         // Taskbar controls
-        let task_enable = checkbox("Enable taskbar", &mut self.panels.taskbar_enabled);
+        let task_enable = checkbox(&tr!("Enable taskbar"), &mut self.panels.taskbar_enabled);
         let mut task_edges = row().gap(6.0);
         for edge in Edge::ALL {
+            let text = edge_label(edge);
             let btn = if self.panels.taskbar_edge == edge {
-                btn_primary(edge.label())
+                btn_primary(&text)
             } else {
-                btn_outline(edge.label())
+                btn_outline(&text)
             }
             .id(format!("sim-task-edge-{}", edge.name()).as_str())
             .disabled(!self.panels.taskbar_enabled);
@@ -1130,10 +1195,11 @@ impl DesktopSimulator {
         }
         let mut task_disp = row().gap(6.0);
         for mode in [DisplayMode::Icon, DisplayMode::Both, DisplayMode::Text] {
+            let text = display_mode_label(mode);
             let btn = if self.taskbar_display == mode {
-                btn_primary(mode.name())
+                btn_primary(&text)
             } else {
-                btn_outline(mode.name())
+                btn_outline(&text)
             }
             .id(format!("sim-task-disp-{}", mode.name()).as_str())
             .disabled(!self.panels.taskbar_enabled);
@@ -1142,23 +1208,24 @@ impl DesktopSimulator {
             }
             task_disp = task_disp.child(btn);
         }
-        let task_dock = checkbox("Floating dock style", &mut self.panels.taskbar_dock)
+        let task_dock = checkbox(&tr!("Floating dock style"), &mut self.panels.taskbar_dock)
             .disabled(!self.panels.taskbar_enabled);
 
         // Desktop state & widgets
-        let clock_toggle = checkbox("Wallpaper clock widget", &mut self.show_clock_widget);
+        let clock_toggle = checkbox(&tr!("Wallpaper clock widget"), &mut self.show_clock_widget);
         let mut layout_row = row().gap(6.0);
         for mode in [
             LayoutMode::Floating,
             LayoutMode::Tiled,
             LayoutMode::Scrolling,
         ] {
+            let mode_label = mode.label();
             let btn = if self.layout == mode {
-                btn_primary(mode.label())
+                btn_primary(&mode_label)
             } else {
-                btn_outline(mode.label())
+                btn_outline(&mode_label)
             }
-            .id(format!("sim-layout-{}", mode.label()).as_str());
+            .id(format!("sim-layout-{}", mode.id_name()).as_str());
             if btn.clicked() {
                 self.layout = mode;
             }
@@ -1168,10 +1235,11 @@ impl DesktopSimulator {
         let mut app_row = row().gap(6.0);
         let app_list: Vec<_> = self.apps.iter().map(|a| (a.id, a.open)).collect();
         for (id, open) in app_list {
+            let text = Self::app_label(id);
             let btn = if open {
-                btn_primary(id)
+                btn_primary(&text)
             } else {
-                btn_outline(id)
+                btn_outline(&text)
             }
             .id(format!("sim-toggle-app-{id}").as_str());
             if btn.clicked() {
@@ -1184,7 +1252,7 @@ impl DesktopSimulator {
             app_row = app_row.child(btn);
         }
 
-        let bat_toggle = checkbox("Show battery module", &mut self.battery_present);
+        let bat_toggle = checkbox(&tr!("Show battery module"), &mut self.battery_present);
 
         let mut sm_style_row = row().gap(6.0);
         for style in [StartMenuStyle::Windows, StartMenuStyle::Mac] {
@@ -1199,8 +1267,8 @@ impl DesktopSimulator {
             }
             sm_style_row = sm_style_row.child(btn);
         }
-        let sm_search = checkbox("Show search bar", &mut self.start_menu.show_search);
-        let sm_power = checkbox("Show power footer", &mut self.start_menu.show_power);
+        let sm_search = checkbox(&tr!("Show search bar"), &mut self.start_menu.show_search);
+        let sm_power = checkbox(&tr!("Show power footer"), &mut self.start_menu.show_power);
 
         let generated = tess_bar::format_config(&self.effective_config());
         let lines: Vec<&str> = generated.lines().take(36).collect();
@@ -1211,45 +1279,45 @@ impl DesktopSimulator {
                 column()
                     .padding(14.0)
                     .gap(14.0)
-                    .child(heading("Presets", 3))
+                    .child(heading(&tr!("Presets"), 3))
                     .child(preset_row)
-                    .child(heading("Theme", 3))
+                    .child(heading(&tr!("Theme"), 3))
                     .child(dark_toggle)
                     .child(themes_col)
-                    .child(muted("Seed color"))
+                    .child(muted(&tr!("Seed color")))
                     .child(seed_row)
-                    .child(muted("Floating title bars"))
+                    .child(muted(&tr!("Floating title bars")))
                     .child(titlebar_row)
-                    .child(heading("Bar", 3))
+                    .child(heading(&tr!("Bar"), 3))
                     .child(bar_enable)
-                    .child(muted("Edge"))
+                    .child(muted(&tr!("Edge")))
                     .child(bar_edges)
-                    .child(muted("Display mode"))
+                    .child(muted(&tr!("Display mode")))
                     .child(bar_disp)
-                    .child(muted("Corner radius"))
+                    .child(muted(&tr!("Corner radius")))
                     .child(bar_rad)
                     .child(bar_border)
                     .child(bar_wins)
-                    .child(heading("Taskbar", 3))
+                    .child(heading(&tr!("Taskbar"), 3))
                     .child(task_enable)
-                    .child(muted("Edge"))
+                    .child(muted(&tr!("Edge")))
                     .child(task_edges)
-                    .child(muted("Display mode"))
+                    .child(muted(&tr!("Display mode")))
                     .child(task_disp)
                     .child(task_dock)
-                    .child(heading("Start menu", 3))
-                    .child(muted("Style"))
+                    .child(heading(&tr!("Start menu"), 3))
+                    .child(muted(&tr!("Style")))
                     .child(sm_style_row)
                     .child(sm_search)
                     .child(sm_power)
-                    .child(heading("Desktop state", 3))
+                    .child(heading(&tr!("Desktop state"), 3))
                     .child(clock_toggle)
-                    .child(muted("Window layout"))
+                    .child(muted(&tr!("Window layout")))
                     .child(layout_row)
-                    .child(muted("Open windows (click to toggle)"))
+                    .child(muted(&tr!("Open windows (click to toggle)")))
                     .child(app_row)
                     .child(bat_toggle)
-                    .child(heading("Generated bar.conf", 3))
+                    .child(heading(&tr!("Generated bar.conf"), 3))
                     .child(code_block(&lines)),
             )
     }
@@ -1340,28 +1408,30 @@ impl DesktopSimulator {
 
     fn render_start_menu(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
         let query = self.start_search.text.trim().to_ascii_lowercase();
-        let app_meta = |id: &str| -> (&'static str, UiIcon) {
-            match id {
-                "terminal" | "ghostty" => ("Terminal", UiIcon::Terminal),
-                "browser" | "firefox" => ("Browser", UiIcon::Globe),
-                "files" => ("Files", UiIcon::Folder),
-                "code" => ("Code", UiIcon::Code),
-                "music" => ("Music", UiIcon::Music),
-                "settings" => ("Settings", UiIcon::Settings),
-                _ => ("App", UiIcon::AppWindow),
-            }
+        let app_meta = |id: &str| -> (String, UiIcon) {
+            let icon = match id {
+                "terminal" | "ghostty" => UiIcon::Terminal,
+                "browser" | "firefox" => UiIcon::Globe,
+                "files" => UiIcon::Folder,
+                "code" => UiIcon::Code,
+                "music" => UiIcon::Music,
+                "settings" => UiIcon::Settings,
+                _ => UiIcon::AppWindow,
+            };
+            (Self::app_label(id), icon)
         };
 
         match self.start_menu.style {
             StartMenuStyle::Windows => {
                 let mut body = column().gap(12.0);
                 if self.start_menu.show_search {
+                    self.start_search.placeholder = tr!("Search apps, files, settings…");
                     body = body.child(text_field(&mut self.start_search));
                 }
                 body = body.child(
                     row()
                         .align_center()
-                        .child(heading("Pinned", 3))
+                        .child(heading(&tr!("Pinned"), 3))
                         .child(spacer())
                         .child(muted(&self.start_menu.title)),
                 );
@@ -1414,7 +1484,7 @@ impl DesktopSimulator {
                 body = body.child(grid);
 
                 if self.start_menu.show_power {
-                    let sim_cfg = btn_outline("Simulator settings").id("sim-sm-settings");
+                    let sim_cfg = btn_outline(&tr!("Simulator settings")).id("sim-sm-settings");
                     if sim_cfg.clicked() {
                         self.popover = ActivePopover::None;
                         self.settings_open = true;
@@ -1458,16 +1528,12 @@ impl DesktopSimulator {
                                 .child(label(text).text_size(12.5).text_color(fg)),
                         )
                 };
-                let about = menu_row(
-                    "sim-mac-about",
-                    UiIcon::Info,
-                    &format!("About {}", self.start_menu.title),
-                    colors.text,
-                );
+                let about_text = tr!("About {title}", title = self.start_menu.title);
+                let about = menu_row("sim-mac-about", UiIcon::Info, &about_text, colors.text);
                 let settings = menu_row(
                     "sim-mac-settings",
                     UiIcon::Settings,
-                    "System Settings…",
+                    &tr!("System Settings…"),
                     colors.text,
                 );
                 if settings.clicked() {
@@ -1481,7 +1547,7 @@ impl DesktopSimulator {
                     let item = menu_row(
                         format!("sim-mac-app-{app_id}").as_str(),
                         glyph,
-                        title,
+                        &title,
                         colors.text,
                     );
                     if item.clicked() {
@@ -1496,19 +1562,19 @@ impl DesktopSimulator {
                         .child(menu_row(
                             "sim-mac-sleep",
                             UiIcon::Moon,
-                            "Sleep",
+                            &tr!("Sleep"),
                             colors.text,
                         ))
                         .child(menu_row(
                             "sim-mac-restart",
                             UiIcon::Refresh,
-                            "Restart…",
+                            &tr!("Restart…"),
                             colors.text,
                         ))
                         .child(menu_row(
                             "sim-mac-shutdown",
                             UiIcon::Power,
-                            "Shut Down…",
+                            &tr!("Shut Down…"),
                             colors.danger,
                         ));
                 }
@@ -1521,13 +1587,17 @@ impl DesktopSimulator {
         let mut vol = self.audio_percent as f32;
         let vol_slider = slider("sim-audio-vol", &mut vol, 0.0, 100.0);
         self.audio_percent = vol.round().clamp(0.0, 100.0) as u32;
-        let mute_toggle = switch_toggle("Mute output", &mut self.audio_muted);
-        let mic_toggle = switch_toggle("Mute microphone", &mut self.mic_muted);
+        let mute_toggle = switch_toggle(&tr!("Mute output"), &mut self.audio_muted);
+        let mic_toggle = switch_toggle(&tr!("Mute microphone"), &mut self.mic_muted);
 
         let mut devices = column().gap(5.0);
-        for (i, name) in ["Built-in Speakers", "Headphones", "HDMI Output"]
-            .into_iter()
-            .enumerate()
+        for (i, name) in [
+            tr!("Built-in Speakers"),
+            tr!("Headphones"),
+            tr!("HDMI Output"),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let active = self.audio_output == i;
             let item = div()
@@ -1553,23 +1623,23 @@ impl DesktopSimulator {
             .child(
                 row()
                     .align_center()
-                    .child(heading("Sound", 3))
+                    .child(heading(&tr!("Sound"), 3))
                     .child(spacer())
                     .child(muted(&format!("{}%", self.audio_percent))),
             )
             .child(vol_slider)
             .child(mute_toggle)
             .child(separator())
-            .child(muted("Output device"))
+            .child(muted(&tr!("Output device")))
             .child(devices)
             .child(separator())
             .child(mic_toggle)
-            .child(muted("Sound settings (preview)"));
+            .child(muted(&tr!("Sound settings (preview)")));
         (290.0, 310.0, body)
     }
 
     fn render_network_popover(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
-        let wifi_switch = switch_toggle("Wi-Fi", &mut self.wifi_enabled);
+        let wifi_switch = switch_toggle(&tr!("Wi-Fi"), &mut self.wifi_enabled);
         if !self.wifi_enabled && self.network == NetStatus::Wifi {
             self.network = NetStatus::Offline;
         } else if self.wifi_enabled && self.network == NetStatus::Offline {
@@ -1577,9 +1647,12 @@ impl DesktopSimulator {
         }
 
         let status_badge = match self.network {
-            NetStatus::Wifi => badge(&format!("Connected · {}", self.wifi_ssid), Tone::Success),
-            NetStatus::Ethernet => badge("Ethernet connected", Tone::Success),
-            NetStatus::Offline => badge("Offline", Tone::Neutral),
+            NetStatus::Wifi => badge(
+                &tr!("Connected · {ssid}", ssid = self.wifi_ssid),
+                Tone::Success,
+            ),
+            NetStatus::Ethernet => badge(&tr!("Ethernet connected"), Tone::Success),
+            NetStatus::Offline => badge(&tr!("Offline"), Tone::Neutral),
         };
 
         let mut nets = column().gap(5.0);
@@ -1624,28 +1697,35 @@ impl DesktopSimulator {
             .child(
                 row()
                     .align_center()
-                    .child(heading("Network", 3))
+                    .child(heading(&tr!("Network"), 3))
                     .child(spacer())
                     .child(status_badge),
             )
             .child(wifi_switch)
             .child(separator())
-            .child(muted("Available networks"))
+            .child(muted(&tr!("Available networks")))
             .child(nets)
-            .child(muted("Network settings (preview)"));
+            .child(muted(&tr!("Network settings (preview)")));
         (290.0, 270.0, body)
     }
 
     fn render_battery_popover(&mut self, colors: &ThemeColors) -> (f32, f32, Element) {
-        let charge_toggle = switch_toggle("Charging (simulated)", &mut self.battery_charging);
+        let charge_toggle = switch_toggle(&tr!("Charging (simulated)"), &mut self.battery_charging);
         let mut profiles = row().gap(6.0);
-        for (i, name) in ["Saver", "Balanced", "Perf"].into_iter().enumerate() {
+        for (i, (id_name, profile_label)) in [
+            ("Saver", tr!("Saver")),
+            ("Balanced", tr!("Balanced")),
+            ("Perf", tr!("Perf")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let btn = if self.power_profile == i {
-                btn_primary(name)
+                btn_primary(&profile_label)
             } else {
-                btn_outline(name)
+                btn_outline(&profile_label)
             }
-            .id(format!("sim-pwr-{name}").as_str());
+            .id(format!("sim-pwr-{id_name}").as_str());
             if btn.clicked() {
                 self.power_profile = i;
             }
@@ -1653,16 +1733,16 @@ impl DesktopSimulator {
         }
 
         let status = if self.battery_charging {
-            "Charging"
+            tr!("Charging")
         } else {
-            "Discharging"
+            tr!("Discharging")
         };
         let body = column()
             .gap(10.0)
             .child(
                 row()
                     .align_center()
-                    .child(heading("Power & Battery", 3))
+                    .child(heading(&tr!("Power & Battery"), 3))
                     .child(spacer())
                     .child(
                         label(format!("{}%", self.battery_percent))
@@ -1675,28 +1755,28 @@ impl DesktopSimulator {
                             .medium(),
                     ),
             )
-            .child(muted(status))
+            .child(muted(&status))
             .child(charge_toggle)
             .child(separator())
-            .child(muted("Power profile"))
+            .child(muted(&tr!("Power profile")))
             .child(profiles)
-            .child(muted("Power settings (preview)"));
+            .child(muted(&tr!("Power settings (preview)")));
         (280.0, 220.0, body)
     }
 
     fn render_strata_popover(&mut self, _colors: &ThemeColors) -> (f32, f32, Element) {
         let (label_text, tone) = match self.strata {
-            StrataStatus::Running => ("Running", Tone::Success),
-            StrataStatus::Starting => ("Starting…", Tone::Warning),
-            StrataStatus::Error => ("Error", Tone::Danger),
-            StrataStatus::Off => ("Off", Tone::Neutral),
+            StrataStatus::Running => (tr!("Running"), Tone::Success),
+            StrataStatus::Starting => (tr!("Starting…"), Tone::Warning),
+            StrataStatus::Error => (tr!("Error"), Tone::Danger),
+            StrataStatus::Off => (tr!("Off"), Tone::Neutral),
         };
-        let toggle = btn_primary(if self.strata == StrataStatus::Running {
-            "Stop local model"
+        let toggle_label = if self.strata == StrataStatus::Running {
+            tr!("Stop local model")
         } else {
-            "Start local model"
-        })
-        .id("sim-strata-toggle");
+            tr!("Start local model")
+        };
+        let toggle = btn_primary(&toggle_label).id("sim-strata-toggle");
         if toggle.clicked() {
             self.strata = if self.strata == StrataStatus::Running {
                 StrataStatus::Off
@@ -1709,20 +1789,28 @@ impl DesktopSimulator {
             .child(
                 row()
                     .align_center()
-                    .child(heading("Local AI (Strata)", 3))
+                    .child(heading(&tr!("Local AI (Strata)"), 3))
                     .child(spacer())
-                    .child(badge(label_text, tone)),
+                    .child(badge(&label_text, tone)),
             )
             .child(muted("tess-strata@owner.service · localhost"))
             .child(toggle)
-            .child(muted("Press Super + T to open Tess (preview)"));
+            .child(muted(&tr!("Press Super + T to open Tess (preview)")));
         (280.0, 170.0, body)
     }
 
     fn render_clock_popover(&self, colors: &ThemeColors) -> (f32, f32, Element) {
         let mut grid = column().gap(4.0);
         let mut header = row().gap(6.0);
-        for day in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+        for day in [
+            tr!("Mo"),
+            tr!("Tu"),
+            tr!("We"),
+            tr!("Th"),
+            tr!("Fr"),
+            tr!("Sa"),
+            tr!("Su"),
+        ] {
             header = header.child(
                 div()
                     .width(28.0)
@@ -1840,10 +1928,11 @@ impl View for DesktopSimulator {
 
         let popover = self.render_popover(viewport, &colors);
 
+        let settings_label = tr!("Simulator settings (Ctrl+,)");
         let settings_btn = Self::render_chip(
             "sim-open-settings",
             Some(UiIcon::Sliders),
-            Some("Simulator settings (Ctrl+,)"),
+            Some(&settings_label),
             ChipLook {
                 fg: colors.text,
                 bg: fill,
@@ -1865,14 +1954,14 @@ impl View for DesktopSimulator {
         let mut open = self.settings_open;
         let overlay = presence("sim-settings", open, || {
             let body = settings_body.unwrap_or_else(div);
-            let close = btn_primary("Done").id("sim-settings-done");
+            let close = btn_primary(&tr!("Done")).id("sim-settings-done");
             if close.clicked() {
                 open = false;
             }
             let footer = row().child(spacer()).child(close);
             drawer(
-                "Desktop Simulator",
-                "Live theme, bar, taskbar and widget settings",
+                &tr!("Desktop Simulator"),
+                &tr!("Live theme, bar, taskbar and widget settings"),
                 true,
                 body,
                 footer,
@@ -1910,7 +1999,7 @@ fn main() -> ExitCode {
     let mut sim = DesktopSimulator::default();
     let options = AppOptions {
         window: WindowOptions {
-            title: "TessOS Desktop Simulator".into(),
+            title: tr!("TessOS Desktop Simulator"),
             size: (1280, 760),
             resizable: true,
             ..WindowOptions::default()
