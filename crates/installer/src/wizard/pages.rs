@@ -328,11 +328,7 @@ impl Wizard {
             bar = bar.child(muted(&problem));
         }
         match self.page {
-            Page::Installing => bar.child(
-                btn_primary(&tr!("Installing…"))
-                    .disabled(true)
-                    .opacity(0.45),
-            ),
+            Page::Installing => bar.child(btn_primary(&tr!("Installing…")).disabled(true)),
             Page::Done => {
                 let restart = btn_primary(&tr!("Restart now"));
                 if restart.clicked() {
@@ -363,8 +359,7 @@ impl Wizard {
                 if next.clicked() {
                     self.next();
                 }
-                let fade = if self.problem().is_some() { 0.45 } else { 1.0 };
-                bar.child(next.opacity(fade))
+                bar.child(next)
             }
         }
     }
