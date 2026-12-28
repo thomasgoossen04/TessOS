@@ -24,26 +24,28 @@ pub(crate) use web::run;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) use window::run;
 
-pub(crate) fn load_system_font(families: &[&str], bold: bool, italic: bool) -> Option<Vec<u8>> {
+/// The file of the first of `families` that is installed.
+pub(crate) fn find_system_font(families: &[&str], bold: bool, italic: bool) -> Option<PathBuf> {
     for &family in families {
         let key = family
             .trim()
             .trim_matches('"')
             .trim_matches('\'')
             .to_ascii_lowercase();
-        if let Some(bytes) = symbol_font(&key) {
-            return Some(bytes);
+        if let Some(path) = symbol_font(&key) {
+            return Some(path);
         }
         for path in candidate_font_paths(&key, bold, italic) {
-            if let Ok(bytes) = std::fs::read(path) {
-                return Some(bytes);
+            let path = PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
             }
         }
     }
     None
 }
 
-fn symbol_font(family: &str) -> Option<Vec<u8>> {
+fn symbol_font(family: &str) -> Option<PathBuf> {
     let names: &[&str] = match family {
         "noto sans symbols 2" | "noto sans symbols2" => &["NotoSansSymbols2-Regular.ttf"],
         "noto sans symbols" => &["NotoSansSymbols-Regular.ttf", "NotoSansSymbols[wght].ttf"],
@@ -64,8 +66,9 @@ fn symbol_font(family: &str) -> Option<Vec<u8>> {
     };
     for dir in font_directories() {
         for name in names {
-            if let Ok(bytes) = std::fs::read(dir.join(name)) {
-                return Some(bytes);
+            let path = dir.join(name);
+            if path.is_file() {
+                return Some(path);
             }
         }
     }

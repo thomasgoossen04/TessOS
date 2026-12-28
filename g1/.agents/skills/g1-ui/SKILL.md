@@ -18,7 +18,7 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
 | controls, `TextField` | `button`, `primary_button`, `checkbox`, `switch`, `slider`, `progress`, `tabs`, `text_input`, `divider` | `src/controls.rs` | `controls.md` |
 | `Cursor`, `Drag` | the pointer over an element (`Element::cursor`), and a mouse drag of one (`Cx::drag`) | `src/event.rs` | `input-and-actions.md` |
 | `Action`, `ElementId`, `InputEvent`, `Key`, `KeyPress`, `Modifiers`, `MouseButton`, `Shortcut` | input and identity | `src/event.rs` | `input-and-actions.md` |
-| `Color`, `Theme`, `Point` `Size` `Rect` `Edges`, `Image`, `Font` | values (`Font::load_system` resolves cached OS TrueType fonts) | `color.rs`, `theme.rs`, `geom.rs`, `image.rs`, `text/mod.rs` | |
+| `Color`, `Theme`, `Point` `Size` `Rect` `Edges`, `Image`, `Font` | values (`Font::load_system` resolves OS TrueType fonts, loading each file once) | `color.rs`, `theme.rs`, `geom.rs`, `image.rs`, `text/mod.rs` | |
 | `Shader`, `ShaderParams` | custom GPU shader handles (`Shader::register`) and 80-byte push-constant layout | `src/shader.rs` | |
 | `store` (`Store`, `Scope`, `local`, `session`) | app-scoped persistent (`g1-store`) and in-memory key-value storage | `src/store.rs`, `src/sys/mod.rs` | |
 | `Waker` | wakes a sleeping app from another thread | `src/cx.rs` | `input-and-actions.md` |

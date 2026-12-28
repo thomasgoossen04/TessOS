@@ -3,6 +3,7 @@
 //! is laid out one character per glyph with the fonts' advances (no shaping or kerning), broken into
 //! lines at spaces.
 
+use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
 use g1_core::{HashMap, Mutex};
@@ -85,19 +86,28 @@ impl Font {
         Sized::new(self, size).width(text)
     }
 
-    /// Looks up the first matching TrueType system font from `families`, caching the result.
+    /// Looks up the first matching TrueType system font from `families`, caching the result. A font
+    /// file is loaded once, however many lists of families lead to it.
     pub fn load_system(families: &[&str], bold: bool, italic: bool) -> Option<Font> {
-        type FontCache = HashMap<(String, bool, bool), Option<Font>>;
+        #[derive(Default)]
+        struct FontCache {
+            lookups: HashMap<(String, bool, bool), Option<Font>>,
+            files: HashMap<PathBuf, Option<Font>>,
+        }
         static CACHE: OnceLock<Mutex<FontCache>> = OnceLock::new();
         let key = (families.join(","), bold, italic);
-        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::default()));
-        if let Some(&hit) = cache.lock().get(&key) {
+        let mut cache = CACHE.get_or_init(Mutex::default).lock();
+        if let Some(&hit) = cache.lookups.get(&key) {
             return hit;
         }
-        let loaded = crate::sys::load_system_font(families, bold, italic)
-            .and_then(|bytes| Font::load(bytes).ok());
-        cache.lock().insert(key, loaded);
-        loaded
+        let font = crate::sys::find_system_font(families, bold, italic).and_then(|path| {
+            *cache
+                .files
+                .entry(path)
+                .or_insert_with_key(|path| Font::load(std::fs::read(path).ok()?).ok())
+        });
+        cache.lookups.insert(key, font);
+        font
     }
 }
 
@@ -509,6 +519,13 @@ mod tests {
         assert!(points.clone().all(|p| p.y < 0.05 && p.y > -0.7));
         assert!(points.map(|p| p.x).fold(0.0, f32::max) < font.advance(1.0, 'o'));
         assert!(font.outline(u16::MAX).is_empty());
+    }
+
+    #[test]
+    fn loads_a_system_font_file_once() {
+        let first = Font::load_system(&["Liberation Mono"], false, false);
+        let other_list = Font::load_system(&["no such font", "Liberation Mono"], false, false);
+        assert_eq!(first, other_list);
     }
 
     #[test]
