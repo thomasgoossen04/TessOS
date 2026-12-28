@@ -2,6 +2,7 @@
 //! are about as vectors, and answers the windows' questions over a socket. Nothing of it leaves the
 //! computer.
 
+use g1::uic::tr;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
@@ -161,7 +162,7 @@ pub(crate) fn serve() -> Result<(), String> {
         private.create(dir).map_err(|e| e.to_string())?;
     }
     let listener = Listener::bind(socket()).map_err(|e| e.to_string())?;
-    let model = engine::model().ok_or("The model isn't downloaded.")?;
+    let model = engine::model().ok_or_else(|| tr!("The model isn't downloaded."))?;
     let engine = Engine::start(&model)?;
     let index = Arc::new(Index::open(&file(), engine.embedder())?);
     let reader = Arc::clone(&index);

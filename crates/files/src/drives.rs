@@ -1,6 +1,7 @@
 //! Drives, through udisks: which there are, mounting, unlocking and ejecting them. udisks lets the
 //! person at the computer mount removable drives without a password.
 
+use g1::uic::tr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -66,7 +67,7 @@ fn drives(all: &Objects) -> Vec<Drive> {
         let size = number(block, "Size");
         let label = string(block, "IdLabel");
         let model = hardware.map(|h| string(h, "Model")).unwrap_or_default();
-        let size_name = format!("{} drive", crate::entry::size_text(size));
+        let size_name = tr!("{size} drive", size = crate::entry::size_text(size));
         found.push(Drive {
             object: path.clone(),
             name: [
@@ -130,7 +131,7 @@ fn mount_object(object: &str) -> Result<PathBuf, String> {
     let reply = call(object, "Filesystem", "Mount", &[no_options()])?;
     match reply.as_slice() {
         [Value::String(path)] => Ok(path.into()),
-        _ => Err("udisks gave no folder.".into()),
+        _ => Err(tr!("udisks gave no folder.")),
     }
 }
 
@@ -150,7 +151,7 @@ pub(crate) fn unlock(drive: &Drive, passphrase: &str) -> Result<PathBuf, String>
             }
             result
         }
-        _ => Err("udisks gave no drive.".into()),
+        _ => Err(tr!("udisks gave no drive.")),
     }
 }
 

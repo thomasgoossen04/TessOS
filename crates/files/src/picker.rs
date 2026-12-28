@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use g1::ipc::Message;
+use g1::uic::tr;
 
 use crate::paths;
 
@@ -60,7 +61,7 @@ pub struct Answer {
 
 /// Shows the picker and waits for it. `None` when the owner cancelled.
 pub fn pick_file(request: &Request) -> Result<Option<PathBuf>, String> {
-    let failed = |e: std::io::Error| format!("the file picker can't open: {e}");
+    let failed = |e: std::io::Error| tr!("the file picker can't open: {err}", err = e);
     let mut window = Command::new("tess-files")
         .arg("--picker")
         .stdin(Stdio::piped())
@@ -72,7 +73,7 @@ pub fn pick_file(request: &Request) -> Result<Option<PathBuf>, String> {
     }
     let out = window.wait_with_output().map_err(failed)?;
     if !out.status.success() {
-        return Err("the file picker stopped unexpectedly".into());
+        return Err(tr!("the file picker stopped unexpectedly"));
     }
     let answer = Answer::from_bytes(&out.stdout).map_err(|e| e.to_string())?;
     Ok(answer.files.first().and_then(|file| paths::from_uri(file)))

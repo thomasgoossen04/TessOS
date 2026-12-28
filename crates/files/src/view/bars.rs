@@ -8,7 +8,7 @@ use g1::ui::{
 };
 use g1::uic::{
     Size, UiIcon, Variant, btn, checkbox, current_theme, heading, kv_text, link_text, muted,
-    search_input, segmented, select_scrolling, separator, status_bar, text_field, ui_icon,
+    search_input, segmented, select_scrolling, separator, status_bar, text_field, tr, ui_icon,
     ui_icon_button, ui_icon_muted, ui_icon_styled,
 };
 
@@ -111,6 +111,7 @@ impl Files {
             .child(self.button("files-up", UiIcon::ArrowUp, up, Act::Up))
             .child(self.path_part(cx));
 
+        self.here_mut().query.placeholder = tr!("Search");
         let search = search_input("files-search", &mut self.here_mut().query, "Ctrl+F");
         if search.changed() {
             self.find();
@@ -128,7 +129,7 @@ impl Files {
         let width = (cx.viewport().width * 0.22).clamp(130.0, 260.0);
         bar = bar.child(search.width(width).shrink(0.0));
         if self.here().at == Where::Trash {
-            let empty = btn("Empty the trash", Variant::Outline, Size::Sm)
+            let empty = btn(&tr!("Empty the trash"), Variant::Outline, Size::Sm)
                 .id("files-empty")
                 .shrink(0.0);
             if empty.clicked() {
@@ -175,14 +176,14 @@ impl Files {
                 } else if path.is_dir() {
                     self.acts.push(Act::Go(Where::Folder(path)));
                 } else {
-                    self.fail("No such folder", paths::short(&path));
+                    self.fail(&tr!("No such folder"), paths::short(&path));
                 }
             }
             return input.grow(1.0).min_width(0.0);
         }
         let mut crumbs: Vec<(String, Option<PathBuf>)> = Vec::new();
         match &self.here().at {
-            Where::Trash => crumbs.push(("Trash".into(), None)),
+            Where::Trash => crumbs.push((tr!("Trash"), None)),
             Where::Folder(dir) => {
                 let home = paths::home();
                 for above in dir.ancestors() {
@@ -268,7 +269,7 @@ impl Files {
         if self.here().folder().is_some_and(|d| d != paths::home()) {
             let place = segmented(
                 "files-where",
-                &["This folder", "Everywhere"],
+                &[&tr!("This folder"), &tr!("Everywhere")],
                 usize::from(self.here().everywhere),
             );
             if let Some(at) = place.selected() {
@@ -280,10 +281,10 @@ impl Files {
         let tab = self.here();
         let count = tab.split.unwrap_or(tab.shown.len());
         let text = match (tab.searching, count) {
-            (true, 0) => "Searching".into(),
-            (true, n) => format!("{n} by name so far"),
-            (false, crate::search::MOST) => format!("The best {count} by name"),
-            (false, n) => format!("{n} by name"),
+            (true, 0) => tr!("Searching"),
+            (true, n) => tr!("{n} by name so far", n = n),
+            (false, crate::search::MOST) => tr!("The best {count} by name", count = count),
+            (false, n) => tr!("{n} by name", n = n),
         };
         bar = bar.child(muted(&text).text_size(12.5));
         if !tab.note.is_empty() {
@@ -291,7 +292,7 @@ impl Files {
         }
         bar = bar.child(spacer());
         if !self.meaning.on && self.here().folder().is_some() && self.picker.is_none() {
-            let on = link_text("files-meaning", "Search by meaning too");
+            let on = link_text("files-meaning", &tr!("Search by meaning too"));
             if on.clicked() {
                 self.acts.push(Act::Meaning);
             }
@@ -315,7 +316,7 @@ impl Files {
         let [entry] = chosen.as_slice() else {
             let size: u64 = chosen.iter().map(|e| e.size).sum();
             let text = if chosen.is_empty() {
-                "Select a file to see it here.".into()
+                tr!("Select a file to see it here.")
             } else {
                 format!("{}, {}", items(chosen.len()), entry::size_text(size))
             };
@@ -342,12 +343,12 @@ impl Files {
         let mut body = panel
             .child(row().justify_center().shrink(0.0).child(picture))
             .child(heading(&entry.name, 4))
-            .child(kv_small("Type", entry.kind.label()));
+            .child(kv_small(&tr!("Type"), &entry.kind.title()));
         if !entry.dir {
-            body = body.child(kv_small("Size", &entry::size_text(entry.size)));
+            body = body.child(kv_small(&tr!("Size"), &entry::size_text(entry.size)));
         }
         body = body.child(kv_small(
-            "Modified",
+            &tr!("Modified"),
             &entry::date_text(entry.modified, sys::now()),
         ));
         if let Some(lines) = text {
@@ -370,7 +371,7 @@ impl Files {
             body = body.child(page);
         }
         if !entry.dir && kind.is_some() && self.picker.is_none() {
-            let show = btn("Open in Preview", Variant::Outline, Size::Sm)
+            let show = btn(&tr!("Open in Preview"), Variant::Outline, Size::Sm)
                 .id("files-show")
                 .shrink(0.0);
             if show.clicked() {
@@ -378,7 +379,7 @@ impl Files {
             }
             body = body.child(show);
         }
-        let more = btn("Properties", Variant::Outline, Size::Sm)
+        let more = btn(&tr!("Properties"), Variant::Outline, Size::Sm)
             .id("files-properties")
             .shrink(0.0);
         if more.clicked() {
@@ -392,13 +393,13 @@ impl Files {
         let small = |text: &str| muted(text).text_size(12.0).nowrap();
         let mut left = Vec::new();
         if tab.loading {
-            left.push(small("Reading the folder"));
+            left.push(small(&tr!("Reading the folder")));
         } else if tab.selected.is_empty() {
             left.push(small(&items(tab.shown.len())));
         } else {
             let size: u64 = tab.chosen().map(|e| e.size).sum();
             let folders = tab.chosen().any(|e| e.dir);
-            let count = format!("{} selected", items(tab.selected.len()));
+            let count = tr!("{items} selected", items = items(tab.selected.len()));
             // What is in a folder isn't counted, so its size would be a wrong one.
             left.push(small(&if folders {
                 count
@@ -408,13 +409,13 @@ impl Files {
         }
         let mut right = Vec::new();
         if let Some(status) = self.meaning.status.as_ref().filter(|s| s.waiting > 0) {
-            right.push(small(&format!("Learning {} files", status.waiting)));
+            right.push(small(&tr!("Learning {n} files", n = status.waiting)));
         }
         if let Some((free, _)) = tab.space {
-            right.push(small(&format!("{} free", entry::size_text(free))));
+            right.push(small(&tr!("{size} free", size = entry::size_text(free))));
         }
         if !self.undo.is_empty() && self.running.is_empty() {
-            let undo = link_text("files-undo", "Undo");
+            let undo = link_text("files-undo", &tr!("Undo"));
             if undo.clicked() {
                 self.acts.push(Act::Undo);
             }
@@ -451,13 +452,14 @@ impl Files {
         let mut entered = false;
         let mut filtered = false;
         if picker.request.pick == Pick::Save {
+            picker.name.placeholder = tr!("Name");
             let name = text_field(&mut picker.name);
             entered = name.submitted();
             panel = panel.child(
                 row()
                     .gap(10.0)
                     .align_center()
-                    .child(muted("Name"))
+                    .child(muted(&tr!("Name")))
                     .child(name.grow(1.0).min_width(0.0)),
             );
         }
@@ -507,11 +509,11 @@ impl Files {
         }
         let word = match picker.request.pick {
             _ if !picker.request.accept.is_empty() => picker.request.accept.clone(),
-            Pick::Open => "Open".into(),
-            Pick::Folder => "Choose this folder".into(),
-            Pick::Save | Pick::SaveAll => "Save".into(),
+            Pick::Open => tr!("Open"),
+            Pick::Folder => tr!("Choose this folder"),
+            Pick::Save | Pick::SaveAll => tr!("Save"),
         };
-        let cancel = btn("Cancel", Variant::Outline, Size::Md).id("files-cancel");
+        let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("files-cancel");
         let accept = btn(&word, Variant::Primary, Size::Md)
             .id("files-accept")
             .disabled(!ready);

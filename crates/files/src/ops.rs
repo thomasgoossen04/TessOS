@@ -4,6 +4,7 @@
 //! A file arrives under a temporary name and is renamed when it is whole, so stopping never leaves
 //! half a file, and what a copy replaces goes to the trash first where there is one.
 
+use g1::uic::{tr, trn};
 use std::collections::HashSet;
 use std::fs::{self, File, FileTimes};
 use std::io::{self, Read};
@@ -89,30 +90,25 @@ pub(crate) enum Op {
 impl Op {
     /// What it is doing, for the progress panel.
     pub(crate) fn doing(&self) -> String {
-        let (verb, n) = match self {
-            Op::Copy { from, .. } => ("Copying", from.len()),
-            Op::Move { from, .. } => ("Moving", from.len()),
-            Op::Link { from, .. } => ("Linking", from.len()),
-            Op::Trash(from) => ("Moving to the trash:", from.len()),
-            Op::Delete(from) => ("Deleting", from.len()),
-            Op::Restore(from) => ("Restoring", from.len()),
-            Op::Erase(from) => ("Deleting", from.len()),
-            Op::Rename { .. } => return "Renaming".into(),
-            Op::NewFolder(_) | Op::NewFile(_) => return "Creating".into(),
-            Op::Compress { from, .. } => ("Compressing", from.len()),
-            Op::Extract(from) => ("Extracting", from.len()),
-            Op::Undo(_) => return "Undoing".into(),
-        };
-        format!("{verb} {}", items(n))
+        match self {
+            Op::Copy { from, .. } => tr!("Copying {items}", items = items(from.len())),
+            Op::Move { from, .. } => tr!("Moving {items}", items = items(from.len())),
+            Op::Link { from, .. } => tr!("Linking {items}", items = items(from.len())),
+            Op::Trash(from) => tr!("Moving to the trash: {items}", items = items(from.len())),
+            Op::Delete(from) => tr!("Deleting {items}", items = items(from.len())),
+            Op::Restore(from) => tr!("Restoring {items}", items = items(from.len())),
+            Op::Erase(from) => tr!("Deleting {items}", items = items(from.len())),
+            Op::Rename { .. } => tr!("Renaming"),
+            Op::NewFolder(_) | Op::NewFile(_) => tr!("Creating"),
+            Op::Compress { from, .. } => tr!("Compressing {items}", items = items(from.len())),
+            Op::Extract(from) => tr!("Extracting {items}", items = items(from.len())),
+            Op::Undo(_) => tr!("Undoing"),
+        }
     }
 }
 
 pub(crate) fn items(n: usize) -> String {
-    if n == 1 {
-        "1 item".into()
-    } else {
-        format!("{n} items")
-    }
+    trn!(n as u64, "{n} item", "{n} items")
 }
 
 /// One thing that undoes a part of an operation.
@@ -223,7 +219,7 @@ pub(crate) fn run(op: Op, progress: &Progress) -> Done {
         Op::Delete(from) => {
             run.each(from, |_, path| {
                 if guarded(&path) {
-                    return Err(io::Error::other("The system needs this folder."));
+                    return Err(io::Error::other(tr!("The system needs this folder.")));
                 }
                 trash::remove(&path)
             });
@@ -283,13 +279,29 @@ pub(crate) fn run(op: Op, progress: &Progress) -> Done {
     let mut done = run.done;
     done.stopped = progress.stopped();
     done.undo.reverse();
-    done.text = match (verb, run.count) {
-        (_, 0) => String::new(),
-        ("Undid", _) => "Undone".into(),
-        ("Renamed" | "Created", _) => verb.into(),
-        (verb, n) => format!("{verb} {}", items(n)),
+    done.text = match run.count {
+        0 => String::new(),
+        n => done_text(verb, n),
     };
     done
+}
+
+/// What a finished operation says about its `n` files.
+fn done_text(verb: &str, n: usize) -> String {
+    let items = items(n);
+    match verb {
+        "Copied" => tr!("Copied {items}", items = items),
+        "Moved" => tr!("Moved {items}", items = items),
+        "Linked" => tr!("Linked {items}", items = items),
+        "Moved to the trash:" => tr!("Moved to the trash: {items}", items = items),
+        "Deleted" => tr!("Deleted {items}", items = items),
+        "Restored" => tr!("Restored {items}", items = items),
+        "Compressed" => tr!("Compressed {items}", items = items),
+        "Extracted" => tr!("Extracted {items}", items = items),
+        "Renamed" => tr!("Renamed"),
+        "Created" => tr!("Created"),
+        _ => tr!("Undone"),
+    }
 }
 
 fn step_path(step: &Step) -> PathBuf {
@@ -304,7 +316,7 @@ fn undo(step: Step) -> io::Result<()> {
     match step {
         Step::MoveBack { from, to } => {
             if paths::exists(&to) {
-                return Err(io::Error::other("Its old place is taken."));
+                return Err(io::Error::other(tr!("Its old place is taken.")));
             }
             let quiet = Progress::default();
             let mut run = Run {
@@ -347,7 +359,7 @@ fn rename(run: &mut Run, from: &Path, name: &str) -> io::Result<()> {
     if paths::exists(&to)
         && !(id(from) == id(&to) && respelled.to_lowercase() == name.to_lowercase())
     {
-        return Err(io::Error::other("That name is taken."));
+        return Err(io::Error::other(tr!("That name is taken.")));
     }
     fs::rename(from, &to)?;
     run.done.undo.push(Step::MoveBack {
@@ -419,14 +431,14 @@ impl Run<'_> {
                 return;
             }
             let Some(name) = path.file_name() else {
-                self.fail(path, "It has no name.");
+                self.fail(path, tr!("It has no name."));
                 continue;
             };
             let target = to.join(name);
             let real = path.canonicalize().unwrap_or_else(|_| path.clone());
             let link = path.is_symlink();
             if !link && real.is_dir() && inside.starts_with(&real) {
-                self.fail(path, "A folder can't go inside itself.");
+                self.fail(path, tr!("A folder can't go inside itself."));
                 continue;
             }
             let (target, clash) = if same(path, &target) {
@@ -540,7 +552,7 @@ impl Run<'_> {
                 let _ = trash::remove(&part);
                 return Err(match result {
                     Err(e) => e,
-                    Ok(()) => io::Error::other("It stays where it was."),
+                    Ok(()) => io::Error::other(tr!("It stays where it was.")),
                 });
             }
         }
@@ -570,7 +582,7 @@ impl Run<'_> {
                 // The owner chose to replace it, and renaming over a file does.
                 Err(e) if e.kind() == io::ErrorKind::Unsupported => {
                     if to.symlink_metadata()?.is_dir() {
-                        return Err(io::Error::other("A folder has that name."));
+                        return Err(io::Error::other(tr!("A folder has that name.")));
                     }
                 }
                 Err(e) => return Err(e),
@@ -581,7 +593,7 @@ impl Run<'_> {
 
     fn copy(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         if self.progress.stopped() {
-            return Err(io::Error::other("Stopped."));
+            return Err(io::Error::other(tr!("Stopped.")));
         }
         let data = from.symlink_metadata()?;
         if data.is_symlink() {
@@ -604,9 +616,9 @@ impl Run<'_> {
             return Ok(());
         }
         if !data.is_file() {
-            return Err(io::Error::other(
-                "Only files, folders and links can be copied.",
-            ));
+            return Err(io::Error::other(tr!(
+                "Only files, folders and links can be copied."
+            )));
         }
         self.name(from);
         let mut input = File::open(from)?;
@@ -619,7 +631,7 @@ impl Run<'_> {
                 break;
             }
             if self.progress.stopped() {
-                return Err(io::Error::other("Stopped."));
+                return Err(io::Error::other(tr!("Stopped.")));
             }
         }
         let _ = output.set_permissions(data.permissions());
@@ -668,12 +680,12 @@ pub(crate) fn weigh(path: &Path, stop: &AtomicBool) -> (u64, u64) {
 /// An error in words, without the number of the system's.
 pub(crate) fn plain(error: &io::Error) -> String {
     match error.kind() {
-        io::ErrorKind::PermissionDenied => "You don't have permission.".into(),
-        io::ErrorKind::NotFound => "It isn't there anymore.".into(),
-        io::ErrorKind::AlreadyExists => "That name is taken.".into(),
-        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => "The drive is full.".into(),
-        io::ErrorKind::ReadOnlyFilesystem => "This place is read-only.".into(),
-        io::ErrorKind::ResourceBusy => "It is in use.".into(),
+        io::ErrorKind::PermissionDenied => tr!("You don't have permission."),
+        io::ErrorKind::NotFound => tr!("It isn't there anymore."),
+        io::ErrorKind::AlreadyExists => tr!("That name is taken."),
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => tr!("The drive is full."),
+        io::ErrorKind::ReadOnlyFilesystem => tr!("This place is read-only."),
+        io::ErrorKind::ResourceBusy => tr!("It is in use."),
         _ => {
             let text = error.to_string();
             text.split(" (os error").next().unwrap_or(&text).to_owned()
@@ -704,7 +716,7 @@ fn bsdtar(run: &Run, command: &mut Command) -> io::Result<()> {
         if run.progress.stopped() {
             child.kill()?;
             child.wait()?;
-            return Err(io::Error::other("Stopped."));
+            return Err(io::Error::other(tr!("Stopped.")));
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -712,7 +724,10 @@ fn bsdtar(run: &Run, command: &mut Command) -> io::Result<()> {
         return Ok(());
     }
     let said = said.join().unwrap_or_default();
-    let line = said.lines().next().unwrap_or("The archive is damaged.");
+    let line = said
+        .lines()
+        .next()
+        .map_or_else(|| tr!("The archive is damaged."), str::to_owned);
     Err(io::Error::other(
         line.trim_start_matches("bsdtar: ").to_owned(),
     ))
@@ -720,10 +735,10 @@ fn bsdtar(run: &Run, command: &mut Command) -> io::Result<()> {
 
 fn compress(run: &mut Run, from: &[PathBuf], to: &Path) -> io::Result<()> {
     if paths::exists(to) {
-        return Err(io::Error::other("That name is taken."));
+        return Err(io::Error::other(tr!("That name is taken.")));
     }
     let dir = from.first().and_then(|p| p.parent());
-    let dir = dir.ok_or_else(|| io::Error::other("Nothing was chosen."))?;
+    let dir = dir.ok_or_else(|| io::Error::other(tr!("Nothing was chosen.")))?;
     let name = to.file_name().unwrap_or_default().to_string_lossy();
     // `-a` picks the format by the ending, so the temporary name keeps it.
     let format = Format::ALL.into_iter().find(|f| name.ends_with(f.ext()));
@@ -761,7 +776,7 @@ fn extract(run: &mut Run, archive: &Path) -> io::Result<()> {
         let name = archive.file_name().unwrap_or_default().to_string_lossy();
         let mut inside: Vec<_> = fs::read_dir(&part)?.collect::<io::Result<_>>()?;
         let (from, to) = match inside.pop() {
-            None => return Err(io::Error::other("The archive is empty.")),
+            None => return Err(io::Error::other(tr!("The archive is empty."))),
             Some(only) if inside.is_empty() => (only.path(), only.file_name()),
             Some(_) => (part.clone(), crate::paths::split_name(&name).0.into()),
         };

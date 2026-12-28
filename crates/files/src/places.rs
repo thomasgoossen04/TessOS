@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 
 use crate::paths;
 
@@ -14,31 +14,26 @@ pub(crate) struct Place {
     pub(crate) icon: UiIcon,
 }
 
-const OWN: [(&str, &str, UiIcon); 6] = [
-    ("DESKTOP", "Desktop", UiIcon::Monitor),
-    ("DOCUMENTS", "Documents", UiIcon::FileText),
-    ("DOWNLOAD", "Downloads", UiIcon::Download),
-    ("MUSIC", "Music", UiIcon::Music),
-    ("PICTURES", "Pictures", UiIcon::Image),
-    ("VIDEOS", "Videos", UiIcon::Film),
-];
-
 /// Home and those of the owner's folders that exist.
 pub(crate) fn own() -> Vec<Place> {
     let dirs = fs::read_to_string(paths::config().join("user-dirs.dirs")).unwrap_or_default();
     let home = paths::home();
     let mut places = vec![Place {
-        name: "Home".into(),
+        name: tr!("Home"),
         path: home.clone(),
         icon: UiIcon::Home,
     }];
-    places.extend(OWN.iter().filter_map(|(key, name, icon)| {
-        let path = user_dir(&dirs, key, &home).unwrap_or_else(|| home.join(name));
-        (path != home && path.is_dir()).then(|| Place {
-            name: (*name).into(),
-            path,
-            icon: *icon,
-        })
+    let own = [
+        ("DESKTOP", "Desktop", tr!("Desktop"), UiIcon::Monitor),
+        ("DOCUMENTS", "Documents", tr!("Documents"), UiIcon::FileText),
+        ("DOWNLOAD", "Downloads", tr!("Downloads"), UiIcon::Download),
+        ("MUSIC", "Music", tr!("Music"), UiIcon::Music),
+        ("PICTURES", "Pictures", tr!("Pictures"), UiIcon::Image),
+        ("VIDEOS", "Videos", tr!("Videos"), UiIcon::Film),
+    ];
+    places.extend(own.into_iter().filter_map(|(key, dir, name, icon)| {
+        let path = user_dir(&dirs, key, &home).unwrap_or_else(|| home.join(dir));
+        (path != home && path.is_dir()).then_some(Place { name, path, icon })
     }));
     places
 }
