@@ -271,6 +271,19 @@ impl Drive<'_> {
     /// Nothing is removed until a complete copy is found where the next boot looks for it. What is
     /// written during the copy is copied again once the store is unmounted and nothing can write.
     pub(crate) fn move_to(&self, folder: &Path) -> Result<(), String> {
+        // The whole system drive is mounted when the store or its new folder is on it. It goes
+        // again at the end, after the bind, which outlives it.
+        let top = self.drives.join(self.find("UUID", Path::new("/"))?);
+        let mounted = || (self.run)(&["mountpoint", "-q", text(&top)?]).map(drop);
+        let before = mounted().is_ok();
+        let moved = self.relocate(folder);
+        if !before && mounted().is_ok() {
+            let _ = (self.run)(&["umount", text(&top)?]);
+        }
+        moved
+    }
+
+    fn relocate(&self, folder: &Path) -> Result<(), String> {
         let old = self.current()?;
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         let folder = folder.canonicalize().map_err(|e| e.to_string())?;
@@ -337,8 +350,6 @@ impl Drive<'_> {
         };
         if old.is_none() {
             (self.run)(&["mount", text(&self.store)?])?;
-            // The whole system drive was mounted for this.
-            let _ = (self.run)(&["umount", text(&self.drives.join(&original.uuid))?]);
         }
         // Without the drive, apps fail instead of downloading to the system drive.
         self.permit(0o555)?;
@@ -454,8 +465,14 @@ mod tests {
                     done
                 }
                 ["mount", "--bind", from, at] => {
+                    // A bind outlives the unmount of the path it was made through.
+                    let from = Path::new(from).canonicalize().map_err(fail)?;
                     rename(Path::new(at), &hidden).map_err(fail)?;
                     symlink(from, at).map_err(fail)?;
+                    done
+                }
+                ["umount", top] if Path::new(top).parent() == Some(&self.dir.join("run")) => {
+                    std::fs::remove_file(top).map_err(fail)?;
                     done
                 }
                 ["umount", _] if self.busy.get() => Err("target is busy".into()),
@@ -604,6 +621,45 @@ mod tests {
         }
         // What the drive hides is read-only, which would keep it from being removed.
         std::fs::set_permissions(dir.join("hidden"), Permissions::from_mode(0o755)).expect("open");
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    #[test]
+    fn the_store_moves_to_another_folder_of_the_system_drive() {
+        let dir = std::env::temp_dir().join(format!("tess-models-same-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("system/store")).expect("store");
+        let dir = dir.canonicalize().expect("scratch");
+        let fake = Fake {
+            dir: dir.clone(),
+            busy: Cell::new(true),
+            full: Cell::new(false),
+            late: Cell::new(false),
+            late_full: Cell::new(false),
+        };
+        let run = |argv: &[&str]| fake.run(argv);
+        let store = dir.join("system/store");
+        let drive = Drive {
+            store: store.clone(),
+            drives: dir.join("run"),
+            run: &run,
+        };
+        std::fs::write(store.join("model"), "weights").expect("model");
+        let read = || std::fs::read_to_string(store.join("model")).expect("read");
+        let top = dir.join("run/system");
+        let folder = dir.join("system/home/models");
+
+        // A move that fails doesn't leave the whole drive mounted.
+        assert!(drive.move_to(&folder).is_err());
+        assert!(!top.is_symlink() && read() == "weights");
+
+        fake.busy.set(false);
+        drive.move_to(&folder).expect("move");
+        assert!(store.is_symlink() && read() == "weights");
+        assert!(!top.is_symlink() && !dir.join("system/@models/model").exists());
+
+        drive.restore().expect("restore");
+        assert!(!store.is_symlink() && read() == "weights");
+        // What the drive hides is read-only, which would keep it from being removed.
         std::fs::remove_dir_all(dir).expect("clean up");
     }
 
