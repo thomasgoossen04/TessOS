@@ -2,8 +2,8 @@
 //! `~/.config/tessos/translations/<language>.json` (or `/usr/share/tessos/translations/`) holds
 //! the `g1-uic` JSON catalog for it.
 //!
-//! A program calls [`init`] before it makes any text; without that everything stays English, which
-//! keeps tests independent of the computer they run on.
+//! A program calls [`init`] before it makes any text for a window; without that everything stays
+//! English, which command lines rely on and which keeps tests independent of the computer.
 
 use g1::fs::Watcher;
 use g1::ui::{Cx, Waker};
@@ -306,7 +306,7 @@ fn start_watcher(home: PathBuf) {
     });
 }
 
-/// Activates the configured catalog and follows changes to it. Call it first in `main`.
+/// Activates the configured catalog and follows changes to it. Call it where a window opens, before making its text.
 pub fn init() {
     WINDOWS.get_or_init(|| {
         let home = home_dir();

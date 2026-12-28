@@ -69,7 +69,6 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    tess_ui::i18n::init();
     match start(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
