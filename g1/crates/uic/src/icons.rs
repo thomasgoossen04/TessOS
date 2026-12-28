@@ -322,6 +322,19 @@ fn render_cached(
     color: Color,
     stroke_width: f32,
 ) -> Element {
+    let (img, side) = rasterized(set, glyph, size, color, stroke_width);
+    // Laid out at exactly the pixels it was rasterized with, so it is not resampled.
+    image(&img).size(side, side).shrink(0.0)
+}
+
+/// The picture of an icon from the cache, and the side it is laid out with.
+fn rasterized(
+    set: IconSet,
+    glyph: IconGlyph,
+    size: f32,
+    color: Color,
+    stroke_width: f32,
+) -> (Image, f32) {
     let scale = with_cx(|cx| cx.scale()).unwrap_or(1.0).clamp(0.5, 4.0);
     let px = (size * scale).round().clamp(1.0, 256.0) as u16;
     let (_, _, _, _, rgba) = pack_rgba(color);
@@ -346,9 +359,18 @@ fn render_cached(
             created
         }
     };
-    // Laid out at exactly the pixels it was rasterized with, so it is not resampled.
-    let side = f32::from(px) / scale;
-    image(&img).size(side, side).shrink(0.0)
+    (img, f32::from(px) / scale)
+}
+
+/// The picture [`ui_icon_styled`] draws, for [`Element::disabled_image`].
+pub(crate) fn ui_icon_image(name: UiIcon, size: f32, color: Color) -> Image {
+    let set = current_theme().style.icon_set;
+    rasterized(set, IconGlyph::Ui(name), size, color, 2.0).0
+}
+
+/// The picture [`icon_styled`] draws.
+pub(crate) fn icon_image(name: LucideIcon, size: f32, color: Color) -> Image {
+    rasterized(IconSet::Lucide, IconGlyph::Lucide(name), size, color, 2.0).0
 }
 
 /// Renders `name` at `size` logical pixels using a custom `color` and `stroke_width` (in 24×24 units).

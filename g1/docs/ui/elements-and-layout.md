@@ -119,7 +119,9 @@ element apply to the labels inside it unless they set their own. The defaults co
 `Theme`.
 
 `hover`, `active` (pressed), `focus_visual` and `disabled_visual` take a `Visual`: a background,
-border color and text color to use while the element is in that state.
+border color and text color to use while the element is in that state. An image can't be recolored
+that way: `disabled_image` names what it shows instead while it, or an element around it, is
+disabled.
 
 ## Fonts
 

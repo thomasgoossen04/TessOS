@@ -2,7 +2,7 @@
 
 use g1_ui::{Color, Element, Justify, Visual, label, row, with_cx};
 
-use crate::icons::{LucideIcon, UiIcon, icon_styled, ui_icon_styled};
+use crate::icons::{LucideIcon, UiIcon, icon_image, icon_styled, ui_icon_image, ui_icon_styled};
 use crate::theme::{Material, UicTheme, current_theme, is_ornate};
 use crate::tokens::{Size, Tone, Variant, size_height, size_pad_x, size_text, tone_text};
 
@@ -206,7 +206,8 @@ pub fn icon_button(id: &str, glyph: LucideIcon, variant: Variant, size: Size) ->
         Size::Lg => 18.0,
     };
     let (el, fg) = icon_button_shell(id, variant, size);
-    el.child(icon_styled(glyph, icon_sz, fg, 2.0))
+    let grey = icon_image(glyph, icon_sz, current_theme().palette.muted);
+    el.child(icon_styled(glyph, icon_sz, fg, 2.0).disabled_image(&grey))
 }
 
 /// Square button displaying a theme-aware [`UiIcon`]. Check [`Element::clicked`].
@@ -217,7 +218,8 @@ pub fn ui_icon_button(id: &str, glyph: UiIcon, variant: Variant, size: Size) -> 
         Size::Lg => 18.0,
     };
     let (el, fg) = icon_button_shell(id, variant, size);
-    el.child(ui_icon_styled(glyph, icon_sz, fg))
+    let grey = ui_icon_image(glyph, icon_sz, current_theme().palette.muted);
+    el.child(ui_icon_styled(glyph, icon_sz, fg).disabled_image(&grey))
 }
 
 fn icon_button_shell(id: &str, variant: Variant, size: Size) -> (Element, Color) {
@@ -282,6 +284,37 @@ mod tests {
             Variant::Danger,
         ] {
             assert_ne!(draw(variant, false), draw(variant, true), "{variant:?}");
+        }
+    }
+
+    #[test]
+    fn a_disabled_icon_button_greys_its_icon() {
+        use g1_ui::{DrawCommand, Size as Viewport, Theme, Ui, View, column};
+
+        struct One(Variant, bool);
+        impl View for One {
+            fn render(&mut self, _: &mut g1_ui::Cx) -> Element {
+                let themed = ui_icon_button("a", UiIcon::Check, self.0, Size::Sm);
+                let lucide = icon_button("b", LucideIcon::Check, self.0, Size::Sm);
+                column()
+                    .child(themed.disabled(self.1))
+                    .child(lucide.disabled(self.1))
+            }
+        }
+        let icons = |variant, disabled| {
+            let mut ui = Ui::new(Theme::dark());
+            let mut view = One(variant, disabled);
+            let list = ui.frame(&mut view, Viewport::new(200.0, 100.0), 1.0, 0.0);
+            let images = list.commands.iter().filter_map(|command| match command {
+                DrawCommand::Image { image, .. } => Some(image.clone()),
+                _ => None,
+            });
+            images.collect::<Vec<_>>()
+        };
+        for variant in [Variant::Primary, Variant::Ghost] {
+            let (on, off) = (icons(variant, false), icons(variant, true));
+            assert_eq!((on.len(), off.len()), (2, 2));
+            assert!(on[0] != off[0] && on[1] != off[1], "{variant:?}");
         }
     }
 }
