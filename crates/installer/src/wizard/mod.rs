@@ -293,12 +293,9 @@ impl Wizard {
             {
                 Some(tr!("Check the keyboard layout."))
             }
-            Page::Encryption if self.encryption.enabled() => secret(
-                &self.passphrase,
-                &self.passphrase_again,
-            )
-            .or_else(|| {
-                self.encryption
+            Page::Encryption if self.encryption.enabled() => {
+                secret(&self.passphrase, &self.passphrase_again).or_else(|| {
+                    self.encryption
                     .passphrase_problem(&self.passphrase.text)
                     .map(|msg| match msg {
                         "The disk passphrase is empty." => {
@@ -309,7 +306,8 @@ impl Wizard {
                         }
                         other => other.to_owned(),
                     })
-            }),
+                })
+            }
             Page::Account if !valid_user(&self.user.text) => Some(tr!(
                 "The user name is lower case letters, digits, - and _, and not root."
             )),
