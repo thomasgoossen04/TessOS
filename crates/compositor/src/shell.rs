@@ -1,5 +1,6 @@
 //! Windows and panels: what programs open, and how that and the desktop's model stay the same.
 
+use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::desktop::{
     LayerSurface, PopupKind, PopupManager, Window, WindowSurfaceType, find_popup_root_surface,
     get_popup_toplevel_coords, layer_map_for_output,
@@ -7,14 +8,13 @@ use smithay::desktop::{
 use smithay::output::Output;
 use smithay::reexports::calloop::Interest;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{
-    ResizeEdge, State as Flag,
+    ResizeEdge, State as Flag, XdgToplevel,
 };
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size};
-use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::wayland::compositor::{
     BufferAssignment, CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
     add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states,
@@ -32,15 +32,15 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
     XdgShellState, XdgToplevelSurfaceData,
 };
-use smithay::xwayland::XWaylandClientData;
 use smithay::xwayland::xwm::WmWindowType;
+use smithay::xwayland::{X11Surface, XWaylandClientData};
 
 use crate::anim::{Glide, Moving};
 use crate::config::{Gradient, Subject, parse_gradient};
 use crate::desk::{Full, Rect, Sides, Win, WinId, Ws, reason};
 use crate::focus::KeyFocus;
 use crate::ipc::address;
-use crate::render::{Look, Part};
+use crate::render::{Look, Part, TabTitles};
 use crate::state::{ClientState, State};
 use crate::titlebar::Bar;
 use crate::value::Value;
@@ -60,6 +60,20 @@ pub(crate) struct Shell {
     pub(crate) look: Look,
     pub(crate) bar: Bar,
     listed: ForeignToplevelHandle,
+    /// What `set_prop` said, over the rules.
+    pub(crate) props: Vec<(String, Value)>,
+    /// Tags that rules give.
+    pub(crate) rule_tags: Vec<String>,
+    /// The tag and the description a program gave its window.
+    pub(crate) tag: (String, String),
+    /// The window it took the place of.
+    pub(crate) swallows: Option<WinId>,
+    pub(crate) no_focus: bool,
+    pub(crate) xray: Option<bool>,
+    pub(crate) shadow: bool,
+    /// When it keeps the computer awake: `always`, `focus`, `fullscreen` or never.
+    pub(crate) idle_inhibit: String,
+    pub(crate) tabs: TabTitles,
 }
 
 /// A panel such as the bar, the wallpaper or the search.
@@ -70,6 +84,14 @@ pub(crate) struct Layer {
     pub(crate) alpha: Moving<f64>,
     pub(crate) blur: bool,
     pub(crate) ignore_alpha: f32,
+    pub(crate) blur_popups: bool,
+    pub(crate) xray: Option<bool>,
+    pub(crate) dim_around: bool,
+    /// Those with a higher one are in front of others on the same level.
+    pub(crate) order: i32,
+    pub(crate) above_lock: bool,
+    pub(crate) pop: Moving<f64>,
+    pub(crate) number: u32,
     pub(crate) look: Look,
 }
 
@@ -102,7 +124,7 @@ fn has_buffer(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
-fn rect_of(rect: Rectangle<i32, Logical>) -> Rect {
+pub(crate) fn rect_of(rect: Rectangle<i32, Logical>) -> Rect {
     Rect::new(rect.loc.x, rect.loc.y, rect.size.w, rect.size.h)
 }
 
@@ -123,6 +145,31 @@ fn names(toplevel: &ToplevelSurface) -> (String, String) {
         })
         .unwrap_or_default()
     })
+}
+
+/// The workspace that terminals wait on.
+const SWALLOWED: &str = "tess-swallowed";
+
+/// The name the effects of a window have its tags under.
+const TAGS: &str = " tags";
+
+/// What a program says is in its window.
+fn content(window: &Window) -> &'static str {
+    use smithay::reexports::wayland_protocols::wp::content_type::v1::server::wp_content_type_v1::Type;
+    use smithay::wayland::content_type::ContentTypeSurfaceCachedState;
+    let Some(surface) = window.wl_surface() else {
+        return "none";
+    };
+    let kind = with_states(&surface, |states| {
+        let mut cached = states.cached_state.get::<ContentTypeSurfaceCachedState>();
+        *cached.current().content_type()
+    });
+    match kind {
+        Type::Photo => "photo",
+        Type::Video => "video",
+        Type::Game => "game",
+        _ => "none",
+    }
 }
 
 type Limit = (i32, i32);
@@ -161,7 +208,7 @@ fn wants_to_float(window: &Window) -> bool {
 }
 
 /// A pair from a rule: `{ w, h }`, `{ x = w, y = h }` or `"w h"`. A `%` is of `of`.
-fn pair(value: &Value, of: (i32, i32)) -> Option<(i32, i32)> {
+pub(crate) fn pair(value: &Value, of: (i32, i32)) -> Option<(i32, i32)> {
     let one = |value: &Value, of: i32| -> Option<i32> {
         match value.str().and_then(|text| text.strip_suffix('%')) {
             Some(part) => Some((part.parse::<f64>().ok()? / 100. * f64::from(of)) as i32),
@@ -266,15 +313,20 @@ impl State {
         })
     }
 
-    fn subject<'a>(&'a self, win: &'a Win, workspace: &'a str) -> Subject<'a> {
+    fn subject<'a>(&'a self, win: &'a Win, tags: &'a [String]) -> Subject<'a> {
+        let shell = self.windows.get(&win.id);
         Subject {
             class: &win.class,
             title: &win.title,
             initial_class: &win.initial_class,
             initial_title: &win.initial_title,
             namespace: "",
-            workspace,
-            monitor: self.desk.monitor_of(&win.ws).map_or("", |m| &m.name),
+            workspace: Some((&self.desk, &win.ws)),
+            tags,
+            xdg_tag: shell.map_or("", |shell| &shell.tag.0),
+            content: shell.map_or("none", |shell| content(&shell.window)),
+            group: win.group.is_some(),
+            modal: shell.is_some_and(|shell| self.is_modal(&shell.window)),
             focus: self.desk.focused == Some(win.id),
             floating: win.floating,
             fullscreen: win.full == Full::Fullscreen,
@@ -284,8 +336,77 @@ impl State {
     }
 
     pub(crate) fn effects_of(&self, win: &Win) -> Value {
-        let workspace = win.ws.name();
-        self.config.window_effects(&self.subject(win, &workspace))
+        let shell = self.windows.get(&win.id);
+        let mut tags = win.tags.clone();
+        // A rule that gives a tag can be what another one waits for.
+        let mut effects = Value::Nil;
+        for _ in 0..3 {
+            let (all, given) = self
+                .config
+                .window_effects_and_tags(&self.subject(win, &tags));
+            effects = all;
+            let before = tags.len();
+            let mut next = win.tags.clone();
+            for change in &given {
+                crate::dispatch::apply_tag_of_rule(&mut next, change);
+            }
+            let same = next == tags;
+            tags = next;
+            if same || before == tags.len() && given.is_empty() {
+                break;
+            }
+        }
+        if let (Value::Map(all), Some(shell)) = (&mut effects, shell) {
+            for (name, value) in &shell.props {
+                all.retain(|(other, _)| other != name);
+                all.push((name.clone(), value.clone()));
+            }
+        }
+        if let Value::Map(all) = &mut effects {
+            all.push((
+                TAGS.into(),
+                tags.into_iter()
+                    .map(Value::from)
+                    .collect::<Vec<Value>>()
+                    .into(),
+            ));
+        }
+        effects
+    }
+
+    /// The tags of a window: its own and those that rules give.
+    pub(crate) fn tags_of(&self, win: &Win) -> Vec<String> {
+        match self.windows.get(&win.id) {
+            Some(shell) => shell.rule_tags.clone(),
+            None => win.tags.clone(),
+        }
+    }
+
+    pub(crate) fn content_of(&self, id: WinId) -> &'static str {
+        self.windows
+            .get(&id)
+            .map_or("none", |shell| content(&shell.window))
+    }
+
+    /// Whether a window is a dialog that its parent waits for.
+    fn is_modal(&self, window: &Window) -> bool {
+        let own = window
+            .toplevel()
+            .is_some_and(|toplevel| self.modals.contains(toplevel));
+        own || window.x11_surface().is_some_and(X11Surface::is_popup)
+    }
+
+    /// The dialog that a window waits for.
+    pub(crate) fn dialog_of(&self, id: WinId) -> Option<WinId> {
+        let own = self.windows.get(&id)?.window.wl_surface()?.into_owned();
+        let found = self.windows.iter().find(|(_, shell)| {
+            let parent = shell
+                .window
+                .toplevel()
+                .and_then(|toplevel| toplevel.parent());
+            parent.as_ref() == Some(&own) && self.is_modal(&shell.window)
+        });
+        found.map(|(id, _)| *id)
     }
 
     pub(crate) fn glide(&self, leaf: &str) -> Option<Glide> {
@@ -296,7 +417,7 @@ impl State {
     }
 
     /// The window a program is about to show, with everything the rules decide.
-    fn plan(&mut self, window: &Window, full: Full) -> Option<(Win, Value)> {
+    fn plan(&mut self, window: &Window, full: Full, take: bool) -> Option<(Win, Value)> {
         let mut win = Win::new(self.next_window, self.desk.active_ws()?);
         if let Some(toplevel) = window.toplevel() {
             (win.class, win.title) = names(toplevel);
@@ -313,7 +434,14 @@ impl State {
         (win.min, win.max) = limits(window);
         win.floating = wants_to_float(window);
 
-        let effects = self.effects_of(&win);
+        let mut effects = self.effects_of(&win);
+        if take
+            && let Value::Map(own) = self.take_exec_rules(win.pid)
+            && let Value::Map(all) = &mut effects
+        {
+            all.retain(|(name, _)| !own.iter().any(|(other, _)| other == name));
+            all.extend(own);
+        }
         let on = |name: &str| effects.get(name).bool();
         if on("tile") == Some(true) {
             win.floating = false;
@@ -321,6 +449,11 @@ impl State {
         win.floating = on("float").unwrap_or(win.floating);
         win.pinned = on("pin").unwrap_or(false) && win.floating;
         win.bare = on("decorate") == Some(false);
+        win.pseudo = on("pseudo") == Some(true);
+        win.alone = effects
+            .get("group")
+            .text()
+            .is_some_and(|how| how.contains("deny") || how.contains("barred"));
         win.full = full;
         if on("maximize") == Some(true) {
             win.full = Full::Maximized;
@@ -347,7 +480,7 @@ impl State {
     /// Answers the first commit of a window with the size it will get.
     fn greet(&mut self, at: usize) {
         let (window, full) = (self.opening[at].window.clone(), self.opening[at].full);
-        let Some((win, _)) = self.plan(&window, full) else {
+        let Some((win, _)) = self.plan(&window, full, false) else {
             return;
         };
         let Some(toplevel) = window.toplevel() else {
@@ -385,7 +518,7 @@ impl State {
     /// Puts a window that shows something for the first time on the desktop.
     pub(crate) fn open_window(&mut self, window: Window, full: Full) {
         window.on_commit();
-        let Some((mut win, effects)) = self.plan(&window, full) else {
+        let Some((mut win, effects)) = self.plan(&window, full, true) else {
             return;
         };
         self.next_window += 0x10;
@@ -435,11 +568,31 @@ impl State {
             look: Look::default(),
             bar: Bar::default(),
             listed,
+            props: Vec::new(),
+            rule_tags: Vec::new(),
+            tag: (String::new(), String::new()),
+            swallows: None,
+            no_focus: false,
+            xray: None,
+            shadow: true,
+            idle_inhibit: String::new(),
+            tabs: TabTitles::default(),
         };
         self.windows.insert(id, shell);
+        self.swallow(id);
+        if effects
+            .get("group")
+            .text()
+            .is_some_and(|how| how.starts_with("set"))
+        {
+            self.desk.toggle_group(id, &style);
+        }
 
         let quiet = effects.get("no_initial_focus").bool() == Some(true)
-            || effects.get("workspace").text().is_some_and(|ws| ws.ends_with(" silent"));
+            || effects
+                .get("workspace")
+                .text()
+                .is_some_and(|ws| ws.ends_with(" silent"));
         // A window that opens beside a fullscreen one doesn't take the screen from it.
         let hidden = self
             .desk
@@ -482,6 +635,8 @@ impl State {
     /// Takes a window off the desktop. Its last picture fades.
     pub(crate) fn close_window(&mut self, id: WinId) {
         self.leave_ghost(id);
+        self.closed.push((id, self.window_info(id)));
+        self.unswallow(id);
         let Some(shell) = self.windows.remove(&id) else {
             return;
         };
@@ -547,8 +702,8 @@ impl State {
             } else {
                 shell.place.go(win.geo, now, glide);
             }
-            shell.border = parse_gradient(effects.get("border_color"))
-                .unwrap_or(colors[usize::from(focused)]);
+            shell.border =
+                parse_gradient(effects.get("border_color")).unwrap_or(colors[usize::from(focused)]);
             let full = win.full == Full::Fullscreen;
             shell.rounding = if full {
                 0.
@@ -559,6 +714,16 @@ impl State {
             let own = effects.get("opacity").num().unwrap_or(1.);
             shell.opacity = (opacity[which] * own).clamp(0., 1.) as f32;
             shell.blur = blur && effects.get("no_blur").bool() != Some(true);
+            shell.xray = effects.get("xray").bool();
+            shell.shadow = effects.get("no_shadow").bool() != Some(true);
+            shell.no_focus = effects.get("no_focus").bool() == Some(true);
+            shell.idle_inhibit = effects.get("idle_inhibit").text().unwrap_or_default();
+            let tags = effects.get(TAGS).items().iter().filter_map(Value::text);
+            shell.rule_tags = tags.collect();
+            let bare = effects.get("decorate").bool() == Some(false);
+            self.desk.wins[at].bare = bare;
+            self.desk.wins[at].own_bar = shell.rule_tags.iter().any(|tag| tag == "tess-own-bar");
+            let win = &self.desk.wins[at];
             let resizing = held == Some((win.id, true));
             shell.configure(win, focused, resizing);
         }
@@ -574,11 +739,12 @@ impl State {
             drop(map);
             let name = screen.output.name();
             if let Some(monitor) = self.desk.monitors.iter_mut().find(|m| m.name == name) {
+                let own = screen.reserved;
                 monitor.reserved = Sides {
-                    top: zone.y,
-                    left: zone.x,
-                    right: monitor.rect.w - zone.right(),
-                    bottom: monitor.rect.h - zone.bottom(),
+                    top: zone.y + own.top,
+                    left: zone.x + own.left,
+                    right: monitor.rect.w - zone.right() + own.right,
+                    bottom: monitor.rect.h - zone.bottom() + own.bottom,
                 };
             }
         }
@@ -619,7 +785,8 @@ impl State {
             && let Some(win) = self.desk.win_mut(id)
         {
             win.urgent = true;
-            self.ipc.event("urgent", address(id).trim_start_matches("0x"));
+            self.ipc
+                .event("urgent", address(id).trim_start_matches("0x"));
         }
         self.changed = true;
     }
@@ -723,6 +890,14 @@ impl State {
         self.refresh();
     }
 
+    pub(crate) fn shell_of(&mut self, toplevel: &XdgToplevel) -> Option<&mut Shell> {
+        self.windows.values_mut().find(|s| {
+            s.window
+                .toplevel()
+                .is_some_and(|own| own.xdg_toplevel() == toplevel)
+        })
+    }
+
     fn window_for(&self, toplevel: &ToplevelSurface) -> Option<Window> {
         let same = |window: &&Window| window.toplevel() == Some(toplevel);
         let open = self.windows.values().map(|s| &s.window);
@@ -736,7 +911,10 @@ impl State {
         let Some(at) = self.layers.iter().position(found) else {
             return false;
         };
-        let (surface, output) = (self.layers[at].surface.clone(), self.layers[at].output.clone());
+        let (surface, output) = (
+            self.layers[at].surface.clone(),
+            self.layers[at].output.clone(),
+        );
         let told = with_states(root, |states| {
             let data = states.data_map.get::<LayerSurfaceData>();
             data.and_then(|data| data.lock().ok())
@@ -760,6 +938,8 @@ impl State {
             let still = effects.get("no_anim").bool() == Some(true);
             let fade = self.glide("fadeLayersIn").filter(|_| !still);
             let blur = self.config.bool("decoration.blur.enabled");
+            let size = if still { 1. } else { self.pop_size("layersIn") };
+            let slide = self.glide("layersIn").filter(|_| !still);
             let layer = &mut self.layers[at];
             layer.mapped = mapped;
             layer.alpha.jump(0.);
@@ -767,6 +947,14 @@ impl State {
                 layer.alpha.go(1., now, fade);
                 layer.blur = blur && effects.get("blur").bool() == Some(true);
                 layer.ignore_alpha = effects.get("ignore_alpha").num().unwrap_or(0.) as f32;
+                layer.blur_popups = effects.get("blur_popups").bool() == Some(true);
+                layer.xray = effects.get("xray").bool();
+                layer.dim_around = effects.get("dim_around").bool() == Some(true);
+                layer.order = effects.get("order").int().unwrap_or(0);
+                layer.above_lock = effects.get("above_lock").num().is_some_and(|on| on > 0.)
+                    || effects.get("above_lock").bool() == Some(true);
+                layer.pop.jump(size);
+                layer.pop.go(1., now, slide);
                 self.ipc.event("openlayer", &namespace);
                 let keys = surface.cached_state().keyboard_interactivity;
                 if keys != KeyboardInteractivity::None {
@@ -853,7 +1041,11 @@ impl CompositorHandler for State {
         client
             .get_data::<XWaylandClientData>()
             .map(|data| &data.compositor_state)
-            .or_else(|| client.get_data::<ClientState>().map(|data| &data.compositor))
+            .or_else(|| {
+                client
+                    .get_data::<ClientState>()
+                    .map(|data| &data.compositor)
+            })
             .expect("a client of this compositor")
     }
 
@@ -979,7 +1171,7 @@ impl State {
                 add_blocker(surface, blocker);
             }
         } else if let Ok((blocker, source)) = buffer.generate_blocker(Interest::READ) {
-            let waiting = self.handle.insert_source(source, move |(), (), state| {
+            let waiting = self.handle.insert_source(source, move |_, _, state| {
                 ready(state);
                 Ok(())
             });
@@ -1003,6 +1195,7 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.modals.retain(|other| *other != surface);
         self.opening
             .retain(|o| o.window.toplevel() != Some(&surface));
         let found = self
@@ -1118,6 +1311,91 @@ impl XdgShellHandler for State {
 smithay::delegate_xdg_shell!(State);
 
 impl State {
+    /// Puts a terminal away while a window that was started in it is open.
+    fn swallow(&mut self, id: WinId) {
+        if !self.config.bool("misc.enable_swallow") {
+            return;
+        }
+        let pattern = |name: &str| {
+            let text = self.config.text(name);
+            crate::pattern::Pattern::new(&text)
+                .ok()
+                .filter(|_| !text.is_empty())
+        };
+        let Some(wanted) = pattern("misc.swallow_regex") else {
+            return;
+        };
+        let except = pattern("misc.swallow_exception_regex");
+        let Some(pid) = self.desk.win(id).map(|w| w.pid) else {
+            return;
+        };
+        let mut hosts = self.desk.wins.iter().filter(|w| {
+            w.id != id
+                && w.pid != pid
+                && wanted.matches(&w.class)
+                && except
+                    .as_ref()
+                    .is_none_or(|except| !except.matches(&w.title))
+        });
+        let host = hosts
+            .find(|w| crate::session::comes_from(pid, w.pid))
+            .map(|w| w.id);
+        if let Some(host) = host {
+            self.swallow_window(id, host);
+        }
+    }
+
+    fn swallow_window(&mut self, id: WinId, host: WinId) {
+        let Some((ws, floating, float)) = self
+            .desk
+            .win(host)
+            .map(|w| (w.ws.clone(), w.floating, w.float))
+        else {
+            return;
+        };
+        let style = self.style();
+        self.desk.set_floating(id, Some(floating), &style);
+        self.desk.move_to(id, &ws, false, &style);
+        if let Some(win) = self.desk.win_mut(id).filter(|_| floating) {
+            win.float = float;
+        }
+        self.desk.swap(id, host, &style);
+        self.desk
+            .move_to(host, &Ws::Special(SWALLOWED.into()), false, &style);
+        if let Some(shell) = self.windows.get_mut(&id) {
+            shell.swallows = Some(host);
+        }
+        self.changed = true;
+    }
+
+    /// Brings back the terminal that a window took the place of.
+    fn unswallow(&mut self, id: WinId) {
+        let host = self
+            .windows
+            .get_mut(&id)
+            .and_then(|shell| shell.swallows.take());
+        let Some((host, ws)) = host.zip(self.desk.win(id).map(|w| w.ws.clone())) else {
+            return;
+        };
+        let style = self.style();
+        self.desk
+            .move_to(host, &ws, self.desk.focused == Some(id), &style);
+        self.desk.swap(host, id, &style);
+        self.changed = true;
+    }
+
+    pub(crate) fn toggle_swallow(&mut self, id: WinId) {
+        if self
+            .windows
+            .get(&id)
+            .is_some_and(|shell| shell.swallows.is_some())
+        {
+            self.unswallow(id);
+        } else {
+            self.swallow(id);
+        }
+    }
+
     /// Puts a window away the way the title bars and the taskbar do.
     pub(crate) fn minimize(&mut self, id: WinId) {
         let Some(ws) = self.desk.win(id).and_then(|w| w.ws.id()) else {
@@ -1198,6 +1476,7 @@ impl WlrLayerShellHandler for State {
             tracing::warn!("a panel could not be shown: {problem}");
             return;
         }
+        self.next_layer += 0x10;
         self.layers.push(Layer {
             surface,
             output,
@@ -1205,6 +1484,13 @@ impl WlrLayerShellHandler for State {
             alpha: Moving::new(0.),
             blur: false,
             ignore_alpha: 0.,
+            blur_popups: false,
+            xray: None,
+            dim_around: false,
+            order: 0,
+            above_lock: false,
+            pop: Moving::new(1.),
+            number: self.next_layer,
             look: Look::default(),
         });
     }

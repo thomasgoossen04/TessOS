@@ -43,6 +43,41 @@ impl Curve {
     }
 }
 
+/// A weight on a spring, let go at 0 and at rest at 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Spring {
+    pub(crate) mass: f64,
+    pub(crate) stiffness: f64,
+    pub(crate) damping: f64,
+}
+
+impl Spring {
+    pub(crate) fn at(self, seconds: f64) -> f64 {
+        let own = (self.stiffness / self.mass).sqrt();
+        let loss = self.damping / (2. * (self.stiffness * self.mass).sqrt());
+        let t = seconds;
+        1. - if loss < 1. {
+            let swing = own * (1. - loss * loss).sqrt();
+            (-loss * own * t).exp() * ((swing * t).cos() + loss * own / swing * (swing * t).sin())
+        } else {
+            (-own * t).exp() * (1. + own * t)
+        }
+    }
+
+    /// When it is within a thousandth of its rest for good.
+    fn lasts(self) -> Duration {
+        let own = (self.stiffness / self.mass).sqrt();
+        let loss = (self.damping / (2. * (self.stiffness * self.mass).sqrt())).min(1.);
+        Duration::from_secs_f64((9. / (loss * own)).clamp(0.05, 10.))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Easing {
+    Curve(Curve),
+    Spring(Spring),
+}
+
 /// How one kind of change moves.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Motion {
@@ -68,7 +103,7 @@ impl Default for Motion {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Motions {
     pub(crate) leaves: BTreeMap<String, Motion>,
-    pub(crate) curves: BTreeMap<String, Curve>,
+    pub(crate) curves: BTreeMap<String, Easing>,
 }
 
 impl Motions {
@@ -94,9 +129,14 @@ impl Motions {
     /// The motion of `leaf` with its curve looked up, or `None` when it is off.
     pub(crate) fn glide(&self, leaf: &str) -> Option<Glide> {
         let motion = self.get(leaf);
+        let easing = self.curves.get(&motion.bezier).copied();
+        let easing = easing.unwrap_or(Easing::Curve(Curve::default()));
         (motion.enabled && motion.speed > 0.).then(|| Glide {
-            lasts: Duration::from_secs_f64((motion.speed / 10.).min(10.)),
-            curve: self.curves.get(&motion.bezier).copied().unwrap_or_default(),
+            lasts: match easing {
+                Easing::Curve(_) => Duration::from_secs_f64((motion.speed / 10.).min(10.)),
+                Easing::Spring(spring) => spring.lasts(),
+            },
+            easing,
         })
     }
 }
@@ -104,7 +144,16 @@ impl Motions {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Glide {
     pub(crate) lasts: Duration,
-    pub(crate) curve: Curve,
+    pub(crate) easing: Easing,
+}
+
+impl Glide {
+    fn at(self, passed: Duration) -> f64 {
+        match self.easing {
+            Easing::Curve(curve) => curve.at(passed.as_secs_f64() / self.lasts.as_secs_f64()),
+            Easing::Spring(spring) => spring.at(passed.as_secs_f64()),
+        }
+    }
 }
 
 /// What can be anywhere between two values.
@@ -156,8 +205,8 @@ impl<T: Between> Moving<T> {
     pub(crate) fn at(&self, now: Duration) -> T {
         match self.glide {
             Some(glide) if self.is_moving(now) => {
-                let part = now.saturating_sub(self.start).as_secs_f64() / glide.lasts.as_secs_f64();
-                self.from.between(self.goal, glide.curve.at(part))
+                let part = glide.at(now.saturating_sub(self.start));
+                self.from.between(self.goal, part)
             }
             _ => self.goal,
         }
@@ -209,7 +258,7 @@ mod tests {
         let ms = Duration::from_millis;
         let glide = Some(Glide {
             lasts: ms(100),
-            curve: LINEAR,
+            easing: Easing::Curve(LINEAR),
         });
         let mut x = Moving::new(0.);
         x.go(100., ms(1000), glide);

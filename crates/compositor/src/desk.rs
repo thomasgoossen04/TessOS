@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::tiling::Tiling;
+use crate::tiling::{Edges, Layout, Options, Tiling};
+use crate::value::{Value, map};
 
 /// Names a window, and is its address in Hyprland's IPC.
 pub(crate) type WinId = u64;
@@ -113,6 +114,25 @@ impl Dir {
             _ => None,
         }
     }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Dir::Left => "left",
+            Dir::Right => "right",
+            Dir::Up => "up",
+            Dir::Down => "down",
+        }
+    }
+
+    /// With the axes changed around, for a strip that goes down.
+    pub(crate) fn turned(self) -> Dir {
+        match self {
+            Dir::Left => Dir::Up,
+            Dir::Up => Dir::Left,
+            Dir::Right => Dir::Down,
+            Dir::Down => Dir::Right,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -182,6 +202,13 @@ pub(crate) struct Win {
     pub(crate) floating: bool,
     pub(crate) pinned: bool,
     pub(crate) full: Full,
+    /// What the program is told instead, when that differs.
+    pub(crate) told_full: Option<Full>,
+    /// Tiled, but in the size it has when it floats.
+    pub(crate) pseudo: bool,
+    pub(crate) tags: Vec<String>,
+    /// The group whose tabs it is one of.
+    pub(crate) group: Option<u32>,
     pub(crate) urgent: bool,
     /// Where its content goes, without border and title bar.
     pub(crate) geo: Rect,
@@ -192,6 +219,10 @@ pub(crate) struct Win {
     pub(crate) max: (i32, i32),
     /// Without a border or a title bar of ours.
     pub(crate) bare: bool,
+    /// Whether its program draws a title bar, so that it gets none here.
+    pub(crate) own_bar: bool,
+    /// Kept out of groups.
+    pub(crate) alone: bool,
 }
 
 impl Win {
@@ -208,12 +239,18 @@ impl Win {
             floating: false,
             pinned: false,
             full: Full::None,
+            told_full: None,
+            pseudo: false,
+            tags: Vec::new(),
+            group: None,
             urgent: false,
             geo: Rect::default(),
             float: Rect::default(),
             min: (0, 0),
             max: (0, 0),
             bare: false,
+            own_bar: false,
+            alone: false,
         }
     }
 
@@ -255,9 +292,41 @@ pub(crate) struct Style {
     pub(crate) gaps_out: Sides,
     /// The height of the title bars of floating windows.
     pub(crate) bar: Option<i32>,
-    pub(crate) scrolling: bool,
-    /// Of new columns, as a part of the monitor.
-    pub(crate) column: f64,
+    /// The height of the tabs above a group.
+    pub(crate) tabs: i32,
+    /// Between floating windows and the edges.
+    pub(crate) gaps_float: Sides,
+    pub(crate) layout: Layout,
+    pub(crate) how: Options,
+}
+
+/// Windows that share one place, with a tab for each.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Group {
+    pub(crate) wins: Vec<WinId>,
+    pub(crate) shown: usize,
+    /// No window goes in or out.
+    pub(crate) locked: bool,
+}
+
+/// What the config says about workspaces that `selector` fits.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct WsRule {
+    pub(crate) selector: String,
+    pub(crate) monitor: Option<String>,
+    /// Whether its monitor starts with it.
+    pub(crate) default: bool,
+    /// Whether it is there without windows.
+    pub(crate) persistent: bool,
+    pub(crate) gaps_in: Option<Sides>,
+    pub(crate) gaps_out: Option<Sides>,
+    pub(crate) border: Option<i32>,
+    pub(crate) rounding: Option<bool>,
+    pub(crate) shadow: Option<bool>,
+    pub(crate) layout: Option<Layout>,
+    /// A command for when it is opened with no windows.
+    pub(crate) on_created_empty: Option<String>,
+    pub(crate) name: Option<String>,
 }
 
 /// Something others want to hear of, in the order it happened.
@@ -268,6 +337,35 @@ pub(crate) enum Note {
     Focused(Option<WinId>, u8),
     Opened(WinId),
     Closed(WinId),
+    /// A command the rule of a workspace runs.
+    Run(String),
+}
+
+/// What a layout of the config arranges.
+pub(crate) struct Space {
+    pub(crate) ws: Ws,
+    name: String,
+    area: Rect,
+    wins: Vec<(WinId, Rect)>,
+}
+
+impl Space {
+    /// As `_tess_layout` takes them.
+    pub(crate) fn arguments(&self, id: usize) -> Vec<Value> {
+        let rect = |r: Rect| map! { "x" => r.x, "y" => r.y, "w" => r.w, "h" => r.h };
+        let addresses = self.wins.iter().map(|(id, _)| format!("0x{id:x}").into());
+        vec![
+            Value::from(id as i64),
+            self.name.as_str().into(),
+            rect(self.area),
+            addresses.collect::<Vec<Value>>().into(),
+            self.wins
+                .iter()
+                .map(|(_, r)| rect(*r))
+                .collect::<Vec<Value>>()
+                .into(),
+        ]
+    }
 }
 
 /// Why the focus moved, numbered as in Hyprland.
@@ -293,6 +391,11 @@ pub(crate) struct Desk {
     /// The name of the monitor that has the focus.
     pub(crate) focused_monitor: String,
     pub(crate) notes: Vec<Note>,
+    pub(crate) rules: Vec<WsRule>,
+    /// Of numbered workspaces that were given one.
+    pub(crate) names: BTreeMap<i32, String>,
+    pub(crate) groups: BTreeMap<u32, Group>,
+    next_group: u32,
     next_monitor: i32,
 }
 
@@ -333,6 +436,15 @@ impl Desk {
                     .iter()
                     .find(|m| m.active == *ws || is_shown_special(m, ws))
             })
+            .or_else(|| {
+                let kept = self
+                    .rules
+                    .iter()
+                    .rev()
+                    .filter(|rule| rule.monitor.is_some());
+                let own = |rule: &&WsRule| parse_ws(&rule.selector).as_ref() == Some(ws);
+                self.monitor(kept.clone().find(own)?.monitor.as_deref()?)
+            })
             .or_else(|| self.here())
     }
 
@@ -343,7 +455,87 @@ impl Desk {
     }
 
     pub(crate) fn is_visible(&self, win: &Win) -> bool {
-        win.pinned || self.is_shown(&win.ws)
+        self.is_tab_shown(win) && (win.pinned || self.is_shown(&win.ws))
+    }
+
+    /// Whether no other tab of its group is in front of it.
+    pub(crate) fn is_tab_shown(&self, win: &Win) -> bool {
+        let group = win.group.and_then(|id| self.groups.get(&id));
+        group.is_none_or(|group| group.wins.get(group.shown) == Some(&win.id))
+    }
+
+    pub(crate) fn name_of(&self, ws: &Ws) -> String {
+        let own = ws.id().and_then(|n| self.names.get(&n));
+        own.cloned().unwrap_or_else(|| ws.name())
+    }
+
+    /// Whether a selector of a workspace rule or a window rule means this workspace: `3`,
+    /// `name:web`, or any of `r[1-5]`, `m[DP-1]`, `s[false]`, `n[true]`, `w[tv1]` and `f[1]`
+    /// together.
+    pub(crate) fn fits(&self, selector: &str, ws: &Ws) -> bool {
+        let selector = selector.trim();
+        if !selector.contains('[') {
+            return selector == ws.address()
+                || selector == self.name_of(ws)
+                || selector.strip_prefix("name:") == Some(&self.name_of(ws));
+        }
+        let mut rest = selector;
+        while let Some((kind, after)) = rest.split_once('[') {
+            let Some((inner, after)) = after.split_once(']') else {
+                return false;
+            };
+            rest = after;
+            let on = matches!(inner, "true" | "1" | "yes");
+            let range = |n: usize, text: &str| {
+                let (low, high) = text.split_once('-').unwrap_or((text, text));
+                match (low.parse::<usize>(), high.parse::<usize>()) {
+                    (Ok(low), Ok(high)) => (low..=high).contains(&n),
+                    _ => false,
+                }
+            };
+            let fits = match kind.trim() {
+                "r" => ws.id().is_some_and(|n| range(n as usize, inner)),
+                "m" => self.monitor_of(ws).is_some_and(|m| m.name == inner),
+                "s" => ws.is_special() == on,
+                "n" => match inner.split_once(':') {
+                    Some(("s", start)) => self.name_of(ws).starts_with(start),
+                    Some(("e", end)) => self.name_of(ws).ends_with(end),
+                    _ => matches!(ws, Ws::Named(_)) == on,
+                },
+                "w" => {
+                    let count = inner.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+                    let flags = &inner[..inner.len() - count.len()];
+                    let counted = self.windows_of(ws).filter(|w| {
+                        !(flags.contains('t') && w.floating
+                            || flags.contains('f') && !w.floating
+                            || flags.contains('p') && !w.pinned
+                            || flags.contains('g') && w.group.is_none()
+                            || flags.contains('v') && !self.is_tab_shown(w))
+                    });
+                    range(counted.count(), count)
+                }
+                "f" => {
+                    let most = self.windows_of(ws).map(|w| w.full).max();
+                    match inner {
+                        "0" => most == Some(Full::Fullscreen),
+                        "1" => most == Some(Full::Maximized),
+                        "-1" => most.unwrap_or_default() == Full::None,
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            if !fits {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// What the rules for a workspace say of something, the last one first.
+    pub(crate) fn rule<T>(&self, ws: &Ws, read: impl Fn(&WsRule) -> Option<T>) -> Option<T> {
+        let mut rules = self.rules.iter().rev();
+        rules.find_map(|rule| read(rule).filter(|_| self.fits(&rule.selector, ws)))
     }
 
     pub(crate) fn active_ws(&self) -> Option<Ws> {
@@ -363,8 +555,14 @@ impl Desk {
         self.history.iter().find(of).copied()
     }
 
-    pub(crate) fn is_scrolling(&self, ws: &Ws) -> Option<bool> {
-        self.tilings.get(ws).map(Tiling::is_scrolling)
+    #[cfg(test)]
+    pub(crate) fn tiling(&self, ws: &Ws) -> Option<&Tiling> {
+        self.tilings.get(ws)
+    }
+
+    pub(crate) fn layout_of(&self, ws: &Ws, style: &Style) -> Layout {
+        let own = self.rule(ws, |rule| rule.layout.clone());
+        own.unwrap_or_else(|| style.layout.clone())
     }
 
     /// Adds a monitor or moves one that is there.
@@ -381,10 +579,12 @@ impl Desk {
         let old = self.homes.iter().filter(|(ws, home)| {
             *home == name && !ws.is_special() && !self.monitors.iter().any(|m| m.active == **ws)
         });
-        let active = old.map(|(ws, _)| ws.clone()).next().unwrap_or_else(|| {
-            let free = |n: &i32| !self.homes.contains_key(&Ws::Num(*n));
-            Ws::Num((1..).find(free).unwrap_or(1))
-        });
+        let own = |rule: &&WsRule| rule.default && rule.monitor.as_deref() == Some(name);
+        let active = old
+            .map(|(ws, _)| ws.clone())
+            .next()
+            .or_else(|| parse_ws(&self.rules.iter().find(own)?.selector))
+            .unwrap_or_else(|| Ws::Num(self.free_number(name)));
         let id = self.next_monitor;
         self.next_monitor += 1;
         self.monitors.push(Monitor {
@@ -431,11 +631,35 @@ impl Desk {
         }
     }
 
+    /// The first number that no workspace has and no rule keeps for another monitor.
+    fn free_number(&self, monitor: &str) -> i32 {
+        let free = |n: &i32| {
+            let ws = Ws::Num(*n);
+            let kept = self.rule(&ws, |rule| rule.monitor.clone());
+            !self.homes.contains_key(&ws) && kept.is_none_or(|kept| kept == monitor)
+        };
+        (1..).find(free).unwrap_or(1)
+    }
+
+    /// Opens the workspaces that are there without windows, for rules that are new.
+    pub(crate) fn open_persistent(&mut self) {
+        let wanted = self.rules.iter().filter(|rule| rule.persistent);
+        let wanted: Vec<Ws> = wanted.filter_map(|rule| parse_ws(&rule.selector)).collect();
+        for ws in wanted {
+            let monitor = self.monitor_of(&ws).map(|m| m.name.clone());
+            self.open_ws(&ws, &monitor.unwrap_or_default());
+        }
+        self.close_empty();
+    }
+
     fn open_ws(&mut self, ws: &Ws, monitor: &str) {
         if self.homes.contains_key(ws) {
             return;
         }
         self.homes.insert(ws.clone(), monitor.into());
+        if let (Ws::Num(n), Some(name)) = (ws, self.rule(ws, |rule| rule.name.clone())) {
+            self.names.insert(*n, name);
+        }
         self.event("createworkspace", ws.address());
         self.event(
             "createworkspacev2",
@@ -449,6 +673,10 @@ impl Desk {
             .homes
             .keys()
             .filter(|ws| !self.is_shown(ws) && self.windows_of(ws).next().is_none())
+            .filter(|ws| {
+                self.rule(ws, |rule| rule.persistent.then_some(()))
+                    .is_none()
+            })
             .cloned()
             .collect();
         for ws in gone {
@@ -471,11 +699,12 @@ impl Desk {
             return Some(Ws::Special(name.into()));
         }
         if let Some(name) = selector.strip_prefix("name:") {
-            return Some(Ws::Named(name.into()));
+            let known = self.names.iter().find(|(_, other)| *other == name);
+            return Some(known.map_or_else(|| Ws::Named(name.into()), |(n, _)| Ws::Num(*n)));
         }
         match selector {
-            "previous" => return here.last.clone(),
-            "empty" => {
+            "previous" | "previous_per_monitor" => return here.last.clone(),
+            "empty" | "emptyn" | "emptym" | "emptynm" => {
                 let empty = |n: &i32| self.windows_of(&Ws::Num(*n)).next().is_none();
                 return (1..).find(empty).map(Ws::Num);
             }
@@ -525,10 +754,15 @@ impl Desk {
             return;
         };
         m.special = None;
+        let empty = m.active != *ws && !self.wins.iter().any(|w| w.ws == *ws);
         if m.active != *ws {
             m.last = Some(std::mem::replace(&mut m.active, ws.clone()));
             self.event("workspace", ws.address());
             self.event("workspacev2", format!("{},{}", ws.address(), ws.name()));
+        }
+        let command = self.rule(ws, |rule| rule.on_created_empty.clone());
+        if let Some(command) = command.filter(|_| empty) {
+            self.notes.push(Note::Run(command));
         }
         let next = self.last_window(ws);
         self.focus(next, why);
@@ -595,6 +829,7 @@ impl Desk {
         if let Some(id) = id {
             self.history.retain(|other| *other != id);
             self.history.insert(0, id);
+            self.show_tab(id);
             if let Some(win) = self.win_mut(id) {
                 win.urgent = false;
             }
@@ -633,8 +868,9 @@ impl Desk {
     }
 
     pub(crate) fn close(&mut self, id: WinId) -> Option<Win> {
-        let at = self.wins.iter().position(|w| w.id == id)?;
+        self.leave_group(id);
         self.untile(id);
+        let at = self.wins.iter().position(|w| w.id == id)?;
         let win = self.wins.remove(at);
         self.history.retain(|other| *other != id);
         self.event("closewindow", format!("{id:x}"));
@@ -663,10 +899,12 @@ impl Desk {
         let near = self.history.iter().copied().find(|other| {
             *other != id && self.win(*other).is_some_and(|w| w.ws == ws && !w.floating)
         });
+        let near = near.map(|near| self.tab_of(near));
+        let layout = self.layout_of(&ws, style);
         self.tilings
             .entry(ws)
-            .or_insert_with(|| Tiling::new(style.scrolling))
-            .insert(id, near, after, style.column);
+            .or_insert_with(|| Tiling::new(&layout))
+            .insert(id, near, after, &style.how);
     }
 
     fn untile(&mut self, id: WinId) {
@@ -695,14 +933,19 @@ impl Desk {
     }
 
     pub(crate) fn set_floating(&mut self, id: WinId, floating: Option<bool>, style: &Style) {
-        let Some(win) = self.win_mut(id) else {
+        let tabs = self.tabs(id);
+        let Some(win) = self.win(id) else {
             return;
         };
         let floating = floating.unwrap_or(!win.floating);
         if win.floating == floating {
             return;
         }
-        win.floating = floating;
+        let float = win.float;
+        for other in self.wins.iter_mut().filter(|w| tabs.contains(&w.id)) {
+            other.floating = floating;
+            other.float = float;
+        }
         if floating {
             self.untile(id);
             let known = self.win(id).is_some_and(|w| w.float.w > 0);
@@ -746,9 +989,13 @@ impl Desk {
         if win.bare || win.full == Full::Fullscreen {
             return Sides::default();
         }
-        let mut sides = Sides::all(style.border);
-        if floating {
+        let border = self.rule(&win.ws, |rule| rule.border);
+        let mut sides = Sides::all(border.unwrap_or(style.border));
+        if floating && !win.own_bar {
             sides.top += style.bar.unwrap_or(0);
+        }
+        if win.group.is_some() {
+            sides.top += style.tabs;
         }
         sides
     }
@@ -770,6 +1017,7 @@ impl Desk {
         if full != Full::None {
             for other in self.wins.iter_mut().filter(|w| w.ws == ws && w.id != id) {
                 other.full = Full::None;
+                other.told_full = None;
             }
             self.raise(id);
         }
@@ -815,9 +1063,12 @@ impl Desk {
         let floating = win.floating;
         self.untile(id);
         self.open_ws(ws, &to.as_ref().map(|m| m.name.clone()).unwrap_or_default());
-        if let Some(win) = self.win_mut(id) {
+        for tab in self.tabs(id) {
+            let Some(win) = self.win_mut(tab) else {
+                continue;
+            };
             win.ws = ws.clone();
-            if let (Some(from), Some(to)) = (from, to) {
+            if let (Some(from), Some(to)) = (&from, &to) {
                 win.float.x += to.rect.x - from.rect.x;
                 win.float.y += to.rect.y - from.rect.y;
                 if from.name != to.name {
@@ -843,6 +1094,110 @@ impl Desk {
         self.close_empty();
     }
 
+    /// Gives a floating window to another workspace without moving it on the desktop.
+    pub(crate) fn rehome(&mut self, id: WinId, ws: &Ws) {
+        let tabs = self.tabs(id);
+        let Some(old) = self.win(id).filter(|w| w.floating).map(|w| w.ws.clone()) else {
+            return;
+        };
+        if old == *ws {
+            return;
+        }
+        for win in self.wins.iter_mut().filter(|w| tabs.contains(&w.id)) {
+            win.ws = ws.clone();
+        }
+        self.event("movewindow", format!("{id:x},{}", ws.address()));
+        let line = format!("{id:x},{},{}", ws.address(), ws.name());
+        self.event("movewindowv2", line);
+        if self.focused == Some(id)
+            && let Some(monitor) = self.monitor_of(ws).map(|m| m.name.clone())
+        {
+            self.focus_monitor(&monitor);
+        }
+        self.close_empty();
+    }
+
+    /// Puts a window that was dragged out of a layout back: beside `near`, or in its half.
+    pub(crate) fn drop_tiled(&mut self, id: WinId, near: Option<(WinId, bool)>, style: &Style) {
+        let tabs = self.tabs(id);
+        for win in self.wins.iter_mut().filter(|w| tabs.contains(&w.id)) {
+            win.floating = false;
+        }
+        let Some(ws) = self.win(id).map(|w| w.ws.clone()) else {
+            return;
+        };
+        let layout = self.layout_of(&ws, style);
+        let near = near.filter(|(near, _)| self.win(*near).is_some_and(|w| w.ws == ws));
+        let after = near.is_none_or(|(_, after)| after);
+        let near = near.map(|(near, _)| self.tab_of(near));
+        self.tilings
+            .entry(ws)
+            .or_insert_with(|| Tiling::new(&layout))
+            .insert(id, near, after, &style.how);
+        self.event("changefloatingmode", format!("{id:x},0"));
+    }
+
+    pub(crate) fn swap_monitors(&mut self, a: &str, b: &str) {
+        let active = |desk: &Desk, name: &str| desk.monitor(name).map(|m| m.active.clone());
+        let (Some(first), Some(second)) = (active(self, a), active(self, b)) else {
+            return;
+        };
+        if a == b {
+            return;
+        }
+        let (from, to) = (self.monitor(a).cloned(), self.monitor(b).cloned());
+        self.homes.insert(first.clone(), b.into());
+        self.homes.insert(second.clone(), a.into());
+        if let (Some(from), Some(to)) = (from, to) {
+            for win in &mut self.wins {
+                let (old, new) = match &win.ws {
+                    ws if *ws == first => (&from, &to),
+                    ws if *ws == second => (&to, &from),
+                    _ => continue,
+                };
+                win.float.x += new.rect.x - old.rect.x;
+                win.float.y += new.rect.y - old.rect.y;
+                win.float = win.float.inside(new.work());
+            }
+        }
+        for monitor in &mut self.monitors {
+            if monitor.name == a {
+                monitor.active = second.clone();
+            } else if monitor.name == b {
+                monitor.active = first.clone();
+            }
+        }
+        for (ws, name) in [(&first, b), (&second, a)] {
+            self.event("moveworkspace", format!("{},{name}", ws.address()));
+        }
+    }
+
+    /// Gives a workspace another number. Returns whether that was free.
+    pub(crate) fn renumber(&mut self, ws: &Ws, number: i32) -> bool {
+        let to = Ws::Num(number);
+        if self.homes.contains_key(&to) || ws.is_special() {
+            return false;
+        }
+        if let Some(home) = self.homes.remove(ws) {
+            self.homes.insert(to.clone(), home);
+        }
+        if let Some(tiling) = self.tilings.remove(ws) {
+            self.tilings.insert(to.clone(), tiling);
+        }
+        for win in self.wins.iter_mut().filter(|w| w.ws == *ws) {
+            win.ws = to.clone();
+        }
+        for monitor in &mut self.monitors {
+            if monitor.active == *ws {
+                monitor.active = to.clone();
+            }
+            if monitor.last.as_ref() == Some(ws) {
+                monitor.last = Some(to.clone());
+            }
+        }
+        true
+    }
+
     pub(crate) fn move_ws_to_monitor(&mut self, ws: &Ws, name: &str) {
         let (Some(from), Some(to)) = (self.monitor_of(ws).cloned(), self.monitor(name).cloned())
         else {
@@ -863,10 +1218,7 @@ impl Desk {
                 .iter()
                 .find(|(other, home)| **home == from.name && !other.is_special())
                 .map(|(other, _)| other.clone())
-                .unwrap_or_else(|| {
-                    let free = |n: &i32| !self.homes.contains_key(&Ws::Num(*n));
-                    Ws::Num((1..).find(free).unwrap_or(1))
-                });
+                .unwrap_or_else(|| Ws::Num(self.free_number(&from.name)));
             self.open_ws(&other, &from.name);
             if let Some(monitor) = self.monitors.iter_mut().find(|m| m.name == from.name) {
                 monitor.active = other;
@@ -877,13 +1229,13 @@ impl Desk {
     }
 
     /// The next window that way, on the same workspace or on the next monitor.
-    pub(crate) fn beside(&self, id: Option<WinId>, dir: Dir) -> Option<WinId> {
+    pub(crate) fn beside(&self, id: Option<WinId>, dir: Dir, style: &Style) -> Option<WinId> {
         let ws = self.active_ws()?;
         let from = id.and_then(|id| self.win(id));
         if let Some(win) = from
             && !win.floating
             && let Some(tiling) = self.tilings.get(&win.ws)
-            && let Some(next) = tiling.beside(win.id, dir)
+            && let Some(next) = tiling.beside(self.tab_of(win.id), dir, &style.how)
         {
             return Some(next);
         }
@@ -894,7 +1246,7 @@ impl Desk {
                 .min_by_key(|(far, _)| *far)
                 .map(|(_, id)| id)
         };
-        nearest(&mut self.windows_of(&ws)).or_else(|| {
+        nearest(&mut self.windows_of(&ws).filter(|w| self.is_visible(w))).or_else(|| {
             nearest(
                 &mut self
                     .wins
@@ -915,7 +1267,7 @@ impl Desk {
         if win.floating {
             let sides = self.frame_sides(&win, style, true);
             let mut frame = win.float.grow(sides);
-            let room = area.shrink(style.gaps_out);
+            let room = area.shrink(style.gaps_float);
             match dir {
                 Dir::Left => frame.x = room.x,
                 Dir::Right => frame.x = room.right() - frame.w,
@@ -930,8 +1282,11 @@ impl Desk {
         let shifted = self
             .tilings
             .get_mut(&win.ws)
-            .is_some_and(|tiling| tiling.shift(id, dir));
-        if !shifted && let Some(other) = self.beside(Some(id), dir) {
+            .is_some_and(|tiling| tiling.shift(id, dir, &style.how));
+        if shifted {
+            return;
+        }
+        if let Some(other) = self.beside(Some(id), dir, style) {
             self.swap(id, other, style);
         }
     }
@@ -944,6 +1299,7 @@ impl Desk {
             return;
         }
         if first.ws == second.ws {
+            let (a, b) = (self.tab_of(a), self.tab_of(b));
             if let Some(tiling) = self.tilings.get_mut(&first.ws) {
                 tiling.swap(a, b);
             }
@@ -952,21 +1308,55 @@ impl Desk {
         }
     }
 
-    pub(crate) fn layout_message(&mut self, message: &str) -> Result<(), String> {
+    pub(crate) fn layout_message(&mut self, message: &str, style: &Style) -> Result<(), String> {
         let ws = self.active_ws().ok_or("there is no monitor")?;
         let focused = self.focused;
-        match self.tilings.get_mut(&ws) {
-            Some(tiling) => tiling.message(focused, message),
-            None => Ok(()),
+        let Some(tiling) = self.tilings.get_mut(&ws) else {
+            return Ok(());
+        };
+        if let Some(next) = tiling.message(focused, message, &style.how)? {
+            self.focus(Some(next), reason::KEY);
+        }
+        Ok(())
+    }
+
+    /// The workspaces that a layout of the config arranges, with their windows in order.
+    pub(crate) fn lua_spaces(&self, style: &Style) -> Vec<Space> {
+        let spaces = self.tilings.iter().filter_map(|(ws, tiling)| {
+            let Tiling::Lua { name, wins, places } = tiling else {
+                return None;
+            };
+            let gaps = self.rule(ws, |r| r.gaps_out).unwrap_or(style.gaps_out);
+            let area = self.monitor_of(ws)?.work().shrink(gaps);
+            let place = |id: &WinId| {
+                let known = places.iter().find(|(other, _)| other == id);
+                (*id, known.map_or(area, |(_, rect)| *rect))
+            };
+            Some(Space {
+                ws: ws.clone(),
+                name: name.clone(),
+                area,
+                wins: wins.iter().map(place).collect(),
+            })
+        });
+        spaces.filter(|space| !space.wins.is_empty()).collect()
+    }
+
+    /// Takes the place that a layout of the config gave to a window.
+    pub(crate) fn set_place(&mut self, ws: &Ws, id: WinId, rect: Rect) {
+        if let Some(Tiling::Lua { places, wins, .. }) = self.tilings.get_mut(ws) {
+            places.retain(|(other, _)| *other != id && wins.contains(other));
+            places.push((id, rect));
         }
     }
 
     pub(crate) fn resize_tiled(
         &mut self,
         id: WinId,
-        edges: crate::tiling::Edges,
+        edges: Edges,
         dx: f64,
         dy: f64,
+        style: &Style,
     ) {
         let Some(ws) = self.win(id).map(|w| w.ws.clone()) else {
             return;
@@ -975,8 +1365,197 @@ impl Desk {
             return;
         };
         if let Some(tiling) = self.tilings.get_mut(&ws) {
-            tiling.resize(id, area, edges, dx, dy);
+            tiling.resize(id, area, edges, dx, dy, &style.how);
         }
+    }
+
+    /// The windows that share the place of this one, itself among them.
+    pub(crate) fn tabs(&self, id: WinId) -> Vec<WinId> {
+        let group = self.win(id).and_then(|w| w.group);
+        let group = group.and_then(|group| self.groups.get(&group));
+        group.map_or_else(|| vec![id], |group| group.wins.clone())
+    }
+
+    /// The one of them that is in the layout.
+    fn tab_of(&self, id: WinId) -> WinId {
+        let group = self.win(id).and_then(|w| w.group);
+        let group = group.and_then(|group| self.groups.get(&group));
+        group
+            .and_then(|group| group.wins.get(group.shown).copied())
+            .unwrap_or(id)
+    }
+
+    /// Brings a tab in front of the others of its group.
+    fn show_tab(&mut self, id: WinId) {
+        let old = self.tab_of(id);
+        if old == id {
+            return;
+        }
+        let Some(before) = self.win(old).cloned() else {
+            return;
+        };
+        if let Some(tiling) = self.tilings.get_mut(&before.ws) {
+            tiling.replace(old, id);
+        }
+        if let Some(win) = self.win_mut(id) {
+            (win.geo, win.float, win.full) = (before.geo, before.float, before.full);
+        }
+        if let Some(win) = self.win_mut(old) {
+            win.full = Full::None;
+        }
+        if let Some(group) = before.group.and_then(|group| self.groups.get_mut(&group)) {
+            group.shown = group.wins.iter().position(|w| *w == id).unwrap_or(0);
+        }
+        self.raise(id);
+    }
+
+    /// Makes a group of one window, or takes its group apart.
+    pub(crate) fn toggle_group(&mut self, id: WinId, style: &Style) {
+        let Some(win) = self.win(id) else {
+            return;
+        };
+        let Some(group) = win.group else {
+            self.next_group += 1;
+            let group = Group {
+                wins: vec![id],
+                ..Group::default()
+            };
+            self.groups.insert(self.next_group, group);
+            let number = self.next_group;
+            if let Some(win) = self.win_mut(id) {
+                win.group = Some(number);
+            }
+            self.event("togglegroup", format!("1,{id:x}"));
+            return;
+        };
+        let shown = self.tab_of(id);
+        let wins = self
+            .groups
+            .remove(&group)
+            .map(|g| g.wins)
+            .unwrap_or_default();
+        let list: Vec<String> = wins.iter().map(|id| format!("{id:x}")).collect();
+        for tab in wins {
+            let Some(win) = self.win_mut(tab) else {
+                continue;
+            };
+            win.group = None;
+            let floating = win.floating;
+            if tab != shown && !floating {
+                self.tile(tab, style, true);
+            }
+        }
+        self.event("togglegroup", format!("0,{}", list.join(",")));
+    }
+
+    /// Puts a window into the group of another one, after its shown tab.
+    pub(crate) fn join_group(&mut self, id: WinId, other: WinId) -> bool {
+        let Some(target) = self.win(other).cloned() else {
+            return false;
+        };
+        let Some(number) = target.group else {
+            return false;
+        };
+        let open = |group: Option<&Group>| group.is_some_and(|group| !group.locked);
+        let own = self.win(id).and_then(|w| w.group);
+        let alone = target.alone || self.win(id).is_some_and(|w| w.alone);
+        if alone || own == Some(number) || !open(self.groups.get(&number)) {
+            return false;
+        }
+        self.leave_group(id);
+        self.untile(id);
+        if let Some(group) = self.groups.get_mut(&number) {
+            group.wins.insert(group.shown + 1, id);
+        }
+        if let Some(win) = self.win_mut(id) {
+            win.group = Some(number);
+            win.ws = target.ws;
+            win.floating = target.floating;
+            win.full = Full::None;
+        }
+        self.show_tab(id);
+        self.event("moveintogroup", format!("{id:x}"));
+        true
+    }
+
+    /// Takes a window out of its group. It is in no layout after that.
+    fn leave_group(&mut self, id: WinId) -> bool {
+        let Some(number) = self.win(id).and_then(|w| w.group) else {
+            return false;
+        };
+        if self.tab_of(id) == id {
+            let tabs = self.tabs(id);
+            let at = tabs.iter().position(|tab| *tab == id).unwrap_or(0);
+            let next = if at == 0 {
+                tabs.get(1)
+            } else {
+                tabs.get(at - 1)
+            };
+            if let Some(next) = next {
+                self.show_tab(*next);
+            }
+        }
+        let mut empty = false;
+        if let Some(group) = self.groups.get_mut(&number) {
+            let shown = group.wins.get(group.shown).copied();
+            group.wins.retain(|tab| *tab != id);
+            group.shown = group
+                .wins
+                .iter()
+                .position(|w| Some(*w) == shown)
+                .unwrap_or(0);
+            empty = group.wins.is_empty();
+        }
+        if empty {
+            self.groups.remove(&number);
+        }
+        if let Some(win) = self.win_mut(id) {
+            win.group = None;
+        }
+        !empty
+    }
+
+    /// Gives a window of a group a place of its own.
+    pub(crate) fn out_of_group(&mut self, id: WinId, style: &Style) {
+        let Some(win) = self.win(id).cloned() else {
+            return;
+        };
+        let locked = |group: Option<&Group>| group.is_some_and(|group| group.locked);
+        if win
+            .group
+            .is_none_or(|number| locked(self.groups.get(&number)))
+        {
+            return;
+        }
+        if self.leave_group(id) && !win.floating {
+            self.tile(id, style, true);
+        }
+        self.event("moveoutofgroup", format!("{id:x}"));
+        self.raise(id);
+    }
+
+    /// The tab a number of steps after the shown one.
+    pub(crate) fn next_tab(&self, id: WinId, by: i32) -> Option<WinId> {
+        let tabs = self.tabs(id);
+        let at = tabs.iter().position(|tab| *tab == self.tab_of(id))? as i32;
+        let next = (at + by).rem_euclid(tabs.len() as i32);
+        tabs.get(next as usize).copied()
+    }
+
+    /// Moves the shown tab one step among the others.
+    pub(crate) fn move_tab(&mut self, id: WinId, forward: bool) {
+        let group = self.win(id).and_then(|w| w.group);
+        let Some(group) = group.and_then(|group| self.groups.get_mut(&group)) else {
+            return;
+        };
+        let len = group.wins.len();
+        let to = if forward {
+            group.shown + 1
+        } else {
+            group.shown + len - 1
+        } % len;
+        group.wins.swap(group.shown, to);
+        group.shown = to;
     }
 
     /// Gives every window its place.
@@ -987,7 +1566,10 @@ impl Desk {
             let Some(work) = self.monitor_of(&ws).map(Monitor::work) else {
                 continue;
             };
-            let area = work.shrink(style.gaps_out);
+            let gaps_in = self.rule(&ws, |r| r.gaps_in).unwrap_or(style.gaps_in);
+            let gaps_out = self.rule(&ws, |r| r.gaps_out).unwrap_or(style.gaps_out);
+            let layout = self.layout_of(&ws, style);
+            let area = work.shrink(gaps_out);
             let focus = self
                 .history
                 .iter()
@@ -996,31 +1578,38 @@ impl Desk {
             let Some(tiling) = self.tilings.get_mut(&ws) else {
                 continue;
             };
-            if tiling.is_scrolling() != style.scrolling {
-                let mut other = Tiling::new(style.scrolling);
+            if tiling.layout() != layout {
+                let mut other = Tiling::new(&layout);
                 let mut last = None;
                 for win in tiling.windows() {
-                    other.insert(win, last, true, style.column);
+                    other.insert(win, last, true, &style.how);
                     last = Some(win);
                 }
                 *tiling = other;
             }
-            for (id, part) in tiling.place(area, focus) {
+            for (id, part) in tiling.place(area, focus, &style.how) {
                 // Between windows there are gaps; at the edges are the outer ones already.
                 let gap = |edge: bool, size: i32| if edge { 0 } else { size };
                 let gaps = Sides {
-                    top: gap(part.y == area.y, style.gaps_in.top),
-                    right: gap(part.right() == area.right(), style.gaps_in.right),
-                    bottom: gap(part.bottom() == area.bottom(), style.gaps_in.bottom),
-                    left: gap(part.x == area.x, style.gaps_in.left),
+                    top: gap(part.y == area.y, gaps_in.top),
+                    right: gap(part.right() == area.right(), gaps_in.right),
+                    bottom: gap(part.bottom() == area.bottom(), gaps_in.bottom),
+                    left: gap(part.x == area.x, gaps_in.left),
                 };
                 places.push((id, part.shrink(gaps)));
             }
         }
         for (id, frame) in places {
-            if let Some(win) = self.win(id) {
-                let geo = frame.shrink(self.frame_sides(win, style, false));
-                if let Some(win) = self.win_mut(id) {
+            let Some(win) = self.win(id) else {
+                continue;
+            };
+            let mut geo = frame.shrink(self.frame_sides(win, style, false));
+            if win.pseudo && win.float.w > 0 {
+                let (w, h) = (win.float.w.min(geo.w), win.float.h.min(geo.h));
+                geo = Rect::new(geo.x + (geo.w - w) / 2, geo.y + (geo.h - h) / 2, w, h);
+            }
+            for tab in self.tabs(id) {
+                if let Some(win) = self.win_mut(tab) {
                     win.geo = geo;
                 }
             }
@@ -1032,7 +1621,7 @@ impl Desk {
                 (Full::Fullscreen, Some(m)) => m.rect,
                 (Full::Maximized, Some(m)) => m
                     .work()
-                    .shrink(style.gaps_out)
+                    .shrink(self.rule(&win.ws, |r| r.gaps_out).unwrap_or(style.gaps_out))
                     .shrink(self.frame_sides(win, style, win.floating)),
                 _ if win.floating => win.float,
                 _ => continue,
@@ -1082,15 +1671,21 @@ impl Desk {
         found
     }
 
-    /// Whether a window fills the monitor, which hides the bar.
-    pub(crate) fn is_filled(&self, monitor: &Monitor) -> bool {
-        self.wins.iter().any(|w| {
+    /// The window that fills the monitor.
+    pub(crate) fn filling(&self, monitor: &Monitor) -> Option<&Win> {
+        self.wins.iter().find(|w| {
             w.full == Full::Fullscreen
                 && (w.ws == monitor.active || is_shown_special(monitor, &w.ws))
         })
     }
 
+    /// Whether a window fills the monitor, which hides the bar.
+    pub(crate) fn is_filled(&self, monitor: &Monitor) -> bool {
+        self.filling(monitor).is_some()
+    }
+
     /// The window at a point, with its frame.
+    #[cfg(test)]
     pub(crate) fn window_at(&self, x: f64, y: f64, style: &Style) -> Option<&Win> {
         let monitor = self.monitor_at(x, y)?;
         self.stack(monitor)
@@ -1100,12 +1695,24 @@ impl Desk {
     }
 }
 
+/// The one workspace a rule is for, if it is for one.
+fn parse_ws(selector: &str) -> Option<Ws> {
+    let selector = selector.trim();
+    if let Some(name) = selector.strip_prefix("special:") {
+        return Some(Ws::Special(name.into()));
+    }
+    if let Some(name) = selector.strip_prefix("name:") {
+        return Some(Ws::Named(name.into()));
+    }
+    selector.parse().ok().map(Ws::Num)
+}
+
 fn is_shown_special(monitor: &Monitor, ws: &Ws) -> bool {
     matches!(ws, Ws::Special(name) if monitor.special.as_deref() == Some(name))
 }
 
 /// How far `to` is that way, if it is that way at all.
-fn distance(from: Rect, to: Rect, dir: Dir) -> Option<i32> {
+pub(crate) fn distance(from: Rect, to: Rect, dir: Dir) -> Option<i32> {
     let ((ax, ay), (bx, by)) = (from.center(), to.center());
     let (along, across) = match dir {
         Dir::Left => (ax - bx, by - ay),
@@ -1126,8 +1733,10 @@ mod tests {
             gaps_in: Sides::all(5),
             gaps_out: Sides::all(20),
             bar: Some(30),
-            scrolling: false,
-            column: 0.5,
+            tabs: 24,
+            gaps_float: Sides::all(20),
+            layout: Layout::Dwindle,
+            how: Options::default(),
         }
     }
 
@@ -1260,9 +1869,9 @@ mod tests {
         desk.focus_monitor("B");
         open(&mut desk, 3, false);
         desk.focus(Some(1), reason::KEY);
-        assert_eq!(desk.beside(Some(1), Dir::Right), Some(2));
-        assert_eq!(desk.beside(Some(2), Dir::Right), Some(3));
-        assert_eq!(desk.beside(Some(1), Dir::Left), None);
+        assert_eq!(desk.beside(Some(1), Dir::Right, &style()), Some(2));
+        assert_eq!(desk.beside(Some(2), Dir::Right, &style()), Some(3));
+        assert_eq!(desk.beside(Some(1), Dir::Left, &style()), None);
         desk.push(1, Dir::Right, &style());
         desk.arrange(&style());
         assert!(desk.win(1).expect("1").geo.x > desk.win(2).expect("2").geo.x);
@@ -1275,15 +1884,85 @@ mod tests {
             open(&mut desk, id, false);
         }
         let scrolling = Style {
-            scrolling: true,
+            layout: Layout::Scrolling,
             ..style()
         };
         desk.arrange(&scrolling);
-        assert_eq!(desk.is_scrolling(&Ws::Num(1)), Some(true));
+        let tiling = desk.tiling(&Ws::Num(1)).map(Tiling::layout);
+        assert_eq!(tiling, Some(Layout::Scrolling));
         let y: Vec<i32> = desk.wins.iter().map(|w| w.geo.y).collect();
         assert_eq!(y, [22, 22, 22]);
-        desk.layout_message("colresize 1").expect("a width");
+        desk.layout_message("colresize 1", &scrolling)
+            .expect("a width");
         desk.arrange(&scrolling);
         assert_eq!(desk.win(3).expect("3").geo.w, 956);
+    }
+
+    #[test]
+    fn a_group_has_one_place_for_all_its_windows() {
+        let mut desk = desk();
+        for id in 1..=3 {
+            open(&mut desk, id, false);
+        }
+        let before = desk.win(1).expect("1").geo;
+        desk.toggle_group(1, &style());
+        assert!(desk.join_group(2, 1) && desk.join_group(3, 1));
+        desk.focus(Some(3), reason::KEY);
+        desk.arrange(&style());
+        assert_eq!(desk.tabs(1), [1, 2, 3]);
+        let geo = desk.win(1).expect("1").geo;
+        assert!(geo.w > before.w && geo.y == before.y + 24);
+        let shown = |desk: &Desk| -> Vec<WinId> {
+            let monitor = desk.monitor("A").expect("A").clone();
+            desk.stack(&monitor).iter().map(|w| w.id).collect()
+        };
+        assert_eq!(shown(&desk), [3]);
+        assert_eq!(desk.next_tab(3, 1), Some(1));
+        desk.close(3);
+        assert_eq!(shown(&desk), [2]);
+        desk.out_of_group(2, &style());
+        desk.arrange(&style());
+        assert_eq!(shown(&desk).len(), 2);
+        desk.toggle_group(1, &style());
+        assert!(desk.groups.is_empty() && desk.win(1).is_some_and(|w| w.group.is_none()));
+    }
+
+    #[test]
+    fn workspaces_follow_their_rules() {
+        let rule = |selector: &str| WsRule {
+            selector: selector.into(),
+            ..WsRule::default()
+        };
+        let mut desk = Desk {
+            rules: vec![
+                WsRule {
+                    monitor: Some("B".into()),
+                    default: true,
+                    ..rule("5")
+                },
+                WsRule {
+                    persistent: true,
+                    name: Some("mail".into()),
+                    ..rule("7")
+                },
+                WsRule {
+                    gaps_out: Some(Sides::default()),
+                    border: Some(0),
+                    ..rule("w[tv1]")
+                },
+            ],
+            ..Desk::default()
+        };
+        desk.set_monitor("A", Rect::new(0, 0, 1000, 600));
+        desk.set_monitor("B", Rect::new(1000, 0, 800, 600));
+        desk.open_persistent();
+        assert_eq!(desk.monitor("B").map(|m| &m.active), Some(&Ws::Num(5)));
+        assert_eq!(desk.find_ws("name:mail"), Some(Ws::Num(7)));
+        assert!(desk.homes.contains_key(&Ws::Num(7)));
+        open(&mut desk, 1, false);
+        assert_eq!(desk.win(1).map(|w| w.geo), Some(Rect::new(0, 0, 1000, 600)));
+        open(&mut desk, 2, false);
+        assert_eq!(desk.win(1).map(|w| w.geo.x), Some(22));
+        assert!(desk.fits("r[1-3]m[A]", &Ws::Num(1)) && !desk.fits("r[2-3]", &Ws::Num(1)));
     }
 }

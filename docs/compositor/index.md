@@ -4,21 +4,69 @@
 [Smithay](https://github.com/Smithay/smithay). Hyprland is the desktop TessOS installs and starts; no
 package contains this one.
 
-It runs the same config as Hyprland. `src/lua.rs` loads the system's `liblua`, and `src/prelude.lua`
-gives the config its `hl` table, so themes, shortcuts, display settings and window rules need no
-second copy. An unknown `hl` function is reported to the compositor and has no effect.
+It runs the same config as Hyprland and answers `hyprctl`, so themes, shortcuts, display settings,
+window rules and the TessOS apps need no second version. `src/lua.rs` loads the system's `liblua`, and
+`src/prelude.lua` gives the config its `hl` table. An unknown `hl` function is reported and has no
+effect.
+
+## Starting it
+
+| Command | What it does |
+|---------|--------------|
+| `tess-compositor` | runs on the monitors of a terminal of its own (DRM, libinput and a seat from libseat) |
+| `tess-compositor --headless 1920x1080,1280x720` | runs with screens in memory, for tests |
+| `tess-compositor --verify-config` | reads the config and prints what is wrong with it |
+
+`-c <file>` names another config and `--no-xwayland` leaves X11 programs out. `TESS_COMPOSITOR_LOG`
+(`error`, `warn`, `info`, `debug`) says how much goes to stderr, `AQ_DRM_DEVICES` which graphics cards
+are used, as with Hyprland, and `TESS_COMPOSITOR_RENDER_NODE` which one draws a headless screen.
+
+## Modules
+
+These know nothing of Wayland, so plain tests cover their rules:
 
 | Module | What it does |
 |--------|--------------|
-| `desk` | monitors, workspaces, windows, their order and the focus, as plain data |
-| `tiling` | the dwindle and scrolling layouts |
+| `desk` | monitors, workspaces, windows, groups, their order and the focus, as plain data |
+| `tiling` | the dwindle, master, scrolling and monocle layouts |
 | `anim` | bezier curves and values that glide |
-| `config` | options, shortcuts, rules and monitors from the config |
+| `config`, `options` | shortcuts, rules and monitors from the config, and every option with its default |
 | `pattern` | the regular expressions of window and layer rules |
 | `value` | data between Lua and the compositor, and its JSON |
 
-None of them knows Wayland, so tests cover their rules, with the installer's real `hyprland.lua` and
-the shell's `stacking.lua` among them.
+These make a compositor of them:
+
+| Module | What it does |
+|--------|--------------|
+| `state` | `State`, which holds everything, and `settle`, which ends each round of the event loop |
+| `session` | reading the config and noticing changes, starting programs, timers, staying awake |
+| `shell` | windows, popups and panels: opening, placing and closing them |
+| `x11` | X11 programs, through Xwayland |
+| `focus`, `input` | the keyboard, the mouse, touch, pens, gestures, shortcuts and dragging windows |
+| `dispatch` | the actions of `hl.dsp` |
+| `query`, `ipc` | what `hl.get_*` and `hyprctl` answer, and Hyprland's two sockets |
+| `protocols`, `gamma` | the other Wayland protocols |
+| `outputs`, `backend` | choosing modes and places of monitors, and the graphics cards behind them |
+| `render`, `paint`, `blur` | what a frame consists of, how a part of it is drawn, and glass |
+| `titlebar`, `text`, `cursor`, `notice` | title bars, their text, the mouse pointer and messages on the screen |
+
+## How a frame is made
+
+Everything on a screen is a `Part`, from the front to the back. Smithay compares them with the last
+frame and draws only where something changed, or nothing at all. A part changes its `commit` when it
+looks different, so what forgets that stays as it was on the screen.
+
+- Glass is blurred again only if something behind it changed. All glass that shows just the wallpaper
+  shares one blurred picture of it.
+- One OpenGL ES renderer on the first graphics card draws every monitor. A fullscreen window goes to
+  the monitor without being drawn at all if the monitor takes its buffer.
+- Windows and their title bars share one rounded clip.
+
+Smithay calls some handlers while it holds the pointer or the keyboard (`cursor_image`, the ends of
+drag and drop). Asking for the pointer's place there waits forever. Such a handler sets a mark, and
+`settle` does the work.
+
+## Smithay
 
 Smithay's crates are allowed in this member alone, by its section in `deps.allow`; the dependency
 audit refuses them everywhere else, g1 included.

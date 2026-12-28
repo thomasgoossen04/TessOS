@@ -20,13 +20,14 @@ pub(crate) enum KeyFocus {
     X11(X11Surface),
 }
 
-impl KeyFocus {
-    fn target(&self) -> &dyn KeyboardTarget<State> {
-        match self {
-            KeyFocus::Surface(surface) => surface,
-            KeyFocus::X11(window) => window,
+/// Does the same with whichever it is.
+macro_rules! target {
+    ($focus:expr, $it:ident => $do:expr) => {
+        match $focus {
+            KeyFocus::Surface($it) => $do,
+            KeyFocus::X11($it) => $do,
         }
-    }
+    };
 }
 
 impl IsAlive for KeyFocus {
@@ -55,7 +56,10 @@ impl From<PopupKind> for KeyFocus {
 
 /// The mouse knows surfaces only. An X11 window that has the keyboard has one.
 impl From<KeyFocus> for WlSurface {
-    #[expect(clippy::expect_used, reason = "smithay asks this of popup grabs only, which are Wayland's")]
+    #[expect(
+        clippy::expect_used,
+        reason = "smithay asks this of popup grabs only, which are Wayland's"
+    )]
     fn from(focus: KeyFocus) -> WlSurface {
         match focus {
             KeyFocus::Surface(surface) => surface,
@@ -72,11 +76,11 @@ impl KeyboardTarget<State> for KeyFocus {
         keys: Vec<KeysymHandle<'_>>,
         serial: Serial,
     ) {
-        self.target().enter(seat, state, keys, serial);
+        target!(self, to => KeyboardTarget::<State>::enter(to, seat, state, keys, serial));
     }
 
     fn leave(&self, seat: &Seat<State>, state: &mut State, serial: Serial) {
-        self.target().leave(seat, state, serial);
+        target!(self, to => KeyboardTarget::<State>::leave(to, seat, state, serial));
     }
 
     fn key(
@@ -88,7 +92,7 @@ impl KeyboardTarget<State> for KeyFocus {
         serial: Serial,
         time: u32,
     ) {
-        self.target().key(seat, state, key, action, serial, time);
+        target!(self, to => KeyboardTarget::<State>::key(to, seat, state, key, action, serial, time));
     }
 
     fn modifiers(
@@ -98,6 +102,6 @@ impl KeyboardTarget<State> for KeyFocus {
         modifiers: ModifiersState,
         serial: Serial,
     ) {
-        self.target().modifiers(seat, state, modifiers, serial);
+        target!(self, to => KeyboardTarget::<State>::modifiers(to, seat, state, modifiers, serial));
     }
 }
