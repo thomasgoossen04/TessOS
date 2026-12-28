@@ -181,7 +181,7 @@ impl Bar {
 
     fn ornament_size(self) -> Option<Size> {
         let (w, h) = match self.theme.style.material {
-            Material::Fluent | Material::Zen => (14., 14.),
+            Material::Zen => (14., 14.),
             Material::Bauhaus => (66., 18.),
             Material::Pixel => (21., 18.),
             Material::Terminal | Material::Blueprint | Material::Game => (18., 18.),
