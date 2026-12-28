@@ -8,6 +8,7 @@ mod anim;
 mod config;
 mod desk;
 mod lua;
+mod options;
 mod pattern;
 mod tiling;
 mod value;
