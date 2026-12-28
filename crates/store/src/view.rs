@@ -30,6 +30,8 @@ use crate::work::{Event, Worker};
 pub(crate) const CONTENT_MIN: f32 = 640.0;
 pub(crate) const SIDEBAR_WIDTH: f32 = 216.0;
 const SIDEBAR_COLLAPSED: f32 = 58.0;
+/// Of the Installed table's tags, as wide as the longest one in any theme.
+const TAG_WIDTH: f32 = 110.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -169,7 +171,7 @@ pub(crate) struct AppStore {
     installed_map: Arc<HashMap<String, String>>,
     installed_gen: u64,
     installed_search: TextField,
-    installed_filter: usize, // 0 = Explicit, 1 = TessOS, 2 = AUR, 3 = All
+    installed_filter: usize, // 0 = Installed by you, 1 = TessOS, 2 = AUR, 3 = All
     installed_cache_key: InstalledCacheKey,
     installed_indices: Vec<usize>,
 
@@ -913,16 +915,11 @@ impl AppStore {
 
         self.installed_search.placeholder = tr!("Filter installed packages");
         let search = search_input("store-inst-search", &mut self.installed_search, "");
-        let filter_explicit = tr!("Explicit");
+        let filter_own = tr!("Installed by you");
         let filter_all = tr!("All");
         let filter_seg = segmented(
             "store-inst-filter",
-            &[
-                filter_explicit.as_str(),
-                "TessOS",
-                "AUR",
-                filter_all.as_str(),
-            ],
+            &[filter_own.as_str(), "TessOS", "AUR", filter_all.as_str()],
             self.installed_filter,
         );
         if let Some(i) = filter_seg.selected() {
@@ -960,7 +957,7 @@ impl AppStore {
             )
             .child(
                 label(tr!("Tag"))
-                    .width(90.0)
+                    .width(TAG_WIDTH)
                     .shrink(0.0)
                     .text_size(11.5)
                     .text_color(p.muted)
@@ -1004,9 +1001,9 @@ impl AppStore {
                 } else if pkg.foreign {
                     ("AUR".into(), Tone::Warning)
                 } else if pkg.explicit {
-                    (tr!("Explicit"), Tone::Success)
+                    (tr!("Installed by you"), Tone::Success)
                 } else {
-                    (tr!("Dep"), Tone::Neutral)
+                    (tr!("Dependency"), Tone::Neutral)
                 };
 
                 let rm_btn = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
@@ -1041,7 +1038,17 @@ impl AppStore {
                             .text_color(p.muted)
                             .truncate(),
                     )
-                    .child(row().width(90.0).shrink(0.0).child(badge(&tag, tone)))
+                    .child(
+                        row()
+                            .id(ElementId::new("inst-tags").child(pkg_idx as u64))
+                            .width(TAG_WIDTH)
+                            .shrink(0.0)
+                            .child(
+                                badge(&tag, tone)
+                                    .id(ElementId::new("inst-tag").child(pkg_idx as u64))
+                                    .shrink(0.0),
+                            ),
+                    )
                     .child(
                         row()
                             .width(82.0)
@@ -1543,6 +1550,41 @@ mod tests {
         });
         frame(&mut ui, &mut app);
         assert!(app.busy.is_none());
+    }
+
+    #[test]
+    fn the_installed_words_fit_in_every_theme() {
+        let narrow = UiSize::new(SIDEBAR_WIDTH + CONTENT_MIN, 720.0);
+        for preset in ThemePreset::ALL {
+            let look = Appearance {
+                preset,
+                ..Default::default()
+            };
+            let mut ui = Ui::new(Theme::dark());
+            let mut app = AppStore::new(true, look, Page::Installed);
+            wait_loaded(&mut ui, &mut app);
+            // All packages, so that every kind of tag is there.
+            app.installed_filter = 3;
+            ui.frame(&mut app, narrow, 1.0, 1.0 / 60.0);
+            ui.frame(&mut app, narrow, 1.0, 1.0 / 60.0);
+            for i in 0..app.installed.len() as u64 {
+                let rect = |name: &str| ui.rect_of(ElementId::new(name).child(i));
+                if let (Some(column), Some(tag)) = (rect("inst-tags"), rect("inst-tag")) {
+                    assert!(tag.width <= column.width, "{preset:?}: {tag:?} {column:?}");
+                }
+            }
+            let filter = ui
+                .rect_of(ElementId::new("store-inst-filter"))
+                .expect("filter");
+            let search = ui
+                .rect_of(ElementId::new("store-inst-search"))
+                .expect("search");
+            assert!(search.width >= 120.0, "{preset:?}: {search:?}");
+            assert!(
+                filter.x + filter.width <= narrow.width,
+                "{preset:?}: {filter:?}"
+            );
+        }
     }
 
     #[test]

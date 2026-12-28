@@ -15,8 +15,8 @@ used by both `tess-store` and `tess-settings` (*System → Updates*), and the pa
   Settings has the same page.
 - **Search** (`--page search`): live package search across official Arch repositories (`pacman -Ss`)
   and the AUR (`yay -Ss --aur`), with a source toggle (*Official + AUR* / *Official only*).
-- **Installed** (`--page installed`): virtualized list of installed packages filtered by *Explicit*,
-  *TessOS*, *AUR* or *All*, showing forked TessOS packages and *Remove* buttons.
+- **Installed** (`--page installed`): virtualized list of installed packages filtered by *Installed by you*
+  (not as another package's dependency), *TessOS*, *AUR* or *All*, showing forked TessOS packages and *Remove* buttons.
 - **Updates** (`--page updates`): shared update dashboard grouping pending *TessOS*, *Official* and
   *AUR* updates, with *Check for updates*, *Update system* (`pacman -Syu`) and *Update all*
   (`pacman -Syu` + `yay -Sua`). A running update shows how many packages it has downloaded and

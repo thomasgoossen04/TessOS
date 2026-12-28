@@ -573,6 +573,7 @@ pub fn simulated_installed() -> Vec<InstalledPkg> {
         ("ghostty", "1.1.0-1", true, false),
         ("hyprland", "0.46.2-1", true, false),
         ("linux", "6.12.4.arch1-1", true, false),
+        ("mailcap", "2.1.54-2", false, false),
         ("neovim", "0.10.3-1", true, false),
         ("tess-agent", "0.1.3-1", true, false),
         ("tess-bar", "0.1.9-1", true, false),
