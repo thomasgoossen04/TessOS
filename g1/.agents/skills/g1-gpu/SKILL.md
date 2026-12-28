@@ -35,8 +35,8 @@ User-facing docs live in `docs/gpu/index.md`; this skill is for changing the blo
   fail late, point `VK_DRIVER_FILES` at a fake ICD whose `vkEnumeratePhysicalDevices` returns
   `VK_ERROR_INITIALIZATION_FAILED`.
 - `DeviceOptions::ray_tracing` enables the ray tracing extensions. Without it the `Capabilities` flags
-  are false, which keeps NVIDIA's CUDA and ray tracing libraries (about 60 MB) out of programs that
-  only draw.
+  are false, which saves programs that only draw the 60 MB that NVIDIA's driver takes for ray
+  tracing.
 - `DeviceOptions::present` (set it on anything that draws to a window) asks
   `window::compositor_device` for the compositor's `DrmNode`; `vulkan/select.rs` ranks devices by
   it and holds the tests of that policy. On Linux, `sys/icd.rs` resolves the DRM node's kernel
