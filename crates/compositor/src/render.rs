@@ -1429,6 +1429,7 @@ impl State {
             Ok(rendered) => rendered,
             Err(problem) => {
                 tracing::warn!("{name} could not be drawn: {problem}");
+                self.stale_monitors |= self.backend.refuse_made(&name);
                 self.rest(at, Duration::from_millis(500));
                 self.screens[at].dirty = true;
                 return;
@@ -1449,6 +1450,7 @@ impl State {
             let shown = Shown { feedback, lock };
             if let Err(problem) = self.backend.queue(&name, shown, &self.handle) {
                 tracing::warn!("{name} did not take a frame: {problem}");
+                self.stale_monitors |= self.backend.refuse_made(&name);
                 self.rest(at, refresh);
                 self.screens[at].dirty = true;
             }

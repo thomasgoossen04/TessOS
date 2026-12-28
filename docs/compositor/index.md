@@ -51,6 +51,7 @@ These make a compositor of them:
 | `gamma`, `extras` | colors of monitors, global shortcuts, focus grabs and other small protocols |
 | `outputs`, `backend` | choosing modes and places of monitors, and the graphics cards behind them |
 | `render`, `paint`, `blur` | what a frame consists of, how a part of it is drawn, and glass |
+| `timing` | modes that a monitor doesn't list, made by VESA's rules or from a `modeline` |
 | `titlebar`, `text`, `cursor`, `notice` | title bars, their text, the mouse pointer and messages on the screen |
 
 ## How a frame is made
@@ -71,6 +72,29 @@ looks different, so what forgets that stays as it was on the screen.
 Smithay calls some handlers while it holds the pointer or the keyboard (`cursor_image`, the ends of
 drag and drop). Asking for the pointer's place there waits forever. Such a handler sets a mark, and
 `settle` does the work.
+
+- Smithay's fence after every texture is off (`renderer` in `src/backend.rs`). It is for several
+  OpenGL contexts that share textures, and each fence sends the work so far to the graphics card,
+  which more than doubled the processor time of a frame.
+
+## Measured against Hyprland
+
+`crates/compositor/measure.py` runs in either desktop, for about half a minute, and prints the
+compositor's memory and what it does while nothing happens, while a window redraws all the time, and
+with glass over that window. With tess-compositor 0.1.2 and Hyprland 0.57.2 in a virtual machine with
+one monitor of 1920x1080 at 75 Hz, the bar, the taskbar, a wallpaper and the same config:
+
+| | Tess Compositor | Hyprland |
+|---|---|---|
+| memory (PSS) of the idle desktop | 58 MiB | 144 MiB |
+| of that, its own data (`Pss_Anon`) | 23 MiB | 94 MiB |
+| processor while nothing happens | 0.0 % | 0.0 % |
+| processor time of a frame, one window | 0.35 ms | 0.51 ms |
+| the same with glass over it | 0.40 ms | 0.61 ms |
+| time between frames, median and 99% | 13.3 and 13.6 ms | 13.3 and 13.6 ms |
+
+The processor times differ by about 0.1 ms between runs. Memory on the graphics card isn't in these
+numbers, and a virtual machine makes work for the card dearer than a real one does.
 
 ## Protocols
 

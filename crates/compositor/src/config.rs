@@ -9,6 +9,7 @@ use crate::desk::{Desk, Sides, Style, Ws, WsRule};
 use crate::options;
 use crate::pattern::Pattern;
 use crate::tiling::{Layout, Options, Side};
+use crate::timing::Timing;
 use crate::value::{Value, map};
 
 /// The names an option goes by: `general:border_size` and `tap-to-click` are other spellings.
@@ -405,6 +406,8 @@ pub(crate) enum Mode {
     HighestRate,
     /// Width, height, and refresh rate in Hz, 0 for the best there is.
     Size(i32, i32, f64),
+    /// Exactly these timings.
+    Line(Timing),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -438,6 +441,10 @@ impl MonitorRule {
             "highres" => Mode::HighestResolution,
             "highrr" | "maxwidth" => Mode::HighestRate,
             "disable" | "disabled" => Mode::Preferred,
+            text if text.starts_with("modeline ") => {
+                let timing = Timing::read(&text["modeline ".len()..]);
+                Mode::Line(timing.ok_or_else(|| format!("`{text}` is no modeline"))?)
+            }
             text => {
                 let (size, rate) = text.split_once('@').unwrap_or((text, "0"));
                 let rate = rate.trim_end_matches("Hz").parse();

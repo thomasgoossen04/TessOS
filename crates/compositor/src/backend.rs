@@ -14,7 +14,7 @@ use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::damage::{Error as DamageError, OutputDamageTracker};
 use smithay::backend::renderer::element::RenderElementStates;
-use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
+use smithay::backend::renderer::gles::{Capability, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{Bind, Offscreen};
 use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
@@ -33,6 +33,7 @@ use smithay::utils::{DeviceFd, Physical, Size};
 
 use crate::render::{Gfx, Part, Shown};
 use crate::state::State;
+use crate::timing::Timing;
 
 type Allocator = GbmAllocator<DrmDeviceFd>;
 type Exporter = GbmFramebufferExporter<DrmDeviceFd>;
@@ -91,6 +92,8 @@ struct Monitor {
     head: Head,
     connector: connector::Handle,
     modes: Vec<DrmMode>,
+    /// One it doesn't list, and whether it refused it.
+    made: Option<(Timing, bool)>,
     pipe: Option<Pipe>,
 }
 
@@ -132,7 +135,12 @@ fn renderer(gbm: GbmDevice<DrmDeviceFd>) -> Result<GlesRenderer, Problem> {
     let display = unsafe { EGLDisplay::new(gbm)? };
     let context = EGLContext::new(&display)?;
     // SAFETY: the context is new, and only this renderer uses it.
-    Ok(unsafe { GlesRenderer::new(context)? })
+    let able = unsafe { GlesRenderer::supported_capabilities(&context)? };
+    // A fence after every texture is for several contexts that share them. There is one here, and
+    // each fence sends what was drawn so far to the graphics card.
+    let used = able.into_iter().filter(|c| *c != Capability::Fencing);
+    // SAFETY: as above.
+    Ok(unsafe { GlesRenderer::with_capabilities(context, used)? })
 }
 
 fn open(session: &mut LibSeatSession, path: &Path) -> Result<DrmDeviceFd, Problem> {
@@ -353,6 +361,41 @@ impl Backend {
             .iter_mut()
             .flat_map(|card| &mut card.monitors)
             .find(|m| m.head.name == name)
+    }
+
+    /// Lets a monitor be started in a mode it doesn't list. `None` if it refused that before.
+    pub(crate) fn make_mode(&mut self, name: &str, timing: Timing) -> Option<Mode> {
+        let monitor = self.monitor(name)?;
+        if monitor.made == Some((timing, true)) {
+            return None;
+        }
+        monitor.made = Some((timing, false));
+        let made = DrmMode::from(timing.raw());
+        if !monitor.modes.contains(&made) {
+            monitor.modes.push(made);
+        }
+        let own = smithay::output::Mode::from(made);
+        Some(Mode {
+            w: own.size.w,
+            h: own.size.h,
+            rate: own.refresh,
+            preferred: false,
+        })
+    }
+
+    /// Doesn't try the made mode of a monitor again. Whether it had one that wasn't refused.
+    pub(crate) fn refuse_made(&mut self, name: &str) -> bool {
+        let made = self.monitor(name).and_then(|m| m.made.as_mut());
+        let refused = made.is_some_and(|(_, refused)| !std::mem::replace(refused, true));
+        if let Some(pipe) = self
+            .monitor(name)
+            .and_then(|m| m.pipe.as_mut())
+            .filter(|_| refused)
+        {
+            // What is left of the attempt must not come back with the next mode.
+            let _ = pipe.with_compositor(|c| c.reset_state());
+        }
+        refused
     }
 
     /// Starts a monitor in the mode `output` has, or changes to that.
@@ -712,6 +755,7 @@ fn scan(card: &mut Card) {
             head,
             connector,
             modes,
+            made: None,
             pipe: pipe.and_then(|m| m.pipe),
         });
     }

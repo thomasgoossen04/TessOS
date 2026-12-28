@@ -1150,6 +1150,7 @@ name = "tess-compositor"
 version = "0.1.2"
 dependencies = [
  "bitflags",
+ "drm-ffi",
  "g1",
  "smithay",
  "tracing",
