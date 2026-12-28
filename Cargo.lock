@@ -1149,7 +1149,9 @@ dependencies = [
 name = "tess-compositor"
 version = "0.1.2"
 dependencies = [
+ "g1",
  "smithay",
+ "tracing",
 ]
 
 [[package]]

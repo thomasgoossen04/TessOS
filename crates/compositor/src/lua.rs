@@ -68,7 +68,6 @@ unsafe extern "C-unwind" {
     );
 }
 
-const ALL_RESULTS: c_int = -1;
 const HOOK_COUNT: c_int = 1 << 3;
 /// Instructions a call may take, about a second's worth.
 const PATIENCE: c_int = 50_000_000;
@@ -418,6 +417,7 @@ mod tests {
         lua.call(&mut log, c"_tess_emit", &event)
             .expect("the event");
         let ran: Vec<&Value> = log.0.iter().map(|(_, v)| v).collect();
-        assert_eq!(ran, [&Value::from("a"), &Value::from("0xb1")]);
+        let ran: Vec<_> = ran.iter().map(|v| v.get("command").text()).collect();
+        assert_eq!(ran, [Some("a".into()), Some("0xb1".into())]);
     }
 }

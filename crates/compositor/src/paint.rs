@@ -3,7 +3,9 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, WaylandSurfaceTexture,
+};
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture, Uniform,
@@ -96,8 +98,12 @@ pub(crate) enum What {
 pub(crate) struct Frosted {
     pub(crate) settings: Settings,
     pub(crate) cache: SharedFrost,
-    /// What the glass covers. The part itself is larger, by what shines in from the sides.
+    /// What the glass covers.
     pub(crate) shape: Area,
+    /// What the blurred picture shows: the whole output for the picture of the wallpaper that all
+    /// glass shares, or `None` for what is behind this one. The part itself is then larger than
+    /// the glass, by what shines in from the sides.
+    pub(crate) shared: Option<Area>,
     /// Only where this picture is less transparent.
     pub(crate) mask: Option<(Rc<WaylandSurfaceRenderElement<GlesRenderer>>, f32)>,
     /// Stands for everything behind.
@@ -113,6 +119,8 @@ pub(crate) struct Part {
     pub(crate) clip: Option<Clip>,
     pub(crate) what: What,
     pub(crate) kind: Kind,
+    /// Nothing of it shows outside of this.
+    pub(crate) crop: Option<Area>,
     /// Whether what is behind has to be drawn although this hides it, for glass in front.
     pub(crate) show_through: bool,
     pub(crate) shaders: Rc<Shaders>,
@@ -120,12 +128,17 @@ pub(crate) struct Part {
 
 impl Part {
     /// Everything that decides how it looks, but for the pictures themselves.
-    fn sign(&self, hasher: &mut DefaultHasher) {
+    pub(crate) fn sign(&self, hasher: &mut DefaultHasher) {
         self.id.hash(hasher);
         self.current_commit().distance(None).hash(hasher);
         let start = CommitCounter::from(0);
         self.current_commit().distance(Some(start)).hash(hasher);
-        for n in [self.rect.loc.x, self.rect.loc.y, self.rect.size.w, self.rect.size.h] {
+        for n in [
+            self.rect.loc.x,
+            self.rect.loc.y,
+            self.rect.size.w,
+            self.rect.size.h,
+        ] {
             n.hash(hasher);
         }
         self.alpha.to_bits().hash(hasher);
@@ -146,6 +159,11 @@ impl Part {
         self.rect = zoom(self.rect);
         if let Some(clip) = &mut self.clip {
             clip.rect = zoom(clip.rect);
+            clip.radius *= by as f32;
+        }
+        self.crop = self.crop.map(zoom);
+        if let What::Ring { width, .. } = &mut self.what {
+            *width *= by as f32;
         }
         if let What::Frost(frost) = &mut self.what {
             frost.shape = zoom(frost.shape);
@@ -157,6 +175,9 @@ impl Part {
         self.rect.loc += by;
         if let Some(clip) = &mut self.clip {
             clip.rect.loc += by;
+        }
+        if let Some(crop) = &mut self.crop {
+            crop.loc += by;
         }
         if let What::Frost(frost) = &mut self.what {
             frost.shape.loc += by;
@@ -191,9 +212,16 @@ impl Part {
 /// to the back.
 pub(crate) fn settle_frost(parts: &mut [Part]) {
     for at in 0..parts.len() {
-        let What::Frost(_) = parts[at].what else {
+        let What::Frost(frost) = &mut parts[at].what else {
             continue;
         };
+        if frost.shared.is_some() {
+            // Its picture was made before the frame.
+            frost.of = frost.cache.borrow().of.unwrap_or(0);
+            let of = frost.of;
+            parts[at].commit = CommitCounter::from(of as usize);
+            continue;
+        }
         let (front, behind) = parts.split_at_mut(at + 1);
         let glass = &mut front[at];
         let rect = glass.rect;
@@ -215,7 +243,10 @@ pub(crate) fn settle_frost(parts: &mut [Part]) {
         // A new number for each new picture, so that all of the glass is drawn again.
         glass.commit = CommitCounter::from(of as usize);
         if frost.cache.borrow().of != Some(of) {
-            for part in front[..at].iter_mut().filter(|part| part.rect.overlaps(rect)) {
+            for part in front[..at]
+                .iter_mut()
+                .filter(|part| part.rect.overlaps(rect))
+            {
                 part.show_through = true;
             }
         }
@@ -232,7 +263,10 @@ impl Onto {
     fn new(frame: &GlesFrame<'_, '_>) -> Onto {
         let m = *frame.projection();
         // Each axis of the picture takes one axis of the output, the other one when it is turned.
-        let size = (2. / (m[0].abs() + m[3].abs()), 2. / (m[1].abs() + m[4].abs()));
+        let size = (
+            2. / (m[0].abs() + m[3].abs()),
+            2. / (m[1].abs() + m[4].abs()),
+        );
         Onto { m, size }
     }
 
@@ -320,6 +354,13 @@ impl Element for Part {
             What::Fill(color) if color[3] >= 1. => vec![Rectangle::from_size(self.rect.size)],
             _ => Vec::new(),
         };
+        if let Some(mut crop) = self.crop {
+            crop.loc -= self.rect.loc;
+            regions = regions
+                .into_iter()
+                .filter_map(|region| region.intersection(crop))
+                .collect();
+        }
         if let Some(clip) = self.cut() {
             let mut rect = clip.rect;
             rect.loc -= self.rect.loc;
@@ -361,6 +402,18 @@ impl RenderElement<GlesRenderer> for Part {
         damage: &[Area],
         opaque: &[Area],
     ) -> Result<(), GlesError> {
+        let cropped: Vec<Area>;
+        let damage = match self.crop {
+            Some(mut crop) if !crop.contains_rect(dst) => {
+                crop.loc -= dst.loc;
+                cropped = damage.iter().filter_map(|d| d.intersection(crop)).collect();
+                &cropped[..]
+            }
+            _ => damage,
+        };
+        if damage.is_empty() {
+            return Ok(());
+        }
         let shape = |frame: &mut GlesFrame<'_, '_>, clip: Clip, look: Shape| {
             let onto = Onto::new(frame);
             frame.render_pixel_shader_to(
@@ -397,10 +450,27 @@ impl RenderElement<GlesRenderer> for Part {
                     frame.override_default_tex_program(self.shaders.rounded.clone(), uniforms);
                 }
                 let done = match &self.what {
-                    What::Surface(surface) => {
-                        // Its own transparency is part of `self.alpha`.
-                        surface.draw(frame, src, dst, damage, opaque)
-                    }
+                    What::Surface(surface) => match surface.texture() {
+                        WaylandSurfaceTexture::Texture(texture) => Frame::render_texture_from_to(
+                            frame,
+                            texture,
+                            src,
+                            dst,
+                            damage,
+                            opaque,
+                            surface.transform(),
+                            self.alpha,
+                        ),
+                        WaylandSurfaceTexture::SolidColor(color) => {
+                            let color = [color.r(), color.g(), color.b(), color.a()];
+                            let look = Shape {
+                                from: color,
+                                to: color,
+                                ..Shape::default()
+                            };
+                            shape(frame, cut.unwrap_or(whole), look)
+                        }
+                    },
                     What::Image(texture) => Frame::render_texture_from_to(
                         frame,
                         texture,
@@ -467,6 +537,7 @@ impl RenderElement<GlesRenderer> for Part {
         match &self.what {
             What::Surface(surface)
                 if self.cut().is_none()
+                    && self.crop.is_none_or(|crop| crop.contains_rect(self.rect))
                     && self.alpha >= 1.
                     && !self.show_through
                     && self.is_natural(surface) =>
@@ -498,10 +569,15 @@ impl Part {
             return Ok(());
         };
         let onto = Onto::new(frame);
-        let (x, y, w, h) = onto.rect(self.rect);
+        let (x, y, w, h) = onto.rect(frost.shared.unwrap_or(self.rect));
         let mut cache = frost.cache.borrow_mut();
-        if cache.of != Some(frost.of) {
-            let from = (x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32);
+        if cache.of != Some(frost.of) && frost.shared.is_none() {
+            let from = (
+                x.round() as i32,
+                y.round() as i32,
+                w.round() as i32,
+                h.round() as i32,
+            );
             let whole = (onto.size.0.round() as i32, onto.size.1.round() as i32);
             frame.with_context(|gl| cache.make(gl, programs, frost.settings, from, whole))?;
             cache.of = Some(frost.of);
@@ -510,22 +586,19 @@ impl Part {
             return Ok(());
         };
         let (texture, src, transform, dst, threshold) = match &frost.mask {
-            Some((surface, threshold)) => {
-                use smithay::backend::renderer::element::surface::WaylandSurfaceTexture;
-                match surface.texture() {
-                    WaylandSurfaceTexture::Texture(texture) => {
-                        let (src, transform) = (surface.src(), surface.transform());
-                        (texture, src, transform, frost.shape, *threshold)
-                    }
-                    WaylandSurfaceTexture::SolidColor(color) if color.a() <= *threshold => {
-                        return Ok(());
-                    }
-                    WaylandSurfaceTexture::SolidColor(_) => {
-                        let src = Rectangle::from_size(blurred.size().to_f64());
-                        (blurred, src, Transform::Normal, frost.shape, -1.)
-                    }
+            Some((surface, threshold)) => match surface.texture() {
+                WaylandSurfaceTexture::Texture(texture) => {
+                    let (src, transform) = (surface.src(), surface.transform());
+                    (texture, src, transform, frost.shape, *threshold)
                 }
-            }
+                WaylandSurfaceTexture::SolidColor(color) if color.a() <= *threshold => {
+                    return Ok(());
+                }
+                WaylandSurfaceTexture::SolidColor(_) => {
+                    let src = Rectangle::from_size(blurred.size().to_f64());
+                    (blurred, src, Transform::Normal, frost.shape, -1.)
+                }
+            },
             None => {
                 let src = Rectangle::from_size(blurred.size().to_f64());
                 (blurred, src, Transform::Normal, frost.shape, -1.)

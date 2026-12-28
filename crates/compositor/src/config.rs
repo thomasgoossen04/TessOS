@@ -48,6 +48,18 @@ impl Mods {
         }
     }
 
+    /// With the one a key stands for.
+    pub(crate) fn with_key(self, key: Keysym) -> Mods {
+        let own = match key {
+            Keysym::Shift_L | Keysym::Shift_R => Mods::SHIFT,
+            Keysym::Control_L | Keysym::Control_R => Mods::CTRL,
+            Keysym::Alt_L | Keysym::Alt_R => Mods::ALT,
+            Keysym::Super_L | Keysym::Super_R => Mods::SUPER,
+            _ => Mods(0),
+        };
+        Mods(self.0 | own.0)
+    }
+
     /// The bits Hyprland's IPC gives them.
     pub(crate) fn mask(self) -> i32 {
         let bit = |mods: Mods, bit: i32| if self.0 & mods.0 != 0 { bit } else { 0 };
@@ -55,6 +67,18 @@ impl Mods {
     }
 
     /// The keys that have to be down for these.
+    pub(crate) fn state(self) -> ModifiersState {
+        let held = self.keys();
+        let has = |key| held.contains(&key);
+        ModifiersState {
+            ctrl: has(Keysym::Control_L),
+            alt: has(Keysym::Alt_L),
+            shift: has(Keysym::Shift_L),
+            logo: has(Keysym::Super_L),
+            ..ModifiersState::default()
+        }
+    }
+
     pub(crate) fn keys(self) -> Vec<Keysym> {
         [
             (Mods::SHIFT, Keysym::Shift_L),
@@ -170,7 +194,12 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) fn read(value: &Value) -> Result<Action, String> {
         let name = value.get("dsp").str().ok_or("this is nothing to do")?;
-        Ok(Action::Dispatch(name.into(), value.get("argument").clone()))
+        let mut argument = value.get("argument").clone();
+        let second = value.get("second");
+        if name == "exec_cmd" && !second.is_nil() {
+            argument = map! { "command" => argument, "rules" => second.clone() };
+        }
+        Ok(Action::Dispatch(name.into(), argument))
     }
 }
 
@@ -615,6 +644,11 @@ impl Config {
             .unwrap_or_else(|| options::default(&name).unwrap_or_default())
     }
 
+    /// Whether the config says something about an option.
+    pub(crate) fn is_set(&self, name: &str) -> bool {
+        self.options.contains_key(name)
+    }
+
     /// The value of an option, whatever kind it is, or its default if it has the wrong one.
     fn option<T>(&self, name: &str, read: impl Fn(&Value) -> Option<T>) -> Option<T> {
         self.options.get(name).and_then(&read).or_else(|| {
@@ -752,6 +786,13 @@ impl Config {
 
     pub(crate) fn window_effects(&self, of: &Subject) -> Value {
         effects(&self.window_rules, of)
+    }
+
+    /// And every change of tags among them, in order.
+    pub(crate) fn window_effects_and_tags(&self, of: &Subject) -> (Value, Vec<String>) {
+        let tags = self.window_rules.iter().filter(|rule| rule.fits(of));
+        let tags = tags.filter_map(|rule| rule.effects.get("tag").text());
+        (self.window_effects(of), tags.collect())
     }
 
     pub(crate) fn layer_effects(&self, of: &Subject) -> Value {

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::tiling::{Edges, Layout, Options, Tiling};
+use crate::value::{Value, map};
 
 /// Names a window, and is its address in Hyprland's IPC.
 pub(crate) type WinId = u64;
@@ -114,6 +115,15 @@ impl Dir {
         }
     }
 
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Dir::Left => "left",
+            Dir::Right => "right",
+            Dir::Up => "up",
+            Dir::Down => "down",
+        }
+    }
+
     /// With the axes changed around, for a strip that goes down.
     pub(crate) fn turned(self) -> Dir {
         match self {
@@ -209,6 +219,10 @@ pub(crate) struct Win {
     pub(crate) max: (i32, i32),
     /// Without a border or a title bar of ours.
     pub(crate) bare: bool,
+    /// Whether its program draws a title bar, so that it gets none here.
+    pub(crate) own_bar: bool,
+    /// Kept out of groups.
+    pub(crate) alone: bool,
 }
 
 impl Win {
@@ -235,6 +249,8 @@ impl Win {
             min: (0, 0),
             max: (0, 0),
             bare: false,
+            own_bar: false,
+            alone: false,
         }
     }
 
@@ -323,6 +339,33 @@ pub(crate) enum Note {
     Closed(WinId),
     /// A command the rule of a workspace runs.
     Run(String),
+}
+
+/// What a layout of the config arranges.
+pub(crate) struct Space {
+    pub(crate) ws: Ws,
+    name: String,
+    area: Rect,
+    wins: Vec<(WinId, Rect)>,
+}
+
+impl Space {
+    /// As `_tess_layout` takes them.
+    pub(crate) fn arguments(&self, id: usize) -> Vec<Value> {
+        let rect = |r: Rect| map! { "x" => r.x, "y" => r.y, "w" => r.w, "h" => r.h };
+        let addresses = self.wins.iter().map(|(id, _)| format!("0x{id:x}").into());
+        vec![
+            Value::from(id as i64),
+            self.name.as_str().into(),
+            rect(self.area),
+            addresses.collect::<Vec<Value>>().into(),
+            self.wins
+                .iter()
+                .map(|(_, r)| rect(*r))
+                .collect::<Vec<Value>>()
+                .into(),
+        ]
+    }
 }
 
 /// Why the focus moved, numbered as in Hyprland.
@@ -512,12 +555,9 @@ impl Desk {
         self.history.iter().find(of).copied()
     }
 
+    #[cfg(test)]
     pub(crate) fn tiling(&self, ws: &Ws) -> Option<&Tiling> {
         self.tilings.get(ws)
-    }
-
-    pub(crate) fn tilings_mut(&mut self) -> impl Iterator<Item = (&Ws, &mut Tiling)> {
-        self.tilings.iter_mut()
     }
 
     pub(crate) fn layout_of(&self, ws: &Ws, style: &Style) -> Layout {
@@ -951,7 +991,7 @@ impl Desk {
         }
         let border = self.rule(&win.ws, |rule| rule.border);
         let mut sides = Sides::all(border.unwrap_or(style.border));
-        if floating {
+        if floating && !win.own_bar {
             sides.top += style.bar.unwrap_or(0);
         }
         if win.group.is_some() {
@@ -1052,6 +1092,110 @@ impl Desk {
             self.focus(next, reason::OTHER);
         }
         self.close_empty();
+    }
+
+    /// Gives a floating window to another workspace without moving it on the desktop.
+    pub(crate) fn rehome(&mut self, id: WinId, ws: &Ws) {
+        let tabs = self.tabs(id);
+        let Some(old) = self.win(id).filter(|w| w.floating).map(|w| w.ws.clone()) else {
+            return;
+        };
+        if old == *ws {
+            return;
+        }
+        for win in self.wins.iter_mut().filter(|w| tabs.contains(&w.id)) {
+            win.ws = ws.clone();
+        }
+        self.event("movewindow", format!("{id:x},{}", ws.address()));
+        let line = format!("{id:x},{},{}", ws.address(), ws.name());
+        self.event("movewindowv2", line);
+        if self.focused == Some(id)
+            && let Some(monitor) = self.monitor_of(ws).map(|m| m.name.clone())
+        {
+            self.focus_monitor(&monitor);
+        }
+        self.close_empty();
+    }
+
+    /// Puts a window that was dragged out of a layout back: beside `near`, or in its half.
+    pub(crate) fn drop_tiled(&mut self, id: WinId, near: Option<(WinId, bool)>, style: &Style) {
+        let tabs = self.tabs(id);
+        for win in self.wins.iter_mut().filter(|w| tabs.contains(&w.id)) {
+            win.floating = false;
+        }
+        let Some(ws) = self.win(id).map(|w| w.ws.clone()) else {
+            return;
+        };
+        let layout = self.layout_of(&ws, style);
+        let near = near.filter(|(near, _)| self.win(*near).is_some_and(|w| w.ws == ws));
+        let after = near.is_none_or(|(_, after)| after);
+        let near = near.map(|(near, _)| self.tab_of(near));
+        self.tilings
+            .entry(ws)
+            .or_insert_with(|| Tiling::new(&layout))
+            .insert(id, near, after, &style.how);
+        self.event("changefloatingmode", format!("{id:x},0"));
+    }
+
+    pub(crate) fn swap_monitors(&mut self, a: &str, b: &str) {
+        let active = |desk: &Desk, name: &str| desk.monitor(name).map(|m| m.active.clone());
+        let (Some(first), Some(second)) = (active(self, a), active(self, b)) else {
+            return;
+        };
+        if a == b {
+            return;
+        }
+        let (from, to) = (self.monitor(a).cloned(), self.monitor(b).cloned());
+        self.homes.insert(first.clone(), b.into());
+        self.homes.insert(second.clone(), a.into());
+        if let (Some(from), Some(to)) = (from, to) {
+            for win in &mut self.wins {
+                let (old, new) = match &win.ws {
+                    ws if *ws == first => (&from, &to),
+                    ws if *ws == second => (&to, &from),
+                    _ => continue,
+                };
+                win.float.x += new.rect.x - old.rect.x;
+                win.float.y += new.rect.y - old.rect.y;
+                win.float = win.float.inside(new.work());
+            }
+        }
+        for monitor in &mut self.monitors {
+            if monitor.name == a {
+                monitor.active = second.clone();
+            } else if monitor.name == b {
+                monitor.active = first.clone();
+            }
+        }
+        for (ws, name) in [(&first, b), (&second, a)] {
+            self.event("moveworkspace", format!("{},{name}", ws.address()));
+        }
+    }
+
+    /// Gives a workspace another number. Returns whether that was free.
+    pub(crate) fn renumber(&mut self, ws: &Ws, number: i32) -> bool {
+        let to = Ws::Num(number);
+        if self.homes.contains_key(&to) || ws.is_special() {
+            return false;
+        }
+        if let Some(home) = self.homes.remove(ws) {
+            self.homes.insert(to.clone(), home);
+        }
+        if let Some(tiling) = self.tilings.remove(ws) {
+            self.tilings.insert(to.clone(), tiling);
+        }
+        for win in self.wins.iter_mut().filter(|w| w.ws == *ws) {
+            win.ws = to.clone();
+        }
+        for monitor in &mut self.monitors {
+            if monitor.active == *ws {
+                monitor.active = to.clone();
+            }
+            if monitor.last.as_ref() == Some(ws) {
+                monitor.last = Some(to.clone());
+            }
+        }
+        true
     }
 
     pub(crate) fn move_ws_to_monitor(&mut self, ws: &Ws, name: &str) {
@@ -1176,6 +1320,36 @@ impl Desk {
         Ok(())
     }
 
+    /// The workspaces that a layout of the config arranges, with their windows in order.
+    pub(crate) fn lua_spaces(&self, style: &Style) -> Vec<Space> {
+        let spaces = self.tilings.iter().filter_map(|(ws, tiling)| {
+            let Tiling::Lua { name, wins, places } = tiling else {
+                return None;
+            };
+            let gaps = self.rule(ws, |r| r.gaps_out).unwrap_or(style.gaps_out);
+            let area = self.monitor_of(ws)?.work().shrink(gaps);
+            let place = |id: &WinId| {
+                let known = places.iter().find(|(other, _)| other == id);
+                (*id, known.map_or(area, |(_, rect)| *rect))
+            };
+            Some(Space {
+                ws: ws.clone(),
+                name: name.clone(),
+                area,
+                wins: wins.iter().map(place).collect(),
+            })
+        });
+        spaces.filter(|space| !space.wins.is_empty()).collect()
+    }
+
+    /// Takes the place that a layout of the config gave to a window.
+    pub(crate) fn set_place(&mut self, ws: &Ws, id: WinId, rect: Rect) {
+        if let Some(Tiling::Lua { places, wins, .. }) = self.tilings.get_mut(ws) {
+            places.retain(|(other, _)| *other != id && wins.contains(other));
+            places.push((id, rect));
+        }
+    }
+
     pub(crate) fn resize_tiled(
         &mut self,
         id: WinId,
@@ -1284,7 +1458,8 @@ impl Desk {
         };
         let open = |group: Option<&Group>| group.is_some_and(|group| !group.locked);
         let own = self.win(id).and_then(|w| w.group);
-        if own == Some(number) || !open(self.groups.get(&number)) {
+        let alone = target.alone || self.win(id).is_some_and(|w| w.alone);
+        if alone || own == Some(number) || !open(self.groups.get(&number)) {
             return false;
         }
         self.leave_group(id);
@@ -1496,15 +1671,21 @@ impl Desk {
         found
     }
 
-    /// Whether a window fills the monitor, which hides the bar.
-    pub(crate) fn is_filled(&self, monitor: &Monitor) -> bool {
-        self.wins.iter().any(|w| {
+    /// The window that fills the monitor.
+    pub(crate) fn filling(&self, monitor: &Monitor) -> Option<&Win> {
+        self.wins.iter().find(|w| {
             w.full == Full::Fullscreen
                 && (w.ws == monitor.active || is_shown_special(monitor, &w.ws))
         })
     }
 
+    /// Whether a window fills the monitor, which hides the bar.
+    pub(crate) fn is_filled(&self, monitor: &Monitor) -> bool {
+        self.filling(monitor).is_some()
+    }
+
     /// The window at a point, with its frame.
+    #[cfg(test)]
     pub(crate) fn window_at(&self, x: f64, y: f64, style: &Style) -> Option<&Win> {
         let monitor = self.monitor_at(x, y)?;
         self.stack(monitor)
@@ -1531,7 +1712,7 @@ fn is_shown_special(monitor: &Monitor, ws: &Ws) -> bool {
 }
 
 /// How far `to` is that way, if it is that way at all.
-fn distance(from: Rect, to: Rect, dir: Dir) -> Option<i32> {
+pub(crate) fn distance(from: Rect, to: Rect, dir: Dir) -> Option<i32> {
     let ((ax, ay), (bx, by)) = (from.center(), to.center());
     let (along, across) = match dir {
         Dir::Left => (ax - bx, by - ay),

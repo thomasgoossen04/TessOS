@@ -44,6 +44,21 @@ local function no_effect(name)
     return function() call("unknown", name) end
 end
 
+-- The compositor watches the files a config is made of.
+for _, name in ipairs({ "dofile", "loadfile" }) do
+    local real = _G[name]
+    _G[name] = function(path, ...)
+        if path then call("loaded", path) end
+        return real(path, ...)
+    end
+end
+local real_require = require
+function require(name)
+    local path = package.searchpath(name, package.path)
+    if path then call("loaded", path) end
+    return real_require(name)
+end
+
 hl = setmetatable({ dsp = dispatcher("") }, {
     __index = function(_, name) return no_effect("hl." .. tostring(name)) end,
 })
@@ -57,7 +72,7 @@ local function forward(name)
 end
 for _, name in ipairs({
     "config", "monitor", "window_rule", "layer_rule", "get_cursor_pos", "get_workspaces", "get_monitors",
-    "get_active_workspace", "get_active_monitor", "get_config", "exec_cmd", "unbind", "version",
+    "get_active_workspace", "get_active_monitor", "get_config", "unbind", "version",
     "get_active_special_workspace", "get_current_submap", "get_devices", "get_last_workspace", "get_layers",
     "get_loaded_plugins", "get_monitor", "get_monitor_at_cursor", "get_workspace", "is_key_down",
 }) do
@@ -67,6 +82,9 @@ end
 function hl.curve(name, curve) call("curve", { name = name, curve = curve }) end
 function hl.animation(animation) call("animation", animation) end
 function hl.env(name, value, dbus) call("env", { name = name, value = tostring(value), dbus = dbus }) end
+function hl.exec_cmd(command, rules) call("exec_cmd", { command = command, rules = rules }) end
+function hl.exec_scheduled_prop_refresh_immediately() call("refresh") end
+function hl.clear_crashed_lockscreen() call("clear_crashed_lockscreen") end
 function hl.exec_once(command) call("exec_once", command) end
 function hl.device(device) call("device", device) end
 -- Programs in a sandbox are kept from the screen and the keyboard by their security context.
@@ -209,8 +227,21 @@ end
 function hl.timer(f, options)
     local id = keep(f)
     local again = options and options.type == "repeat"
-    call("timer", { run = id, timeout = options and options.timeout or 0, again = again })
-    return { remove = function() functions[id] = nil end }
+    local wait, on = options and options.timeout or 0, true
+    local function start() call("timer", { run = id, timeout = wait, again = again }) end
+    start()
+    return {
+        remove = function() call("stop_timer", id) functions[id] = nil end,
+        is_enabled = function() return on end,
+        set_enabled = function(_, to)
+            on = to
+            if to then start() else call("stop_timer", id) end
+        end,
+        set_timeout = function(_, to)
+            wait = to
+            if on then start() end
+        end,
+    }
 end
 
 function hl.dispatch(action, ...)

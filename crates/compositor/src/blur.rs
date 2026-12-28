@@ -57,6 +57,29 @@ struct Level {
     size: (i32, i32),
 }
 
+thread_local! {
+    /// Framebuffers whose glass is gone. They can be deleted only while the GPU is ours.
+    static LEFT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+impl Drop for Frost {
+    fn drop(&mut self) {
+        let left = self.levels.iter().map(|level| level.target);
+        LEFT.with_borrow_mut(|all| all.extend(left));
+    }
+}
+
+/// Deletes what glass that is gone left behind.
+pub(crate) fn clean(renderer: &mut GlesRenderer) {
+    let left = LEFT.with_borrow_mut(std::mem::take);
+    if !left.is_empty() {
+        let _ = renderer.with_context(|gl| {
+            // SAFETY: these are ours and nothing draws into them any more.
+            unsafe { gl.DeleteFramebuffers(left.len() as i32, left.as_ptr()) }
+        });
+    }
+}
+
 pub(crate) type SharedFrost = Rc<RefCell<Frost>>;
 
 impl Programs {
@@ -151,14 +174,18 @@ impl Frost {
         let wanted: Vec<(i32, i32)> = (1..=passes)
             .map(|level| ((size.0 >> level).max(1), (size.1 >> level).max(1)))
             .collect();
-        if self.levels.iter().map(|l| l.size).eq(wanted.iter().copied()) {
+        if self
+            .levels
+            .iter()
+            .map(|l| l.size)
+            .eq(wanted.iter().copied())
+        {
             return Ok(());
         }
-        self.of = None;
-        self.free(renderer);
+        *self = Frost::default();
         for size in wanted {
             let (texture, target) = renderer.with_context(|gl| {
-                // SAFETY: the context is current, and what is made is freed in `free`.
+                // SAFETY: the context is current, and what is made goes with the `Frost`.
                 unsafe {
                     let (mut texture, mut target, mut before) = (0, 0, 0);
                     gl.GetIntegerv(ffi::FRAMEBUFFER_BINDING, &raw mut before);
@@ -189,9 +216,8 @@ impl Frost {
             })?;
             let area = Size::<i32, Buffer>::from(size);
             // SAFETY: the texture was made in this context, and only Smithay deletes it now.
-            let texture = unsafe {
-                GlesTexture::from_raw(renderer, Some(ffi::RGBA8), true, texture, area)
-            };
+            let texture =
+                unsafe { GlesTexture::from_raw(renderer, Some(ffi::RGBA8), true, texture, area) };
             self.levels.push(Level {
                 texture,
                 target,
@@ -199,16 +225,6 @@ impl Frost {
             });
         }
         Ok(())
-    }
-
-    pub(crate) fn free(&mut self, renderer: &mut GlesRenderer) {
-        let targets: Vec<u32> = self.levels.drain(..).map(|level| level.target).collect();
-        if !targets.is_empty() {
-            let _ = renderer.with_context(|gl| {
-                // SAFETY: these are ours and nothing draws into them any more.
-                unsafe { gl.DeleteFramebuffers(targets.len() as i32, targets.as_ptr()) }
-            });
-        }
     }
 
     /// Blurs `from` (x, y, width, height) of the picture that is being drawn.
@@ -260,7 +276,10 @@ impl Frost {
                     0.5 / into.size.1 as f32,
                 );
                 gl.Uniform1f(program.spread, settings.size.max(1.));
-                gl.Uniform1f(program.contrast, if from == 0 { settings.contrast } else { 1. });
+                gl.Uniform1f(
+                    program.contrast,
+                    if from == 0 { settings.contrast } else { 1. },
+                );
                 gl.Uniform1f(program.vibrancy, settings.vibrancy / passes as f32);
                 gl.DrawArrays(ffi::TRIANGLES, 0, 3);
             };
