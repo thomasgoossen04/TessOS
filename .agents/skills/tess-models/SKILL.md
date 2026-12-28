@@ -21,7 +21,10 @@ The installer creates the `@models` subvolume and the folders in it and writes `
 
 - Apps and settings know only `/var/lib/tessos/models`; a move never changes that path.
 - State that must survive a rollback lives in the store's subvolume, never in `/etc`.
-- Nothing is removed until a complete copy is where the next boot looks for it.
+- Nothing is removed until a complete copy is where the next boot looks for it. The store can be
+  written during the copy, so after unmounting, `catch_up` compares the copy with the original,
+  reached from the top of its drive. A read-only remount would not do: `/srv/tessos` is a second
+  mount of the store.
 - Names beginning with a dot belong to the store: `.location`, `.moved` and partial copies.
 - Store subfolders can't be renamed across to other subvolumes or drives: copy, then remove.
 

@@ -5,7 +5,7 @@
 //! keeps it.
 
 use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -61,6 +61,35 @@ impl Location {
     fn overlaps(&self, other: &Self) -> bool {
         self.uuid == other.uuid
             && (self.path.starts_with(&other.path) || other.path.starts_with(&self.path))
+    }
+}
+
+/// Whether the copy of an entry at `to` is still what `from` is.
+fn same(from: &Path, to: &Path) -> std::io::Result<bool> {
+    let a = from.symlink_metadata()?;
+    let b = match to.symlink_metadata() {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if a.file_type() != b.file_type() {
+        return Ok(false);
+    }
+    if a.is_symlink() {
+        return Ok(std::fs::read_link(from)? == std::fs::read_link(to)?);
+    }
+    Ok(
+        !a.is_file()
+            || (a.len(), a.mtime(), a.mtime_nsec()) == (b.len(), b.mtime(), b.mtime_nsec()),
+    )
+}
+
+fn remove(path: &Path) -> std::io::Result<()> {
+    match path.symlink_metadata() {
+        Ok(found) if found.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
@@ -137,13 +166,34 @@ impl Drive<'_> {
         let top = PathBuf::from(self.find("TARGET", folder)?);
         let inside = folder.strip_prefix(&top).map_err(|e| e.to_string())?;
         let path = Path::new(&self.find("FSROOT", folder)?).join(inside);
-        let root = path.starts_with("/@") || path.starts_with("/@models");
-        if root && uuid == self.find("UUID", Path::new("/"))? {
+        if uuid == self.find("UUID", Path::new("/"))? && self.in_system(&path)? {
             return Err(
                 "That folder is in the system's root or the store itself. Choose another.".into(),
             );
         }
         Ok(Location { uuid, fstype, path })
+    }
+
+    /// Whether `path` of the system drive is in a root subvolume or the store. After a rollback the
+    /// running root is `@old-N`, which the next start removes.
+    fn in_system(&self, path: &Path) -> Result<bool, String> {
+        let running = PathBuf::from(self.find("FSROOT", Path::new("/"))?);
+        let first = path.iter().nth(1).and_then(|name| name.to_str());
+        Ok(path.starts_with("/@")
+            || path.starts_with("/@models")
+            || first.is_some_and(|name| name.starts_with("@old-") || name == "@rollback")
+            || (running != Path::new("/") && path.starts_with(running)))
+    }
+
+    /// Where the store's own subvolume is, while it is what is mounted there.
+    fn own(&self) -> Result<Location, String> {
+        let top = PathBuf::from(self.find("TARGET", &self.store)?);
+        let inside = self.store.strip_prefix(&top).map_err(|e| e.to_string())?;
+        Ok(Location {
+            uuid: self.find("UUID", &self.store)?,
+            fstype: self.find("FSTYPE", &self.store)?,
+            path: Path::new(&self.find("FSROOT", &self.store)?).join(inside),
+        })
     }
 
     /// Mounts the whole file system of `at`, once, and returns the folder there.
@@ -182,7 +232,44 @@ impl Drive<'_> {
         (self.run)(&["sync"]).map(drop)
     }
 
-    /// Nothing is removed until a complete copy is found where the next boot looks for it.
+    /// Brings the copy in `to` up to what `from` holds now.
+    fn catch_up(&self, from: &Path, to: &Path, top: bool) -> Result<(), String> {
+        let fail = |e: std::io::Error| format!("can't check the copy of {}: {e}", from.display());
+        let own = |name: &std::ffi::OsStr| top && (name == LOCATION || name == MOVED);
+        for entry in std::fs::read_dir(from).map_err(fail)? {
+            let name = entry.map_err(fail)?.file_name();
+            if own(&name) {
+                continue;
+            }
+            let (source, copy) = (from.join(&name), to.join(&name));
+            let folder = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_dir());
+            if folder(&source) && folder(&copy) {
+                self.catch_up(&source, &copy, false)?;
+            } else if !same(&source, &copy).map_err(fail)? {
+                remove(&copy).map_err(fail)?;
+                let (source, copy) = (text(&source)?, text(&copy)?);
+                (self.run)(&["cp", "-a", "--reflink=auto", "--", source, copy])?;
+            }
+        }
+        for entry in std::fs::read_dir(to).map_err(fail)? {
+            let name = entry.map_err(fail)?.file_name();
+            if !own(&name) && from.join(&name).symlink_metadata().is_err() {
+                remove(&to.join(&name)).map_err(fail)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Mounts the store as it was before a move that did not happen.
+    fn put_back(&self, old: Option<&Location>, from: &Path) -> Result<(), String> {
+        match old {
+            None => (self.run)(&["mount", text(&self.store)?]).map(drop),
+            Some(_) => self.bind(from),
+        }
+    }
+
+    /// Nothing is removed until a complete copy is found where the next boot looks for it. What is
+    /// written during the copy is copied again once the store is unmounted and nothing can write.
     pub(crate) fn move_to(&self, folder: &Path) -> Result<(), String> {
         let old = self.current()?;
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -203,17 +290,20 @@ impl Drive<'_> {
             return Err("The store is there already.".into());
         }
         let saved = new.file()?;
+        // The original by a way that stays when the store is unmounted.
+        let original = match &old {
+            None => self.own()?,
+            Some(old) => old.clone(),
+        };
+        let from = self.reach(&original)?;
         let prepared = self.copy(&self.store, &folder).and_then(|()| {
             std::fs::write(folder.join(MOVED), &saved).map_err(|e| e.to_string())?;
             let reached = self.reach(&new)?;
             if Location::read(&reached.join(MOVED))?.as_ref() != Some(&new) {
                 return Err("The copy isn't where the drive is mounted.".into());
             }
-            // Unmounting fails while a file is open. On the system drive it is put straight back.
+            // Unmounting fails while a file is open.
             self.unmount()?;
-            if old.is_none() {
-                (self.run)(&["mount", text(&self.store)?])?;
-            }
             Ok(reached)
         });
         let reached = match prepared {
@@ -223,24 +313,51 @@ impl Drive<'_> {
                 return Err(error);
             }
         };
-        std::fs::write(self.store.join(LOCATION), &saved).map_err(|e| e.to_string())?;
-        match &old {
-            None => clear(&self.store, LOCATION)?,
-            Some(old) => clear(&self.reach(old)?, "")?,
+        // What says where the store is goes in the store's own subvolume.
+        let note = match &old {
+            None => from.join(LOCATION),
+            Some(_) => self.store.join(LOCATION),
+        };
+        let complete = match &old {
+            // Keeps apps from writing to the root subvolume meanwhile.
+            None => self.permit(0o555),
+            Some(_) => Ok(()),
+        }
+        .and_then(|()| self.catch_up(&from, &reached, true))
+        .and_then(|()| (self.run)(&["sync"]))
+        .and_then(|_| std::fs::write(note, &saved).map_err(|e| e.to_string()));
+        if let Err(error) = complete {
+            let _ = clear(&folder, "");
+            self.put_back(old.as_ref(), &from)?;
+            return Err(error);
+        }
+        let cleared = match &old {
+            None => clear(&from, LOCATION),
+            Some(_) => clear(&from, ""),
+        };
+        if old.is_none() {
+            (self.run)(&["mount", text(&self.store)?])?;
+            // The whole system drive was mounted for this.
+            let _ = (self.run)(&["umount", text(&self.drives.join(&original.uuid))?]);
         }
         // Without the drive, apps fail instead of downloading to the system drive.
         self.permit(0o555)?;
-        self.bind(&reached)
+        self.bind(&reached)?;
+        cleared
     }
 
     pub(crate) fn restore(&self) -> Result<(), String> {
         let old = self.current()?.ok_or("The store is on the system drive.")?;
         let from = self.reach(&old)?;
         self.unmount()?;
-        let copied = self.permit(0o2775).and_then(|()| {
-            clear(&self.store, LOCATION)?;
-            self.copy(&from, &self.store)
-        });
+        // Only root writes while the files come back: a failure empties the store again.
+        let copied = self
+            .permit(0o700)
+            .and_then(|()| {
+                clear(&self.store, LOCATION)?;
+                self.copy(&from, &self.store)
+            })
+            .and_then(|()| self.permit(0o2775));
         if let Err(error) = copied {
             let _ = clear(&self.store, LOCATION);
             let _ = self.permit(0o555);
@@ -297,6 +414,10 @@ mod tests {
         dir: PathBuf,
         busy: Cell<bool>,
         full: Cell<bool>,
+        /// Another program writes to the store right after it was copied.
+        late: Cell<bool>,
+        /// Catching up on that fails.
+        late_full: Cell<bool>,
     }
 
     impl Fake {
@@ -306,6 +427,7 @@ mod tests {
             let fail = |e: std::io::Error| e.to_string();
             match argv {
                 ["findmnt", "-n", "-o", column, "-T", path] => {
+                    let store = self.dir.join("system/store");
                     let drive = Path::new(path)
                         .strip_prefix(&self.dir)
                         .ok()
@@ -314,7 +436,11 @@ mod tests {
                     Ok(match *column {
                         "UUID" => drive,
                         "FSTYPE" => "ext4".into(),
+                        // The store's subvolume is mounted on its own.
+                        "TARGET" if Path::new(path) == store => text(&store)?.into(),
                         "TARGET" => text(&self.dir.join(drive))?.into(),
+                        "FSROOT" if Path::new(path) == store => "/@models".into(),
+                        "FSROOT" if *path == "/" => "/@old-3".into(),
                         _ => "/".into(),
                     })
                 }
@@ -333,14 +459,41 @@ mod tests {
                     done
                 }
                 ["umount", _] if self.busy.get() => Err("target is busy".into()),
-                ["umount", at] => {
-                    if Path::new(at).is_symlink() {
+                ["umount", at] if Path::new(at) == self.dir.join("system/store") => {
+                    let at = Path::new(at);
+                    if at.is_symlink() {
                         std::fs::remove_file(at).map_err(fail)?;
-                        rename(&hidden, Path::new(at)).map_err(fail)?;
+                        rename(&hidden, at).map_err(fail)?;
+                    } else {
+                        // The subvolume is then only reached from the top of the drive.
+                        rename(at, &self.dir.join("system/@models")).map_err(fail)?;
+                        std::fs::create_dir(at).map_err(fail)?;
+                    }
+                    done
+                }
+                ["mount", at] => {
+                    let subvolume = self.dir.join("system/@models");
+                    if subvolume.exists() {
+                        let at = Path::new(at);
+                        std::fs::set_permissions(at, Permissions::from_mode(0o755))
+                            .map_err(fail)?;
+                        std::fs::remove_dir(at).map_err(fail)?;
+                        rename(&subvolume, at).map_err(fail)?;
                     }
                     done
                 }
                 ["cp", ..] if self.full.get() => Err("no space left".into()),
+                ["cp", "-a", _, _, from, to] if from.ends_with("/.") => {
+                    let printed = crate::run(argv)?;
+                    let source = Path::new(from);
+                    if self.late.get() && !Path::new(to).starts_with(self.dir.join("system")) {
+                        std::fs::write(source.join("model"), "new weights").map_err(fail)?;
+                        std::fs::write(source.join("late"), "downloaded").map_err(fail)?;
+                        std::fs::remove_file(source.join("partial")).map_err(fail)?;
+                        self.full.set(self.late_full.get());
+                    }
+                    Ok(printed)
+                }
                 ["cp", ..] => crate::run(argv),
                 _ => done,
             }
@@ -356,6 +509,8 @@ mod tests {
             dir: dir.clone(),
             busy: Cell::new(false),
             full: Cell::new(false),
+            late: Cell::new(false),
+            late_full: Cell::new(false),
         };
         let run = |argv: &[&str]| fake.run(argv);
         let store = dir.join("system/store");
@@ -403,5 +558,79 @@ mod tests {
         assert!(!store.join(LOCATION).exists() && !store.join(MOVED).exists());
         assert!(!dir.join("third/models/model").exists());
         std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    #[test]
+    fn what_is_written_during_a_copy_is_moved_too() {
+        let dir = std::env::temp_dir().join(format!("tess-models-late-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("system/store")).expect("store");
+        let dir = dir.canonicalize().expect("scratch");
+        let fake = Fake {
+            dir: dir.clone(),
+            busy: Cell::new(false),
+            full: Cell::new(false),
+            late: Cell::new(true),
+            late_full: Cell::new(true),
+        };
+        let run = |argv: &[&str]| fake.run(argv);
+        let store = dir.join("system/store");
+        let drive = Drive {
+            store: store.clone(),
+            drives: dir.join("run"),
+            run: &run,
+        };
+        let write = |name: &str, what: &str| std::fs::write(store.join(name), what).expect(name);
+        let read = |name: &str| std::fs::read_to_string(store.join(name)).expect("read");
+        write("model", "weights");
+        write("partial", "half");
+
+        // The catching up fails: the store is as it was, with what was written.
+        assert!(drive.move_to(&dir.join("second/models")).is_err());
+        assert!(!store.is_symlink() && read("model") == "new weights");
+        assert_eq!(read("late"), "downloaded");
+        assert!(!store.join(LOCATION).exists());
+        assert!(!dir.join("second/models/model").exists());
+
+        fake.full.set(false);
+        fake.late_full.set(false);
+        for (at, folder) in [("second", "second/models"), ("third", "third/models")] {
+            write("model", "weights");
+            write("partial", "half");
+            std::fs::remove_file(store.join("late")).expect("again");
+            drive.move_to(&dir.join(folder)).expect(at);
+            assert_eq!(read("model"), "new weights");
+            assert_eq!(read("late"), "downloaded");
+            assert!(!store.join("partial").exists());
+        }
+        // What the drive hides is read-only, which would keep it from being removed.
+        std::fs::set_permissions(dir.join("hidden"), Permissions::from_mode(0o755)).expect("open");
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    #[test]
+    fn the_running_root_and_old_roots_are_refused() {
+        let dir = std::env::temp_dir();
+        let run = |argv: &[&str]| match argv {
+            ["findmnt", .., "FSROOT", "-T", "/"] => Ok("/@snapshot-root".into()),
+            _ => Ok(String::new()),
+        };
+        let drive = Drive {
+            store: dir.clone(),
+            drives: dir,
+            run: &run,
+        };
+        let refused = |path: &str| drive.in_system(Path::new(path)).expect("root");
+        for path in [
+            "/@/x",
+            "/@models/x",
+            "/@old-3/x",
+            "/@rollback",
+            "/@snapshot-root/x",
+        ] {
+            assert!(refused(path), "{path}");
+        }
+        for path in ["/@home/x", "/models"] {
+            assert!(!refused(path), "{path}");
+        }
     }
 }
