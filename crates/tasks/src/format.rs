@@ -1,5 +1,7 @@
 //! Human-readable formatting for resource quantities, rates, durations and frequencies.
 
+use g1::uic::tr;
+
 /// Formats a byte count using binary units (`B`, `KiB`, `MiB`, `GiB`, `TiB`).
 pub(crate) fn bytes(n: u64) -> String {
     const KIB: f64 = 1024.0;
@@ -8,15 +10,15 @@ pub(crate) fn bytes(n: u64) -> String {
     const TIB: f64 = GIB * 1024.0;
     let v = n as f64;
     if v >= TIB {
-        format!("{:.1} TiB", v / TIB)
+        tr!("{n} TiB", n = format!("{:.1}", v / TIB))
     } else if v >= GIB {
-        format!("{:.1} GiB", v / GIB)
+        tr!("{n} GiB", n = format!("{:.1}", v / GIB))
     } else if v >= MIB {
-        format!("{:.1} MiB", v / MIB)
+        tr!("{n} MiB", n = format!("{:.1}", v / MIB))
     } else if v >= KIB {
-        format!("{:.0} KiB", v / KIB)
+        tr!("{n} KiB", n = format!("{:.0}", v / KIB))
     } else {
-        format!("{n} B")
+        tr!("{n} B", n = n)
     }
 }
 
@@ -26,11 +28,11 @@ pub(crate) fn mem_compact(n: u64) -> String {
     const GIB: f64 = MIB * 1024.0;
     let v = n as f64;
     if v >= GIB {
-        format!("{:.2} GiB", v / GIB)
+        tr!("{n} GiB", n = format!("{:.2}", v / GIB))
     } else if v >= 10.0 * MIB {
-        format!("{:.0} MiB", v / MIB)
+        tr!("{n} MiB", n = format!("{:.0}", v / MIB))
     } else {
-        format!("{:.1} MiB", v / MIB)
+        tr!("{n} MiB", n = format!("{:.1}", v / MIB))
     }
 }
 
@@ -41,13 +43,13 @@ pub(crate) fn bytes_per_sec(bps: f64) -> String {
     const MB: f64 = KB * 1024.0;
     const GB: f64 = MB * 1024.0;
     if bps >= GB {
-        format!("{:.2} GB/s", bps / GB)
+        tr!("{n} GB/s", n = format!("{:.2}", bps / GB))
     } else if bps >= MB {
-        format!("{:.1} MB/s", bps / MB)
+        tr!("{n} MB/s", n = format!("{:.1}", bps / MB))
     } else if bps >= KB {
-        format!("{:.0} KB/s", bps / KB)
+        tr!("{n} KB/s", n = format!("{:.0}", bps / KB))
     } else {
-        format!("{:.0} B/s", bps)
+        tr!("{n} B/s", n = format!("{bps:.0}"))
     }
 }
 
@@ -58,13 +60,13 @@ pub(crate) fn bits_per_sec(bytes_per_s: f64) -> String {
     const MBPS: f64 = 1_000_000.0;
     const GBPS: f64 = 1_000_000_000.0;
     if bps >= GBPS {
-        format!("{:.2} Gbps", bps / GBPS)
+        tr!("{n} Gbps", n = format!("{:.2}", bps / GBPS))
     } else if bps >= MBPS {
-        format!("{:.1} Mbps", bps / MBPS)
+        tr!("{n} Mbps", n = format!("{:.1}", bps / MBPS))
     } else if bps >= KBPS {
-        format!("{:.0} Kbps", bps / KBPS)
+        tr!("{n} Kbps", n = format!("{:.0}", bps / KBPS))
     } else {
-        format!("{:.0} bps", bps)
+        tr!("{n} bps", n = format!("{bps:.0}"))
     }
 }
 
@@ -72,9 +74,9 @@ pub(crate) fn bits_per_sec(bytes_per_s: f64) -> String {
 pub(crate) fn percent(p: f32) -> String {
     let p = p.clamp(0.0, 999.9);
     if p < 10.0 && p > 0.05 {
-        format!("{p:.1}%")
+        tr!("{n}%", n = format!("{p:.1}"))
     } else {
-        format!("{p:.0}%")
+        tr!("{n}%", n = format!("{p:.0}"))
     }
 }
 
@@ -114,9 +116,9 @@ pub(crate) fn temp_short(temp_c: f32, unit: TempUnit) -> String {
 /// Formats power in watts (`18.4 W`, `142 W`).
 pub(crate) fn power_w(w: f32) -> String {
     if w >= 100.0 {
-        format!("{w:.0} W")
+        tr!("{n} W", n = format!("{w:.0}"))
     } else {
-        format!("{w:.1} W")
+        tr!("{n} W", n = format!("{w:.1}"))
     }
 }
 
@@ -124,32 +126,32 @@ pub(crate) fn power_w(w: f32) -> String {
 pub(crate) fn fan_rpm(rpm: f32) -> String {
     let n = rpm.round().max(0.0) as u32;
     if n >= 1000 {
-        format!("{},{:03} RPM", n / 1000, n % 1000)
+        tr!("{n} RPM", n = format!("{},{:03}", n / 1000, n % 1000))
     } else {
-        format!("{n} RPM")
+        tr!("{n} RPM", n = n)
     }
 }
 
 /// Formats a voltage in volts (`1.245 V`, `12.02 V`).
 pub(crate) fn voltage(v: f32) -> String {
     if v >= 10.0 {
-        format!("{v:.2} V")
+        tr!("{n} V", n = format!("{v:.2}"))
     } else {
-        format!("{v:.3} V")
+        tr!("{n} V", n = format!("{v:.3}"))
     }
 }
 
 /// Formats a current in amperes (`12.4 A`).
 pub(crate) fn current_a(a: f32) -> String {
-    format!("{a:.1} A")
+    tr!("{n} A", n = format!("{a:.1}"))
 }
 
 /// Formats a clock frequency in MHz as `GHz` or `MHz`.
 pub(crate) fn freq_mhz(mhz: f32) -> String {
     if mhz >= 1000.0 {
-        format!("{:.2} GHz", mhz / 1000.0)
+        tr!("{n} GHz", n = format!("{:.2}", mhz / 1000.0))
     } else if mhz > 0.0 {
-        format!("{mhz:.0} MHz")
+        tr!("{n} MHz", n = format!("{mhz:.0}"))
     } else {
         "—".into()
     }
