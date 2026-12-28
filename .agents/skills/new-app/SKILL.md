@@ -13,7 +13,8 @@ Everything a person reads in an interface is wrapped so it can be
 - `tr!("Save")`, `tr!("Open {name}", name = name)`, `trn!(count, "{n} file", "{n} files")`, and
   `tr!(in "context", "Open")` where one English word needs two translations. The text is a literal.
   Don't build a sentence out of translated pieces.
-- `main` calls `tess_ui::i18n::init()` first.
+- The path that opens a window calls `tess_ui::i18n::init()` before it makes any text. Commands and
+  services don't, so what they print stays English.
 - Translate when drawing, not once: set a text field's `placeholder` in `render`, and keep no
   translated text in constants or long-lived state.
 - Plain buttons and checkboxes keep the id g1 takes from their label. Give a fixed `.id(..)`
