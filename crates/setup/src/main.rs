@@ -23,7 +23,6 @@ struct Cli {
 }
 
 fn main() -> Result<(), String> {
-    tess_ui::i18n::init();
     let cli = Cli::parse();
     let (home, choices) = if cli.simulate {
         (None, Choices::new(Appearance::default()))
@@ -68,9 +67,11 @@ fn main() -> Result<(), String> {
             .unwrap_or_else(|| Choices::new(Appearance::load()));
         (Some(home), choices)
     };
+    tess_ui::i18n::init();
     let mut wizard = view::Wizard::new(home, choices);
     let options = AppOptions {
         window: WindowOptions {
+            // English: the installer's Hyprland rule finds the window by it.
             title: "Make TessOS yours".into(),
             size: (1120, 780),
             ..Default::default()

@@ -64,8 +64,8 @@ struct Cli {
 }
 
 fn main() -> Result<(), String> {
-    tess_ui::i18n::init();
     let cli = Cli::parse();
+    tess_ui::i18n::init();
     let (home, look) = if cli.simulate {
         (None, Appearance::default())
     } else {

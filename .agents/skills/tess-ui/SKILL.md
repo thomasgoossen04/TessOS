@@ -39,7 +39,7 @@ What it offers and why: `docs/ui/index.md`.
   A key goes into `set`, `text`, their test, the docs and the Displays page of `tess-settings`.
 - `src/packages.rs`: `Packages`, how far pacman is, from the lines it prints.
 - `src/i18n.rs`: [interface translations](../../../docs/translations/index.md). A program calls
-  `init` first in `main`; `use_theme` then has its windows redrawn when the language changes.
+  `init` where it opens a window, not for commands or services; `use_theme` then has its windows redrawn when the language changes.
   Without `init` everything is English, so tests don't depend on the computer's language.
 - `src/header.rs`: `section_header`, the header of cards inside a window.
 - `src/gpu.rs`: `has_vulkan` (checks Vulkan on the presenting GPU). g1-gpu falls back to OpenGL by itself.

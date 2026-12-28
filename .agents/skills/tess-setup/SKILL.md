@@ -55,7 +55,11 @@ Keep it a file: with a pipe, closing the window would kill pacman mid-transactio
 prompt comes through the pipe on stderr.
 
 The installer's `files/hyprland.lua` makes the window full screen by its title, so a change of
-title changes that rule too.
+title changes that rule too. For the same reason the title is not translated.
+
+What the owner reads is wrapped for translation. The notes (`setup.md`, from `Choices::summary`) and
+the log stay English, so `view.rs` has its own translated lines for the review page, and pick cards
+have English ids.
 
 Simulation has no Home. Keep network and system work off the UI
 thread. Validate persisted values before indexing lists or building commands. Give pacman and yay

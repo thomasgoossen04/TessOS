@@ -2,6 +2,7 @@
 
 use crate::choices::{BROWSERS, Choices};
 use g1::llm::{DeJson, SerJson};
+use g1::uic::tr;
 use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -27,9 +28,10 @@ fn run(command: &mut Command, log: &dyn Fn(String)) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "{} failed ({status})",
-            command.get_program().to_string_lossy()
+        Err(tr!(
+            "{program} failed ({status})",
+            program = command.get_program().to_string_lossy(),
+            status = status
         ))
     }
 }
@@ -135,7 +137,7 @@ fn install_aur(
     log: &(dyn Fn(String) + Sync),
 ) -> Result<(), String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
-        return Err("Enter your account password.".into());
+        return Err(tr!("Enter your account password."));
     }
     let fail = |e: io::Error| e.to_string();
     let written = std::fs::OpenOptions::new()
@@ -195,10 +197,12 @@ fn install_aur(
         .map_err(|_| "Could not read from yay.")?
         .map_err(fail)?
     {
-        return Err("Authentication failed while installing AUR packages.".into());
+        return Err(tr!("Authentication failed while installing AUR packages."));
     }
     if !status.map_err(fail)?.success() {
-        return Err("AUR package installation failed. Check the log and package choices.".into());
+        return Err(tr!(
+            "AUR package installation failed. Check the log and package choices."
+        ));
     }
     Ok(())
 }
@@ -252,7 +256,7 @@ fn privileged(
     log: &(dyn Fn(String) + Sync),
 ) -> Result<(), String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
-        return Err("Enter your account password.".into());
+        return Err(tr!("Enter your account password."));
     }
     let fail = |e: io::Error| e.to_string();
     let written = std::fs::OpenOptions::new()
@@ -294,11 +298,14 @@ fn privileged(
         .map_err(|_| "Could not read from sudo.")?
         .map_err(fail)?
     {
-        return Err("Authentication failed. Check your account password and try again.".into());
+        return Err(tr!(
+            "Authentication failed. Check your account password and try again."
+        ));
     }
     if !status.map_err(fail)?.success() {
-        return Err(format!(
-            "{failure} Check your password and sudo permissions."
+        return Err(tr!(
+            "{failure} Check your password and sudo permissions.",
+            failure = failure
         ));
     }
     Ok(())
@@ -360,7 +367,8 @@ impl Home {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.to_string()),
         };
-        let choices = Choices::deserialize_json(&data).map_err(|_| format!("Invalid {file}"))?;
+        let choices =
+            Choices::deserialize_json(&data).map_err(|_| tr!("Invalid {file}", file = file))?;
         choices.check()?;
         Ok(Some(choices))
     }
@@ -392,7 +400,7 @@ impl Home {
     fn resolve(&self, choices: &Choices) -> Result<Plan, String> {
         choices.check()?;
         if !choices.picture.is_empty() && !Path::new(&choices.picture).is_file() {
-            return Err("The wallpaper file is missing. Check its path.".into());
+            return Err(tr!("The wallpaper file is missing. Check its path."));
         }
         let packages = choices.packages();
         if packages.is_empty() {
@@ -458,9 +466,9 @@ impl Home {
                 .output()
                 .map_err(|e| e.to_string())?;
             if !output.status.success() {
-                return Err(format!(
-                    "Check the selected packages. {}",
-                    String::from_utf8_lossy(&output.stderr)
+                return Err(tr!(
+                    "Check the selected packages. {details}",
+                    details = String::from_utf8_lossy(&output.stderr)
                         .trim()
                         .chars()
                         .take(240)
@@ -480,9 +488,9 @@ impl Home {
                 .output()
                 .map_err(|e| e.to_string())?;
             if check.status.code() == Some(1) {
-                return Err(format!(
-                    "Blocked by tess-aur:\n{}\nRemove listed packages or inspect them manually with yay.",
-                    String::from_utf8_lossy(&check.stdout).trim()
+                return Err(tr!(
+                    "Blocked by tess-aur:\n{blocked}\nRemove listed packages or inspect them manually with yay.",
+                    blocked = String::from_utf8_lossy(&check.stdout).trim()
                 ));
             }
             let info = Command::new("/usr/local/bin/yay")
@@ -491,9 +499,9 @@ impl Home {
                 .output()
                 .map_err(|e| e.to_string())?;
             if !info.status.success() {
-                return Err(format!(
-                    "Check the selected packages. {}",
-                    String::from_utf8_lossy(&info.stderr)
+                return Err(tr!(
+                    "Check the selected packages. {details}",
+                    details = String::from_utf8_lossy(&info.stderr)
                         .trim()
                         .chars()
                         .take(240)
@@ -503,8 +511,9 @@ impl Home {
             let found = parse_aur_info(&String::from_utf8_lossy(&info.stdout));
             for name in &aur {
                 if !found.iter().any(|(pkg, _)| pkg == name) {
-                    return Err(format!(
-                        "Package {name} was not found in official repositories or the AUR."
+                    return Err(tr!(
+                        "Package {name} was not found in official repositories or the AUR.",
+                        name = name
                     ));
                 }
             }
@@ -529,17 +538,19 @@ impl Home {
         choices: &Choices,
         preview: &str,
         password: String,
-        progress: impl Fn(&'static str, u8),
+        progress: impl Fn(String, u8),
         log: &(dyn Fn(String) + Sync),
     ) -> Result<(), String> {
         let plan = self.resolve(choices)?;
         if plan.preview != preview {
-            return Err("The package list changed. Review it again before applying.".into());
+            return Err(tr!(
+                "The package list changed. Review it again before applying."
+            ));
         }
         self.save(choices)?;
         let output = self.state("setup.log");
         std::fs::write(&output, "").map_err(|e| e.to_string())?;
-        progress("Authenticating and creating a snapshot…", SNAPSHOT);
+        progress(tr!("Authenticating and creating a snapshot…"), SNAPSHOT);
         privileged(
             &[
                 "/usr/bin/snapper",
@@ -552,12 +563,12 @@ impl Home {
                 "tess-setup",
             ],
             &password,
-            "Could not create the root snapshot.",
+            &tr!("Could not create the root snapshot."),
             &output,
             log,
         )?;
         if !plan.repo.is_empty() && !plan.repo_preview.is_empty() {
-            progress("Installing packages and dependencies…", PACKAGES_FROM);
+            progress(tr!("Installing packages and dependencies…"), PACKAGES_FROM);
             let mut args = vec!["/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--"];
             args.extend(plan.repo.iter().map(String::as_str));
             let install = tess_plugins::fresh(&args);
@@ -565,36 +576,36 @@ impl Home {
             privileged(
                 &args,
                 &password,
-                "Package installation failed. Check your connection and package choices.",
+                &tr!("Package installation failed. Check your connection and package choices."),
                 &output,
                 log,
             )?;
         }
         if !plan.aur.is_empty() {
-            progress("Checking and building AUR packages…", PACKAGES_FROM);
+            progress(tr!("Checking and building AUR packages…"), PACKAGES_FROM);
             install_aur(&plan.aur, &password, &output, log)?;
         }
         let plugins = choices.chosen_plugins();
         if !plugins.is_empty() {
-            progress("Setting up plugins…", PACKAGES_TO);
+            progress(tr!("Setting up plugins…"), PACKAGES_TO);
         }
         for plugin in &plugins {
             for command in plugin.after_install(&owner_name()?)? {
                 let args: Vec<&str> = command.iter().map(String::as_str).collect();
-                let failure = format!("Could not set up {}.", plugin.name);
+                let failure = tr!("Could not set up {name}.", name = plugin.name);
                 privileged(&args, &password, &failure, &output, log)?;
             }
         }
-        progress("Updating the disk unlock screen…", PACKAGES_TO);
+        progress(tr!("Updating the disk unlock screen…"), PACKAGES_TO);
         privileged(
             &["/usr/bin/tess-boot-theme", &choices.theme],
             &password,
-            "Could not update the disk unlock screen.",
+            &tr!("Could not update the disk unlock screen."),
             &output,
             log,
         )?;
         drop(password);
-        progress("Saving desktop settings and notes…", PACKAGES_TO);
+        progress(tr!("Saving desktop settings and notes…"), PACKAGES_TO);
         let browser = BROWSERS[choices.browser].2;
         if !browser.is_empty() {
             for mime in [
@@ -614,10 +625,10 @@ impl Home {
             log(format!("Turning on {}", plugin.name));
             Owner::new(&self.0).enable(&plugin.id)?;
         }
-        progress("Applying the theme…", THEMING);
+        progress(tr!("Applying the theme…"), THEMING);
         Appearance::parse(&choices.theme)
             .apply_desktop(&self.0)
-            .map_err(|e| format!("Could not apply the desktop theme: {e}"))?;
+            .map_err(|e| tr!("Could not apply the desktop theme: {error}", error = e))?;
         run(Command::new("/usr/bin/hyprctl").arg("reload"), log)?;
         for [command, argument] in changed.requests() {
             let mut hyprctl = Command::new("/usr/bin/hyprctl");

@@ -957,7 +957,7 @@ impl Vault {
 
     fn title(&self) -> String {
         match &self.target {
-            Some(window) if window.title != tr!("Passwords") => window.title.clone(),
+            Some(window) if window.title != "Passwords" => window.title.clone(),
             Some(_) => String::new(),
             None if self.home.is_none() => "Sign in to GitHub · GitHub".into(),
             None => String::new(),

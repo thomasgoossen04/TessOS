@@ -52,7 +52,6 @@ struct Cli {
 }
 
 fn main() -> Result<(), String> {
-    tess_ui::i18n::init();
     let cli = Cli::parse();
     if cli.portal {
         return portal::serve_pickers().map_err(|e| e.to_string());
@@ -81,6 +80,7 @@ fn is_desktop(program: std::ffi::OsString) -> bool {
 
 /// Shows the icons on the desktop, over the whole monitor and under the windows.
 fn desktop() -> Result<(), String> {
+    tess_ui::i18n::init();
     if !tess_ui::has_vulkan() {
         // They would hide the wallpaper. Waiting keeps the shell from starting them again.
         if std::env::var_os(tess_shell::SHELL).is_some() {
@@ -88,7 +88,6 @@ fn desktop() -> Result<(), String> {
         }
         return Err("The icons on the desktop need a graphics card with Vulkan.".into());
     }
-    tess_ui::i18n::init();
     let folder = places::desktop();
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("can't make {}: {e}", folder.display()))?;
@@ -147,6 +146,7 @@ fn start(given: &[PathBuf], select: bool) -> (PathBuf, Vec<PathBuf>) {
 
 /// Runs the window as a picker for the program that started it.
 fn pick_files() -> Result<(), String> {
+    tess_ui::i18n::init();
     let mut bytes = Vec::new();
     std::io::stdin()
         .read_to_end(&mut bytes)
@@ -158,7 +158,6 @@ fn pick_files() -> Result<(), String> {
     } else {
         paths::home()
     };
-    tess_ui::i18n::init();
     let mut app = Files::new(&start, Vec::new(), Some(request));
     g1::ui::run(&mut app, options(PICKER_TITLE, (900, 600))).map_err(|e| e.to_string())?;
     std::io::stdout()

@@ -271,6 +271,7 @@ fn command(action: Action) -> Result<(), String> {
 }
 
 fn window(simulate: bool) -> Result<(), String> {
+    tess_ui::i18n::init();
     // Held until the window closes: two windows would write over each other's projects.
     let mut _lock = None;
     let mut pages = None;

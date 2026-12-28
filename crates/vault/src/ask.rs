@@ -189,7 +189,8 @@ pub(crate) fn run(simulate: bool) -> Result<Option<usize>, String> {
     let mut window = Window::new(question, Appearance::load());
     let options = AppOptions {
         window: WindowOptions {
-            title: tr!("Passkey"),
+            // English: a Hyprland rule finds the window by it.
+            title: "Passkey".into(),
             size: (480, 360),
             min_size: Some((380, 280)),
             transparent: true,
