@@ -87,7 +87,7 @@ impl Files {
         if button.clicked() {
             self.acts.push(act);
         }
-        if on { button } else { button.opacity(0.4) }
+        button
     }
 
     pub(super) fn toolbar(&mut self, cx: &mut Cx) -> Element {
