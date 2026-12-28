@@ -50,6 +50,12 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 - `build.rs` makes embedded previews from `assets/wallpapers`. Keep their slugs aligned with
   the Arch package and theme presets.
 
+`pkg/tess-setup/tess-setup.install` updates the installer's `tessos-esp` hook on installed systems.
+The package ships `crates/installer/files/tessos-esp` under `/usr/lib/tessos`, and `post_upgrade`
+replaces a hook only when its sha256 is that of an earlier version. A change of the script adds the
+previous sum to that list; the tests in `tess-boot.rs` say which. It must not fail the update, and
+changes nothing on the EFI partition.
+
 Privileged commands write their output to `~/.local/state/tessos/setup.log`, which the app follows.
 Keep it a file: with a pipe, closing the window would kill pacman mid-transaction. Only sudo's
 prompt comes through the pipe on stderr. AUR packages go through `tess_store::yay::run`, which the

@@ -15,6 +15,7 @@ optdepends=('sbctl: Secure Boot, for systems that start with systemd-boot'
     'tpm2-tss: unlocking the disk with the TPM')
 makedepends=('imagemagick' 'libwebp')
 options=('!debug' '!lto')
+install=tess-setup.install
 
 build() {
     cargo build --release --locked --package tess-setup \
@@ -34,6 +35,8 @@ package() {
     install -Dm644 "$_root/crates/setup/files/tess-boot-renew.service" -t "$pkgdir/usr/lib/systemd/system"
     install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
     ln -s ../tess-boot-renew.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    # For tess-setup.install, which updates the installer's copy.
+    install -Dm755 "$_root/crates/installer/files/tessos-esp" -t "$pkgdir/usr/lib/tessos"
     local dir="$pkgdir/usr/share/tessos/wallpapers" file name
     install -d "$dir"
     for file in "$_root"/assets/wallpapers/*.{svg,webp}; do
