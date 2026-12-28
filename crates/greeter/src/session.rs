@@ -1,10 +1,17 @@
 //! `tess-greeter session [id]`, what a desktop session runs in. It starts the compositor of the
 //! session, and another one when Settings asked for that, without a new login. A compositor of
 //! TessOS that fails ends the session, and the login screen has Hyprland chosen then.
+//!
+//! One that hangs or shows nothing can't say so. The choice that is stored is therefore Hyprland
+//! until the owner kept Tess Compositor in a window it shows, and at each later start until it has
+//! run for a while and answers. A computer that is switched off before then starts Hyprland.
 
 use std::fs::File;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::accounts::{self, Session};
 
@@ -12,6 +19,8 @@ pub(crate) const HYPRLAND: &str = "hyprland";
 const TESS: &str = "tess-compositor";
 /// Tells the login screen which session failed. The two are different users.
 const FAILED: &str = "/tmp/tess-session-failed";
+/// How long Tess Compositor has to be kept, or to run if it was kept before.
+const TRIAL: Duration = Duration::from_secs(60);
 
 /// Whether this program starts the session, so that its compositor can be changed.
 pub(crate) fn is_ours(id: &str) -> bool {
@@ -26,9 +35,10 @@ fn choice() -> Option<PathBuf> {
     Some(state.join("tessos/session"))
 }
 
-/// Where Settings writes the session to go on with.
-fn next() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("tess-session-next"))
+/// A file of this login. Settings writes the session to go on with in `tess-session-next`, and
+/// `tess-session-keep` when the owner keeps Tess Compositor.
+fn runtime(name: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(name))
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -41,7 +51,17 @@ fn write(path: &Path, id: &str) {
     if let Some(folder) = path.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    if let Err(e) = std::fs::write(path, format!("{id}\n")) {
+    // On the disk at once: the owner may cut the power next.
+    let new = path.with_extension("new");
+    let write = || {
+        let mut file = File::create(&new)?;
+        writeln!(file, "{id}")?;
+        file.sync_all()?;
+        std::fs::rename(&new, path)?;
+        path.parent()
+            .map_or(Ok(()), |folder| File::open(folder)?.sync_all())
+    };
+    if let Err(e) = write() {
         eprintln!("tess-greeter: can't write {}: {e}", path.display());
     }
 }
@@ -56,7 +76,7 @@ fn after(id: &str, ended_well: bool, asked: Option<String>) -> (Option<String>, 
 }
 
 pub(crate) fn run(id: Option<&str>) -> ExitCode {
-    let (choice, next) = (choice(), next());
+    let (choice, next) = (choice(), runtime("tess-session-next"));
     let mut id = id
         .filter(|id| is_ours(id))
         .map(str::to_owned)
@@ -67,19 +87,23 @@ pub(crate) fn run(id: Option<&str>) -> ExitCode {
         let session = accounts::pick(&sessions, &id);
         id.clone_from(&session.id);
         if let Some(choice) = &choice {
-            write(choice, &id);
+            write(choice, HYPRLAND);
         }
         if let Some(next) = &next {
             let _ = std::fs::remove_file(next);
         }
-        let ended_well = start(&session);
-        let asked = next.as_deref().and_then(read);
+        let (ended_well, asked) = match start(&session, choice.as_deref()) {
+            Ended::Itself(well) => (well, next.as_deref().and_then(read)),
+            Ended::NotKept => (false, Some(HYPRLAND.to_owned())),
+        };
         let (then, failed) = after(&id, ended_well, asked);
         if failed {
             if let Some(choice) = &choice {
                 write(choice, HYPRLAND);
             }
             write(Path::new(FAILED), &id);
+            // Helpers that outlive it would keep those of the next login from starting.
+            clear();
         }
         let Some(then) = then else {
             return if ended_well {
@@ -93,11 +117,18 @@ pub(crate) fn run(id: Option<&str>) -> ExitCode {
     }
 }
 
-/// Runs the compositor of a session until it ends. Whether it ended well.
-fn start(session: &Session) -> bool {
+enum Ended {
+    /// By itself, and whether that went well.
+    Itself(bool),
+    /// Nobody kept it, so it was ended.
+    NotKept,
+}
+
+/// Runs the compositor of a session until it ends.
+fn start(session: &Session, choice: Option<&Path>) -> Ended {
     let mut words = session.command.split_whitespace();
     let Some(program) = words.next() else {
-        return false;
+        return Ended::Itself(false);
     };
     let mut command = Command::new(program);
     command.args(words).env("TESS_SESSION", "1");
@@ -112,20 +143,122 @@ fn start(session: &Session) -> bool {
     for name in ["WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"] {
         command.env_remove(name);
     }
+    let kept_file = choice.map(|path| path.with_file_name("tess-compositor-kept"));
+    let version = if session.id == TESS {
+        version(program)
+    } else {
+        String::new()
+    };
+    let kept = kept_file
+        .as_ref()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|kept| !version.is_empty() && kept.trim() == version);
+    let keep = runtime("tess-session-keep");
+    if let Some(keep) = &keep {
+        let _ = std::fs::remove_file(keep);
+    }
+    command.env_remove("TESS_TRIAL");
+    if session.id == TESS && !kept {
+        let end = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            + TRIAL;
+        command.env("TESS_TRIAL", end.as_secs().to_string());
+    }
     if session.id == TESS
-        && let Some(log) = choice().map(|path| path.with_file_name("tess-compositor.log"))
+        && let Some(log) = choice.map(|path| path.with_file_name("tess-compositor.log"))
         && let Ok(log) = File::create(log)
         && let Ok(both) = log.try_clone()
     {
         command.stdout(log).stderr(both);
     }
-    match command.stdin(Stdio::null()).status() {
-        Ok(status) => status.success(),
+    let mut child = match command.stdin(Stdio::null()).spawn() {
+        Ok(child) => child,
         Err(e) => {
             eprintln!("tess-greeter: can't start {program}: {e}");
-            false
+            return Ended::Itself(false);
+        }
+    };
+    if session.id == TESS {
+        let began = Instant::now();
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                return Ended::Itself(status.success());
+            }
+            let said_yes = || keep.as_deref().and_then(read).is_some();
+            match step(kept, said_yes(), began.elapsed(), || answers(child.id())) {
+                Step::Wait => std::thread::sleep(Duration::from_millis(250)),
+                Step::Store => {
+                    if let Some(file) = kept_file.as_ref().filter(|_| !kept) {
+                        write(file, &version);
+                    }
+                    if let Some(choice) = choice {
+                        write(choice, TESS);
+                    }
+                    break;
+                }
+                Step::GoBack => {
+                    end(&mut child);
+                    return Ended::NotKept;
+                }
+            }
         }
     }
+    Ended::Itself(child.wait().is_ok_and(|status| status.success()))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Wait,
+    /// The next automatic login starts Tess Compositor.
+    Store,
+    GoBack,
+}
+
+/// What to do with a Tess Compositor that runs for `time`. `kept` is whether the owner kept this
+/// version before, `said_yes` whether they do so now.
+fn step(kept: bool, said_yes: bool, time: Duration, answers: impl Fn() -> bool) -> Step {
+    match (kept, time >= TRIAL) {
+        (false, _) if said_yes => Step::Store,
+        (false, true) => Step::GoBack,
+        (true, true) if answers() => Step::Store,
+        _ => Step::Wait,
+    }
+}
+
+/// The version of a compositor, which the owner's answer is about.
+fn version(program: &str) -> String {
+    let said = Command::new(program).arg("--version").output();
+    said.map(|said| String::from_utf8_lossy(&said.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Whether the compositor with this process still does its work.
+fn answers(pid: u32) -> bool {
+    let end = format!("_{pid}");
+    let ask = || -> Option<bool> {
+        let mut all = std::fs::read_dir(runtime("hypr")?).ok()?.flatten();
+        let own = all.find(|entry| entry.file_name().to_string_lossy().ends_with(&end))?;
+        let mut stream = UnixStream::connect(own.path().join(".socket.sock")).ok()?;
+        stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        stream.write_all(b"version").ok()?;
+        let mut first = [0; 1];
+        Some(stream.read(&mut first).ok()? > 0)
+    };
+    ask().unwrap_or(false)
+}
+
+/// Ends a compositor, also one that hangs.
+fn end(child: &mut Child) {
+    let asked = Command::new("kill").arg(child.id().to_string()).status();
+    for _ in 0..30 {
+        if asked.is_err() || matches!(child.try_wait(), Ok(Some(_))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Ends what is left of a session, since the next one starts everything itself.
@@ -212,6 +345,19 @@ mod tests {
         assert_eq!(after(HYPRLAND, true, to(TESS)), (to(TESS), false));
         // Hyprland's own starter handles its crashes.
         assert_eq!(after(HYPRLAND, false, None), (None, false));
+    }
+
+    #[test]
+    fn only_what_the_owner_saw_is_started_again() {
+        let (soon, late) = (Duration::from_secs(5), TRIAL);
+        let (yes, no) = (|| true, || false);
+        assert_eq!(step(false, false, soon, yes), Step::Wait);
+        assert_eq!(step(false, true, soon, yes), Step::Store);
+        // Answering isn't enough, since the screen may be black.
+        assert_eq!(step(false, false, late, yes), Step::GoBack);
+        assert_eq!(step(true, false, soon, yes), Step::Wait);
+        assert_eq!(step(true, false, late, yes), Step::Store);
+        assert_eq!(step(true, false, late, no), Step::Wait);
     }
 
     #[test]

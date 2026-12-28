@@ -469,8 +469,7 @@ impl State {
         win.floating = wants_to_float(window);
 
         let mut effects = self.effects_of(&win);
-        if take
-            && let Value::Map(own) = self.take_exec_rules(win.pid)
+        if let Value::Map(own) = self.exec_rules_of(win.pid, take)
             && let Value::Map(all) = &mut effects
         {
             all.retain(|(name, _)| !own.iter().any(|(other, _)| other == name));

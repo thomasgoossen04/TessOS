@@ -8,7 +8,7 @@ arch=('x86_64')
 license=('MIT')
 # hyprctl and the wallpaper, lock and idle programs of the desktop come with Hyprland.
 depends=('gcc-libs' 'glibc' 'hyprland' 'libdrm' 'libglvnd' 'libinput' 'libxkbcommon' 'lua'
-    'mesa' 'seatd' 'systemd-libs' 'wayland')
+    'mesa' 'seatd' 'systemd-libs' 'tess-greeter>=0.1.19' 'tess-settings>=0.1.38' 'wayland')
 optdepends=('xorg-xwayland: X11 programs')
 options=('!debug' '!lto')
 

@@ -183,7 +183,9 @@ At the end of the Displays page: Hyprland, or the experimental
 [Tess Compositor](../compositor/index.md). A change asks first, because it restarts the session and
 closes every app; **Cancel** leaves everything as it was. Tess Compositor is installed first if it is
 missing, with the password. The other compositor then starts without a new login
-([how](../greeter/index.md#changing-the-compositor)). In a session that began before `tess-greeter`
+([how](../greeter/index.md#changing-the-compositor)). Tess Compositor then asks, in a window of
+`tess-settings --keep-compositor`, whether to keep it, and the session goes back to Hyprland after a
+minute without an answer. In a session that began before `tess-greeter`
 could do that, the login screen comes up and the dialog says which session to choose there.
 
 ### OLED protection

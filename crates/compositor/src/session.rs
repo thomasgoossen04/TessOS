@@ -320,6 +320,13 @@ impl State {
         for command in std::mem::take(&mut self.at_start) {
             self.spawn(&command, Value::Nil);
         }
+        // `tess-greeter session` goes back to Hyprland unless the owner says to stay.
+        if std::env::var_os("TESS_TRIAL").is_some() {
+            self.spawn(
+                "[float;center;pin] exec tess-settings --keep-compositor",
+                Value::Nil,
+            );
+        }
     }
 
     pub(crate) fn quit(&mut self) {
@@ -373,12 +380,16 @@ impl State {
         }
     }
 
-    /// The rules a program was started with, for its first window.
-    pub(crate) fn take_exec_rules(&mut self, pid: i32) -> Value {
+    /// The rules a program was started with, for its first window. `take` uses them up.
+    pub(crate) fn exec_rules_of(&mut self, pid: i32, take: bool) -> Value {
         let mut own = pid;
         for _ in 0..16 {
             if let Some(at) = self.exec_rules.iter().position(|(other, _)| *other == own) {
-                return self.exec_rules.remove(at).1;
+                return if take {
+                    self.exec_rules.remove(at).1
+                } else {
+                    self.exec_rules[at].1.clone()
+                };
             }
             match parent_of(own) {
                 Some(parent) if parent > 1 => own = parent,

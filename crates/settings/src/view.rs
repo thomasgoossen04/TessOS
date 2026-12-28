@@ -719,9 +719,9 @@ impl View for Settings {
         // the theme's canvas instead of its decorative backdrop.
         let sidebar = ornate(|| self.sidebar());
         let content = ornate(|| self.content(cx));
-        let dialog = ornate(|| self.admin.render(cx, &self.work));
-        let dialog =
-            dialog.or_else(|| ornate(|| self.compositor.dialog(&self.work, &mut self.admin)));
+        // Before the password dialog, which it may ask for.
+        let question = ornate(|| self.compositor.dialog(&self.work, &mut self.admin));
+        let dialog = ornate(|| self.admin.render(cx, &self.work)).or(question);
         let root = app_shell(Some(sidebar), None, content, None, dialog)
             .background(self.appearance.look.window_fill());
         if self.page != page || self.appearance.look.theme() != theme {
@@ -1380,6 +1380,34 @@ mod tests {
         for wait in ["idle-lock", "idle-battery", "idle-suspend"] {
             assert!(ui.rect_of(ElementId::new(wait).child(0)).is_some());
         }
+    }
+
+    #[test]
+    fn a_missing_compositor_asks_for_the_password_at_once() {
+        let size = Size::new(1000.0, 3600.0);
+        let mut settings = simulated(Page::Displays);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut settings, 3);
+        settings.compositor.uninstall();
+        let tess = ElementId::new("compositor").child(2);
+        click_in(&mut ui, &mut settings, tess, size);
+        for _ in 0..60 {
+            ui.frame(&mut settings, size, 1.0, 1.0 / 60.0);
+        }
+        let zoom = zoom(&mut ui, &mut settings, size);
+        let restart = ui
+            .rect_of(ElementId::new("compositor-restart"))
+            .expect("button");
+        let (x, y) = (
+            restart.x + restart.width / 2.0,
+            restart.y + restart.height / 2.0,
+        );
+        ui.push_event(InputEvent::MouseMoved(Point::new(x * zoom, y * zoom)));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        ui.frame(&mut settings, size, 1.0, 1.0 / 60.0);
+        // Nothing else happens until the owner types.
+        assert!(ui.rect_of(settings.admin.field()).is_some());
     }
 
     #[test]

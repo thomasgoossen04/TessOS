@@ -15,8 +15,9 @@ use crate::hypr;
 use crate::work::{Job, Work};
 
 /// The sessions as `tess-greeter session` knows them, and their names.
-const SESSIONS: [(&str, &str); 2] = [("hyprland", "Hyprland"), (PACKAGE, "Tess Compositor")];
-const PACKAGE: &str = "tess-compositor";
+const SESSIONS: [(&str, &str); 2] = [(HYPRLAND, "Hyprland"), (PACKAGE, "Tess Compositor")];
+pub(crate) const HYPRLAND: &str = "hyprland";
+pub(crate) const PACKAGE: &str = "tess-compositor";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct State {
@@ -51,7 +52,7 @@ fn goes_on() -> bool {
 }
 
 /// Says which session comes next, and ends this one.
-fn switch(id: &str, home: &Path) -> Result<(), String> {
+pub(crate) fn switch(id: &str, home: &Path) -> Result<(), String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?;
     let mut files = vec![PathBuf::from(runtime).join("tess-session-next")];
     if !goes_on() {
@@ -221,6 +222,14 @@ impl CompositorSection {
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn uninstall(&mut self) {
+        self.state = Some(State {
+            runs: 0,
+            installed: false,
+        });
     }
 
     #[cfg(test)]

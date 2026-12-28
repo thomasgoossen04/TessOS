@@ -42,6 +42,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/compositor.rs`: `CompositorSection` below the Displays page: which compositor runs, and the
   dialog that warns before the session restarts. `switch` writes what `tess-greeter session` reads and
   ends the session.
+- `src/keep.rs`: `--keep-compositor`, the window that asks whether to keep Tess Compositor, which starts
+  it when `TESS_TRIAL` is set.
 - `src/arrange.rs`: the map on the Displays page. `map` draws it and follows the drag; `drop_at`,
   `resize`, `snap` and `join` are the geometry, on `Area`s in logical pixels: monitors always touch
   and never overlap.

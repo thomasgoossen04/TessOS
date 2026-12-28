@@ -26,12 +26,21 @@ The keyboard layout is the one chosen during the installation or, later, in
 ## Changing the compositor
 
 The Hyprland session and Tess Compositor's run inside `tess-greeter session <id>`, so that the
-compositor can change without a new login. It starts the compositor, notes it in
-`~/.local/state/tessos/session`, which an automatic login goes by, and waits. When the compositor
+compositor can change without a new login. It starts the compositor and waits. When that
 ends and `$XDG_RUNTIME_DIR/tess-session-next` names a session, it ends the programs that are left and
 starts that one. [Settings](../settings/index.md#compositor) writes that file.
 
-When Tess Compositor ends with an error, the session is over: the login screen says so and has
+An automatic login starts what `~/.local/state/tessos/session` names. A compositor that hangs or shows
+a black screen can't report that, so the file says Hyprland while Tess Compositor has yet to prove
+itself, and cutting the power leads back to Hyprland:
+
+- The first time a version of Tess Compositor runs, a window asks whether to keep it. The file names it
+  once the owner says so. Without an answer within a minute the session goes back to Hyprland, also
+  when the compositor is frozen. A timer alone would not do, since a black screen can last a minute too.
+- A version that was kept before (`tess-compositor-kept` beside that file) is named again after it has
+  run for a minute and still answers.
+
+When Tess Compositor ends with an error, the session is over, with everything in it: the login screen says so and has
 Hyprland chosen, and the next automatic login starts Hyprland too. Nothing starts Tess Compositor
 again by itself, so it can't fail in a circle. `/tmp/tess-session-failed` tells the login screen,
 which is another user. The compositor's messages are in `~/.local/state/tessos/tess-compositor.log`.
