@@ -334,7 +334,11 @@ impl AppStore {
 
     fn trigger_action(&mut self, action: PendingAction) {
         if self.busy.is_none() && self.auth.is_none() {
-            self.auth = Some((action, Auth::new()));
+            let removes = match &action {
+                PendingAction::Remove { pkg } => Some(pkg.clone()),
+                _ => None,
+            };
+            self.auth = Some((action, Auth::new(removes)));
         }
     }
 
@@ -1355,6 +1359,13 @@ mod tests {
     /// Types `password` into the open dialog and waits for the check.
     fn authenticate(ui: &mut Ui, app: &mut AppStore, password: &str) {
         assert!(app.auth.is_some(), "no password dialog");
+        for _ in 0..200 {
+            frame(ui, app);
+            if app.auth.as_ref().is_some_and(|(_, auth)| auth.read()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         frame(ui, app);
         ui.push_event(InputEvent::Text(password.into()));
         ui.push_event(InputEvent::KeyDown {
@@ -1500,6 +1511,38 @@ mod tests {
         check(&mut ui, &mut app, &snapshots, true);
         app.busy = Some("Working".into());
         check(&mut ui, &mut app, &snapshots, false);
+    }
+
+    #[test]
+    fn a_removal_lists_what_goes_and_a_refused_one_asks_no_password() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        wait_loaded(&mut ui, &mut app);
+        let open = |ui: &mut Ui, app: &mut AppStore, pkg: &str| {
+            app.trigger_action(PendingAction::Remove { pkg: pkg.into() });
+            for _ in 0..200 {
+                frame(ui, app);
+                if app.auth.as_ref().is_some_and(|(_, auth)| auth.read()) {
+                    frame(ui, app);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the removal was not read");
+        };
+        let has = |ui: &Ui, id: &str| ui.rect_of(ElementId::new(id)).is_some();
+        open(&mut ui, &mut app, "firefox");
+        assert!(has(&ui, "store-removal-list") && has(&ui, "store-auth-confirm"));
+        click(&mut ui, &mut app, "store-auth-cancel");
+        assert!(app.auth.is_none());
+        open(&mut ui, &mut app, "hyprland");
+        assert!(has(&ui, "store-removal-refused") && !has(&ui, "store-auth-confirm"));
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        frame(&mut ui, &mut app);
+        assert!(app.busy.is_none());
     }
 
     #[test]

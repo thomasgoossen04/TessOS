@@ -36,7 +36,8 @@ What it offers and why: `docs/store/index.md`.
 - `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Plugins, Search, virtualized
   Installed table, Updates, status bar, toasts for successes and the banner that keeps a failure).
 - `src/auth.rs`: the password dialog. `pacman::check_password`, which the dialog of `tess-settings`
-  uses too, runs off the UI thread before the action is sent to the worker.
+  uses too, runs off the UI thread before the action is sent to the worker. For a removal it first
+  lists what goes (`pacman::removal`, run in the C locale so a refusal can be read).
 - `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
 
 ## Invariants

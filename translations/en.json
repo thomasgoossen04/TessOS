@@ -2084,6 +2084,7 @@
   "Reading the system…": "Reading the system…",
   "Reading the wallpaper's settings…": "Reading the wallpaper's settings…",
   "Reading the widgets…": "Reading the widgets…",
+  "Reading what goes with it…": "Reading what goes with it…",
   "Reading your choices…": "Reading your choices…",
   "Reading…": "Reading…",
   "Ready": "Ready",
@@ -2801,6 +2802,7 @@
   "The other sections of shell.conf.": "The other sections of shell.conf.",
   "The package list changed. Review it again before applying.": "The package list changed. Review it again before applying.",
   "The package power-profiles-daemon provides the profiles.": "The package power-profiles-daemon provides the profiles.",
+  "The packages could not be read.": "The packages could not be read.",
   "The page before this one": "The page before this one",
   "The page file is deleted.": "The page file is deleted.",
   "The page file is in use.": "The page file is in use.",
@@ -3707,6 +3709,10 @@
     "one": "{n} package changes",
     "other": "{n} packages change"
   },
+  "{n} packages will be removed:": {
+    "one": "{n} package will be removed:",
+    "other": "{n} packages will be removed:"
+  },
   "{n} parts": {
     "one": "{n} part",
     "other": "{n} parts"
@@ -3764,6 +3770,7 @@
   "{percent}% left.": "{percent}% left.",
   "{percent}% left. Connect the charger.": "{percent}% left. Connect the charger.",
   "{percent}% left. The computer suspends in a minute unless you connect the charger.": "{percent}% left. The computer suspends in a minute unless you connect the charger.",
+  "{pkg} can't be removed, since these need it: {others}": "{pkg} can't be removed, since these need it: {others}",
   "{preset}, {mode}, {accent} accent": "{preset}, {mode}, {accent} accent",
   "{preset}, {mode}, {scheme} colors, {accent} accent": "{preset}, {mode}, {scheme} colors, {accent} accent",
   "{pretty} is used by “{user}”.": "{pretty} is used by “{user}”.",

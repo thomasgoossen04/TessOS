@@ -30,6 +30,10 @@ used by both `tess-store` and `tess-settings` (*System → Updates*), and the pa
 What changes the system asks for the owner's password first. The dialog has the keyboard from the
 start, checks the password with `sudo` before anything runs and stays open after a wrong one.
 
+Before a removal it lists every package that goes: `pacman -Rs` also takes the dependencies nothing
+else needs. The list comes from `pacman -Rs --print`, which needs no root. When other packages need
+the one to be removed, the dialog names them instead and asks for no password.
+
 ## Results
 
 While an action runs, the buttons that would start another one are disabled, and so are the buttons

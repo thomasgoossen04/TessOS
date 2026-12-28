@@ -2,7 +2,7 @@
 //!
 //! Parsing functions take `&str` so they are unit-tested without touching a live system.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -349,6 +349,73 @@ pub fn remove_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     Ok(tr!("Removed {pkg}.", pkg = pkg))
 }
 
+/// What removing `pkg` removes, itself included: `pacman -Rs` also takes the dependencies nothing
+/// else needs. The error says why `pacman` refuses. `--print` changes nothing and needs no root.
+pub fn removal(pkg: &str) -> Result<Vec<String>, String> {
+    if !is_valid_pkg_name(pkg) {
+        return Err(tr!("invalid package name: {pkg}", pkg = pkg));
+    }
+    let out = Command::new("/usr/bin/pacman")
+        .args(["-Rs", "--print", "--print-format", "%n", "--", pkg])
+        // The reasons for a refusal are read below.
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|e| format!("pacman: {e}"))?;
+    parse_removal(
+        pkg,
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+    )
+}
+
+/// Reads what [`removal`] asked of `pacman`, run in the C locale.
+pub fn parse_removal(pkg: &str, ok: bool, out: &str, errors: &str) -> Result<Vec<String>, String> {
+    if ok {
+        let names = out.lines().map(str::trim);
+        return Ok(names
+            .filter(|name| is_valid_pkg_name(name))
+            .map(str::to_owned)
+            .collect());
+    }
+    // `:: removing a breaks dependency 'a' required by b`
+    let needed: BTreeSet<&str> = out
+        .lines()
+        .filter(|line| line.starts_with(":: "))
+        .filter_map(|line| line.rsplit_once(" required by "))
+        .map(|(_, by)| by.trim())
+        .collect();
+    if needed.is_empty() {
+        let said = format!("{}\n{}", errors.trim(), out.trim());
+        Err(said.trim().to_owned())
+    } else {
+        let others: Vec<&str> = needed.into_iter().collect();
+        Err(needed_by(pkg, &others))
+    }
+}
+
+fn needed_by(pkg: &str, others: &[&str]) -> String {
+    tr!(
+        "{pkg} can't be removed, since these need it: {others}",
+        pkg = pkg,
+        others = others.join(", ")
+    )
+}
+
+/// Sample answers of [`removal`] for `--simulate` mode.
+pub fn simulated_removal(pkg: &str) -> Result<Vec<String>, String> {
+    let along: &[&str] = match pkg {
+        "hyprland" => return Err(needed_by(pkg, &["tess-shell"])),
+        "firefox" => &["mailcap", "libxss"],
+        _ => &[],
+    };
+    Ok([pkg]
+        .iter()
+        .chain(along)
+        .map(|name| (*name).to_owned())
+        .collect())
+}
+
 /// Runs `yay -Sua --noconfirm` to apply pending AUR updates, passing on the lines it prints.
 pub fn run_aur_updates(on_line: impl FnMut(&str)) -> Result<(), String> {
     let mut yay = Command::new("yay");
@@ -661,6 +728,28 @@ mod tests {
         let (status, said) = done.expect("sh");
         assert_eq!((status.code(), said.as_str()), (Some(3), "no"));
         assert_eq!(lines, ["one", "two", "end"]);
+    }
+
+    #[test]
+    fn a_removal_lists_what_goes_or_who_needs_it() {
+        assert_eq!(
+            parse_removal("blender", true, "blender\nusd\npython-jinja\n", ""),
+            Ok(vec!["blender".into(), "usd".into(), "python-jinja".into()])
+        );
+        let refused = "\
+:: removing btrfs-progs breaks dependency 'btrfs-progs' required by snapper
+:: removing btrfs-progs breaks dependency 'btrfs-progs' required by snap-pac
+:: removing btrfs-progs breaks dependency 'libbtrfs.so=0-64' required by snapper
+";
+        let failed = "error: failed to prepare transaction (could not satisfy dependencies)\n";
+        assert_eq!(
+            parse_removal("btrfs-progs", false, refused, failed),
+            Err("btrfs-progs can't be removed, since these need it: snap-pac, snapper".into())
+        );
+        assert_eq!(
+            parse_removal("nope", false, "", "error: target not found: nope\n"),
+            Err("error: target not found: nope".into())
+        );
     }
 
     #[test]
