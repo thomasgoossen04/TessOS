@@ -1,13 +1,16 @@
 //! A themed walkthrough. Without a Home, all choices and replies stay in memory.
 
 use crate::{
-    choices::{BROWSERS, Choices, LAYOUTS, PAGES, package, slug},
+    choices::{
+        BROWSERS, Choices, LAYOUTS, PAGES, browser_title, layout_title, package, page_title, slug,
+    },
     system::{Home, PACKAGES_FROM, PACKAGES_TO},
 };
 use g1::ui::{
     Align, Cx, Element, ElementId, Image, Justify, TextField, View, Visual, column, div, image,
     label, row, scroll_y, spacer,
 };
+use g1::uic::tr;
 use g1::uic::{
     Mode, Seed, ThemePreset, Tone, UiIcon, accordion, badge, btn_outline, btn_primary, callout,
     card, card_header, checkbox, current_theme, field, heading, kv_text, muted, ornate,
@@ -24,7 +27,7 @@ const PREVIEWS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/previews.
 
 enum Event {
     Preview(String),
-    Progress(&'static str, u8),
+    Progress(String, u8),
     Line(String),
     Applied,
 }
@@ -53,7 +56,7 @@ pub(crate) struct Wizard {
     bash_page: usize,
     images: Vec<Image>,
     job: Option<Receiver<Result<Event, String>>>,
-    status: &'static str,
+    status: String,
     error: String,
     done: bool,
     preview: Option<String>,
@@ -91,15 +94,15 @@ impl Wizard {
             look,
             picture: TextField::new(&choices.picture)
                 .with_placeholder("/home/alex/Pictures/mountains.jpg"),
-            name: TextField::new(&choices.name).with_placeholder("My theme"),
+            name: TextField::new(&choices.name),
             accent: TextField::new(accent).with_placeholder("#6c65ed"),
-            bash_search: TextField::default().with_placeholder("Search Bash themes"),
+            bash_search: TextField::default(),
             bash_page: tess_ui::prompt::themes()
                 .position(|(name, _)| name == choices.bash)
                 .unwrap_or_default()
                 / PROMPTS_PER_PAGE,
             choices,
-            manual: TextField::default().with_placeholder("Arch or AUR package name"),
+            manual: TextField::default(),
             images: ThemePreset::ALL
                 .into_iter()
                 .map(|preset| {
@@ -112,30 +115,32 @@ impl Wizard {
                 })
                 .collect(),
             job: None,
-            status: "",
+            status: String::new(),
             error: String::new(),
             done: false,
             preview: None,
-            password: TextField::default()
-                .with_placeholder("Account password")
-                .with_secret(),
+            password: TextField::default().with_secret(),
             focus_password: false,
             install: None,
         }
     }
 
-    fn problem(&self) -> Option<&'static str> {
+    fn problem(&self) -> Option<String> {
         if self.look.scheme.is_none()
             && !self.accent.text.is_empty()
             && custom_seed(&self.accent.text).is_none()
         {
-            return Some("Use a six-digit accent such as #6c65ed.");
+            return Some(tr!("Use a six-digit accent such as #6c65ed."));
         }
         if !self.choices.picture_valid() {
-            return Some("Enter an absolute PNG or JPEG path, or select a wallpaper.");
+            return Some(tr!(
+                "Enter an absolute PNG or JPEG path, or select a wallpaper."
+            ));
         }
         if self.choices.check().is_err() {
-            return Some("Use letters, numbers, spaces, - or _ in a short theme name.");
+            return Some(tr!(
+                "Use letters, numbers, spaces, - or _ in a short theme name."
+            ));
         }
         None
     }
@@ -164,7 +169,7 @@ impl Wizard {
 
     fn work(
         &mut self,
-        status: &'static str,
+        status: String,
         task: impl FnOnce(&mpsc::Sender<Result<Event, String>>) -> Result<Event, String>
         + Send
         + 'static,
@@ -188,7 +193,7 @@ impl Wizard {
         }
         if let Some(home) = self.home.clone() {
             let choices = self.choices.clone();
-            self.work("Checking packages…", move |_| {
+            self.work(tr!("Checking packages…"), move |_| {
                 home.preview(&choices).map(Event::Preview)
             });
         } else {
@@ -215,7 +220,7 @@ impl Wizard {
         if let Some(home) = self.home.clone() {
             let choices = self.choices.clone();
             self.install = Some(Install::default());
-            self.work("Checking your choices…", move |events| {
+            self.work(tr!("Checking your choices…"), move |events| {
                 let before = home.load("completed.json")?;
                 home.apply(
                     &choices,
@@ -229,10 +234,10 @@ impl Wizard {
             });
         } else if password == "wrong" {
             self.confirm(preview);
-            self.error = "Simulated authentication failed. Try another sample password.".into();
+            self.error = tr!("Simulated authentication failed. Try another sample password.");
         } else {
             self.install = Some(Install::default());
-            self.work("Checking your choices…", |events| {
+            self.work(tr!("Checking your choices…"), |events| {
                 simulate(events);
                 Ok(Event::Applied)
             });
@@ -262,7 +267,7 @@ impl Wizard {
                     cx.request_redraw_after(Duration::from_millis(80));
                     return;
                 }
-                Err(TryRecvError::Disconnected) => Err("The background task stopped.".into()),
+                Err(TryRecvError::Disconnected) => Err(tr!("The background task stopped.")),
             };
             if !matches!(result, Ok(Event::Progress(..) | Event::Line(_))) {
                 self.job = None;
@@ -289,8 +294,11 @@ impl Wizard {
 
     fn appearance(&mut self) -> Element {
         let mut modes = row().gap(8.0);
-        for (mode, title) in [(Mode::Light, "Light"), (Mode::Dark, "Dark")] {
-            let button = pick(title, mode == self.look.mode, label(title)).grow(1.0);
+        for (mode, id, title) in [
+            (Mode::Light, "Light", tr!("Light")),
+            (Mode::Dark, "Dark", tr!("Dark")),
+        ] {
+            let button = pick(id, mode == self.look.mode, label(&title)).grow(1.0);
             if button.clicked() {
                 self.look.mode = mode;
             }
@@ -328,7 +336,10 @@ impl Wizard {
             body = body.child(line);
         }
         body = body.child(heading(
-            &format!("Colors · {}", self.look.palette_name()),
+            &tr!(
+                "Colors · {palette}",
+                palette = self.look.translated_palette_name()
+            ),
             3,
         ));
         let looks: Vec<Appearance> = self.look.palettes().collect();
@@ -343,7 +354,7 @@ impl Wizard {
                 let content = column()
                     .gap(8.0)
                     .child(
-                        label(look.palette_name())
+                        label(look.translated_palette_name())
                             .text_size(13.0)
                             .text_color(colors.text)
                             .nowrap(),
@@ -383,13 +394,24 @@ impl Wizard {
             }
             swatches = swatches.child(button);
         }
-        let mut custom = row()
-            .gap(18.0)
-            .child(field("Theme name", "Optional", text_field(&mut self.name)).grow(1.0));
+        let mut custom = row().gap(18.0).child(
+            field(
+                &tr!("Theme name"),
+                &tr!("Optional"),
+                text_field(&mut self.name),
+            )
+            .grow(1.0),
+        );
         // A palette has only its own colors.
         if self.look.scheme.is_none() {
-            custom = custom
-                .child(field("Custom accent", "Hex color", text_field(&mut self.accent)).grow(1.0));
+            custom = custom.child(
+                field(
+                    &tr!("Custom accent"),
+                    &tr!("Hex color"),
+                    text_field(&mut self.accent),
+                )
+                .grow(1.0),
+            );
         }
         if let Some(seed) = custom_seed(&self.accent.text) {
             self.look.seed = seed;
@@ -398,17 +420,20 @@ impl Wizard {
         }
         self.choices.name = self.name.text.clone();
         self.choices.theme = self.look.file();
-        body.child(heading(&format!("Accent · {}", self.look.accent_name()), 3))
-            .child(swatches)
-            .child(custom)
+        body.child(heading(
+            &tr!("Accent · {accent}", accent = self.look.accent_name()),
+            3,
+        ))
+        .child(swatches)
+        .child(custom)
     }
 
     fn wallpaper(&mut self) -> Element {
         let custom = text_field(&mut self.picture);
         self.choices.picture = self.picture.text.clone();
         let mut body = column().gap(10.0).child(field(
-            "Your own picture",
-            "Optional PNG or JPEG path",
+            &tr!("Your own picture"),
+            &tr!("Optional PNG or JPEG path"),
             custom,
         ));
         for (i, group) in ThemePreset::ALL.chunks(3).enumerate() {
@@ -446,18 +471,20 @@ impl Wizard {
         for (i, name) in LAYOUTS.iter().enumerate() {
             let diagram = layout_preview(i);
             let detail = [
-                "Move and resize overlapping windows freely.",
-                "New windows divide the space automatically.",
-                "Move across a horizontal strip of windows.",
-            ][i];
+                tr!("Move and resize overlapping windows freely."),
+                tr!("New windows divide the space automatically."),
+                tr!("Move across a horizontal strip of windows."),
+            ][i]
+                .clone();
+            let title = layout_title(i);
             let item = pick(
                 name,
                 self.choices.layout == i,
                 column()
                     .gap(10.0)
                     .child(diagram)
-                    .child(heading(name, 3))
-                    .child(muted(detail)),
+                    .child(heading(&title, 3))
+                    .child(muted(&detail)),
             )
             .width(218.0);
             if item.clicked() {
@@ -469,29 +496,36 @@ impl Wizard {
         if self.choices.layout == 0 {
             body = body.child(self.titlebars(cx));
         }
-        body.child(callout("Desktop shortcuts", "Super + Enter opens a terminal and Super + F your files. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize.", Tone::Accent))
+        body.child(callout(&tr!("Desktop shortcuts"), &tr!("Super + Enter opens a terminal and Super + F your files. Super + Q closes a window. Super + arrows change focus. Hold Super and drag with the left or right mouse button to move or resize."), Tone::Accent))
     }
 
     /// Which theme floating windows take their title bars from, or none.
     fn titlebars(&mut self, cx: &mut Cx) -> Element {
-        let choices: Vec<(&str, Titlebar)> =
-            [("As theme", Titlebar::Theme), ("Off", Titlebar::Off)]
-                .into_iter()
-                .chain(ThemePreset::ALL.map(|preset| (preset.name(), Titlebar::Preset(preset))))
-                .collect();
+        // The id of each choice and what it shows.
+        let choices: Vec<(&str, String, Titlebar)> = [
+            ("As theme", tr!("As theme"), Titlebar::Theme),
+            ("Off", tr!("Off"), Titlebar::Off),
+        ]
+        .into_iter()
+        .chain(ThemePreset::ALL.map(|preset| {
+            let name = preset.name();
+            (name, name.into(), Titlebar::Preset(preset))
+        }))
+        .collect();
         let mut head = row()
             .gap(6.0)
             .align_center()
-            .child(heading("Title bars", 3))
+            .child(heading(&tr!("Title bars"), 3))
             .child(div().grow(1.0));
         if self.look.titlebar != Titlebar::Off {
-            head = head.child(label("Buttons").text_size(12.0));
+            head = head.child(label(tr!("Buttons")).text_size(12.0));
             for side in [None, Some(ButtonSide::Left), Some(ButtonSide::Right)] {
                 let name = side.map_or("As theme", ButtonSide::label);
+                let title = side.map_or_else(|| tr!("As theme"), ButtonSide::translated_label);
                 let item = pick(
                     &format!("titlebar buttons {name}"),
                     self.look.buttons == side,
-                    label(name).text_size(12.0),
+                    label(&title).text_size(12.0),
                 )
                 .padding(6.0);
                 if item.clicked() {
@@ -503,16 +537,16 @@ impl Wizard {
         let mut body = column().gap(6.0).child(head);
         for group in choices.chunks(7) {
             let mut line = row().gap(6.0);
-            for &(name, titlebar) in group {
+            for (name, title, titlebar) in group {
                 let item = pick(
                     &format!("titlebar {name}"),
-                    self.look.titlebar == titlebar,
-                    label(name).text_size(12.0),
+                    self.look.titlebar == *titlebar,
+                    label(title).text_size(12.0),
                 )
                 .width(92.0)
                 .padding(6.0);
                 if item.clicked() {
-                    self.look.titlebar = titlebar;
+                    self.look.titlebar = *titlebar;
                 }
                 line = line.child(item);
             }
@@ -521,7 +555,7 @@ impl Wizard {
         self.choices.theme = self.look.file();
         let desktop = self.look.theme();
         let mut window = column();
-        if let Some(bar) = self.look.titlebar_preview(cx, "Terminal") {
+        if let Some(bar) = self.look.titlebar_preview(cx, &tr!("Terminal")) {
             window = window.child(bar);
         }
         let frame = self.look.window_frame();
@@ -555,10 +589,10 @@ impl Wizard {
         let mut presets = row().gap(10.0);
         for preset in Preset::ALL {
             let short = match preset {
-                Preset::Mac => "Top + dock",
-                Preset::Windows => "Bottom bar",
-                Preset::TopBar => "Top bar",
-                Preset::None => "Off",
+                Preset::Mac => tr!("Top + dock"),
+                Preset::Windows => tr!("Bottom bar"),
+                Preset::TopBar => tr!("Top bar"),
+                Preset::None => tr!("Off"),
             };
             let item = pick(
                 &format!("preset-{}", preset.label()),
@@ -587,13 +621,13 @@ impl Wizard {
         let bar_card = {
             let mut body = column()
                 .gap(8.0)
-                .child(checkbox("Enable bar", &mut panels.bar_enabled));
+                .child(checkbox(&tr!("Enable bar"), &mut panels.bar_enabled));
             let mut edges = row().gap(5.0);
             for edge in Edge::ALL {
                 let item = pick(
                     &format!("bar-edge-{}", edge.name()),
                     panels.bar_enabled && panels.bar_edge == edge,
-                    label(edge.label()).text_size(11.5),
+                    label(edge_title(edge)).text_size(11.5),
                 )
                 .padding_xy(10.0, 5.0)
                 .disabled(!panels.bar_enabled);
@@ -603,22 +637,23 @@ impl Wizard {
                 edges = edges.child(item);
             }
             body = body.child(edges).child(
-                checkbox("Open windows in bar", &mut panels.windows_in_bar)
+                checkbox(&tr!("Open windows in bar"), &mut panels.windows_in_bar)
                     .disabled(!panels.bar_enabled),
             );
             card().width(334.0).padding(12.0).child(body)
         };
 
         let task_card = {
-            let mut body = column()
-                .gap(8.0)
-                .child(checkbox("Enable taskbar", &mut panels.taskbar_enabled));
+            let mut body = column().gap(8.0).child(checkbox(
+                &tr!("Enable taskbar"),
+                &mut panels.taskbar_enabled,
+            ));
             let mut edges = row().gap(5.0);
             for edge in Edge::ALL {
                 let item = pick(
                     &format!("taskbar-edge-{}", edge.name()),
                     panels.taskbar_enabled && panels.taskbar_edge == edge,
-                    label(edge.label()).text_size(11.5),
+                    label(edge_title(edge)).text_size(11.5),
                 )
                 .padding_xy(10.0, 5.0)
                 .disabled(!panels.taskbar_enabled);
@@ -628,7 +663,7 @@ impl Wizard {
                 edges = edges.child(item);
             }
             body = body.child(edges).child(
-                checkbox("Floating dock style", &mut panels.taskbar_dock)
+                checkbox(&tr!("Floating dock style"), &mut panels.taskbar_dock)
                     .disabled(!panels.taskbar_enabled),
             );
             card().width(334.0).padding(12.0).child(body)
@@ -644,18 +679,18 @@ impl Wizard {
         if !self.monitors.is_empty() {
             body = body.child(self.protection());
         }
-        body.child(muted(
-            "Add, reorder or write custom script modules anytime in ~/.config/tessos/bar.conf.",
-        ))
+        body.child(muted(&tr!(
+            "Add, reorder or write custom script modules anytime in ~/.config/tessos/bar.conf."
+        )))
     }
 
     /// The OLED preset of each monitor.
     fn protection(&mut self) -> Element {
         let mut body = column()
             .gap(8.0)
-            .child(heading("OLED protection", 3))
+            .child(heading(&tr!("OLED protection"), 3))
             .child(muted(
-                "For OLED monitors, which bright things that never move can wear out. Change each part later in Settings → Displays.",
+                &tr!("For OLED monitors, which bright things that never move can wear out. Change each part later in Settings → Displays."),
             ));
         for monitor in self.monitors.clone() {
             let chosen = self
@@ -672,7 +707,7 @@ impl Wizard {
                 let item = pick(
                     &format!("oled-{monitor}-{}", preset.name()),
                     chosen == Some(preset),
-                    label(preset.label()).text_size(12.0),
+                    label(preset.translated_label()).text_size(12.0),
                 )
                 .padding_xy(12.0, 6.0);
                 if item.clicked() {
@@ -681,7 +716,7 @@ impl Wizard {
                 line = line.child(item);
             }
             body = body.child(line).child(muted(
-                chosen.map_or("Settings of your own.", Protect::summary),
+                &chosen.map_or_else(|| tr!("Settings of your own."), Protect::translated_summary),
             ));
         }
         body
@@ -691,18 +726,20 @@ impl Wizard {
         let mut list = column().gap(10.0);
         for (i, (name, _, _)) in BROWSERS.iter().enumerate() {
             let detail = [
-                "Leave browser settings alone.",
-                "Mozilla’s browser with tracking protection.",
-                "Open-source browser based on the Chromium engine.",
-                "A Qt browser from KDE.",
-            ][i];
+                tr!("Leave browser settings alone."),
+                tr!("Mozilla’s browser with tracking protection."),
+                tr!("Open-source browser based on the Chromium engine."),
+                tr!("A Qt browser from KDE."),
+            ][i]
+                .clone();
+            let title = browser_title(i);
             let item = pick(
                 name,
                 self.choices.browser == i,
                 column()
                     .gap(4.0)
-                    .child(heading(name, 3))
-                    .child(muted(detail)),
+                    .child(heading(&title, 3))
+                    .child(muted(&detail)),
             );
             if item.clicked() {
                 self.choices.choose_browser(i);
@@ -714,7 +751,7 @@ impl Wizard {
 
     fn apps(&mut self) -> Element {
         let manual = text_field(&mut self.manual).grow(1.0);
-        let add = btn_primary("Add package");
+        let add = btn_primary(&tr!("Add package"));
         if add.clicked() || manual.submitted() {
             let name = self.manual.text.trim();
             if package(name) {
@@ -724,15 +761,15 @@ impl Wizard {
                 self.manual.set_text("");
                 self.error.clear();
             } else {
-                self.error = "Enter one package name, for example vlc.".into();
+                self.error = tr!("Enter one package name, for example vlc.");
             }
         }
         let mut body = column()
             .gap(12.0)
             .child(row().gap(10.0).child(manual).child(add))
             .child(callout(
-                "Official repositories and AUR",
-                "Enter Arch repository, multilib or AUR package names. AUR packages are checked against tess-aur lists before building.",
+                &tr!("Official repositories and AUR"),
+                &tr!("Enter Arch repository, multilib or AUR package names. AUR packages are checked against tess-aur lists before building."),
                 Tone::Accent,
             ));
         let options = self.choices.apps.clone();
@@ -774,7 +811,7 @@ impl Wizard {
                             .child(heading(&plugin.name, 3))
                             .child(muted(&plugin.summary)),
                     )
-                    .children(chosen.then(|| badge("Selected", Tone::Accent))),
+                    .children(chosen.then(|| badge(&tr!("Selected"), Tone::Accent))),
             );
             if item.clicked() {
                 if chosen {
@@ -786,14 +823,14 @@ impl Wizard {
             list = list.child(item);
         }
         list.child(callout(
-            "Add or remove them at any time",
-            "Settings and the App Store have a Plugins page. A plugin follows your theme and is updated with the system.",
+            &tr!("Add or remove them at any time"),
+            &tr!("Settings and the App Store have a Plugins page. A plugin follows your theme and is updated with the system."),
             Tone::Accent,
         ))
     }
 
     fn bash(&mut self) -> Element {
-        let off = btn_outline("Off").disabled(self.choices.bash.is_empty());
+        let off = btn_outline(&tr!("Off")).disabled(self.choices.bash.is_empty());
         if off.clicked() {
             self.choices.bash.clear();
         }
@@ -802,13 +839,13 @@ impl Wizard {
             .align_center()
             .child(off)
             .child(label(if self.choices.bash.is_empty() {
-                "Choose a theme"
+                tr!("Choose a theme")
             } else {
-                &self.choices.bash
+                self.choices.bash.clone()
             }))
             .child(spacer())
             .child(checkbox(
-                "Use system theme colors",
+                &tr!("Use system theme colors"),
                 &mut self.choices.bash_colors,
             ));
         let input = text_field(&mut self.bash_search).grow(1.);
@@ -821,8 +858,8 @@ impl Wizard {
             .collect();
         let pages = matches.len().div_ceil(PROMPTS_PER_PAGE);
         self.bash_page = self.bash_page.min(pages.saturating_sub(1));
-        let back = btn_outline("Previous themes").disabled(self.bash_page == 0);
-        let more = btn_outline("More themes").disabled(self.bash_page + 1 >= pages);
+        let back = btn_outline(&tr!("Previous themes")).disabled(self.bash_page == 0);
+        let more = btn_outline(&tr!("More themes")).disabled(self.bash_page + 1 >= pages);
         if back.clicked() {
             self.bash_page -= 1;
         }
@@ -843,7 +880,7 @@ impl Wizard {
                 .child(more),
         );
         if matches.is_empty() {
-            return list.child(muted("No matching themes. Try a shorter name."));
+            return list.child(muted(&tr!("No matching themes. Try a shorter name.")));
         }
         for (name, sample) in matches
             .into_iter()
@@ -875,26 +912,32 @@ impl Wizard {
         let details = column()
             .grow(1.0)
             .gap(10.0)
-            .child(kv_text("Theme", &self.choices.title()))
-            .child(kv_text("Base", self.look.preset.name()))
+            .child(kv_text(&tr!("Theme"), &self.choices.title()))
+            .child(kv_text(&tr!("Base"), self.look.preset.name()))
             .child(kv_text(
-                "Mode",
-                if self.look.mode == Mode::Dark {
-                    "Dark"
+                &tr!("Mode"),
+                &if self.look.mode == Mode::Dark {
+                    tr!("Dark")
                 } else {
-                    "Light"
+                    tr!("Light")
                 },
             ))
-            .child(kv_text("Colors", self.look.palette_name()))
             .child(kv_text(
-                "Accent",
+                &tr!("Colors"),
+                &self.look.translated_palette_name(),
+            ))
+            .child(kv_text(
+                &tr!("Accent"),
                 &self.look.theme().colors().accent.to_hex(),
             ))
-            .child(kv_text("Windows", LAYOUTS[self.choices.layout]))
-            .child(kv_text("Bar & taskbar", &self.choices.panels_summary()))
-            .child(kv_text("Browser", BROWSERS[self.choices.browser].0))
-            .child(kv_text("Plugins", &self.choices.plugins_summary()))
-            .child(kv_text("Oh My Bash", &self.choices.prompt()));
+            .child(kv_text(&tr!("Windows"), &layout_title(self.choices.layout)))
+            .child(kv_text(&tr!("Bar & taskbar"), &panels_title(&self.choices)))
+            .child(kv_text(
+                &tr!("Browser"),
+                &browser_title(self.choices.browser),
+            ))
+            .child(kv_text(&tr!("Plugins"), &plugins_title(&self.choices)))
+            .child(kv_text(&tr!("Oh My Bash"), &prompt_title(&self.choices)));
         let preview = if self.choices.picture.is_empty() {
             column()
                 .gap(6.0)
@@ -908,24 +951,26 @@ impl Wizard {
             column()
                 .width(272.)
                 .gap(8.)
-                .child(heading("Your picture", 3))
+                .child(heading(&tr!("Your picture"), 3))
                 .child(muted(&self.choices.picture))
         };
         let explain = if self.home.is_none() {
-            "Use a made-up password on the next screen. No files or packages will change."
+            tr!("Use a made-up password on the next screen. No files or packages will change.")
         } else {
-            "Your account password authorizes a root snapshot, package installation and desktop setup. The snapshot excludes your home folder."
+            tr!(
+                "Your account password authorizes a root snapshot, package installation and desktop setup. The snapshot excludes your home folder."
+            )
         };
         column()
             .gap(14.0)
             .child(row().gap(18.0).child(preview).child(details))
-            .child(heading("Packages to install", 3))
+            .child(heading(&tr!("Packages to install"), 3))
             .child(label(if packages.is_empty() {
-                "None".into()
+                tr!("None")
             } else {
                 packages.join(", ")
             }))
-            .child(callout("What happens next", explain, Tone::Accent))
+            .child(callout(&tr!("What happens next"), &explain, Tone::Accent))
     }
 }
 
@@ -938,7 +983,7 @@ fn simulate(events: &mpsc::Sender<Result<Event, String>>) {
         }
     };
     send(Event::Progress(
-        "Installing packages and dependencies…",
+        tr!("Installing packages and dependencies…"),
         PACKAGES_FROM,
     ));
     for line in [
@@ -953,7 +998,10 @@ fn simulate(events: &mpsc::Sender<Result<Event, String>>) {
         send(Event::Line(line.into()));
     }
     pause();
-    send(Event::Progress("Saving desktop settings…", PACKAGES_TO));
+    send(Event::Progress(
+        tr!("Saving desktop settings…"),
+        PACKAGES_TO,
+    ));
     pause();
 }
 
@@ -1009,6 +1057,62 @@ fn prompt_sample(name: &str, sample: &str, system: bool) -> Element {
         terminal = terminal.child(prompt);
     }
     terminal
+}
+
+fn edge_title(edge: Edge) -> String {
+    match edge {
+        Edge::Top => tr!("Top"),
+        Edge::Bottom => tr!("Bottom"),
+        Edge::Left => tr!("Left"),
+        Edge::Right => tr!("Right"),
+    }
+}
+
+/// The review's line on the bar and the taskbar. [`Choices::panels_summary`] is the same in English,
+/// for the notes of the setup.
+fn panels_title(choices: &Choices) -> String {
+    let panels = choices.panels();
+    let mut parts = Vec::new();
+    if panels.bar_enabled {
+        let edge = edge_title(panels.bar_edge);
+        parts.push(if panels.windows_in_bar {
+            tr!("Bar ({edge}, with open windows)", edge = edge)
+        } else {
+            tr!("Bar ({edge})", edge = edge)
+        });
+    }
+    if panels.taskbar_enabled {
+        let edge = edge_title(panels.taskbar_edge);
+        parts.push(if panels.taskbar_dock {
+            tr!("Dock ({edge})", edge = edge)
+        } else {
+            tr!("Taskbar ({edge})", edge = edge)
+        });
+    }
+    if parts.is_empty() {
+        tr!("Off")
+    } else {
+        parts.join(" + ")
+    }
+}
+
+fn plugins_title(choices: &Choices) -> String {
+    if choices.chosen_plugins().is_empty() {
+        tr!("None")
+    } else {
+        choices.plugins_summary()
+    }
+}
+
+fn prompt_title(choices: &Choices) -> String {
+    let theme = &choices.bash;
+    if theme.is_empty() {
+        tr!("Off")
+    } else if choices.bash_colors {
+        tr!("{theme} (system colors)", theme = theme)
+    } else {
+        tr!("{theme} (theme colors)", theme = theme)
+    }
 }
 
 fn pick(key: &str, active: bool, content: Element) -> Element {
@@ -1176,10 +1280,20 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
 
     stage = stage
         .child(sample_window(
-            "Browser", false, win2_x, win2_y, win2_w, win2_h,
+            &tr!("Browser"),
+            false,
+            win2_x,
+            win2_y,
+            win2_w,
+            win2_h,
         ))
         .child(sample_window(
-            "Terminal", true, win1_x, win1_y, win1_w, win1_h,
+            &tr!("Terminal"),
+            true,
+            win1_x,
+            win1_y,
+            win1_w,
+            win1_h,
         ));
 
     let mini_pill = |text: &str, fg: g1::ui::Color, bg: g1::ui::Color| {
@@ -1255,7 +1369,11 @@ fn bars_live_preview(wallpaper: &Image, panels: tess_bar::SetupPanels) -> Elemen
             let center = if panels.windows_in_bar {
                 row()
             } else {
-                row().child(label("Sun 20 Dec  16:42").text_size(9.5).text_color(c.text))
+                row().child(
+                    label(tr!("Sun 20 Dec  16:42"))
+                        .text_size(9.5)
+                        .text_color(c.text),
+                )
             };
             let mut end = row()
                 .align_center()
@@ -1376,20 +1494,20 @@ impl Wizard {
             lines = lines.child(label(line).text_size(12.).truncate());
         }
         if install.log.is_empty() {
-            lines = lines.child(muted("Nothing has been printed."));
+            lines = lines.child(muted(&tr!("Nothing has been printed.")));
         }
         let lines = scroll_y("console").height(250.).child(lines);
         Some(accordion(
             "log",
-            "Console output",
+            &tr!("Console output"),
             &mut install.show_log,
             lines,
         ))
     }
 
-    fn installing(&mut self) -> (&'static str, &'static str, Element) {
+    fn installing(&mut self) -> (String, String, Element) {
         let Some(install) = &self.install else {
-            return ("", "", column());
+            return (String::new(), String::new(), column());
         };
         let (percent, doing) = (install.percent, install.packages.doing());
         let failed = self.job.is_none();
@@ -1406,14 +1524,14 @@ impl Wizard {
         body = body.children(self.console());
         if failed {
             (
-                "Setup stopped",
-                "Earlier changes may remain. Go back to review to try again.",
+                tr!("Setup stopped"),
+                tr!("Earlier changes may remain. Go back to review to try again."),
                 body,
             )
         } else {
             (
-                "Setting up your desktop",
-                "Keep this window open until setup is finished.",
+                tr!("Setting up your desktop"),
+                tr!("Keep this window open until setup is finished."),
                 body,
             )
         }
@@ -1429,15 +1547,19 @@ impl Wizard {
         let submitted = input.submitted();
         let packages = self.preview.as_deref().unwrap_or_default();
         let explanation = if simulation {
-            "Use a made-up password. Enter wrong to simulate a failed attempt. No system changes will be made."
+            tr!(
+                "Use a made-up password. Enter wrong to simulate a failed attempt. No system changes will be made."
+            )
         } else {
-            "Authorize a root snapshot and apply your desktop settings. Pacman and yay will install the listed packages and dependencies using their default answers."
+            tr!(
+                "Authorize a root snapshot and apply your desktop settings. Pacman and yay will install the listed packages and dependencies using their default answers."
+            )
         };
-        let cancel = btn_outline("Cancel");
-        let apply = btn_primary(if simulation {
-            "Finish preview"
+        let cancel = btn_outline(&tr!("Cancel"));
+        let apply = btn_primary(&if simulation {
+            tr!("Finish preview")
         } else {
-            "Authenticate and apply"
+            tr!("Authenticate and apply")
         })
         .disabled(self.password.text.is_empty());
         let mut panel = card()
@@ -1448,37 +1570,37 @@ impl Wizard {
             .gap(14.)
             .child(
                 card_header(
-                    if simulation {
-                        "Preview authentication"
+                    &if simulation {
+                        tr!("Preview authentication")
                     } else {
-                        "Confirm desktop setup"
+                        tr!("Confirm desktop setup")
                     },
                     "",
                 )
                 .shrink(0.),
             )
-            .child(muted(explanation))
-            .child(heading("Packages to install", 3))
+            .child(muted(&explanation))
+            .child(heading(&tr!("Packages to install"), 3))
             .child(
                 scroll_y("transaction")
                     .grow(1.)
                     .child(label(if packages.is_empty() {
-                        "No packages need installing."
+                        tr!("No packages need installing.")
                     } else {
-                        packages
+                        packages.into()
                     })),
             )
             .child(field(
-                if simulation {
-                    "Sample password"
+                &if simulation {
+                    tr!("Sample password")
                 } else {
-                    "Account password"
+                    tr!("Account password")
                 },
                 "",
                 input,
             ));
         if !self.error.is_empty() {
-            panel = panel.child(callout("Setup", &self.error, Tone::Danger));
+            panel = panel.child(callout(&tr!("Setup"), &self.error, Tone::Danger));
         }
         let accepted = apply.clicked() || submitted;
         let cancelled = cancel.clicked();
@@ -1515,41 +1637,47 @@ impl Wizard {
         let locked = busy || self.done || self.install.is_some();
         for (i, title) in PAGES.iter().enumerate() {
             let number = (i + 1).to_string();
-            let item = sidebar_item(title, title, i == page, &number).disabled(locked);
+            let item = sidebar_item(title, &page_title(i), i == page, &number).disabled(locked);
             if item.clicked() {
                 self.go(i);
             }
             rail = rail.child(item);
         }
         rail = rail.child(spacer()).child(badge(
-            if simulation {
-                "Simulation"
+            &if simulation {
+                tr!("Simulation")
             } else {
-                "First login"
+                tr!("First login")
             },
             Tone::Accent,
         ));
         let titles = [
-            "Make TessOS yours",
-            "Choose a background",
-            "How should windows open?",
-            "Bar and taskbar",
-            "Pick your default browser",
-            "Install extra apps",
-            "Add plugins",
-            "Choose a Bash prompt",
-            "Review your desktop",
+            tr!("Make TessOS yours"),
+            tr!("Choose a background"),
+            tr!("How should windows open?"),
+            tr!("Bar and taskbar"),
+            tr!("Pick your default browser"),
+            tr!("Install extra apps"),
+            tr!("Add plugins"),
+            tr!("Choose a Bash prompt"),
+            tr!("Review your desktop"),
         ];
         let detail = [
-            "Start with a preset. Give it a name and a custom accent to save your own version.",
-            "Choose a wallpaper independently of your theme.",
-            "Try a familiar floating desktop or let Hyprland arrange windows for you.",
-            "Enable a bar, a taskbar or dock, or leave the screen clear.",
-            "Your selection opens web links and HTML files.",
-            "Add Arch repository, multilib or AUR packages by name. Uncheck any package to remove it.",
-            "Bigger extras that TessOS sets up for you. Choose any, or continue without them.",
-            "Select a theme to install Oh My Bash and add a line to ~/.bashrc, or leave it off.",
-            "Go back to change any choice before finishing.",
+            tr!(
+                "Start with a preset. Give it a name and a custom accent to save your own version."
+            ),
+            tr!("Choose a wallpaper independently of your theme."),
+            tr!("Try a familiar floating desktop or let Hyprland arrange windows for you."),
+            tr!("Enable a bar, a taskbar or dock, or leave the screen clear."),
+            tr!("Your selection opens web links and HTML files."),
+            tr!(
+                "Add Arch repository, multilib or AUR packages by name. Uncheck any package to remove it."
+            ),
+            tr!("Bigger extras that TessOS sets up for you. Choose any, or continue without them."),
+            tr!(
+                "Select a theme to install Oh My Bash and add a line to ~/.bashrc, or leave it off."
+            ),
+            tr!("Go back to change any choice before finishing."),
         ];
         let installing = self.install.is_some() && !self.done;
         let (title, subtitle, content) = if installing {
@@ -1557,14 +1685,16 @@ impl Wizard {
         } else if self.done {
             (
                 if simulation {
-                    "Preview complete"
+                    tr!("Preview complete")
                 } else {
-                    "Your desktop is ready"
+                    tr!("Your desktop is ready")
                 },
                 if simulation {
-                    "No system changes were made."
+                    tr!("No system changes were made.")
                 } else {
-                    "Open a terminal with Super + Enter. Run tess-setup to revisit these choices."
+                    tr!(
+                        "Open a terminal with Super + Enter. Run tess-setup to revisit these choices."
+                    )
                 },
                 column().gap(14.).children(self.console()).child(
                     if self.choices.picture.is_empty() {
@@ -1590,25 +1720,25 @@ impl Wizard {
                 7 => self.bash(),
                 _ => self.review(),
             };
-            (titles[page], detail[page], body)
+            (titles[page].clone(), detail[page].clone(), body)
         };
         let body = column()
             .width(682.)
             .gap(14.)
             .padding(2.)
-            .child(heading(title, 1))
-            .child(muted(subtitle))
+            .child(heading(&title, 1))
+            .child(muted(&subtitle))
             .child(content);
         let mut footer = row().id("footer").gap(12.).align_center().shrink(0.);
         if self.done {
-            let close = btn_primary("Close");
+            let close = btn_primary(&tr!("Close"));
             if close.clicked() {
                 cx.close();
             }
             footer = footer.child(spacer()).child(close);
         } else if installing {
             if !busy {
-                let back = btn_outline("Back to review").id("footer-back");
+                let back = btn_outline(&tr!("Back to review")).id("footer-back");
                 if back.clicked() {
                     self.install = None;
                     self.error.clear();
@@ -1617,7 +1747,7 @@ impl Wizard {
             }
         } else {
             if page > 0 {
-                let back = btn_outline("Back").disabled(busy);
+                let back = btn_outline(&tr!("Back")).disabled(busy);
                 if back.clicked() {
                     self.go(page - 1);
                 }
@@ -1626,14 +1756,14 @@ impl Wizard {
             let last = page + 1 == PAGES.len();
             footer = footer.child(spacer());
             if let Some(problem) = self.problem() {
-                footer = footer.child(muted(problem));
+                footer = footer.child(muted(&problem));
             } else if busy {
-                footer = footer.child(muted(self.status));
+                footer = footer.child(muted(&self.status));
             }
-            let next = btn_primary(if !last {
-                "Continue"
+            let next = btn_primary(&if !last {
+                tr!("Continue")
             } else {
-                "Review and apply"
+                tr!("Review and apply")
             })
             .disabled(busy || self.problem().is_some());
             if next.clicked() {
@@ -1652,7 +1782,7 @@ impl Wizard {
             .max_width(1000.)
             .height(692.)
             .gap(14.)
-            .child(card_header("TessOS • Desktop setup", "").shrink(0.))
+            .child(card_header(&tr!("TessOS • Desktop setup"), "").shrink(0.))
             .child(line())
             .child(
                 row()
@@ -1667,7 +1797,7 @@ impl Wizard {
                     ),
             );
         if !self.error.is_empty() {
-            panel = panel.child(callout("Setup", &self.error, Tone::Danger));
+            panel = panel.child(callout(&tr!("Setup"), &self.error, Tone::Danger));
         }
         let panel = panel.child(line()).child(footer);
         let mut root = column().full_size().background(theme.palette.canvas);
@@ -1692,6 +1822,10 @@ impl View for Wizard {
         if (cx.zoom() - fit.clamp(0.5, 1.)).abs() > 0.001 {
             cx.set_zoom(fit.min(1.));
         }
+        self.name.placeholder = tr!("My theme");
+        self.bash_search.placeholder = tr!("Search Bash themes");
+        self.manual.placeholder = tr!("Arch or AUR package name");
+        self.password.placeholder = tr!("Account password");
         self.poll(cx);
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
@@ -1976,7 +2110,7 @@ mod tests {
         let mut wizard = Wizard::new(None, Choices::new(Appearance::default()));
         let mut ui = Ui::new(Theme::dark());
         wizard.install = Some(Install::default());
-        wizard.work("Installing…", |events| {
+        wizard.work("Installing…".into(), |events| {
             drop(events.send(Ok(Event::Line("error: no network".into()))));
             Err("Package installation failed.".into())
         });

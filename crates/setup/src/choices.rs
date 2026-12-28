@@ -2,6 +2,7 @@
 
 use g1::llm::{DeJson, SerJson};
 use g1::uic::ThemePreset;
+use g1::uic::tr;
 use tess_bar::{Edge, SetupPanels};
 use tess_plugins::Plugin;
 use tess_ui::oled::{Preset, is_connector};
@@ -19,6 +20,31 @@ pub(crate) const PAGES: [&str; 9] = [
     "Review",
 ];
 pub(crate) const LAYOUTS: [&str; 3] = ["Floating", "Tiled", "Scrolling"];
+/// The names of [`PAGES`] and [`LAYOUTS`] as the owner reads them. The constants stay English, for
+/// ids and the notes of the setup.
+pub(crate) fn page_title(page: usize) -> String {
+    [
+        tr!("Appearance"),
+        tr!("Wallpaper"),
+        tr!("Windows"),
+        tr!("Bars"),
+        tr!("Browser"),
+        tr!("More apps"),
+        tr!("Plugins"),
+        tr!("Bash"),
+        tr!("Review"),
+    ][page]
+        .clone()
+}
+pub(crate) fn layout_title(layout: usize) -> String {
+    [tr!("Floating"), tr!("Tiled"), tr!("Scrolling")][layout].clone()
+}
+pub(crate) fn browser_title(browser: usize) -> String {
+    match browser {
+        0 => tr!("Decide later"),
+        _ => BROWSERS[browser].0.into(),
+    }
+}
 pub(crate) const BROWSERS: [(&str, &str, &str); 4] = [
     ("Decide later", "", ""),
     ("Firefox", "firefox", "firefox.desktop"),
@@ -169,16 +195,16 @@ impl Choices {
 
     pub(crate) fn check(&self) -> Result<(), String> {
         if !self.bash.is_empty() && !tess_ui::prompt::themes().any(|(name, _)| name == self.bash) {
-            return Err("Choose an Oh My Bash theme.".into());
+            return Err(tr!("Choose an Oh My Bash theme."));
         }
         if !self.bar_edge.is_empty() && Edge::parse(&self.bar_edge).is_none() {
-            return Err("Choose a valid edge for the bar.".into());
+            return Err(tr!("Choose a valid edge for the bar."));
         }
         if !self.taskbar_edge.is_empty() && Edge::parse(&self.taskbar_edge).is_none() {
-            return Err("Choose a valid edge for the taskbar.".into());
+            return Err(tr!("Choose a valid edge for the taskbar."));
         }
         if self.protection().count() != self.oled.len() {
-            return Err("Choose an OLED preset for each monitor.".into());
+            return Err(tr!("Choose an OLED preset for each monitor."));
         }
         if !self.picture_valid()
             || self.page >= PAGES.len()
@@ -196,9 +222,9 @@ impl Choices {
             || self.name.len() > 64
             || Appearance::parse(&self.theme).file() != self.theme
         {
-            return Err(
-                "Check the theme name, wallpaper, layout, plugins and package names.".into(),
-            );
+            return Err(tr!(
+                "Check the theme name, wallpaper, layout, plugins and package names."
+            ));
         }
         Ok(())
     }

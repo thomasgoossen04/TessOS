@@ -71,6 +71,7 @@ fn main() -> Result<(), String> {
     let mut wizard = view::Wizard::new(home, choices);
     let options = AppOptions {
         window: WindowOptions {
+            // English: the installer's Hyprland rule finds the window by it.
             title: "Make TessOS yours".into(),
             size: (1120, 780),
             ..Default::default()
