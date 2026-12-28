@@ -24,8 +24,8 @@ pub enum Action {
     Open(Plugin),
 }
 
-/// The plugins as cards. `installed` and `on` answer for one plugin; while `busy` the buttons do
-/// nothing.
+/// The plugins as cards. `installed` and `on` answer for one plugin; while `busy` the buttons are
+/// disabled.
 pub fn render(
     plugins: &[Plugin],
     installed: impl Fn(&Plugin) -> bool,
@@ -35,16 +35,28 @@ pub fn render(
     let mut asked = None;
     let mut list = column().gap(12.0);
     for plugin in plugins {
-        list = list.child(card(plugin, installed(plugin), on(plugin), &mut asked));
+        list = list.child(card(
+            plugin,
+            installed(plugin),
+            on(plugin),
+            busy,
+            &mut asked,
+        ));
     }
-    (list, asked.filter(|_| !busy))
+    (list, asked)
 }
 
-fn card(plugin: &Plugin, installed: bool, on: bool, asked: &mut Option<Action>) -> Element {
+fn card(
+    plugin: &Plugin,
+    installed: bool,
+    on: bool,
+    busy: bool,
+    asked: &mut Option<Action>,
+) -> Element {
     let t = current_theme();
     let mut button = |name: &str, text: &str, variant: Variant, action: Action| {
         let id = ElementId::new(&format!("plugin-{name}-{}", plugin.id));
-        let button = btn(text, variant, Size::Sm).id(id);
+        let button = btn(text, variant, Size::Sm).id(id).disabled(busy);
         if button.clicked() {
             *asked = Some(action);
         }

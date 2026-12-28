@@ -32,6 +32,9 @@ start, checks the password with `sudo` before anything runs and stays open after
 
 ## Results
 
+While an action runs, the buttons that would start another one are disabled, and so are the buttons
+that check for updates while a check runs.
+
 A success shows as a notification that goes by itself. A failure shows with what `pacman` or `yay`
 said in a banner over the pages, until it is dismissed or another action starts.
 

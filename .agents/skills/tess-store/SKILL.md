@@ -49,6 +49,7 @@ What it offers and why: `docs/store/index.md`.
 - All I/O and package commands run on the background worker thread or one of their own; `render`
   never blocks.
 - While the password dialog is open the page behind it reads no keys.
+- A button that would be ignored is `.disabled`, never only checked after `clicked()`.
 
 - `tess-snapshots report` runs without a password (`files/sudoers`), so it only reads.
 - A rollback never leaves `@` missing: the new root is complete before the exchange, and the kernel

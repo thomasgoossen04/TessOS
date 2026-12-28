@@ -472,7 +472,9 @@ impl AppStore {
         let footer = if self.sidebar_collapsed {
             div()
         } else {
-            let refresh = btn(&tr!("Check updates"), Variant::Outline, Size::Sm);
+            let refresh = btn(&tr!("Check updates"), Variant::Outline, Size::Sm)
+                .id("store-check")
+                .disabled(self.checking_updates);
             if refresh.clicked() {
                 self.checking_updates = true;
                 self.worker.check_updates();
@@ -587,8 +589,9 @@ impl AppStore {
 
         let action_el = if is_installed {
             let rm = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
-                .id(ElementId::new(&format!("disc-rm-{}", app.package)));
-            if rm.clicked() && !busy {
+                .id(ElementId::new(&format!("disc-rm-{}", app.package)))
+                .disabled(busy);
+            if rm.clicked() {
                 self.trigger_action(PendingAction::Remove {
                     pkg: app.package.into(),
                 });
@@ -600,8 +603,9 @@ impl AppStore {
                 .child(rm)
         } else {
             let inst = btn(&tr!("Install"), Variant::Primary, Size::Sm)
-                .id(ElementId::new(&format!("disc-inst-{}", app.package)));
-            if inst.clicked() && !busy {
+                .id(ElementId::new(&format!("disc-inst-{}", app.package)))
+                .disabled(busy);
+            if inst.clicked() {
                 self.trigger_action(PendingAction::Install {
                     pkg: app.package.into(),
                     source: app.source,
@@ -778,8 +782,9 @@ impl AppStore {
                 };
                 let action_btn = if item.installed {
                     let b = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
-                        .id(ElementId::new("sr-rm").child(idx as u64));
-                    if b.clicked() && !busy {
+                        .id(ElementId::new("sr-rm").child(idx as u64))
+                        .disabled(busy);
+                    if b.clicked() {
                         self.trigger_action(PendingAction::Remove {
                             pkg: item.name.clone(),
                         });
@@ -791,8 +796,9 @@ impl AppStore {
                         .child(b)
                 } else {
                     let b = btn(&tr!("Install"), Variant::Primary, Size::Sm)
-                        .id(ElementId::new("sr-inst").child(idx as u64));
-                    if b.clicked() && !busy {
+                        .id(ElementId::new("sr-inst").child(idx as u64))
+                        .disabled(busy);
+                    if b.clicked() {
                         self.trigger_action(PendingAction::Install {
                             pkg: item.name.clone(),
                             source: item.source,
@@ -1000,8 +1006,9 @@ impl AppStore {
                 };
 
                 let rm_btn = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
-                    .id(ElementId::new("inst-rm").child(pkg_idx as u64));
-                if rm_btn.clicked() && !busy {
+                    .id(ElementId::new("inst-rm").child(pkg_idx as u64))
+                    .disabled(busy);
+                if rm_btn.clicked() {
                     self.trigger_action(PendingAction::Remove {
                         pkg: pkg.name.clone(),
                     });
@@ -1100,20 +1107,26 @@ impl AppStore {
 
     fn render_updates(&mut self) -> Element {
         let busy = self.busy.is_some();
-        let check_btn = btn(&tr!("Check for updates"), Variant::Outline, Size::Sm);
-        if check_btn.clicked() && !self.checking_updates {
+        let check_btn = btn(&tr!("Check for updates"), Variant::Outline, Size::Sm)
+            .id("store-check-updates")
+            .disabled(self.checking_updates);
+        if check_btn.clicked() {
             self.checking_updates = true;
             self.worker.check_updates();
         }
 
         let mut actions = row().gap(8.0).align_center().child(check_btn);
         if self.updates.count() > 0 {
-            let sys_btn = btn(&tr!("Update system"), Variant::Outline, Size::Sm);
-            if sys_btn.clicked() && !busy {
+            let sys_btn = btn(&tr!("Update system"), Variant::Outline, Size::Sm)
+                .id("store-update-system")
+                .disabled(busy);
+            if sys_btn.clicked() {
                 self.trigger_action(PendingAction::UpdateSystem { include_aur: false });
             }
-            let all_btn = btn(&tr!("Update all"), Variant::Primary, Size::Sm);
-            if all_btn.clicked() && !busy {
+            let all_btn = btn(&tr!("Update all"), Variant::Primary, Size::Sm)
+                .id("store-update-all")
+                .disabled(busy);
+            if all_btn.clicked() {
                 self.trigger_action(PendingAction::UpdateSystem { include_aur: true });
             }
             actions = actions.child(sys_btn).child(all_btn);
@@ -1414,6 +1427,79 @@ mod tests {
         app.auth = None;
         app.dispatch_action(PendingAction::UpdateSystem { include_aur: false }, None);
         assert!(app.failure.is_none());
+    }
+
+    /// Whether Tab reaches the element, which it does not while it is disabled.
+    fn reachable(ui: &mut Ui, app: &mut AppStore, id: impl Into<ElementId>) -> bool {
+        struct Probe<'a>(&'a mut AppStore, ElementId);
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                self.1 = cx.focused();
+                self.0.render(cx)
+            }
+        }
+        let id = id.into();
+        let mut probe = Probe(app, ElementId::default());
+        (0..200).any(|_| {
+            ui.push_event(InputEvent::KeyDown {
+                key: Key::Tab,
+                repeat: false,
+            });
+            ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
+            ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
+            probe.1 == id
+        })
+    }
+
+    #[test]
+    fn buttons_that_would_do_nothing_are_disabled() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        wait_loaded(&mut ui, &mut app);
+        let check = |ui: &mut Ui, app: &mut AppStore, ids: &[ElementId], enabled: bool| {
+            frame(ui, app);
+            frame(ui, app);
+            for id in ids {
+                assert_eq!(reachable(ui, app, *id), enabled, "{id:?}");
+            }
+        };
+        let featured = [
+            ElementId::new("disc-rm-firefox"),
+            ElementId::new("disc-inst-chromium"),
+        ];
+        check(&mut ui, &mut app, &featured, true);
+        app.busy = Some("Working".into());
+        check(&mut ui, &mut app, &featured, false);
+
+        app.page = Page::Updates;
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if app.updates_loaded {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let updates = ["store-update-system", "store-update-all"].map(ElementId::new);
+        check(&mut ui, &mut app, &updates, false);
+        app.busy = None;
+        check(&mut ui, &mut app, &updates, true);
+        let checks = ["store-check", "store-check-updates"].map(ElementId::new);
+        check(&mut ui, &mut app, &checks, true);
+        app.checking_updates = true;
+        check(&mut ui, &mut app, &checks, false);
+
+        app.page = Page::Snapshots;
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if app.snapshots.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let snapshots = ["snapshot-create", "snapshot-back-12"].map(ElementId::new);
+        check(&mut ui, &mut app, &snapshots, true);
+        app.busy = Some("Working".into());
+        check(&mut ui, &mut app, &snapshots, false);
     }
 
     #[test]
