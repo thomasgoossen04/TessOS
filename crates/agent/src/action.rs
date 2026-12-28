@@ -7,6 +7,8 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub const MAX_BYTES: usize = 16384;
@@ -351,6 +353,36 @@ fn bash(base: &Path, script: &str) -> Command {
     command
 }
 
+/// What a command printed, up to one byte more than is passed on.
+#[derive(Default)]
+struct Printed {
+    bytes: Mutex<Vec<u8>>,
+    /// The command ended, so what still prints was left in the background.
+    ended: AtomicBool,
+}
+
+impl Printed {
+    /// A command that prints too much has its pipe closed, which ends it. What it left in the
+    /// background is read on and dropped, so that printing doesn't end it.
+    fn read(&self, mut from: impl Read) -> io::Result<()> {
+        let mut chunk = [0; 4096];
+        loop {
+            let n = match from.read(&mut chunk) {
+                Ok(0) => return Ok(()),
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            let mut bytes = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+            let room = MAX_BYTES + 1 - bytes.len();
+            bytes.extend_from_slice(&chunk[..n.min(room)]);
+            if bytes.len() > MAX_BYTES && !self.ended.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+        }
+    }
+}
+
 fn capture(mut command: Command, access: Access, limit: Duration) -> Result<String, Error> {
     let (reader, writer) = io::pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
@@ -365,25 +397,31 @@ fn capture(mut command: Command, access: Access, limit: Duration) -> Result<Stri
             ..Default::default()
         },
     )?;
+    let printed = Arc::new(Printed::default());
     let (send, receive) = std::sync::mpsc::channel();
+    let into = Arc::clone(&printed);
     std::thread::Builder::new().spawn(move || {
-        let mut bytes = Vec::new();
-        let result = reader
-            .take(MAX_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes);
-        let _ = send.send(result);
+        let _ = send.send(into.read(reader));
     })?;
     let status = child.wait()?;
-    let bytes = receive
-        .recv_timeout(Duration::from_secs(1))
-        .map_err(|_| proc::Error::Timeout)??;
-    let end = bytes.len().min(MAX_BYTES);
-    let suffix = if bytes.len() > end {
-        "\n[output truncated]"
-    } else {
-        ""
+    printed.ended.store(true, Ordering::Relaxed);
+    // What the command started in the background may hold the pipe open for as long as it runs.
+    let open = match receive.recv_timeout(Duration::from_secs(1)) {
+        Ok(read) => {
+            read?;
+            false
+        }
+        Err(_) => true,
     };
+    let bytes = printed.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+    let end = bytes.len().min(MAX_BYTES);
+    let mut suffix = String::new();
+    if bytes.len() > end {
+        suffix.push_str("\n[output truncated]");
+    }
+    if open {
+        suffix.push_str("\n[something it started still runs; what that prints later is not shown]");
+    }
     Ok(format!(
         "{status}\n{}{suffix}",
         String::from_utf8_lossy(&bytes[..end])
@@ -543,6 +581,25 @@ mod tests {
             fs::read_to_string(dir.0.join("notes")).expect("notes"),
             "done\n"
         );
+    }
+
+    #[test]
+    fn a_command_that_leaves_something_running_has_succeeded() {
+        let dir = Scratch::new();
+        let started = std::time::Instant::now();
+        let done = run(
+            &dir.0,
+            "echo started; (sleep 2; printf '%100000s' x; echo > alive) &",
+        )
+        .expect("run");
+        assert!(done.starts_with("exit status: 0\nstarted\n"), "{done}");
+        assert!(done.ends_with("is not shown]"), "{done}");
+        assert!(started.elapsed() < Duration::from_secs(2), "{done}");
+        // It printed more than is kept and went on.
+        while !dir.0.join("alive").exists() {
+            assert!(started.elapsed() < Duration::from_secs(20), "it was ended");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]

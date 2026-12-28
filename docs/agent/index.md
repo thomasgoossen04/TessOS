@@ -67,6 +67,8 @@ Linux Landlock grants read and execute access across the filesystem and sets `no
 `run_command` has the session's environment, so it reaches Hyprland and the apps, can write what the
 owner can, and waits 60 seconds; `no_new_privs` keeps it from using sudo. Review the whole command. It can read beyond the working directory, use the
 network and perform operations outside Landlock's coverage, including changing file modes.
+Both report a command that ended even when something it started in the background still runs, with what
+was printed until then; that process goes on.
 Shell and file errors go back to the model so it can propose a correction.
 
 ## Test in the installed VM
