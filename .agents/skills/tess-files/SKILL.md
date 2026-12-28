@@ -87,6 +87,9 @@ What it offers and why: `docs/files/index.md`.
   one with layer-shell.
 - A new `Act` that needs tabs, the toolbar or the sidebar goes into `Files::desk_act` too.
 - Text is only sent to a focused element, so the list takes the focus whenever nothing else has it.
+- Files held by the mouse that leave the window (outside `cx.viewport()`, not on the desktop) go to
+  other programs through `Cx::start_drag_out` with a `text/uri-list`, which is how a file is dragged
+  into a browser to upload it.
 - `ui_icon_button` gives its element an id of its own; add `.id(..)` to find it in a test.
 - Don't pass `llama-server` flags that only some versions have. Unknown flags stop it from starting.
 - `Super+F` is bound in `crates/installer/files/hyprland.lua` and listed in

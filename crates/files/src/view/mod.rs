@@ -1491,6 +1491,18 @@ impl Files {
             drag.moving = true;
         }
         if cx.mouse_down() {
+            let view = cx.viewport();
+            let outside = at.x < 0.0 || at.y < 0.0 || at.x > view.width || at.y > view.height;
+            if drag.moving && outside && self.desk.is_none() {
+                let list: String = drag
+                    .files
+                    .iter()
+                    .map(|f| format!("{}\r\n", paths::uri(f)))
+                    .collect();
+                cx.start_drag_out(list);
+                self.drag = None;
+                self.drop = None;
+            }
             return;
         }
         let Some(drag) = self.drag.take() else { return };
