@@ -90,6 +90,13 @@ impl ButtonSide {
             ButtonSide::Right => "Right",
         }
     }
+
+    pub fn translated_label(self) -> String {
+        match self {
+            ButtonSide::Left => g1::uic::tr!("Left"),
+            ButtonSide::Right => g1::uic::tr!("Right"),
+        }
+    }
 }
 
 impl Appearance {
@@ -123,6 +130,13 @@ impl Appearance {
 
     pub fn palette_name(self) -> &'static str {
         self.scheme.map_or("Theme's own", |scheme| scheme.name)
+    }
+
+    pub fn translated_palette_name(self) -> String {
+        match self.scheme {
+            Some(scheme) => scheme.name.to_owned(),
+            None => g1::uic::tr!("Theme's own"),
+        }
     }
 
     /// The accents to choose from, each as this look with it: the palette's colors, or the seeds
@@ -329,9 +343,11 @@ pub fn has_theme() -> bool {
     personal.is_some_and(|path| path.is_file()) || std::path::Path::new(THEME_FILE).is_file()
 }
 
-/// Makes `theme` the one the frame draws with. Setting a theme asks for another frame, so it is set
-/// only when it differs, and the icon set counts, which g1-ui's own theme leaves out.
+/// Makes `theme` the one the frame draws with and keeps the active translation catalog in sync.
+/// Setting a theme asks for another frame, so it is set only when it differs, and the icon set
+/// counts, which g1-ui's own theme leaves out.
 pub fn use_theme(cx: &mut Cx, theme: UicTheme) {
+    crate::i18n::sync(cx);
     if current_theme() != theme || cx.theme() != theme.to_ui_theme() {
         apply_theme(cx, theme);
     }

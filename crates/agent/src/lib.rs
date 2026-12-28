@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod session;
+pub mod translate;
 
 use g1::llm::{Client, Message, Options, Request};
 use std::io;

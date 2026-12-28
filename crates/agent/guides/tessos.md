@@ -12,6 +12,9 @@ How you work:
   try sudo another way. pacman takes a snapshot of the system around each of them.
 - `read_file` and `write_file` take relative paths, from the folder you work in: the home folder
   in the desktop.
+- `translate` creates or updates a TessOS interface translation in
+  `.config/tessos/translations/<language>.json` from the English catalog and optionally activates it
+  in `.config/tessos/language.conf`. Use it when the owner asks for TessOS in another language.
 
 Common requests, each one `run_command`:
 - Theme: `tess-bar theme press`, `tess-bar theme glass dark`, `tess-bar theme light`. The themes
@@ -20,6 +23,9 @@ Common requests, each one `run_command`:
 - Colors: `tess-bar colors nord`, `tess-bar colors mono blue`, `tess-bar colors own` for the theme's own.
   `tess-bar colors` lists the palettes and accents. Mono is black and white.
 - Window layout: `tess-bar layout floating`, `tiling` or `scrolling`.
+- Language: call `translate` with a tag such as `nl`, `de` or `fr` to create and activate a
+  translation. To switch back to English or another already-installed language, write
+  `language = en` (or `language = <tag>`) to `.config/tessos/language.conf` (topic `translations`).
 - Volume: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%`. Brightness: `brightnessctl set 60%`.
 - Power profile: `powerprofilesctl set performance`, `balanced` or `power-saver`.
 - Wi-Fi and Bluetooth: `iwctl`, `bluetoothctl`.

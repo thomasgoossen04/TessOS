@@ -43,6 +43,15 @@ struct WriteFile {
     content: String,
 }
 
+#[derive(Schema, DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct Translate {
+    /// BCP-47 language tag, such as "nl", "de", "fr" or "pt-BR".
+    language: String,
+    /// Set this language active in .config/tessos/language.conf once written (defaults to true).
+    activate: Option<bool>,
+}
+
 /// Live events emitted while a turn is streaming and executing tools.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamEvent {
@@ -90,6 +99,16 @@ fn action(call: &g1::llm::ToolCall) -> Result<Action, Error> {
             }
             Ok(Action::Write(path, content))
         }
+        "translate" => {
+            let Translate { language, activate } = call.args()?;
+            if !crate::translate::valid_language(&language) {
+                return Err(Error::Invalid);
+            }
+            Ok(Action::Translate {
+                language,
+                activate: activate.unwrap_or(true),
+            })
+        }
         _ => Err(Error::Invalid),
     }
 }
@@ -116,7 +135,7 @@ fn tools() -> Vec<Tool> {
             "guide",
             "Read TessOS's documentation on a topic: agent, appimage, aur, bar, chat, cli, clipboard, \
              desktop, files, gpu, models, notifications, oled, plugins, proton, search, settings, \
-             setup, shell, snip, store, strata, switch, tasks, vault, vm or wallpaper.",
+             setup, shell, snip, store, strata, switch, tasks, translations, vault, vm or wallpaper.",
         ),
         Tool::new::<Shell>(
             "run_command",
@@ -134,6 +153,10 @@ fn tools() -> Vec<Tool> {
         Tool::new::<WriteFile>(
             "write_file",
             "Create or replace a UTF-8 file by relative path with its complete content, up to 16 KiB.",
+        ),
+        Tool::new::<Translate>(
+            "translate",
+            "Create or update a TessOS interface translation in ~/.config/tessos/translations/<language>.json from the English catalog and optionally activate it.",
         ),
     ]
 }
@@ -387,5 +410,37 @@ mod tests {
         );
         assert!(matches!(result, Err(Error::Limit)));
         assert_eq!(calls, CALLS);
+    }
+
+    #[test]
+    fn translate_tool_validates_language_and_defaults_activate_true() {
+        let server = FakeServer::start(vec![
+            FakeReply::tool_call("translate", r#"{"language":"nl"}"#),
+            FakeReply::text("Done."),
+        ])
+        .expect("server");
+        let mut seen = Vec::new();
+        let reply = ask(&Client::new(server.options()), "Dutch".into(), |act| {
+            seen.push(act);
+            Ok("Wrote translations.".into())
+        })
+        .expect("session");
+        assert_eq!(reply, "Done.");
+        assert_eq!(
+            seen,
+            [Action::Translate {
+                language: "nl".into(),
+                activate: true,
+            }]
+        );
+
+        for bad in [r#"{"language":"en"}"#, r#"{"language":"../nl"}"#] {
+            let server =
+                FakeServer::start(vec![FakeReply::tool_call("translate", bad)]).expect("server");
+            let result = ask(&Client::new(server.options()), "bad".into(), |_| {
+                panic!("nothing to run")
+            });
+            assert!(matches!(result, Err(Error::Invalid)), "{bad}");
+        }
     }
 }
