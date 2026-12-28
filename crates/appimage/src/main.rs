@@ -9,7 +9,6 @@ use std::path::PathBuf;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
-use g1::uic::tr;
 use tess_ui::Appearance;
 
 use library::Library;
@@ -55,7 +54,8 @@ fn main() -> Result<(), String> {
     };
     let options = AppOptions {
         window: WindowOptions {
-            title: tr!("Open AppImage"),
+            // English: a Hyprland rule finds the window by it.
+            title: "Open AppImage".into(),
             size: (600, 560),
             min_size: Some((460, 420)),
             transparent: true,

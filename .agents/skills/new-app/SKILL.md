@@ -15,6 +15,8 @@ Everything a person reads in an interface is wrapped so it can be
   Don't build a sentence out of translated pieces.
 - The path that opens a window calls `tess_ui::i18n::init()` before it makes any text. Commands and
   services don't, so what they print stays English.
+- A window title that a Hyprland rule matches (`crates/installer/files/hyprland.lua`, a package's
+  `hyprland.lua`) stays English.
 - Translate when drawing, not once: set a text field's `placeholder` in `render`, and keep no
   translated text in constants or long-lived state.
 - Plain buttons and checkboxes keep the id g1 takes from their label. Give a fixed `.id(..)`

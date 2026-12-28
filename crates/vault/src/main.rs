@@ -67,7 +67,8 @@ fn window(home: Option<&Path>, setup: bool) -> Result<(), String> {
     let mut vault = view::Vault::new(home.map(Into::into), look, target.clone(), setup);
     let options = AppOptions {
         window: WindowOptions {
-            title: tr!("Passwords"),
+            // English: a Hyprland rule finds the window by it.
+            title: "Passwords".into(),
             size: (620, 660),
             min_size: Some((480, 420)),
             transparent: true,
