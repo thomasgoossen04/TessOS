@@ -53,6 +53,8 @@ is packaged by `pkg/tess-installer/PKGBUILD`; add to `depends` there when it run
 - `tess_agent::Strata` owns the installed `/etc/tessos/ai.conf` format. `Config` and `plan.rs`
   keep the optional AI configuration support while the graphical wizard leaves AI unconfigured.
 - The wizard reads and changes hardware only through `Machine`, so `--simulate` changes nothing.
+- The wizard starts with no time zone chosen and holds Next until one is; only the command line
+  has a default.
 - Passwords reach commands on stdin only, never in arguments or files.
 - UUIDs are chosen before the filesystems are made, so the plan is complete before anything runs.
 - Values from the owner go into commands as single arguments and into files only after

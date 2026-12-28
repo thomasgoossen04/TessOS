@@ -33,11 +33,17 @@ fn wait(ui: &mut Ui, wizard: &mut Wizard, done: impl Fn(&Wizard) -> bool) {
 
 /// Walks from the keyboard page to the review, choosing what each page needs.
 fn fill_in(ui: &mut Ui, w: &mut Wizard) {
-    for expected in [Page::Appearance, Page::Region, Page::Network] {
+    for expected in [Page::Appearance, Page::Region] {
         w.next();
         assert_eq!(w.page, expected);
         frame(ui, w);
     }
+    w.next();
+    assert_eq!(w.page, Page::Region, "a time zone has to be chosen");
+    w.timezone = Some("Europe/Brussels".into());
+    w.next();
+    assert_eq!(w.page, Page::Network);
+    frame(ui, w);
     w.next();
     assert_eq!(w.page, Page::Disk, "installation works offline");
     w.back();
@@ -104,6 +110,27 @@ fn a_failure_leads_back_to_the_review_with_the_choices_kept() {
     assert_eq!(w.page, Page::Updates);
     assert_eq!(w.user.text, "alex");
     assert_eq!(w.disk.as_deref(), Some("/dev/nvme0n1"));
+}
+
+#[test]
+fn no_time_zone_is_chosen_for_the_owner_and_utc_can_be() {
+    let (mut ui, mut w) = (Ui::new(Theme::dark()), wizard(false));
+    w.page = Page::Region;
+    frame(&mut ui, &mut w);
+    assert_eq!(w.problem().as_deref(), Some("Choose a time zone."));
+    let utc = ui.rect_of("UTC").expect("listed first");
+    // The wizard is drawn at 1.1 times the size.
+    let point = Point::new(
+        (utc.x + utc.width * 0.5) * 1.1,
+        (utc.y + utc.height * 0.5) * 1.1,
+    );
+    ui.push_event(InputEvent::MouseMoved(point));
+    ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+    ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+    frame(&mut ui, &mut w);
+    frame(&mut ui, &mut w);
+    assert_eq!(w.timezone.as_deref(), Some("UTC"));
+    assert_eq!(w.problem(), None);
 }
 
 #[test]
@@ -404,6 +431,7 @@ fn disabling_encryption_drops_disk_secrets_and_requires_a_login() {
     w.password.set_text("login");
     w.password_again.set_text("login");
     assert_eq!(w.problem(), None);
+    w.timezone = Some("UTC".into());
     let mut config = w.config();
     assert_eq!(config.check(), Ok(()));
     config.autologin = true;

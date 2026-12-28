@@ -521,14 +521,18 @@ impl Wizard {
                 &zone.name,
                 &zone.name,
                 &zone.country,
-                zone.name == self.timezone,
+                self.timezone.as_ref() == Some(&zone.name),
                 true,
             );
             if item.clicked() {
-                self.timezone = zone.name.clone();
+                self.timezone = Some(zone.name.clone());
             }
             zones = zones.child(item);
         }
+        let chosen = match &self.timezone {
+            Some(timezone) => tr!("Chosen: {timezone}", timezone = timezone),
+            None => tr!("Nothing chosen"),
+        };
         let language = column()
             .gap(8.0)
             .width(HALF)
@@ -541,7 +545,7 @@ impl Wizard {
             .grow(1.0)
             .child(heading(&tr!("Time zone"), 3))
             .child(search)
-            .child(muted(&tr!("Chosen: {timezone}", timezone = self.timezone)))
+            .child(muted(&chosen))
             .child(scroll_y("zones").height(290.0).child(zones));
         page().child(row().gap(16.0).child(language).child(time))
     }

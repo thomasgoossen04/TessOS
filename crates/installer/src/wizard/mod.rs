@@ -110,7 +110,8 @@ pub(crate) struct Wizard {
     try_typing: TextField,
     locale: usize,
     timezones: Vec<Zone>,
-    timezone: String,
+    /// None until the owner picks one, so that nobody ends up with a clock they did not choose.
+    timezone: Option<String>,
     timezone_search: TextField,
     online: bool,
     networks: Vec<Wifi>,
@@ -177,7 +178,7 @@ impl Wizard {
             try_typing: TextField::default(),
             locale: 0,
             timezones: timezones(),
-            timezone: "UTC".into(),
+            timezone: None,
             timezone_search: TextField::default(),
             online: false,
             networks: Vec::new(),
@@ -276,6 +277,7 @@ impl Wizard {
             }
         };
         match self.page {
+            Page::Region if self.timezone.is_none() => Some(tr!("Choose a time zone.")),
             Page::Disk => match self.chosen_disk().map(|disk| &disk.windows) {
                 None => Some(tr!("Choose a disk.")),
                 Some(Windows::Installed) if !self.erase_windows => {
@@ -420,7 +422,7 @@ impl Wizard {
             disk: self.disk.clone().unwrap_or_default(),
             user: self.user.text.clone(),
             hostname: self.hostname.text.clone(),
-            timezone: self.timezone.clone(),
+            timezone: self.timezone.clone().unwrap_or_default(),
             locale: LOCALES.get(self.locale).unwrap_or(&LOCALES[0]).1.into(),
             keymap: self.keyboard().keymap.into(),
             gpus: gpus.filter_map(|(gpu, on)| on.then_some(gpu)).collect(),
