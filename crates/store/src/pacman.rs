@@ -12,6 +12,8 @@ use std::time::Duration;
 
 use g1::uic::tr;
 
+use crate::yay;
+
 /// Where a package comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PkgSource {
@@ -312,27 +314,21 @@ pub fn install_official_with_sudo(password: &str, pkg: &str) -> Result<String, S
     Ok(tr!("Installed {pkg}.", pkg = pkg))
 }
 
-/// Installs an AUR package using `yay` (checks `tess-aur` first if present) with a cached sudo
-/// ticket from `password`.
+/// Installs an AUR package using `yay` (checks `tess-aur` first if present), with `password` for
+/// its sudo.
 pub fn install_aur_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     if !is_valid_pkg_name(pkg) {
         return Err(tr!("invalid package name: {pkg}", pkg = pkg));
     }
-    // Validate and refresh sudo timestamp so yay's internal pacman step succeeds cleanly.
-    run_sudo(password, "", &[])?;
-    let out = Command::new("yay")
-        .args(["-S", "--needed", "--noconfirm", "--", pkg])
-        .output()
-        .map_err(|e| tr!("can't run yay: {error}", error = e))?;
-    if out.status.success() {
+    let args = ["-S", "--needed", "--noconfirm", "--", pkg];
+    let output = unnamed_file().map_err(|e| tr!("can't run yay: {error}", error = e))?;
+    let ran = yay::run("yay", &args, password, output, &mut |_| {}).map_err(yay::explain)?;
+    if ran.status.success() {
         Ok(tr!("Installed {pkg} from AUR.", pkg = pkg))
+    } else if ran.errors.is_empty() {
+        Err(tr!("yay failed to install {pkg}.", pkg = pkg))
     } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() {
-            tr!("yay failed to install {pkg}.", pkg = pkg)
-        } else {
-            err
-        })
+        Err(ran.errors)
     }
 }
 
@@ -350,17 +346,16 @@ pub fn remove_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
 }
 
 /// Runs `yay -Sua --noconfirm` to apply pending AUR updates, passing on the lines it prints.
-pub fn run_aur_updates(on_line: impl FnMut(&str)) -> Result<(), String> {
-    let mut yay = Command::new("yay");
-    yay.args(["-Sua", "--noconfirm"]);
-    let (status, said) =
-        follow(&mut yay, None, on_line).map_err(|e| tr!("can't run yay: {error}", error = e))?;
-    if status.success() {
+pub fn run_aur_updates(password: &str, mut on_line: impl FnMut(&str)) -> Result<(), String> {
+    let output = unnamed_file().map_err(|e| tr!("can't run yay: {error}", error = e))?;
+    let args = ["-Sua", "--noconfirm"];
+    let ran = yay::run("yay", &args, password, output, &mut on_line).map_err(yay::explain)?;
+    if ran.status.success() {
         Ok(())
-    } else if said.is_empty() {
+    } else if ran.errors.is_empty() {
         Err(tr!("AUR updates failed."))
     } else {
-        Err(said)
+        Err(ran.errors)
     }
 }
 
@@ -403,7 +398,7 @@ pub fn follow(
 
 /// Appends what `file` holds after `at` and returns its length. The program writes at the position
 /// it shares with `file`, so that stays as it is.
-fn read_from(file: &File, at: u64, into: &mut Vec<u8>) -> std::io::Result<u64> {
+pub(crate) fn read_from(file: &File, at: u64, into: &mut Vec<u8>) -> std::io::Result<u64> {
     let mut buffer = [0; 8192];
     let mut read = 0;
     loop {
@@ -418,7 +413,7 @@ fn read_from(file: &File, at: u64, into: &mut Vec<u8>) -> std::io::Result<u64> {
 }
 
 /// A file only this program and those it starts can reach.
-fn unnamed_file() -> std::io::Result<File> {
+pub(crate) fn unnamed_file() -> std::io::Result<File> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!("tess-store-{}-{n}", std::process::id()));

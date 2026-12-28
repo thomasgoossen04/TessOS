@@ -37,6 +37,11 @@ Below the updates are the [forked apps](../cli/index.md), which updates leave on
 **Updates** page (`tess-settings --page updates`) and runs privileged updates through its shared
 administrator password dialog.
 
+The AUR is built as the owner by `yay`, which runs `sudo` itself. sudo's ticket is for a terminal or,
+without one, for the process that asked, so yay can't use one the app has. The app checks the
+password once and then gives it to each prompt of yay's sudo on its input. Closing the window leaves
+yay running; a step that asks for the password after that fails.
+
 ## Running outside TessOS
 
 Pass `--simulate` (`cargo run -p tess-store -- --simulate`) to preview the catalog, search,

@@ -79,11 +79,11 @@ impl Progress {
     }
 }
 
-/// Updates the system and, with `include_aur`, the AUR packages. `sudo` runs a program as root and
-/// passes on the lines it prints.
+/// Updates the system and, with the owner's password as `aur`, the AUR packages. `sudo` runs a
+/// program as root and passes on the lines it prints.
 pub fn update(
     report: &dyn Fn(Event),
-    include_aur: bool,
+    aur: Option<&str>,
     sudo: impl FnOnce(&str, &[&str], &mut dyn FnMut(&str)) -> Result<(), String>,
 ) -> Result<String, String> {
     let mut line = |line: &str| report(Event::Line(line.to_owned()));
@@ -92,9 +92,9 @@ pub fn update(
     let update = "LC_ALL=C /usr/bin/stdbuf -oL /usr/bin/pacman -Syu --noconfirm";
     let update: Vec<&str> = update.split(' ').collect();
     sudo("/usr/bin/env", &update, &mut line)?;
-    if include_aur {
+    if let Some(password) = aur {
         report(Event::Started(true));
-        pacman::run_aur_updates(line)?;
+        pacman::run_aur_updates(password, line)?;
         return Ok(tr!("System and AUR packages updated."));
     }
     Ok(tr!("System packages updated."))
@@ -153,7 +153,7 @@ mod tests {
                 started.borrow_mut().push(aur);
             }
         };
-        let result = update(&report, true, |_, _, _| Err("no".into()));
+        let result = update(&report, Some("x"), |_, _, _| Err("no".into()));
         assert_eq!(result, Err("no".into()));
         assert_eq!(*started.borrow(), [false]);
     }

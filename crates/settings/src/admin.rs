@@ -23,6 +23,11 @@ pub(crate) struct Sudo {
 }
 
 impl Sudo {
+    /// For a program that runs `sudo` itself, as yay does. It goes on its input only.
+    pub(crate) fn password(&self) -> &str {
+        &self.password
+    }
+
     pub(crate) fn run(&self, program: &str, args: &[&str]) -> Result<(), String> {
         sudo(&self.password, program, args, None)
     }

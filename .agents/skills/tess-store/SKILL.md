@@ -14,7 +14,11 @@ What it offers and why: `docs/store/index.md`.
 - `src/catalog.rs`: `Category` and `FEATURED` curated apps for the Discover page, including optional TessOS apps such as Fiction Writer.
 - `src/pacman.rs`: pure `pacman` and `yay` output parsers, update checks (`checkupdates` from
   `pacman-contrib`, `pacman -Qu` with a note when that fails, `yay -Qua`), package validation (`is_valid_pkg_name`), privileged install/remove/
-  update helpers (`run_sudo`, `follow_sudo`, `run_aur_updates`) and simulation data.
+  update helpers (`run_sudo`, `follow_sudo`, `install_aur_with_sudo`, `run_aur_updates`) and simulation data.
+- `src/yay.rs`: `yay::run`, how yay runs as the owner without a terminal, shared with `tess-setup`.
+  sudo's ticket is per terminal or, without one, per parent process, so yay's own sudo never finds
+  one: the password is checked once, then answers each prompt of yay's sudo on stdin, and is never an
+  argument or a variable. A refusal closes stdin. Its output goes to files, not pipes.
 - `src/snapshots.rs`: the `Listing` of snapshots, which `tess-snapshots report` prints as lines and
   the pages parse, and the `Action`s of the page with the commands they run.
 - `src/snapshots_ui.rs`: `SnapshotsView`, the page of both apps.

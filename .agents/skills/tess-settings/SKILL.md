@@ -145,7 +145,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
   button to open `tess-store`. The update and its progress are `tess_store::progress`, which gets the
-  lines of pacman from `Sudo::follow`. `src/channel.rs`: `Channel`, release or nightly builds, read from
+  lines of pacman from `Sudo::follow`; yay runs sudo itself, so it gets `Sudo::password`. `src/channel.rs`: `Channel`, release or nightly builds, read from
   `/etc/pacman.conf` and changed by `files/tess-channel`, which the installer also runs (`trust`).
 - `src/ai.rs`: the AI page: the local model's status (`tess_strata::status`, read every two seconds
   while shown) with the download's progress and speed, the model list (`src/models.rs`), the switch

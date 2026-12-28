@@ -56,7 +56,8 @@ libwebp and librsvg supply the build tools and codecs for the wallpaper previews
    for repository packages and runs `/usr/local/bin/yay` for AUR packages using their default
    answers. The root snapshot excludes your home folder.
 
-Setup passes the password to sudo through a pipe for the snapshot, packages and disk unlock theme.
+Setup passes the password to sudo through a pipe for the snapshot, packages and disk unlock theme,
+and to the sudo that yay runs for AUR packages, as the [App Store](../store/index.md) does.
 The field clears on submission or cancellation.
 
 An install page then shows a progress bar, which follows pacman's downloads and installations, and

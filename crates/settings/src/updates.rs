@@ -228,7 +228,8 @@ impl UpdatesPage {
             tr!("Update official and TessOS packages.")
         };
         self.applying = Some(admin.ask(what, move |sudo| {
-            progress::update(&report, include_aur, |program, args, on_line| {
+            let aur = include_aur.then(|| sudo.password());
+            progress::update(&report, aur, |program, args, on_line| {
                 sudo.follow(program, args, on_line)
             })
         }));

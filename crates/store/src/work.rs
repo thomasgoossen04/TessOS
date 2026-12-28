@@ -417,7 +417,8 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     Ok(tr!("System packages updated."))
                 } else {
                     let pw = password.as_deref().unwrap_or("");
-                    progress::update(&report, include_aur, |program, args, on_line| {
+                    let aur = include_aur.then_some(pw);
+                    progress::update(&report, aur, |program, args, on_line| {
                         pacman::follow_sudo(pw, program, args, on_line)
                     })
                 };

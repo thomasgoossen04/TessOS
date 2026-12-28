@@ -1326,6 +1326,7 @@ dependencies = [
  "tess-chat",
  "tess-plugins",
  "tess-search",
+ "tess-store",
  "tess-ui",
  "tess-wallpaper",
 ]

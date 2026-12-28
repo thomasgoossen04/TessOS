@@ -52,7 +52,8 @@ behavior and simulation. The installer’s `files/hyprland.lua` starts the app a
 
 Privileged commands write their output to `~/.local/state/tessos/setup.log`, which the app follows.
 Keep it a file: with a pipe, closing the window would kill pacman mid-transaction. Only sudo's
-prompt comes through the pipe on stderr.
+prompt comes through the pipe on stderr. AUR packages go through `tess_store::yay::run`, which the
+store shares.
 
 The installer's `files/hyprland.lua` makes the window full screen by its title, so a change of
 title changes that rule too. For the same reason the title is not translated.

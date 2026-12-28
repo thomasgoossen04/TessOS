@@ -11,3 +11,4 @@ pub mod progress;
 pub mod snapshots;
 pub mod snapshots_ui;
 pub mod updates_ui;
+pub mod yay;
