@@ -72,7 +72,8 @@ The installer looks for Windows on the disk before erasing it.
 - **Windows on this disk.** The installer stops unless told to erase it.
 
 A checkbox in the wizard, or `--erase-windows`, erases the disk regardless. On a kept EFI partition,
-systemd-boot's entries for systems that are on no disk any more are removed.
+systemd-boot's entries for systems that are on no disk any more are removed. An entry whose options
+open an encrypted disk, volume group or array is kept, since its root is not there until then.
 
 ## Boot loaders
 

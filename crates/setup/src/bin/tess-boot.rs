@@ -401,8 +401,22 @@ fn add_to_firmware() -> Result<(), String> {
     ])
 }
 
+/// Whether the boot options open something in the initramfs, so that the root need not be there now:
+/// an encrypted disk that is locked, or volumes and arrays that nothing assembled.
+fn appears_later(option: &str) -> bool {
+    const PREFIXES: [&str; 6] = [
+        "rd.luks.",
+        "luks.",
+        "cryptdevice=",
+        "cryptkey=",
+        "rd.lvm.",
+        "rd.md.",
+    ];
+    PREFIXES.iter().any(|prefix| option.starts_with(prefix))
+}
+
 /// Removes the entries on a kept EFI partition whose root is on no disk, with their kernels.
-/// Returns their names.
+/// Returns their names. An entry whose root only appears once its initramfs ran is kept.
 fn forget_lost_systems(esp: &Path, exists: impl Fn(&str) -> bool) -> Vec<String> {
     let mut removed = Vec::new();
     let entries = std::fs::read_dir(esp.join("loader/entries"));
@@ -415,9 +429,15 @@ fn forget_lost_systems(esp: &Path, exists: impl Fn(&str) -> bool) -> Vec<String>
             conf.lines()
                 .filter_map(|l| l.trim().split_once([' ', '\t']))
         };
-        let root = fields()
+        let options: Vec<&str> = fields()
             .filter(|(key, _)| *key == "options")
             .flat_map(|(_, value)| value.split_whitespace())
+            .collect();
+        if options.iter().any(|option| appears_later(option)) {
+            continue;
+        }
+        let root = options
+            .iter()
             .find_map(|word| word.strip_prefix("root=UUID="));
         if root.is_none_or(|uuid| uuid.is_empty() || uuid.contains('/') || exists(uuid)) {
             continue;
@@ -980,6 +1000,27 @@ mod tests {
         assert!(!esp.join("arch").exists());
         assert!(esp.join("other/6.1/initrd").exists() && esp.join("EFI/tool.efi").exists());
         assert!(esp.join("EFI/Microsoft/Boot/bootmgfw.efi").exists());
+        std::fs::remove_dir_all(&esp).expect("clean");
+    }
+
+    #[test]
+    fn entries_whose_root_appears_later_are_kept() {
+        let esp = folder("locked");
+        let later = [
+            "rd.luks.uuid=ab",
+            "rd.luks.name=ab=root",
+            "luks.uuid=ab",
+            "cryptdevice=UUID=ab:root",
+            "rd.lvm.lv=vg/root",
+            "rd.md.uuid=ab",
+        ];
+        for (n, option) in later.iter().enumerate() {
+            put(esp.join(format!("{n}/linux")), "");
+            let conf = format!("options {option} root=UUID=inside rw\nlinux /{n}/linux\n");
+            put(esp.join(format!("loader/entries/{n}.conf")), &conf);
+        }
+        assert_eq!(forget_lost_systems(&esp, |_| false), Vec::<String>::new());
+        assert!((0..later.len()).all(|n| esp.join(format!("{n}/linux")).exists()));
         std::fs::remove_dir_all(&esp).expect("clean");
     }
 
