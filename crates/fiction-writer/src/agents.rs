@@ -1,9 +1,14 @@
 //! Two independent roles, with a read-only series index for Tess and disposable copies for CLIs.
 
-use crate::{numbers::order, series::Library};
-use g1::llm::{Cancel, Client, DeJson, FinishReason, Message, Request, Schema, Tool};
+use crate::{
+    numbers::order,
+    progress::{News, Part, Progress, news, page_name},
+    series::Library,
+};
+use g1::llm::{Cancel, Client, DeJson, Event, FinishReason, Message, Request, Schema, Tool};
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read},
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
     process::Command,
@@ -37,7 +42,13 @@ fn lookup(pages: &Library, query: &str) -> String {
         .join("\n")
 }
 
-fn tess(cancel: &Cancel, client: &Client, pages: &Library, prompt: &str) -> io::Result<String> {
+fn tess(
+    cancel: &Cancel,
+    progress: &Progress,
+    client: &Client,
+    pages: &Library,
+    prompt: &str,
+) -> io::Result<String> {
     let mut request = Request {
         cancel: cancel.clone(),
         messages: vec![Message::system(RULES), Message::user(prompt)],
@@ -48,7 +59,14 @@ fn tess(cancel: &Cancel, client: &Client, pages: &Library, prompt: &str) -> io::
         ..Default::default()
     };
     for _ in 0..10 {
-        let answer = client.chat(&request).map_err(io::Error::other)?;
+        progress.tell(&News::Message);
+        let answer = client
+            .chat_stream(&request, |event| match event {
+                Event::Text(piece) => progress.tell(&News::Text(piece)),
+                Event::Reasoning(piece) => progress.tell(&News::Thought(piece)),
+                Event::ToolCall { .. } => {}
+            })
+            .map_err(io::Error::other)?;
         if answer.tool_calls.is_empty() {
             if answer.finish_reason != FinishReason::Stop || answer.text.trim().is_empty() {
                 return Err(io::Error::other("Tess returned an incomplete answer."));
@@ -61,6 +79,7 @@ fn tess(cancel: &Cancel, client: &Client, pages: &Library, prompt: &str) -> io::
                 return Err(io::Error::other("Unknown series tool."));
             }
             let args = call.args::<Lookup>().map_err(io::Error::other)?;
+            progress.tell(&News::Reading(page_name(&args.query)));
             request
                 .messages
                 .push(Message::tool_result(call, lookup(pages, &args.query)));
@@ -109,17 +128,17 @@ fn command(provider: usize) -> Command {
                 "read-only",
                 "--web-search",
                 "disabled",
+                "--json",
                 "-",
             ],
         ),
         2 => (
             "agy",
             &[
-                "--print",
-                "--mode",
-                "plan",
                 "--sandbox",
                 "--disable-slash-commands",
+                "--output-format",
+                "stream-json",
             ],
         ),
         _ => (
@@ -131,6 +150,10 @@ fn command(provider: usize) -> Command {
                 "--strict-mcp-config",
                 "--tools",
                 "Read,Glob,Grep",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
             ],
         ),
     };
@@ -140,7 +163,15 @@ fn command(provider: usize) -> Command {
     command
 }
 
-fn cli(cancel: &Cancel, mut command: Command, pages: &Library, prompt: &str) -> io::Result<String> {
+/// Runs a program that reports as lines of JSON.
+fn cli(
+    cancel: &Cancel,
+    progress: &Progress,
+    provider: usize,
+    mut command: Command,
+    pages: &Library,
+    prompt: &str,
+) -> io::Result<String> {
     let dir = Scratch::new()?;
     let series = dir.0.join("Series");
     fs::create_dir(&series)?;
@@ -149,12 +180,14 @@ fn cli(cancel: &Cancel, mut command: Command, pages: &Library, prompt: &str) -> 
     }
     let input = dir.0.join("input");
     let output = dir.0.join("answer");
-    fs::write(
-        &input,
-        format!(
-            "{RULES}\nUse only read and search tools within this folder for accepted Markdown references.\n{prompt}"
-        ),
-    )?;
+    let prompt = format!(
+        "{RULES}\nUse only read and search tools within this folder for accepted Markdown references.\n{prompt}"
+    );
+    fs::write(&input, &prompt)?;
+    if provider == 2 {
+        // agy reads no text from its input.
+        command.arg(format!("--print={prompt}"));
+    }
     command
         .current_dir(series)
         .stdin(fs::File::open(input)?)
@@ -170,8 +203,28 @@ fn cli(cancel: &Cancel, mut command: Command, pages: &Library, prompt: &str) -> 
     )
     .map_err(|e| io::Error::other(format!("Cannot start {program}: {e}")))?;
     let deadline = std::time::Instant::now() + TIME;
+    let mut lines = fs::File::open(output)?;
+    let mut unread = Vec::new();
+    let mut result = None;
     let status = loop {
-        if let Some(status) = child.try_wait().map_err(io::Error::other)? {
+        // Asked before reading, so nothing written before the end is missed.
+        let status = child.try_wait().map_err(io::Error::other)?;
+        lines.read_to_end(&mut unread)?;
+        if status.is_some() {
+            unread.push(b'\n');
+        }
+        while let Some(end) = unread.iter().position(|&byte| byte == b'\n') {
+            let line = unread.drain(..=end).collect::<Vec<_>>();
+            for news in news(provider, &String::from_utf8_lossy(&line)) {
+                progress.tell(&news);
+                match news {
+                    News::Answer(text) => result = Some(Ok(text)),
+                    News::Failed(why) => result = Some(Err(why)),
+                    _ => {}
+                }
+            }
+        }
+        if let Some(status) = status {
             break status;
         }
         if cancel.is_cancelled() {
@@ -182,13 +235,15 @@ fn cli(cancel: &Cancel, mut command: Command, pages: &Library, prompt: &str) -> 
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    let answer = fs::read_to_string(output)?;
-    if !status.success() || answer.trim().is_empty() {
-        return Err(io::Error::other(format!(
+    match result {
+        Some(Ok(answer)) if status.success() && !answer.trim().is_empty() => Ok(answer),
+        Some(Err(why)) if !why.trim().is_empty() => {
+            Err(io::Error::other(format!("{program}: {}", why.trim())))
+        }
+        _ => Err(io::Error::other(format!(
             "{program} returned no usable answer. Check sign-in and CLI settings."
-        )));
+        ))),
     }
-    Ok(answer)
 }
 
 pub(crate) struct Task {
@@ -203,8 +258,9 @@ pub(crate) struct Task {
 }
 
 impl Task {
-    pub(crate) fn run(self, cancel: Cancel) -> io::Result<String> {
-        self.direct(|provider, prompt| {
+    pub(crate) fn run(self, cancel: &Cancel, progress: &Progress) -> io::Result<String> {
+        self.direct(|provider, part, step, prompt| {
+            progress.begin(part, step, provider);
             if cancel.is_cancelled() {
                 return Err(io::Error::other("Cancelled."));
             }
@@ -214,14 +270,31 @@ impl Task {
                     .ok_or_else(|| {
                         io::Error::other("Configure Tess in Settings → AI or choose a CLI.")
                     })?;
-                tess(&cancel, &settings.client(TIME), &self.pages, prompt)
+                tess(
+                    cancel,
+                    progress,
+                    &settings.client(TIME),
+                    &self.pages,
+                    prompt,
+                )
             } else {
-                cli(&cancel, command(provider), &self.pages, prompt)
+                cli(
+                    cancel,
+                    progress,
+                    provider,
+                    command(provider),
+                    &self.pages,
+                    prompt,
+                )
             }
         })
     }
 
-    fn direct(&self, mut ask: impl FnMut(usize, &str) -> io::Result<String>) -> io::Result<String> {
+    /// Asks each AI for its part. `ask` takes the AI, the part, its number out of how many, and the prompt.
+    fn direct(
+        &self,
+        mut ask: impl FnMut(usize, Part, (usize, usize), &str) -> io::Result<String>,
+    ) -> io::Result<String> {
         let mut index = self.pages.keys().cloned().collect::<Vec<_>>();
         index.sort_by_cached_key(|key| order(key));
         let index = index.join("\n");
@@ -232,6 +305,8 @@ impl Task {
         if self.review {
             return ask(
                 self.editor,
+                Part::Review,
+                (1, 1),
                 &format!(
                     "As editor, review continuity, English and adherence to direction. Give concise feedback and questions only.\n{context}"
                 ),
@@ -240,6 +315,8 @@ impl Task {
         if self.key.split('/').nth(2) != Some("Chapters") {
             return ask(
                 self.editor,
+                Part::Page,
+                (1, 1),
                 &format!(
                     "As series editor, draft or revise this reference page. Organize only supplied facts. Return the complete page only.\n{context}"
                 ),
@@ -250,6 +327,8 @@ impl Task {
         } else {
             ask(
                 self.editor,
+                Part::Brief,
+                (1, 2),
                 &format!(
                     "As editor, consult relevant series references. Give the writer a short scene brief preserving the director's beats and constraints. Add no events.\n{context}"
                 ),
@@ -257,6 +336,8 @@ impl Task {
         };
         ask(
             self.writer,
+            Part::Chapter,
+            if self.from_master { (1, 1) } else { (2, 2) },
             &format!(
                 "As prose writer, draft or revise the chapter in fluent English. Return only the complete chapter. The brief is advisory.\n{context}\nEditor's brief:\n{brief}"
             ),
@@ -282,8 +363,12 @@ mod tests {
             pages: Library::new(),
         };
         let mut calls = vec![];
-        task.direct(|id, prompt| {
+        task.direct(|id, part, step, prompt| {
             calls.push(id);
+            assert_eq!(
+                (part, step),
+                [(Part::Brief, (1, 2)), (Part::Chapter, (2, 2))][calls.len() - 1]
+            );
             assert!(prompt.contains("Stop at the door") && prompt.contains("The rain fell."));
             if id == 0 {
                 assert!(prompt.contains("Keep rain"))
@@ -293,7 +378,7 @@ mod tests {
         assert_eq!(calls, [2, 0]);
         calls.clear();
         task.from_master = true;
-        task.direct(|id, prompt| {
+        task.direct(|id, _, _, prompt| {
             calls.push(id);
             assert!(prompt.contains("Stop at the door"));
             Ok("Chapter".into())
@@ -306,7 +391,7 @@ mod tests {
                 task.key = "World/ABC.md".into();
             }
             calls.clear();
-            task.direct(|id, _| {
+            task.direct(|id, _, _, _| {
                 calls.push(id);
                 Ok("Feedback".into())
             })?;
@@ -320,6 +405,7 @@ mod tests {
         let pages = Library::from([("World/ABC.md".into(), "No sunlight".into())]);
         assert_eq!(lookup(&pages, "SUNLIGHT"), "World/ABC.md");
         assert_eq!(lookup(&pages, "../../etc/passwd"), "");
+        let progress = Progress::default();
         let server = FakeServer::start(vec![
             FakeReply::tool_call("lookup", r#"{"query":"World/ABC.md"}"#),
             FakeReply::text("Dark"),
@@ -327,12 +413,14 @@ mod tests {
         assert_eq!(
             tess(
                 &Cancel::default(),
+                &progress,
                 &Client::new(server.options()),
                 &pages,
                 "Describe ABC"
             )?,
             "Dark"
         );
+        assert_eq!(progress.now().text, "Dark");
         let requests = server.requests();
         let Some(JsonValue::Array(messages)) = requests[1].get("messages") else {
             panic!("missing messages")
@@ -347,14 +435,31 @@ mod tests {
     #[test]
     fn cli_receives_a_copy_and_prompt_on_stdin() -> io::Result<()> {
         let mut stub = Command::new("sh");
-        stub.args(["-c", "cat World/ABC.md; cat"]);
+        stub.args([
+            "-c",
+            r#"printf '{"type":"result","result":"%s %s"}' "$(cat World/ABC.md)" "$(tail -n 1)""#,
+        ]);
+        let progress = Progress::default();
         let answer = cli(
             &Cancel::default(),
+            &progress,
+            3,
             stub,
             &Library::from([("World/ABC.md".into(), "Dark".into())]),
             "Revise me",
         )?;
-        assert!(answer.starts_with("Dark") && answer.ends_with("Revise me"));
+        assert_eq!(answer, "Dark Revise me");
+        assert_eq!(progress.now().text, answer);
+        let mut stub = Command::new("sh");
+        stub.args([
+            "-c",
+            r#"echo '{"type":"result","is_error":true,"result":"Sign in first"}'; exit 1"#,
+        ]);
+        let refused = cli(&Cancel::default(), &progress, 3, stub, &Library::new(), "");
+        assert_eq!(
+            refused.expect_err("refused").to_string(),
+            "sh: Sign in first"
+        );
         for (i, name) in [(1, "codex"), (2, "agy"), (3, "claude")] {
             assert_eq!(
                 std::path::Path::new(command(i).get_program())

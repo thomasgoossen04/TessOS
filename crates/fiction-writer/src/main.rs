@@ -13,8 +13,10 @@ mod links;
 mod master;
 mod numbers;
 mod pdf;
+mod progress;
 mod series;
 mod sidebar;
+mod working;
 
 use agents::{PROVIDERS, Task};
 use g1::doc::{Document, DocumentView, Look};
@@ -26,6 +28,7 @@ use g1::uic::{
     Size, TextArea, Tone, Variant, accordion, app_shell, badge, banner, btn, current_theme, field,
     heading, markdown, muted, ornate, segmented, text_area, tone_surface, tone_text,
 };
+use progress::Progress;
 use series::{Series, page_parts};
 use std::{
     collections::BTreeSet,
@@ -33,6 +36,7 @@ use std::{
     io,
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
+    time::Instant,
 };
 use tess_ui::Appearance;
 
@@ -133,6 +137,10 @@ struct Writer {
     failed: bool,
     job: Option<Receiver<io::Result<String>>>,
     action: Action,
+    progress: Progress,
+    started: Option<Instant>,
+    /// How far down the live text was when it last followed the AI.
+    followed: f32,
     cancel: g1::llm::Cancel,
 
     origin: Option<String>,
@@ -275,19 +283,18 @@ impl Writer {
             != self.draft.text
     }
 
-    fn start(
-        &mut self,
-        cx: &Cx,
-        action: Action,
-        run: impl FnOnce() -> io::Result<String> + Send + 'static,
-    ) {
+    fn start(&mut self, cx: &Cx, action: Action, task: Task) {
         let (tx, rx) = mpsc::channel();
         let wake = cx.waker();
         self.job = Some(rx);
         self.action = action;
+        self.progress = Progress::new(cx.waker());
+        self.started = Some(Instant::now());
+        self.followed = 0.;
         self.status.clear();
+        let (cancel, progress) = (self.cancel.clone(), self.progress.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(run());
+            let _ = tx.send(task.run(&cancel, &progress));
             wake.wake();
         });
     }
@@ -440,7 +447,6 @@ impl Writer {
             self.fail("First write what the AI should do, in the box on the right.");
             cx.focus(self.direction.id());
         } else if let Some(series) = &self.series {
-            let cancel = self.cancel.clone();
             let task = Task {
                 editor: self.editor,
                 writer: self.writer,
@@ -456,7 +462,7 @@ impl Writer {
             } else {
                 Action::Draft
             };
-            self.start(cx, action, move || task.run(cancel));
+            self.start(cx, action, task);
         }
         cx.request_redraw();
     }
@@ -485,16 +491,23 @@ impl Writer {
                 if written { "" } else { EXAMPLES[mode] },
                 text_area(&mut self.direction, 144.),
             ));
-        let draft = primary(if written {
+        let reviewing = busy && matches!(self.action, Action::Review);
+        let draft = primary(if busy && !reviewing {
+            "Writing…"
+        } else if written {
             "Revise page"
         } else {
             "Write a draft"
         })
         .id("ask-draft")
         .disabled(busy);
-        let review = button("Get feedback")
-            .id("ask-review")
-            .disabled(busy || !written);
+        let review = button(if reviewing {
+            "Reviewing…"
+        } else {
+            "Get feedback"
+        })
+        .id("ask-review")
+        .disabled(busy || !written);
         if !busy && (draft.clicked() || review.clicked()) {
             self.ask(cx, review.clicked());
         }
@@ -504,7 +517,9 @@ impl Writer {
                 muted("Feedback leaves your text alone. A draft or revision replaces it, and you can undo that.")
                     .text_size(12.),
             );
-        if !self.feedback.is_empty() {
+        if reviewing {
+            tools = tools.child(heading("Feedback", 3)).child(self.reviewing());
+        } else if !self.feedback.is_empty() {
             let lines = self.feedback.lines().collect::<Vec<_>>();
             tools = tools
                 .child(heading("Feedback", 3))
@@ -681,18 +696,15 @@ impl Writer {
                             .child(badge(state, tone)),
                     ),
             )
-            .child(views)
+            .children((!self.live()).then_some(views))
             .child(discuss)
             .child(discard)
             .child(save);
         // The header, the line of words, the padding and the notice around the text.
-        let notice = if busy || !self.status.is_empty() {
-            66.
-        } else {
-            0.
-        };
-        let height = (cx.viewport().height - 176. - notice).max(240.);
-        let text = if shown == Shown::Read {
+        let height = (cx.viewport().height - 176. - self.notice_height()).max(240.);
+        let text = if self.live() {
+            self.writing(cx, height)
+        } else if shown == Shown::Read {
             self.formatted(cx, height)
         } else if shown == Shown::Changes {
             self.compared(cx, height)
@@ -758,22 +770,7 @@ impl Writer {
     /// What is going on, or the last thing that happened.
     fn notice(&mut self, cx: &mut Cx) -> Option<Element> {
         let bar = if self.job.is_some() {
-            let stop = button("Stop").id("stop-ai");
-            if stop.clicked() {
-                self.cancel.cancel();
-            }
-            let text = if self.cancel.is_cancelled() {
-                "Stopping…"
-            } else {
-                match self.action {
-                    Action::Draft => "The AI is writing. This can take a few minutes.",
-                    Action::Chapter => {
-                        "The AI is writing the chapter. This can take a few minutes, and you can keep chatting."
-                    }
-                    Action::Review => "The AI is reading your page. This can take a few minutes.",
-                }
-            };
-            banner(text, Tone::Accent, Some(stop))
+            self.working(cx)
         } else if !self.status.is_empty() {
             let close = btn("Dismiss", Variant::Ghost, Size::Sm).id("dismiss");
             let tone = if self.failed {
@@ -1548,6 +1545,102 @@ mod tests {
             inside(&ui, "chat-resume", 272., width);
             inside(&ui, "master-provider", 272., width);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_ai_shows_its_work_until_it_is_done() -> io::Result<()> {
+        use progress::{News, Part};
+        let dir = Temp(std::env::temp_dir().join(format!("writer-live-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        app.select(series::page(0, "Rain", "01 - Chapter One")?);
+        app.draft.set_text("It rained.");
+        let mut ui = Ui::new(Theme::dark());
+        for preset in g1::uic::ThemePreset::ALL {
+            app.look.preset = preset;
+            for (action, place) in [
+                (Action::Draft, Place::Page),
+                (Action::Review, Place::Page),
+                (Action::Chapter, Place::Chat),
+                (Action::Draft, Place::Book),
+            ] {
+                let (tx, rx) = mpsc::channel();
+                (app.job, app.action, app.place) = (Some(rx), action, place);
+                app.started = Some(Instant::now());
+                app.progress = Progress::default();
+                app.progress.begin(Part::Brief, (1, 2), 3);
+                for news in [
+                    News::Thought("Where does Mara stand? ".repeat(20)),
+                    News::Reading("A page with a very long name ".repeat(9)),
+                    News::Text("The rain fell on the bar.\n\n".repeat(200)),
+                ] {
+                    app.progress.tell(&news);
+                    let zoom = frames(&mut ui, &mut app);
+                    let (bar, stop) = (
+                        rect(&ui, "working", "the bar"),
+                        rect(&ui, "stop-ai", "stop"),
+                    );
+                    let window = Rect::new(0., 0., SMALLEST.width / zoom, SMALLEST.height / zoom);
+                    assert!(
+                        stop.x + stop.width <= bar.x + bar.width
+                            && bar.x + bar.width <= window.width
+                            && bar.y + bar.height <= window.height,
+                        "{preset:?}: {bar:?} {stop:?} {window:?}"
+                    );
+                    if place == Place::Page {
+                        let ask = rect(&ui, "direction", "the assistant");
+                        assert!(
+                            ask.y + ask.height <= bar.y,
+                            "{preset:?}: {ask:?} is under {bar:?}"
+                        );
+                    }
+                }
+                drop(tx);
+                frames(&mut ui, &mut app);
+                assert!(app.job.is_none());
+            }
+        }
+
+        let (tx, rx) = mpsc::channel();
+        (app.job, app.action, app.place) = (Some(rx), Action::Draft, Place::Page);
+        (app.progress, app.followed) = (Progress::default(), 0.);
+        let more = News::Text("The rain fell on the bar.\n\n".repeat(100));
+        let mut offset = |app: &mut Writer, to: Option<f32>| {
+            struct Scroll<'a>(&'a mut Writer, Option<f32>, f32);
+            impl View for Scroll<'_> {
+                fn render(&mut self, cx: &mut Cx) -> Element {
+                    self.2 = cx.scroll_offset("live-text");
+                    if let Some(to) = self.1.take() {
+                        cx.set_scroll_offset("live-text", to);
+                    }
+                    self.0.render(cx)
+                }
+            }
+            let mut view = Scroll(app, to, 0.);
+            for _ in 0..3 {
+                ui.frame(&mut view, SMALLEST, 1., 1. / 60.);
+            }
+            view.2
+        };
+        app.progress.tell(&more);
+        let first = offset(&mut app, None);
+        app.progress.tell(&more);
+        let second = offset(&mut app, None);
+        assert!(first > 0. && second > first, "{first} {second}");
+        assert_eq!(offset(&mut app, Some(40.)), 40.);
+        app.progress.tell(&more);
+        assert_eq!(offset(&mut app, None), 40., "the owner reads back");
+        assert_eq!(app.draft.text, "It rained.");
+        tx.send(Ok("The rain fell.".into())).expect("send");
+        offset(&mut app, None);
+        assert_eq!(app.draft.text, "The rain fell.");
+        assert_eq!(app.previous.as_deref(), Some("It rained."));
         Ok(())
     }
 

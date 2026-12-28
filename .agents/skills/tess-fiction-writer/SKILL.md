@@ -43,6 +43,10 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/agents.rs` handles page actions and the writer. A master brief skips the editor call. Keep Tess on
   `tess_agent::Strata::load_saved` with only the series lookup tool. One-shot CLI programs get a disposable copy
   of accepted pages, with the working text and instructions on stdin.
+- `src/progress.rs` holds what an AI is doing (`Progress`), which the job's thread writes, and `news`, which
+  reads the JSON lines of each CLI. `src/working.rs` shows it: the bar, the live page and the live feedback.
+  Unknown lines are skipped, since the CLIs add kinds. The answer comes from the CLI's last line, never from
+  the streamed pieces. agy takes its prompt only as `--print=<prompt>`, so it is limited to 128 KB.
 - `src/series.rs` owns the repository lock, Markdown paths, recovery file, scoped commits and optional pushes.
   Validate all path components including recovered keys. Skip links. Keep unfinished drafts out of the index
   of references and out of Git history. Only the human accepts changes.

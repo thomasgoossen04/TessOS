@@ -766,8 +766,7 @@ impl Writer {
                     from_master: true,
                     pages: series.pages.clone(),
                 };
-                let cancel = self.cancel.clone();
-                self.start(cx, Action::Chapter, move || task.run(cancel));
+                self.start(cx, Action::Chapter, task);
             } else {
                 self.place = Place::Page;
                 self.shown = Shown::Edit;

@@ -35,7 +35,13 @@ are not in the series. A search field appears once a series has eight pages.
 Right-click a page to rename or delete it, a story to number its chapters or delete plans, and a proposal
 to dismiss it. See [Rename, number and delete pages](#rename-number-and-delete-pages).
 
-While the AI writes, a bar at the bottom says so and has a **Stop** button. Other pages open when it is done.
+While the AI works, a bar at the bottom shows who is doing what, for how long, and has a **Stop** button.
+It says when the AI thinks, which page it reads and how many words it has written. A chapter takes two
+steps: the editor prepares the scene, then the writer writes it. Other pages open when it is done.
+
+The text appears on the page as the AI writes it, and feedback below your notes. The page follows the newest
+line until you scroll up. Your own text stays until the AI is done, and **Stop** keeps it. Elsewhere, such
+as in the story chat, the bar shows the newest words. Codex gives its text only when it is finished.
 
 ## Write a page
 

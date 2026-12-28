@@ -556,12 +556,7 @@ impl Writer {
             .align_center()
             .child(heading("Book and export", 2).truncate().grow(1.))
             .child(buttons);
-        let notice = if self.job.is_some() || !self.status.is_empty() {
-            66.
-        } else {
-            0.
-        };
-        let height = (cx.viewport().height - 104. - notice).max(240.);
+        let height = (cx.viewport().height - 104. - self.notice_height()).max(240.);
         // The sidebar, the settings, the padding and the gap take the rest.
         let width = (cx.viewport().width - 272. - 320. - 56.).max(200.);
         let settings = self.settings(cx, &titles, height);
