@@ -11,7 +11,7 @@ mod worker;
 
 use g1::gpu::{FocusGrab, KeyboardInteractivity, Layer, WindowOptions};
 use g1::ui::AppOptions;
-use g1::uic::{Mode, ThemePreset};
+use g1::uic::{Mode, ThemePreset, tr};
 use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -135,6 +135,7 @@ fn resolve_worker_config(opts: &Options) -> Result<WorkerConfig, String> {
 }
 
 fn run(opts: Options) -> Result<(), String> {
+    tess_ui::i18n::init();
     let worker_config = resolve_worker_config(&opts)?;
     let agent = Arc::new(AgentHandle::start(worker_config, history::default_path()));
     let toggle_requested = Arc::new(AtomicBool::new(false));
@@ -165,7 +166,7 @@ fn run(opts: Options) -> Result<(), String> {
         if opts.simulate {
             let options = AppOptions {
                 window: WindowOptions {
-                    title: "Tess (simulated)".into(),
+                    title: tr!("Tess (simulated)"),
                     size,
                     transparent: true,
                     ..WindowOptions::default()

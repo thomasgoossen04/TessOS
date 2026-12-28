@@ -3,7 +3,7 @@
 //! Used by both `tess-store` (Updates page) and `tess-settings` (System -> Updates).
 
 use g1::ui::{Color, Element, Justify, column, div, label, row, spacer};
-use g1::uic::{Tone, badge, current_theme, empty_state, muted, panel_frame};
+use g1::uic::{Tone, badge, current_theme, empty_state, muted, panel_frame, tr, trn};
 
 use crate::pacman::{PkgSource, UpdateReport};
 
@@ -40,14 +40,14 @@ fn render_forks(forks: &[(String, String)]) -> Element {
         .border(t.style.border_width.max(1.0), t.panel_border())
         .rounded(t.style.panel_radius)
         .child(
-            label("Forked apps")
+            label(tr!("Forked apps"))
                 .text_size(13.5)
                 .text_color(t.palette.text)
                 .medium(),
         )
-        .child(muted(
-            "Built from your copy of the source, so an update here keeps your build. Run `tess update` in a terminal to move your changes to the newest release.",
-        ));
+        .child(muted(&tr!(
+            "Built from your copy of the source, so an update here keeps your build. Run `tess update` in a terminal to move your changes to the newest release."
+        )));
     for (name, version) in forks {
         card = card.child(
             row()
@@ -60,7 +60,7 @@ fn render_forks(forks: &[(String, String)]) -> Element {
                         .text_color(t.palette.text),
                 )
                 .child(muted(version))
-                .child(badge("Forked", Tone::Accent)),
+                .child(badge(&tr!("Forked"), Tone::Accent)),
         );
     }
     panel_frame(card)
@@ -73,18 +73,18 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
 
     if checking && report.updates.is_empty() {
         return empty_state(
-            "Checking for updates",
-            "Querying Arch repositories, TessOS packages and the AUR.",
+            &tr!("Checking for updates"),
+            &tr!("Querying Arch repositories, TessOS packages and the AUR."),
             None,
         );
     }
 
     if report.updates.is_empty() {
         return match &report.note {
-            Some(note) => empty_state("Could not check for updates", note, None),
+            Some(note) => empty_state(&tr!("Could not check for updates"), note, None),
             None => empty_state(
-                "System is up to date",
-                "All TessOS, Arch and AUR packages are up to date.",
+                &tr!("System is up to date"),
+                &tr!("All TessOS, Arch and AUR packages are up to date."),
                 None,
             ),
         };
@@ -94,7 +94,7 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
         .gap(12.0)
         .full_width()
         .child(stat_tile(
-            "Total updates",
+            &tr!("Total updates"),
             &report.count().to_string(),
             Tone::Accent,
         ))
@@ -104,7 +104,7 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
             Tone::Accent,
         ))
         .child(stat_tile(
-            "Official repos",
+            &tr!("Official repos"),
             &report.official_count().to_string(),
             Tone::Success,
         ))
@@ -121,14 +121,14 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
         .align_center()
         .background(p.field.with_alpha(0.65))
         .child(
-            label("Package")
+            label(tr!("Package"))
                 .grow(1.0)
                 .text_size(11.5)
                 .text_color(p.muted)
                 .medium(),
         )
         .child(
-            label("Source")
+            label(tr!("Source"))
                 .width(84.0)
                 .shrink(0.0)
                 .text_size(11.5)
@@ -136,7 +136,7 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
                 .medium(),
         )
         .child(
-            label("Installed")
+            label(tr!("Installed"))
                 .width(128.0)
                 .shrink(0.0)
                 .text_size(11.5)
@@ -144,7 +144,7 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
                 .medium(),
         )
         .child(
-            label("Available")
+            label(tr!("Available"))
                 .width(128.0)
                 .shrink(0.0)
                 .text_size(11.5)
@@ -174,12 +174,10 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
                     .medium()
                     .truncate(),
             )
-            .child(
-                row()
-                    .width(84.0)
-                    .shrink(0.0)
-                    .child(badge(upd.source.label(), source_tone(upd.source))),
-            )
+            .child(row().width(84.0).shrink(0.0).child(badge(
+                &upd.source.translated_label(),
+                source_tone(upd.source),
+            )))
             .child(
                 label(&upd.current)
                     .width(128.0)
@@ -215,9 +213,10 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
             row()
                 .padding(10.0)
                 .justify(Justify::Center)
-                .child(muted(&format!(
-                    "And {} more packages...",
-                    report.updates.len() - 120
+                .child(muted(&trn!(
+                    (report.updates.len() - 120) as u64,
+                    "And {n} more package...",
+                    "And {n} more packages..."
                 ))),
         );
     }
@@ -241,7 +240,7 @@ fn render_updates(report: &UpdateReport, checking: bool, busy: Option<&str>) -> 
             row()
                 .gap(8.0)
                 .align_center()
-                .child(badge("Working", Tone::Accent))
+                .child(badge(&tr!("Working"), Tone::Accent))
                 .child(muted(msg))
                 .child(spacer()),
         );

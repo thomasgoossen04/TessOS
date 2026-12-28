@@ -6,6 +6,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use g1::uic::tr;
+
 use crate::bundle::Bundle;
 use crate::run;
 
@@ -129,7 +131,13 @@ pub(crate) struct Library {
 }
 
 fn failed(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
-    move |e| format!("can't change {}: {e}", path.display())
+    move |e| {
+        tr!(
+            "can't change {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    }
 }
 
 fn remove_file(path: &Path) -> Result<(), String> {
@@ -140,7 +148,13 @@ fn remove_file(path: &Path) -> Result<(), String> {
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    g1::fs::write_atomic(path, bytes).map_err(|e| format!("can't write {}: {e}", path.display()))
+    g1::fs::write_atomic(path, bytes).map_err(|e| {
+        tr!(
+            "can't write {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    })
 }
 
 /// Moves a file, also to another drive. A file that can't be deleted there stays.
@@ -339,7 +353,7 @@ impl Library {
         let mut marks = self.marks();
         marks.retain(|mark| mark.splitn(3, ' ').nth(2).map(Path::new) != Some(file));
         if on {
-            marks.push(mark(file).ok_or("This file can't be remembered.")?);
+            marks.push(mark(file).ok_or_else(|| tr!("This file can't be remembered."))?);
         }
         let text: String = marks.iter().map(|mark| format!("{mark}\n")).collect();
         write(&self.list(), text.as_bytes())

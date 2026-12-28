@@ -280,6 +280,8 @@ fn run_worker(
                             model,
                         };
                         let client = strata.client(Duration::from_secs(300));
+                        let tool_client = client.clone();
+                        let tool_cancel = cancel.clone();
                         let state_ev = Arc::clone(&state);
                         let waker_ev = Arc::clone(&waker);
                         let state_act = Arc::clone(&state);
@@ -356,7 +358,9 @@ fn run_worker(
                                         "Simulated only. No changes made ({preview})."
                                     ));
                                 }
-                                action.perform_with_password(
+                                action.perform_with_password_and_client(
+                                    Some(&tool_client),
+                                    Some(&tool_cancel),
                                     &base_dir,
                                     false,
                                     |shown, requires_sudo| {

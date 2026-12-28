@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use g1::ui::{Color, Cx, Element, ElementId, Length, Visual, column, div, label, row};
 use g1::uic::{
-    Tone, UiIcon, Variant, callout, current_theme, heading, muted, select_scrolling, ui_icon,
-    ui_icon_muted,
+    Tone, UiIcon, Variant, callout, current_theme, heading, muted, select_scrolling, tr, trn,
+    ui_icon, ui_icon_muted,
 };
 use tess_disks::size_text;
 
@@ -57,7 +57,7 @@ impl Space {
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 self.scan = None;
-                self.problem = Some("Counting the folders stopped halfway.".into());
+                self.problem = Some(tr!("Counting the folders stopped halfway."));
             }
             Some(Err(TryRecvError::Empty)) | None => {}
         }
@@ -72,7 +72,7 @@ impl Space {
         let mut page = column()
             .full_width()
             .gap(18.0)
-            .child(heading("Disk usage", 2));
+            .child(heading(&tr!("Disk usage"), 2));
         let known = |mount: &Path| {
             volumes
                 .iter()
@@ -85,7 +85,7 @@ impl Space {
                 .find(|(_, v)| v.mounts.iter().any(|m| m == Path::new("/")));
             match root.or(volumes.first()).and_then(|(_, v)| v.mounts.first()) {
                 Some(mount) => self.choose(mount.clone()),
-                None => return page.child(muted("No drive is mounted.")),
+                None => return page.child(muted(&tr!("No drive is mounted."))),
             }
         }
         let Some(mount) = self.mount.clone() else {
@@ -107,8 +107,8 @@ impl Space {
             self.choose(volumes[chosen].1.mounts[0].clone());
             cx.request_redraw();
         }
-        let again =
-            button("space-again", "Count again", Variant::Outline).disabled(self.scan.is_some());
+        let again = button("space-again", &tr!("Count again"), Variant::Outline)
+            .disabled(self.scan.is_some());
         if again.clicked() {
             self.tree = None;
         }
@@ -121,15 +121,17 @@ impl Space {
             }
         }
         if let Some(problem) = &self.problem {
-            return page.child(callout("That didn't work", problem, Tone::Danger));
+            return page.child(callout(&tr!("That didn't work"), problem, Tone::Danger));
         }
         if let Some(scan) = &self.scan {
             cx.request_redraw_after(Duration::from_millis(200));
             let files = scan.progress.files.load(Ordering::Relaxed);
             let bytes = scan.progress.bytes.load(Ordering::Relaxed);
-            return page.child(muted(&format!(
-                "Counting… {} in {files} files so far.",
-                size_text(bytes)
+            return page.child(muted(&trn!(
+                files,
+                "Counting… {size} in {n} file so far.",
+                "Counting… {size} in {n} files so far.",
+                size = size_text(bytes),
             )));
         }
         let Some(tree) = self.tree.take() else {
@@ -179,7 +181,7 @@ impl Space {
             }
             crumbs = crumbs.child(crumb);
         }
-        let open = button("space-open", "Open folder", Variant::Outline);
+        let open = button("space-open", &tr!("Open folder"), Variant::Outline);
         if open.clicked() && !simulate {
             self.problem = open_folder(&dir.path).err();
         }
@@ -203,9 +205,9 @@ impl Space {
                     let dir = &tree.dirs[*at];
                     let name = dir.path.file_name().unwrap_or(dir.path.as_os_str());
                     let detail = if dir.closed {
-                        "Only the administrator can look inside".into()
+                        tr!("Only the administrator can look inside")
                     } else {
-                        format!("{} files", dir.files)
+                        trn!(dir.files, "{n} file", "{n} files")
                     };
                     (name.to_string_lossy().into_owned(), UiIcon::Folder, detail)
                 }
@@ -218,7 +220,7 @@ impl Space {
                     )
                 }
                 Item::Small(files, _) => (
-                    format!("{files} smaller files"),
+                    trn!(*files, "{n} smaller file", "{n} smaller files"),
                     UiIcon::Files,
                     String::new(),
                 ),
@@ -270,32 +272,54 @@ impl Space {
             list = list.child(line);
         }
         if items.is_empty() {
-            list = list.child(row().padding(16.0).child(muted("This folder is empty.")));
+            list = list.child(
+                row()
+                    .padding(16.0)
+                    .child(muted(&tr!("This folder is empty."))),
+            );
         } else if items.len() > MOST {
-            let more = format!("And {} smaller ones.", items.len() - MOST);
+            let more = trn!(
+                (items.len() - MOST) as u64,
+                "And {n} smaller one.",
+                "And {n} smaller ones."
+            );
             list = list.child(row().padding(16.0).child(muted(&more)));
         }
 
-        let mut summary = format!("{} in {} files", size_text(dir.bytes), dir.files);
+        let mut summary = trn!(
+            dir.files,
+            "{size} in {n} file.",
+            "{size} in {n} files.",
+            size = size_text(dir.bytes),
+        );
         if let Some((free, all)) = space.filter(|_| self.at == 0) {
             let used = all.saturating_sub(free);
-            summary += &format!(
-                ". The drive has {} of {} in use",
-                size_text(used),
-                size_text(all)
-            );
             let hidden = used.saturating_sub(dir.bytes);
-            if dir.bytes > used + used / 20 {
-                summary +=
-                    "; compressed files and copies that share their contents take less than shown";
+            let extra = if dir.bytes > used + used / 20 {
+                tr!(
+                    "The drive has {used} of {total} in use; compressed files and copies that \
+                     share their contents take less than shown.",
+                    used = size_text(used),
+                    total = size_text(all),
+                )
             } else if hidden > 1_000_000_000 {
-                summary += &format!(
-                    "; {} is in snapshots or folders only the administrator can read",
-                    size_text(hidden)
-                );
-            }
+                tr!(
+                    "The drive has {used} of {total} in use; {hidden} is in snapshots or folders \
+                     only the administrator can read.",
+                    used = size_text(used),
+                    total = size_text(all),
+                    hidden = size_text(hidden),
+                )
+            } else {
+                tr!(
+                    "The drive has {used} of {total} in use.",
+                    used = size_text(used),
+                    total = size_text(all),
+                )
+            };
+            summary.push(' ');
+            summary.push_str(&extra);
         }
-        summary.push('.');
         column()
             .full_width()
             .gap(12.0)

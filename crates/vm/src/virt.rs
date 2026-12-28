@@ -6,6 +6,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use g1::uic::tr;
+
 use crate::windows::{self, Installed};
 
 const SESSION: &str = "qemu:///session";
@@ -108,7 +110,7 @@ impl NewVm {
     /// The arguments of virt-install.
     pub(crate) fn arguments(&self, home: &Path) -> Result<Vec<String>, String> {
         if !valid_name(&self.name) {
-            return Err("Name it with letters, numbers, - and _.".into());
+            return Err(tr!("Name it with letters, numbers, - and _."));
         }
         let system = !self.card.is_empty() || matches!(self.source, Source::Installed(_));
         // Looking Glass can't connect to a machine that listens nowhere.
@@ -168,18 +170,18 @@ impl NewVm {
 
     /// The disks as virt-install's options, in the order they boot.
     fn disks(&self, home: &Path) -> Result<Vec<String>, String> {
-        let odd = "The home folder has an odd name.";
+        let odd = || tr!("The home folder has an odd name.");
         match &self.source {
             Source::Iso(iso, size) => {
                 let iso = iso
                     .to_str()
                     .filter(|_| iso.is_absolute())
-                    .ok_or("Enter the whole path of the ISO, from /.")?;
+                    .ok_or_else(|| tr!("Enter the whole path of the ISO, from /."))?;
                 let disk = if self.card.is_empty() {
                     format!("size={size}")
                 } else {
                     let path = disk(home, &self.name);
-                    format!("path={}", escaped(path.to_str().ok_or(odd)?))
+                    format!("path={}", escaped(path.to_str().ok_or_else(odd)?))
                 };
                 // The empty disk doesn't boot, so the first start falls through to the ISO, and
                 // every restart of the installer finds the disk.
@@ -192,7 +194,7 @@ impl NewVm {
                 let mut disks = Vec::new();
                 if !windows.own_loader {
                     let path = loader(home, &self.name);
-                    let path = escaped(path.to_str().ok_or(odd)?);
+                    let path = escaped(path.to_str().ok_or_else(odd)?);
                     disks.push(format!("path={path},format=raw,bus=sata,boot.order=1"));
                 }
                 // The kind of disk it is, for which Windows loads a driver at its start.
@@ -257,7 +259,9 @@ fn explain(said: &str) -> String {
         return reason.lines().next().unwrap_or_default().trim().to_owned();
     }
     if said.contains("failed to setup container") {
-        return "The firmware keeps the graphics card for itself. Turn off \"Kernel DMA Protection\" in the firmware settings and try again.".into();
+        return tr!(
+            "The firmware keeps the graphics card for itself. Turn off \"Kernel DMA Protection\" in the firmware settings and try again."
+        );
     }
     let mut lines = said.lines().map(str::trim).filter(|line| !line.is_empty());
     let error = lines
@@ -265,9 +269,7 @@ fn explain(said: &str) -> String {
         .find_map(|l| l.strip_prefix("ERROR").or_else(|| l.strip_prefix("error:")));
     error
         .or_else(|| lines.next_back())
-        .unwrap_or("The command failed.")
-        .trim()
-        .to_owned()
+        .map_or_else(|| tr!("The command failed."), |s| s.trim().to_owned())
 }
 
 fn output(program: &str, arguments: &[String]) -> Result<String, String> {
@@ -276,7 +278,7 @@ fn output(program: &str, arguments: &[String]) -> Result<String, String> {
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run {program}: {e}"))?;
+        .map_err(|e| tr!("can't run {program}: {error}", program = program, error = e))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -387,7 +389,7 @@ pub(crate) fn create(new: &NewVm, home: &Path) -> Result<Vm, String> {
     if let Source::Iso(iso, _) = &new.source
         && !iso.is_file()
     {
-        return Err(format!("There is no file {}.", iso.display()));
+        return Err(tr!("There is no file {path}.", path = iso.display()));
     }
     let vm = Vm {
         name: new.name.clone(),
@@ -407,13 +409,20 @@ pub(crate) fn create(new: &NewVm, home: &Path) -> Result<Vm, String> {
         return Ok(vm);
     }
     if vm.virsh(&["dominfo", "--domain", &vm.name]).is_ok() {
-        return Err(format!("There is a machine called {} already.", vm.name));
+        return Err(tr!(
+            "There is a machine called {name} already.",
+            name = vm.name
+        ));
     }
     let file = own_file(&vm, home);
     if file.exists() {
-        return Err(format!("There is a disk {} already.", file.display()));
+        return Err(tr!(
+            "There is a disk {path} already.",
+            path = file.display()
+        ));
     }
-    std::fs::create_dir_all(images(home)).map_err(|e| format!("can't make a folder: {e}"))?;
+    std::fs::create_dir_all(images(home))
+        .map_err(|e| tr!("can't make a folder: {error}", error = e))?;
     let_through(&file)?;
     match &new.source {
         Source::Iso(iso, size) => {
@@ -482,7 +491,7 @@ fn viewer(vm: &Vm, address: &str) -> Result<Vec<String>, String> {
         .trim()
         .strip_prefix("spice://")
         .and_then(|rest| rest.split_once(':'))
-        .ok_or("The machine has no keyboard and mouse to connect to.")?;
+        .ok_or_else(|| tr!("The machine has no keyboard and mouse to connect to."))?;
     Ok(vec![
         "/usr/bin/looking-glass-client".into(),
         format!("app:shmFile=/dev/shm/{}", shared_memory(&vm.name)),
@@ -508,7 +517,13 @@ pub(crate) fn open(vm: &Vm) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("can't run {}: {e}", command[0]))?;
+        .map_err(|e| {
+            tr!(
+                "can't run {program}: {error}",
+                program = command[0],
+                error = e
+            )
+        })?;
     std::thread::spawn(move || drop(viewer.wait()));
     Ok(())
 }
@@ -535,8 +550,13 @@ pub(crate) fn delete(vm: &Vm, home: &Path) -> Result<(), String> {
         if vm.installed.is_some() && !file.exists() {
             return Ok(());
         }
-        return std::fs::remove_file(&file)
-            .map_err(|e| format!("can't delete {}: {e}", file.display()));
+        return std::fs::remove_file(&file).map_err(|e| {
+            tr!(
+                "can't delete {path}: {error}",
+                path = file.display(),
+                error = e
+            )
+        });
     }
     let details = vm.virsh(&["domblklist", "--details", "--domain", &vm.name])?;
     let disks = parse_disks(&details).join(",");

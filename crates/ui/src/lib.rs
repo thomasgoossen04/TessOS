@@ -4,6 +4,7 @@ mod buttons;
 mod desktop;
 mod gpu;
 mod header;
+pub mod i18n;
 pub mod keyboard;
 pub mod oled;
 mod packages;

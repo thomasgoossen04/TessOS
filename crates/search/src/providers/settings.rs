@@ -3,7 +3,7 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, spawn_detached, spawn_in_terminal};
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 
 struct SettingsPage {
     id: &'static str,
@@ -79,6 +79,30 @@ const PAGES: &[SettingsPage] = &[
     },
 ];
 
+impl SettingsPage {
+    fn translated_title(&self) -> String {
+        match self.id {
+            "appearance" => tr!("Appearance & Theme"),
+            "bar" => tr!("Bar & Taskbar Config"),
+            "widgets" => tr!("Desktop Widgets (shell.conf)"),
+            "search" => tr!("Spotlight Search Providers"),
+            "desktop" => tr!("Hyprland & Keybinds"),
+            "strata" => tr!("AI & Strata Settings"),
+            "system-notes" => tr!("System Notes"),
+            _ => self.title.into(),
+        }
+    }
+
+    fn translated_subtitle(&self) -> String {
+        match self.action {
+            SettingsAction::Run(_) => {
+                tr!("Change TessOS theme, wallpaper, layout and panels (tess-setup)")
+            }
+            SettingsAction::EditConfig(path) => tr!("Edit {path}", path = path),
+        }
+    }
+}
+
 pub struct SettingsProvider {
     terminal: String,
 }
@@ -96,6 +120,10 @@ impl Provider for SettingsProvider {
 
     fn label(&self) -> &str {
         "Settings"
+    }
+
+    fn translated_label(&self) -> String {
+        tr!("Settings")
     }
 
     fn prefix(&self) -> Option<&str> {
@@ -120,14 +148,18 @@ impl Provider for SettingsProvider {
         }
         let mut out = Vec::new();
         for page in PAGES {
-            if let Some(s) =
-                match_score::score_fields(query, page.title, &[page.subtitle, page.keywords])
-            {
+            let title = page.translated_title();
+            let subtitle = page.translated_subtitle();
+            if let Some(s) = match_score::score_fields(
+                query,
+                &title,
+                &[&subtitle, page.title, page.subtitle, page.keywords],
+            ) {
                 out.push(ResultItem {
                     provider_id: self.id().into(),
-                    badge: "Settings".into(),
-                    title: page.title.into(),
-                    subtitle: page.subtitle.into(),
+                    badge: tr!("Settings"),
+                    title,
+                    subtitle,
                     payload: page.id.into(),
                     icon: page.icon,
                     icon_name: None,
@@ -142,7 +174,7 @@ impl Provider for SettingsProvider {
 
     fn execute(&self, item: &ResultItem, _secondary: bool) -> Result<Outcome, String> {
         let Some(page) = PAGES.iter().find(|p| p.id == item.payload) else {
-            return Err(format!("unknown settings page `{}`", item.payload));
+            return Err(tr!("unknown settings page `{page}`", page = item.payload));
         };
         match page.action {
             SettingsAction::Run(program) => {

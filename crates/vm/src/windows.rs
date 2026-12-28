@@ -5,6 +5,8 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use g1::uic::tr;
+
 const BY_ID: &str = "/dev/disk/by-id";
 const EFI: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 const RESERVED: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
@@ -83,13 +85,15 @@ fn find_in(
                     || part.partition == EFI && part.mounted
             };
             if parts.iter().any(ours) {
-                return Some(Err(format!(
-                    "The Windows on {name} shares the disk with another system, so a machine can't have it."
+                return Some(Err(tr!(
+                    "The Windows on {name} shares the disk with another system, so a machine can't have it.",
+                    name = name
                 )));
             }
             if parts.iter().any(|part| part.filesystem == "BitLocker") {
-                return Some(Err(format!(
-                    "The Windows on {name} is encrypted with BitLocker, which would ask for its recovery key in a machine. Turn BitLocker off in Windows to run it here."
+                return Some(Err(tr!(
+                    "The Windows on {name} is encrypted with BitLocker, which would ask for its recovery key in a machine. Turn BitLocker off in Windows to run it here.",
+                    name = name
                 )));
             }
             Some(Ok(Installed {
@@ -148,7 +152,7 @@ fn run(program: &str, arguments: &[&str], input: Stdio, output: Stdio) -> Result
         .stderr(Stdio::piped())
         .spawn()
         .and_then(std::process::Child::wait_with_output)
-        .map_err(|e| format!("can't run {program}: {e}"))?;
+        .map_err(|e| tr!("can't run {program}: {error}", program = program, error = e))?;
     if out.status.success() {
         return Ok(());
     }
@@ -160,11 +164,17 @@ fn run(program: &str, arguments: &[&str], input: Stdio, output: Stdio) -> Result
 /// its ID, so they find it from any disk. Only root can read the originals.
 pub(crate) fn make_loader(image: &Path) -> Result<(), String> {
     let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
-    let esp = esp(&mounts).ok_or("This system's EFI partition isn't mounted.")?;
+    let esp = esp(&mounts).ok_or_else(|| tr!("This system's EFI partition isn't mounted."))?;
     let scratch = image.with_extension("files");
     drop(std::fs::remove_dir_all(&scratch));
     let done = std::fs::create_dir_all(&scratch)
-        .map_err(|e| format!("can't make {}: {e}", scratch.display()))
+        .map_err(|e| {
+            tr!(
+                "can't make {path}: {error}",
+                path = scratch.display(),
+                error = e
+            )
+        })
         .and_then(|()| copy_loader(esp, &scratch))
         .and_then(|()| write_loader(&scratch, image));
     drop(std::fs::remove_dir_all(&scratch));
@@ -176,10 +186,11 @@ pub(crate) fn make_loader(image: &Path) -> Result<(), String> {
 
 fn copy_loader(esp: &str, scratch: &Path) -> Result<(), String> {
     let archive = scratch.join("loader.tar");
-    let to = File::create(&archive).map_err(|e| format!("can't write boot files: {e}"))?;
+    let to =
+        File::create(&archive).map_err(|e| tr!("can't write boot files: {error}", error = e))?;
     let read = ["/usr/bin/tar", "-cC", esp, "EFI/Microsoft"];
     run("/usr/bin/pkexec", &read, Stdio::null(), to.into())
-        .map_err(|e| format!("can't copy the boot files of Windows: {e}"))?;
+        .map_err(|e| tr!("can't copy the boot files of Windows: {error}", error = e))?;
     let (archive, into) = (archive.to_string_lossy(), scratch.to_string_lossy());
     let unpack = ["-xf", &archive, "-C", &into];
     run("/usr/bin/tar", &unpack, Stdio::null(), Stdio::null())
@@ -189,9 +200,17 @@ fn copy_loader(esp: &str, scratch: &Path) -> Result<(), String> {
 fn write_loader(scratch: &Path, image: &Path) -> Result<(), String> {
     let loader = scratch.join("EFI/Microsoft/Boot/bootmgfw.efi");
     if !loader.is_file() {
-        return Err("This system's EFI partition has no boot loader of Windows.".into());
+        return Err(tr!(
+            "This system's EFI partition has no boot loader of Windows."
+        ));
     }
-    let failed = |e: std::io::Error| format!("can't make {}: {e}", image.display());
+    let failed = |e: std::io::Error| {
+        tr!(
+            "can't make {path}: {error}",
+            path = image.display(),
+            error = e
+        )
+    };
     let fallback = scratch.join("EFI/Boot");
     std::fs::create_dir_all(&fallback).map_err(failed)?;
     std::fs::copy(&loader, fallback.join("bootx64.efi")).map_err(failed)?;

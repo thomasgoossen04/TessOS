@@ -11,6 +11,7 @@ pub mod windows;
 
 use crate::config::SearchConfig;
 use crate::provider::Registry;
+use g1::uic::tr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -104,7 +105,11 @@ pub(crate) fn spawn(mut command: Command) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| {
             let program = command.get_program().to_string_lossy();
-            format!("failed to start `{program}`: {e}")
+            tr!(
+                "failed to start `{program}`: {error}",
+                program = program,
+                error = e
+            )
         })
 }
 

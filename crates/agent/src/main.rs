@@ -78,8 +78,9 @@ fn run(cli: Cli) -> Result<String, Error> {
         return Err(Error::Root);
     }
     let base = std::env::current_dir()?;
+    let tool_client = client.clone();
     session::ask(&client, cli.request, |action| {
-        action.perform(&base, cli.simulate, |preview| {
+        action.perform_with_client(Some(&tool_client), None, &base, cli.simulate, |preview| {
             let tty = io::BufReader::new(std::fs::File::open("/dev/tty")?);
             confirm(
                 tty,

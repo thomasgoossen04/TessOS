@@ -18,10 +18,17 @@ fn run(args: &[String]) -> Result<bool, String> {
     match command.as_str() {
         "serve" if rest.is_empty() => agent::serve().map(|()| true),
         // The process of `serve` runs this for each request.
-        "polkit" if rest.is_empty() => agent::ask(),
-        "askpass" => askpass::run(rest),
+        "polkit" if rest.is_empty() => {
+            tess_ui::i18n::init();
+            agent::ask()
+        }
+        "askpass" => {
+            tess_ui::i18n::init();
+            askpass::run(rest)
+        }
         "sudo" => Err(askpass::sudo(rest)),
         "--simulate" if rest.is_empty() => {
+            tess_ui::i18n::init();
             view::show(view::View::sample(), true).map(|answer| answer.is_some())
         }
         _ => Err(USAGE.into()),

@@ -5,7 +5,7 @@ use crate::config::{DEFAULT_CLIS, SearchConfig};
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, shorten_home, spawn_in_terminal};
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 use std::fs;
 use std::path::PathBuf;
 
@@ -43,7 +43,7 @@ impl ProjectsProvider {
             let sys_notes = PathBuf::from(home).join(".local/share/tessos/system");
             if sys_notes.is_dir() {
                 entries.push(ProjectEntry {
-                    title: "Preset: TessOS system".into(),
+                    title: tr!("Preset: TessOS system"),
                     path: sys_notes,
                     is_preset: true,
                 });
@@ -89,6 +89,10 @@ impl Provider for ProjectsProvider {
         "Projects (AI CLI)"
     }
 
+    fn translated_label(&self) -> String {
+        tr!("Projects (AI CLI)")
+    }
+
     fn prefix(&self) -> Option<&str> {
         Some("projects")
     }
@@ -118,7 +122,10 @@ impl Provider for ProjectsProvider {
                     provider_id: self.id().into(),
                     badge: cli.into(),
                     title: entry.title.clone(),
-                    subtitle: format!("{short}  (Tab: switch CLI, Shift+Enter: shell)"),
+                    subtitle: tr!(
+                        "{path}  (Tab: switch CLI, Shift+Enter: shell)",
+                        path = short
+                    ),
                     payload: format!("{cli}\t{}", entry.path.display()),
                     icon: if entry.is_preset {
                         UiIcon::Sparkles
@@ -144,7 +151,11 @@ impl Provider for ProjectsProvider {
                     ResultItem {
                         provider_id: self.id().into(),
                         badge: cli.into(),
-                        title: format!("Open {cli} in {}", shorten_home(&expanded)),
+                        title: tr!(
+                            "Open {cli} in {path}",
+                            cli = cli,
+                            path = shorten_home(&expanded)
+                        ),
                         subtitle: expanded.display().to_string(),
                         payload: format!("{cli}\t{}", expanded.display()),
                         icon: UiIcon::Folder,
@@ -165,7 +176,7 @@ impl Provider for ProjectsProvider {
             .unwrap_or(("claude", item.payload.as_str()));
         let path = expand_tilde(raw_path);
         if !path.is_dir() {
-            return Err(format!("not a directory: {}", path.display()));
+            return Err(tr!("not a directory: {path}", path = path.display()));
         }
         if secondary {
             spawn_in_terminal(&self.terminal, Some(&path), &[])?;
@@ -203,7 +214,7 @@ fn scan_projects(roots: &[PathBuf], presets: &[PathBuf]) -> Vec<ProjectEntry> {
                     continue;
                 }
                 entries.push(ProjectEntry {
-                    title: format!("Preset: {name}"),
+                    title: tr!("Preset: {name}", name = name),
                     path,
                     is_preset: true,
                 });

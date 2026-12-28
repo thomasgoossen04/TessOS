@@ -6,6 +6,7 @@ mod work;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 use view::{AppStore, CONTENT_MIN, Page, SIDEBAR_WIDTH};
@@ -21,6 +22,7 @@ struct Cli {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
+    tess_ui::i18n::init();
     let look = if cli.simulate {
         Appearance::default()
     } else {
@@ -29,7 +31,7 @@ fn main() -> Result<(), String> {
     let mut app = AppStore::new(cli.simulate, look, cli.page.unwrap_or(Page::Discover));
     let options = AppOptions {
         window: WindowOptions {
-            title: "App Store".into(),
+            title: tr!("App Store"),
             size: (1140, 740),
             min_size: Some(((SIDEBAR_WIDTH + CONTENT_MIN) as u32, 520)),
             transparent: true,

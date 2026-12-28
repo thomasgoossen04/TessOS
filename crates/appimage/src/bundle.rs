@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use g1::ui::Image;
+use g1::uic::tr;
 
 use crate::library::{id_of, settings};
 
@@ -38,16 +39,17 @@ fn number(bytes: &[u8]) -> u64 {
 /// this can read.
 fn offset(head: &[u8; 64]) -> Result<Option<u64>, String> {
     if !head.starts_with(b"\x7fELF") {
-        return Err("This is no AppImage. The download may have gone wrong.".into());
+        return Err(tr!(
+            "This is no AppImage. The download may have gone wrong."
+        ));
     }
     let machine = number(&head[18..20]);
     // x86, 32 and 64 bits.
     if ![3, 62].contains(&machine) {
-        return Err(
+        return Err(tr!(
             "This AppImage is for another kind of processor. Look for one that says \
-                    x86_64 or amd64."
-                .into(),
-        );
+             x86_64 or amd64."
+        ));
     }
     if head[8..11] != *b"AI\x02" {
         return Ok(None);
@@ -84,13 +86,19 @@ fn name_of(file: &Path) -> String {
 
 /// Reads the AppImage at `file`. `scratch` is a folder this makes and deletes.
 pub(crate) fn read(file: &Path, scratch: &Path) -> Result<Bundle, String> {
-    let failed = |e| format!("can't read {}: {e}", file.display());
+    let failed = |e: std::io::Error| {
+        tr!(
+            "can't read {path}: {error}",
+            path = file.display(),
+            error = e
+        )
+    };
     let image = File::open(file).map_err(failed)?;
     let size = image.metadata().map_err(failed)?.len();
     let mut head = [0; 64];
     image
         .read_exact_at(&mut head, 0)
-        .map_err(|_| "This is no AppImage. The download may have gone wrong.")?;
+        .map_err(|_| tr!("This is no AppImage. The download may have gone wrong."))?;
     let name = name_of(file);
     let mut bundle = Bundle {
         id: id_of(&name),
@@ -104,7 +112,7 @@ pub(crate) fn read(file: &Path, scratch: &Path) -> Result<Bundle, String> {
     };
     let mut disk = [0; 48];
     if image.read_exact_at(&mut disk, at).is_err() {
-        return Err("This AppImage is incomplete. Download it again.".into());
+        return Err(tr!("This AppImage is incomplete. Download it again."));
     }
     if !disk.starts_with(b"hsqs") {
         return Ok(bundle);
@@ -113,11 +121,17 @@ pub(crate) fn read(file: &Path, scratch: &Path) -> Result<Bundle, String> {
         .checked_add(number(&disk[40..48]))
         .is_none_or(|end| end > size)
     {
-        return Err("This AppImage is incomplete. Download it again.".into());
+        return Err(tr!("This AppImage is incomplete. Download it again."));
     }
     let _ = fs::remove_dir_all(scratch);
     if let Some(parent) = scratch.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("can't write {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            tr!(
+                "can't write {path}: {error}",
+                path = parent.display(),
+                error = e
+            )
+        })?;
     }
     // Its exit code says nothing: files that aren't there count as errors too.
     let _ = Command::new("timeout")

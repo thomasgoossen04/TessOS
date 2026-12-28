@@ -3,7 +3,7 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use g1::llm::DeJson;
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -69,6 +69,10 @@ impl Provider for WindowsProvider {
         "Open Windows"
     }
 
+    fn translated_label(&self) -> String {
+        tr!("Open Windows")
+    }
+
     fn prefix(&self) -> Option<&str> {
         Some("win")
     }
@@ -100,9 +104,9 @@ impl Provider for WindowsProvider {
                 out.push(ResultItem {
                     provider_id: self.id().into(),
                     badge: if win.minimized {
-                        format!("Minimized · WS {}", win.workspace)
+                        tr!("Minimized · WS {workspace}", workspace = win.workspace)
                     } else {
-                        format!("WS {}", win.workspace)
+                        tr!("WS {workspace}", workspace = win.workspace)
                     },
                     title: title.clone(),
                     subtitle: win.class.clone(),
@@ -120,10 +124,13 @@ impl Provider for WindowsProvider {
 
     fn execute(&self, item: &ResultItem, _secondary: bool) -> Result<Outcome, String> {
         if self.simulate {
-            return Ok(Outcome::Message(format!("Focus window: {}", item.title)));
+            return Ok(Outcome::Message(tr!(
+                "Focus window: {title}",
+                title = item.title
+            )));
         }
         let command = tess_shell::windows::activate_window(&item.payload, false)
-            .ok_or("invalid window address")?;
+            .ok_or_else(|| tr!("invalid window address"))?;
         hypr_request(&command)?;
         Ok(Outcome::Close)
     }
@@ -141,7 +148,7 @@ fn socket_path() -> Option<PathBuf> {
 }
 
 fn hypr_request(command: &str) -> Result<String, String> {
-    let path = socket_path().ok_or("Hyprland IPC socket is not available")?;
+    let path = socket_path().ok_or_else(|| tr!("Hyprland IPC socket is not available"))?;
     let mut stream = UnixStream::connect(&path).map_err(|e| e.to_string())?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));

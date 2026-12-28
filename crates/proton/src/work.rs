@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use g1::uic::tr;
+
 use crate::apps::{App, Library};
 use crate::find::{self, Found};
 use crate::icon;
@@ -50,11 +52,10 @@ pub(crate) fn install(library: &Library, mut app: App, file: PathBuf) -> Result<
     keep_proton(library, &mut app);
     library.save(&app)?;
     match find::candidates(&library.prefix(&app), None).as_slice() {
-        [] => Err(
+        [] => Err(tr!(
             "The installer left no program. It may have been cancelled, or it doesn't work \
              with this Proton. The log below says more."
-                .into(),
-        ),
+        )),
         [found] => {
             app.name = found.name.clone();
             choose(library, &mut app, found)
@@ -88,10 +89,10 @@ pub(crate) fn play(library: &Library, app: &App) -> Result<(), String> {
     }
     let stopped = library.stopped(app).exists();
     if !status.success() && !stopped && started.elapsed() < TOO_SOON {
-        return Err(format!(
-            "{} closed right after it started. Try another Proton version or install a part of \
-             Windows it may miss.",
-            app.name
+        return Err(tr!(
+            "{name} closed right after it started. Try another Proton version or install a part \
+             of Windows it may miss.",
+            name = app.name
         ));
     }
     Ok(())
@@ -102,7 +103,7 @@ pub(crate) fn part(library: &Library, app: &App, verb: &'static str) -> Result<(
     status
         .success()
         .then_some(())
-        .ok_or_else(|| "It could not be installed. The log below says why.".into())
+        .ok_or_else(|| tr!("It could not be installed. The log below says why."))
 }
 
 /// Downloads the newest Proton of `family`, one of [`NEWEST`], and gives it to the app.
@@ -111,14 +112,20 @@ pub(crate) fn update(library: &Library, mut app: App, family: &str) -> Result<()
     // Making the Windows of the app ends with an error, as there is no program to run in it.
     run::run(library, &app, &Task::Prepare)?;
     app.proton = run::newest(library, family)
-        .ok_or("Proton could not be downloaded. The log below says why.")?;
+        .ok_or_else(|| tr!("Proton could not be downloaded. The log below says why."))?;
     library.save(&app)
 }
 
 /// Ends the app and everything else in its Windows.
 pub(crate) fn stop(library: &Library, app: &App) -> Result<(), String> {
     let stopped = library.stopped(app);
-    std::fs::write(&stopped, "").map_err(|e| format!("can't write {}: {e}", stopped.display()))?;
+    std::fs::write(&stopped, "").map_err(|e| {
+        tr!(
+            "can't write {path}: {error}",
+            path = stopped.display(),
+            error = e
+        )
+    })?;
     run::stop(&library.prefix(app))
 }
 

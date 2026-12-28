@@ -16,6 +16,7 @@ mod view;
 
 use g1::gpu::{Anchor, Layer, Margin, WindowOptions};
 use g1::ui::AppOptions;
+use g1::uic::tr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
@@ -219,6 +220,7 @@ fn surface_geometry(bar: &BarConfig) -> ((u32, u32), Anchor) {
 }
 
 fn run_widget() -> Result<(), String> {
+    tess_ui::i18n::init();
     let section = tess_shell::section().unwrap_or_else(|| "bar".into());
     let monitor = tess_shell::monitor();
     let path = config_path();
@@ -313,9 +315,10 @@ fn run_simulate(section: &str) -> Result<(), String> {
         bar,
         true,
     );
+    tess_ui::i18n::init();
     let options = AppOptions {
         window: WindowOptions {
-            title: format!("tess-bar ({section}, simulated)"),
+            title: tr!("tess-bar ({section}, simulated)", section = section),
             size,
             transparent,
             ..WindowOptions::default()

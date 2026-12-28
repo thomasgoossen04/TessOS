@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use g1::uic::tr;
+
 use crate::library::Library;
 
 /// A program that fails sooner than this never worked. Later, its exit code says nothing: many
@@ -15,7 +17,13 @@ const TOO_SOON: Duration = Duration::from_secs(3);
 
 /// Lets the file run, which a download can't.
 pub(crate) fn allow(file: &Path) -> Result<(), String> {
-    let failed = |e| format!("can't make {} executable: {e}", file.display());
+    let failed = |e: std::io::Error| {
+        tr!(
+            "can't make {path} executable: {error}",
+            path = file.display(),
+            error = e
+        )
+    };
     let mode = fs::metadata(file).map_err(failed)?.permissions().mode();
     if mode & 0o100 == 0 {
         fs::set_permissions(file, Permissions::from_mode(mode | 0o100)).map_err(failed)?;
@@ -32,7 +40,13 @@ pub(crate) fn start(file: &Path, library: &Library) -> Result<(), String> {
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| File::create(&path))
         .and_then(|log| Ok((log.try_clone()?, log)))
-        .map_err(|e| format!("can't write {}: {e}", path.display()))?;
+        .map_err(|e| {
+            tr!(
+                "can't write {path}: {error}",
+                path = path.display(),
+                error = e
+            )
+        })?;
     let mut child = Command::new(file)
         .current_dir(&library.home)
         .stdin(Stdio::null())
@@ -40,7 +54,7 @@ pub(crate) fn start(file: &Path, library: &Library) -> Result<(), String> {
         .stderr(log.1)
         .process_group(0)
         .spawn()
-        .map_err(|e| format!("It could not be started: {e}"))?;
+        .map_err(|e| tr!("It could not be started: {error}", error = e))?;
     let started = Instant::now();
     while started.elapsed() < TOO_SOON {
         match child.try_wait().map_err(|e| e.to_string())? {
@@ -61,9 +75,9 @@ fn why(log: &str) -> String {
     let end = lines[lines.len().saturating_sub(4)..].join("\n");
     let end: String = end.chars().take(600).collect();
     if end.is_empty() {
-        "It closed right after it started, without saying why.".into()
+        tr!("It closed right after it started, without saying why.")
     } else {
-        format!("It closed right after it started:\n{end}")
+        tr!("It closed right after it started:\n{end}", end = end)
     }
 }
 

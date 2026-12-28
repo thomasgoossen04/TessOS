@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_preview::thumb;
 
 /// Show pictures, documents, 3D models and other files.
@@ -29,10 +30,11 @@ fn main() -> Result<(), String> {
             .write_all(&pixels)
             .map_err(|e| e.to_string());
     }
+    tess_ui::i18n::init();
     let mut app = view::Viewer::new(&cli.files);
     let options = AppOptions {
         window: WindowOptions {
-            title: "Preview".into(),
+            title: tr!("Preview"),
             size: (1000, 760),
             min_size: Some((420, 320)),
             transparent: true,

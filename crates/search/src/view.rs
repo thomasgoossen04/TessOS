@@ -11,7 +11,7 @@ use g1::ui::{
 };
 use g1::uic::{
     Mode, ThemePreset, Tone, UiIcon, badge, card, current_theme, kbd, ornate, search_input,
-    separator, tone_text, ui_icon_styled,
+    separator, tone_text, tr, trn, ui_icon_styled,
 };
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -94,7 +94,7 @@ impl SpotlightView {
         let clis = config.list_option("projects", "clis", DEFAULT_CLIS);
         let initial_results = registry.search(initial_query, config.max_results);
         let mut field =
-            TextField::new(initial_query).with_placeholder("Search apps, files, math, or /…");
+            TextField::new(initial_query).with_placeholder(tr!("Search apps, files, math, or /…"));
         field.set_text(initial_query);
         SpotlightView {
             look,
@@ -297,7 +297,7 @@ impl SpotlightView {
         match self.registry.execute(&item, secondary) {
             Ok(Outcome::Close) => {
                 if self.simulate {
-                    self.status = Some(format!("Launched: {}", item.title));
+                    self.status = Some(tr!("Launched: {title}", title = item.title));
                 } else {
                     cx.close();
                 }
@@ -306,7 +306,7 @@ impl SpotlightView {
                 cx.set_clipboard(text.clone());
                 copy_to_wl_clipboard(&text);
                 if self.simulate {
-                    self.status = Some(format!("Copied: {text}"));
+                    self.status = Some(tr!("Copied: {text}", text = text));
                 } else {
                     cx.close();
                 }
@@ -428,7 +428,7 @@ impl View for SpotlightView {
             .prefix
             .as_deref()
             .and_then(|p| self.registry.provider_for_prefix(p))
-            .map(|p| (p.id().to_owned(), p.label().to_owned()));
+            .map(|p| (p.id().to_owned(), p.translated_label()));
 
         let mut clicked_index: Option<usize> = None;
         let mut clicked_cli: Option<String> = None;
@@ -444,8 +444,8 @@ impl View for SpotlightView {
 
             if self.simulate {
                 let mode_label = match self.look.mode {
-                    Mode::Dark => "Dark",
-                    Mode::Light => "Light",
+                    Mode::Dark => tr!("Dark"),
+                    Mode::Light => tr!("Light"),
                 };
                 let prev_btn = row()
                     .id(ElementId::new("sim-theme-prev"))
@@ -503,7 +503,7 @@ impl View for SpotlightView {
                     .child(mode_btn)
                     .child(spacer())
                     .child(
-                        label("Ctrl+Left/Right theme · Ctrl+M mode")
+                        label(tr!("Ctrl+Left/Right theme · Ctrl+M mode"))
                             .text_size(10.5)
                             .text_color(p.muted)
                             .nowrap(),
@@ -559,11 +559,11 @@ impl View for SpotlightView {
 
             if self.results.is_empty() {
                 let empty_msg = if self.pending {
-                    "Searching…"
+                    tr!("Searching…")
                 } else if self.query.text.trim().is_empty() {
-                    "Type to search, or enter / to pick a provider"
+                    tr!("Type to search, or enter / to pick a provider")
                 } else {
-                    "No matching results"
+                    tr!("No matching results")
                 };
                 list = list.child(
                     row()
@@ -673,23 +673,28 @@ impl View for SpotlightView {
                 .gap(8.0)
                 .child(kbd("↑↓"))
                 .child(
-                    label("Navigate")
+                    label(tr!("Navigate"))
                         .text_size(11.0)
                         .text_color(p.muted)
                         .nowrap(),
                 )
                 .child(kbd("↵"))
-                .child(label("Open").text_size(11.0).text_color(p.muted).nowrap())
+                .child(
+                    label(tr!("Open"))
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
                 .child(kbd("Tab"))
                 .child(
-                    label("Complete")
+                    label(tr!("Complete"))
                         .text_size(11.0)
                         .text_color(p.muted)
                         .nowrap(),
                 )
                 .child(kbd("/"))
                 .child(
-                    label("Providers")
+                    label(tr!("Providers"))
                         .text_size(11.0)
                         .text_color(p.muted)
                         .nowrap(),
@@ -710,7 +715,7 @@ impl View for SpotlightView {
                         .gap(4.0)
                         .child(ui_icon_styled(UiIcon::Search, 12.0, p.muted))
                         .child(
-                            label(format!("{} results", self.results.len()))
+                            label(trn!(self.results.len() as u64, "{n} result", "{n} results"))
                                 .text_size(11.0)
                                 .text_color(p.muted)
                                 .nowrap(),

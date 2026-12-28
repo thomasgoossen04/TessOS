@@ -1,6 +1,7 @@
 //! Media keys run in the short-lived command process, outside the notification service.
 
 use g1::dbus::Value;
+use g1::uic::tr;
 use std::process::Command;
 use std::time::Duration;
 use tess_music::{Config, Player, Status, players};
@@ -29,12 +30,12 @@ fn brightness(text: &str) -> Option<i32> {
 
 fn playing(player: &Player) -> String {
     let status = match player.status {
-        Status::Playing => "Playing",
-        Status::Paused => "Paused",
-        Status::Stopped => "Stopped",
+        Status::Playing => tr!("Playing"),
+        Status::Paused => tr!("Paused"),
+        Status::Stopped => tr!("Stopped"),
     };
     if player.track.title.is_empty() {
-        status.into()
+        status
     } else {
         format!("{status} · {}", player.track.title)
     }
@@ -55,11 +56,13 @@ fn feedback(key: &str) -> Option<(&'static str, String, i32)> {
                 _ => run("wpctl", &["set-mute", device, "toggle"]),
             }?;
             let (level, muted) = volume(&run("wpctl", &["get-volume", device])?)?;
-            let label = if mic { "Microphone" } else { "Volume" };
-            if muted {
-                Some(("mute", format!("{label} muted"), 0))
-            } else {
-                Some(("volume", format!("{label}  {level}%"), level))
+            match (mic, muted) {
+                (true, true) => Some(("mute", tr!("Microphone muted"), 0)),
+                (false, true) => Some(("mute", tr!("Volume muted"), 0)),
+                (true, false) => {
+                    Some(("volume", tr!("Microphone  {level}%", level = level), level))
+                }
+                (false, false) => Some(("volume", tr!("Volume  {level}%", level = level), level)),
             }
         }
         "brighter" | "dimmer" => {
@@ -68,7 +71,7 @@ fn feedback(key: &str) -> Option<(&'static str, String, i32)> {
                 "brightnessctl",
                 &["-m", "-c", "backlight", "set", step],
             )?)?;
-            Some(("light", format!("Brightness  {level}%"), level))
+            Some(("light", tr!("Brightness  {level}%", level = level), level))
         }
         "play-pause" | "pause" | "next" | "previous" | "stop" => {
             let config = Config::load();
@@ -98,12 +101,11 @@ pub(crate) fn display(key: &str) -> Result<(), String> {
         (
             "error",
             match key {
-                "brighter" | "dimmer" => "Backlight unavailable",
-                "mute" | "volume-up" | "volume-down" => "Audio output unavailable",
-                "mic-mute" => "Microphone unavailable",
-                _ => "No player available",
-            }
-            .into(),
+                "brighter" | "dimmer" => tr!("Backlight unavailable"),
+                "mute" | "volume-up" | "volume-down" => tr!("Audio output unavailable"),
+                "mic-mute" => tr!("Microphone unavailable"),
+                _ => tr!("No player available"),
+            },
             -1,
         )
     });

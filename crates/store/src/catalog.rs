@@ -1,6 +1,6 @@
 //! Curated catalog of popular Linux applications for the App Store's Discover page.
 
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 
 use crate::pacman::PkgSource;
 
@@ -38,6 +38,18 @@ impl Category {
             Category::System => "System & Tools",
         }
     }
+
+    pub fn translated_label(self) -> String {
+        match self {
+            Category::All => tr!("All"),
+            Category::Browsers => tr!("Browsers"),
+            Category::Development => tr!("Development"),
+            Category::Creative => tr!("Creative & Media"),
+            Category::Productivity => tr!("Productivity"),
+            Category::Gaming => tr!("Gaming"),
+            Category::System => tr!("System & Tools"),
+        }
+    }
 }
 
 /// One curated app entry in the Discover catalog.
@@ -49,6 +61,54 @@ pub struct FeaturedApp {
     pub category: Category,
     pub icon: UiIcon,
     pub summary: &'static str,
+}
+
+impl FeaturedApp {
+    pub fn translated_title(&self) -> String {
+        match self.package {
+            "tess-fiction-writer" => tr!("Fiction Writer"),
+            _ => self.title.to_owned(),
+        }
+    }
+
+    pub fn translated_summary(&self) -> String {
+        match self.package {
+            "tess-fiction-writer" => tr!(
+                "Direct chapter drafts and keep characters, worlds and plans together across books."
+            ),
+            "firefox" => tr!("Fast, private and extensible web browser from Mozilla."),
+            "chromium" => tr!("Open-source web browser project behind Chrome."),
+            "zen-browser-bin" => {
+                tr!("Calm, privacy-focused Firefox-based browser with vertical tabs.")
+            }
+            "zed" => tr!("High-performance, GPU-accelerated code editor written in Rust."),
+            "neovim" => tr!("Hyperextensible Vim-based text editor for the terminal."),
+            "visual-studio-code-bin" => {
+                tr!("Full-featured code editor with extensions and integrated debugging.")
+            }
+            "docker" => tr!("Container runtime for packaging and running isolated services."),
+            "blender" => {
+                tr!("3D modeling, sculpting, animation, rendering and video editing suite.")
+            }
+            "gimp" => tr!("GNU Image Manipulation Program for photo editing and illustration."),
+            "obs-studio" => {
+                tr!("Screen recording and live streaming studio with Wayland capture.")
+            }
+            "vlc" => tr!("Versatile media player for video, audio and network streams."),
+            "libreoffice-fresh" => {
+                tr!("Documents, spreadsheets and presentations compatible with Office formats.")
+            }
+            "obsidian" => tr!("Local-first Markdown knowledge base and note-taking workspace."),
+            "discord" => tr!("Voice, video and text chat for communities and teams."),
+            "steam" => tr!("PC gaming platform with Proton support for Windows games."),
+            "lutris" => {
+                tr!("Unified game launcher for Wine, Proton, emulators and native titles.")
+            }
+            "btop" => tr!("Fast terminal resource monitor for CPU, memory, disks and network."),
+            "fastfetch" => tr!("Quick system information summary for the terminal."),
+            _ => self.summary.to_owned(),
+        }
+    }
 }
 
 /// Curated applications installable with one click from Arch repos or the AUR.

@@ -4,6 +4,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+use g1::uic::tr;
+
 /// How a file is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -245,6 +247,28 @@ impl Kind {
             Kind::Comic => "Comic",
             Kind::Office(_) => "Document",
             Kind::Archive => "Archive",
+        }
+    }
+
+    pub fn translated_label(self) -> String {
+        match self {
+            Kind::Picture(_) => tr!("Picture"),
+            Kind::Drawing => tr!("Drawing"),
+            Kind::Html => tr!("Web page"),
+            Kind::Markdown => tr!("Markdown"),
+            Kind::Notebook => tr!("Notebook"),
+            Kind::Text("text") => tr!("Text"),
+            Kind::Text(_) => tr!("Code"),
+            Kind::Table(_) => tr!("Table"),
+            Kind::Model => tr!("3D model"),
+            Kind::Video => tr!("Video"),
+            Kind::Audio => tr!("Audio"),
+            Kind::Pdf => tr!("PDF"),
+            Kind::Font => tr!("Font"),
+            Kind::Book => tr!("Book"),
+            Kind::Comic => tr!("Comic"),
+            Kind::Office(_) => tr!("Document"),
+            Kind::Archive => tr!("Archive"),
         }
     }
 

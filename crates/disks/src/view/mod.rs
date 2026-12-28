@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use g1::ui::{Color, Cx, Element, ElementId, View, Visual, column, div, label, row, scroll_y};
 use g1::uic::{
     Size, Toasts, Tone, UiIcon, Variant, app_shell, btn, callout, current_theme, heading, muted,
-    ornate, overline, sidebar_item_ui_icon, toast_layer, ui_icon, ui_icon_muted,
+    ornate, overline, sidebar_item_ui_icon, toast_layer, tr, ui_icon, ui_icon_muted,
 };
 use tess_disks::size_text;
 use tess_ui::Appearance;
@@ -107,7 +107,7 @@ fn open_folder(path: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("can't open the file browser: {e}"))?;
+        .map_err(|e| tr!("can't open the file browser: {error}", error = e))?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }
@@ -189,13 +189,13 @@ impl Disks {
         }
         let result = match self.running.as_ref().map(|(_, done)| done.try_recv()) {
             Some(Ok(result)) => Some(result),
-            Some(Err(TryRecvError::Disconnected)) => Some(Err("It stopped halfway.".into())),
+            Some(Err(TryRecvError::Disconnected)) => Some(Err(tr!("It stopped halfway."))),
             Some(Err(TryRecvError::Empty)) | None => None,
         };
         if let Some(result) = result {
             self.running = None;
             match result {
-                Ok(said) => self.toasts.push("Done", said, Tone::Success),
+                Ok(said) => self.toasts.push(tr!("Done"), said, Tone::Success),
                 Err(why) => self.problem = Some(why),
             }
         }
@@ -218,7 +218,7 @@ impl Disks {
         let doing = op.doing();
         if self.simulate {
             self.toasts
-                .push("Simulated", doing.trim_end_matches('…'), Tone::Neutral);
+                .push(tr!("Simulated"), doing.trim_end_matches('…'), Tone::Neutral);
             return;
         }
         self.running = Some((doing, work::spawn(&cx.waker(), move || ops::run(op))));
@@ -232,12 +232,12 @@ impl Disks {
                 .align_center()
                 .padding_xy(6.0, 4.0)
                 .child(ui_icon(UiIcon::HardDrive, 20.0))
-                .child(heading("Disk Manager", 3).grow(1.0)),
+                .child(heading(&tr!("Disk Manager"), 3).grow(1.0)),
         );
         let space = sidebar_item_ui_icon(
             "nav-space",
             UiIcon::PieChart,
-            "Disk usage",
+            &tr!("Disk usage"),
             self.page == Page::Space,
             "",
         );
@@ -247,7 +247,7 @@ impl Disks {
         list = list
             .child(space)
             .child(div().height(8.0))
-            .child(row().padding_xy(10.0, 4.0).child(overline("Drives")));
+            .child(row().padding_xy(10.0, 4.0).child(overline(&tr!("Drives"))));
         let mut picked = None;
         for disk in self.disks() {
             let active = self.page == Page::Drive && disk.object == self.chosen;
@@ -306,18 +306,18 @@ impl Disks {
     fn content(&mut self, cx: &mut Cx) -> Element {
         let mut page = column().padding(24.0).gap(18.0).full_width();
         if let Some((doing, _)) = &self.running {
-            page = page.child(callout("One moment", doing, Tone::Accent));
+            page = page.child(callout(&tr!("One moment"), doing, Tone::Accent));
         }
         if let Some(problem) = &self.problem {
-            page = page.child(callout("That didn't work", problem, Tone::Danger));
+            page = page.child(callout(&tr!("That didn't work"), problem, Tone::Danger));
         }
         match &self.drives {
-            None => page.child(muted("Looking for drives…")),
-            Some(Err(why)) => page.child(callout("No drives", why, Tone::Danger)),
+            None => page.child(muted(&tr!("Looking for drives…"))),
+            Some(Err(why)) => page.child(callout(&tr!("No drives"), why, Tone::Danger)),
             Some(Ok(_)) => match self.page {
                 Page::Drive => match self.disk().cloned() {
                     Some(disk) => page.child(self.drive(cx, &disk)),
-                    None => page.child(muted("This computer has no drives to show.")),
+                    None => page.child(muted(&tr!("This computer has no drives to show."))),
                 },
                 Page::Space => {
                     let volumes = mounted(self.disks());

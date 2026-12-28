@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use g1::uic::tr;
+
 const SOCKET: &str = "/run/polkit/agent-helper.socket";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,15 +46,16 @@ pub(crate) struct Talk {
 impl Talk {
     /// `cookie` is polkit's name for the request.
     pub(crate) fn start(user: &str, cookie: &str) -> Result<Talk, String> {
-        let stream = UnixStream::connect(SOCKET).map_err(|e| format!("can't ask polkit: {e}"))?;
+        let stream =
+            UnixStream::connect(SOCKET).map_err(|e| tr!("can't ask polkit: {error}", error = e))?;
         Talk::over(stream, user, cookie)
     }
 
     fn over(stream: UnixStream, user: &str, cookie: &str) -> Result<Talk, String> {
         if [user, cookie].iter().any(|text| text.contains('\n')) {
-            return Err("polkit's request makes no sense".into());
+            return Err(tr!("polkit's request makes no sense"));
         }
-        let failed = |e: std::io::Error| format!("can't ask polkit: {e}");
+        let failed = |e: std::io::Error| tr!("can't ask polkit: {error}", error = e);
         let reader = stream.try_clone().map_err(failed)?;
         let mut talk = Talk {
             said: listen(reader),
@@ -65,7 +68,7 @@ impl Talk {
     pub(crate) fn answer(&mut self, text: &str) -> Result<(), String> {
         self.stream
             .write_all(format!("{text}\n").as_bytes())
-            .map_err(|e| format!("can't answer polkit: {e}"))
+            .map_err(|e| tr!("can't answer polkit: {error}", error = e))
     }
 }
 

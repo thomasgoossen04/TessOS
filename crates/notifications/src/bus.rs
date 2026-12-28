@@ -2,6 +2,7 @@
 
 use crate::state::{Notice, Osd, Panel, State};
 use g1::dbus::{Connection, Error, Kind, Result, Value};
+use g1::uic::tr;
 use std::time::Instant;
 
 const NAME: &str = "org.freedesktop.Notifications";
@@ -86,7 +87,7 @@ fn dispatch(
         ("org.freedesktop.DBus.Peer", "Ping", []) => {}
         (CONTROL, "Battery", [U32(id), Text(summary), Text(body), Value::Bool(urgent)]) => {
             let timeout = if *urgent { 0 } else { 10_000 };
-            let mut notice = Notice::new(*id, "Battery", summary, body, false, timeout, now);
+            let mut notice = Notice::new(*id, &tr!("Battery"), summary, body, false, timeout, now);
             notice.urgent = *urgent;
             return Ok(vec![U32(state.notify(notice))]);
         }

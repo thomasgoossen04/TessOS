@@ -13,6 +13,7 @@ use g1::Mutex;
 use g1::gpu::{FocusGrab, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ipc::{Call, Conn, Listener, Message};
 use g1::ui::AppOptions;
+use g1::uic::tr;
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, ExitCode, Stdio};
 use std::sync::Arc;
@@ -145,6 +146,7 @@ struct Open {
 }
 
 fn serve() -> Result<(), String> {
+    tess_ui::i18n::init();
     let listener =
         Listener::bind(socket()?).map_err(|e| format!("can't listen (running?): {e}"))?;
     let shared = Arc::new(Shared::default());
@@ -170,6 +172,7 @@ fn serve() -> Result<(), String> {
 
 /// Shows what the other process keeps, and tells it what the owner does.
 fn show() -> Result<(), String> {
+    tess_ui::i18n::init();
     std::thread::spawn(|| {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         std::process::exit(0);
@@ -226,9 +229,10 @@ fn show_panel(panel: &mut Panel, window: WindowOptions) -> Result<(), String> {
 
 /// Sample entries in an ordinary window. Nothing is read from or put on the clipboard.
 fn simulate() -> Result<(), String> {
+    tess_ui::i18n::init();
     let (send, _requests) = channel();
     let window = WindowOptions {
-        title: "Clipboard history (simulated)".into(),
+        title: tr!("Clipboard history (simulated)"),
         size: SIZE,
         transparent: true,
         ..WindowOptions::default()

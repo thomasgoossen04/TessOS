@@ -4,7 +4,7 @@ use g1::ui::{
     Align, Cx, Element, ElementId, InputEvent, Justify, Key, Shadows, View, Visual, column, div,
     image, label, row,
 };
-use g1::uic::{card, ornate, ui_icon_styled};
+use g1::uic::{card, ornate, tr, ui_icon_styled};
 use std::sync::mpsc::Receiver;
 use tess_bar::icons::{AppIcon, IconCache};
 use tess_ui::Appearance;
@@ -107,9 +107,9 @@ impl<'a> Switcher<'a> {
             AppIcon::Glyph(glyph) => ui_icon_styled(glyph, 36.0, text),
         };
         let place = if window.minimized {
-            "Minimized".to_owned()
+            tr!("Minimized")
         } else {
-            format!("Workspace {}", window.workspace)
+            tr!("Workspace {workspace}", workspace = window.workspace)
         };
         let tile = column()
             .id(TILES.child(index as u64))

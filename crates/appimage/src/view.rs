@@ -9,7 +9,7 @@ use std::time::Duration;
 use g1::ui::{Cx, Element, ElementId, Image, View, column, image, row, scroll_y, spacer};
 use g1::uic::{
     Tone, UiIcon, btn_ghost, btn_outline, btn_primary, callout, card, empty_state, heading, muted,
-    ornate, settings_row, settings_section, ui_icon,
+    ornate, settings_row, settings_section, tr, ui_icon,
 };
 use tess_ui::Appearance;
 
@@ -42,7 +42,7 @@ enum Page {
 }
 
 struct Job {
-    text: &'static str,
+    text: String,
     done: Receiver<Result<Done, String>>,
 }
 
@@ -67,9 +67,10 @@ fn button_id(action: &str, of: &str) -> ElementId {
 fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1e6;
     if mb < 1000.0 {
-        format!("{mb:.0} MB")
+        tr!("{n} MB", n = format!("{mb:.0}"))
     } else {
-        format!("{:.1} GB", mb / 1000.0)
+        let gb = mb / 1000.0;
+        tr!("{n} GB", n = format!("{gb:.1}"))
     }
 }
 
@@ -152,7 +153,9 @@ impl AppImages {
         if let Some(file) = file {
             let of = file.clone();
             window.page = Page::Ask(file, None);
-            window.start("Reading the file…", move |library| read(library, &of));
+            window.start(tr!("Reading the file…"), move |library| {
+                read(library, &of)
+            });
         } else {
             window.look_again();
         }
@@ -161,7 +164,7 @@ impl AppImages {
 
     fn start(
         &mut self,
-        text: &'static str,
+        text: String,
         task: impl FnOnce(&Library) -> Result<Done, String> + Send + 'static,
     ) {
         let Some(library) = self.library.clone() else {
@@ -173,7 +176,7 @@ impl AppImages {
     }
 
     fn look_again(&mut self) {
-        self.start("Looking for apps…", |library| {
+        self.start(tr!("Looking for apps…"), |library| {
             Ok(Done::Seen(look_at(library)))
         });
     }
@@ -186,7 +189,7 @@ impl AppImages {
             return;
         }
         let file = file.to_owned();
-        self.start("Starting…", move |library| {
+        self.start(tr!("Starting…"), move |library| {
             run::start(&file, library)?;
             if always {
                 library.trust(&file, true)?;
@@ -207,7 +210,7 @@ impl AppImages {
             return;
         }
         let (file, bundle) = (file.to_owned(), bundle.clone());
-        self.start("Adding it to your apps…", move |library| {
+        self.start(tr!("Adding it to your apps…"), move |library| {
             let app = library.add(&bundle, &file)?;
             // The app is in place, so a list that can't be written is no failure.
             let _ = library.trust(&file, false);
@@ -222,7 +225,7 @@ impl AppImages {
                 cx.request_redraw_after(Duration::from_millis(60));
                 return;
             }
-            Err(TryRecvError::Disconnected) => Err("Something went wrong.".into()),
+            Err(TryRecvError::Disconnected) => Err(tr!("Something went wrong.")),
             Ok(done) => done,
         };
         self.job = None;
@@ -247,17 +250,17 @@ impl AppImages {
     fn notes(&self) -> Vec<Element> {
         let mut notes = Vec::new();
         if !self.error.is_empty() {
-            notes.push(callout("That didn't work", &self.error, Tone::Danger));
+            notes.push(callout(&tr!("That didn't work"), &self.error, Tone::Danger));
         }
         if let Some(job) = &self.job {
-            notes.push(muted(job.text));
+            notes.push(muted(&job.text));
         }
         notes
     }
 
     fn ask(&mut self, file: &Path, bundle: Option<&Bundle>) -> Element {
         let body = column().padding(20.0).gap(14.0);
-        let close = btn_ghost("Cancel");
+        let close = btn_ghost(&tr!("Cancel"));
         self.close |= close.clicked();
         let Some(bundle) = bundle else {
             return body
@@ -268,29 +271,34 @@ impl AppImages {
         let before = self.seen.apps.iter().find(|app| app.id == bundle.id);
         let mut facts = vec![size(bundle.size), file_name(file)];
         if !bundle.version.is_empty() {
-            facts.insert(0, format!("Version {}", bundle.version));
+            facts.insert(0, tr!("Version {version}", version = bundle.version));
         }
         let (title, hint, word) = match before {
             None => (
-                "Add to my apps",
-                "Moves it to the Applications folder and shows it in the start menu and \
-                 Spotlight."
-                    .to_owned(),
-                "Add",
+                tr!("Add to my apps"),
+                tr!(
+                    "Moves it to the Applications folder and shows it in the start menu and \
+                     Spotlight."
+                ),
+                tr!("Add"),
             ),
             Some(app) => (
-                "Update the app",
+                tr!("Update the app"),
                 match &*app.version {
-                    "" => format!("Takes the place of the {} you have.", app.name),
-                    version => format!("Takes the place of {} {version}.", app.name),
+                    "" => tr!("Takes the place of the {name} you have.", name = app.name),
+                    version => tr!(
+                        "Takes the place of {name} {version}.",
+                        name = app.name,
+                        version = version
+                    ),
                 },
-                "Update",
+                tr!("Update"),
             ),
         };
         let busy = self.job.is_some();
-        let add = btn_primary(word).disabled(busy);
-        let once = btn_outline("Run once").disabled(busy);
-        let always = btn_outline("Always run").disabled(busy);
+        let add = btn_primary(&word).disabled(busy);
+        let once = btn_outline(&tr!("Run once")).disabled(busy);
+        let always = btn_outline(&tr!("Always run")).disabled(busy);
         if add.clicked() {
             self.add(file, bundle);
         } else if once.clicked() {
@@ -299,11 +307,11 @@ impl AppImages {
             self.play(file, true);
         }
         let rows = vec![
-            settings_row(title, &hint, add),
-            settings_row("Run once", "Asks again next time.", once),
+            settings_row(&title, &hint, add),
+            settings_row(&tr!("Run once"), &tr!("Asks again next time."), once),
             settings_row(
-                "Don't ask again",
-                "Opening this file starts it right away from now on. It stays where it is.",
+                &tr!("Don't ask again"),
+                &tr!("Opening this file starts it right away from now on. It stays where it is."),
                 always,
             ),
         ];
@@ -321,8 +329,11 @@ impl AppImages {
         )
         .children(self.notes())
         .child(settings_section(
-            "What do you want to do?",
-            "It can read and change your files, like any other program. Only open what you trust.",
+            &tr!("What do you want to do?"),
+            &tr!(
+                "It can read and change your files, like any other program. Only open what you \
+                 trust."
+            ),
             rows,
         ))
         .child(row().child(spacer()).child(close))
@@ -330,8 +341,8 @@ impl AppImages {
 
     fn added(&mut self, app: &App) -> Element {
         let busy = self.job.is_some();
-        let start = btn_primary("Start").disabled(busy);
-        let close = btn_ghost("Close");
+        let start = btn_primary(&tr!("Start")).disabled(busy);
+        let close = btn_ghost(&tr!("Close"));
         self.close |= close.clicked();
         if start.clicked() {
             self.play(&app.file, false);
@@ -344,11 +355,11 @@ impl AppImages {
                     .gap(14.0)
                     .align_center()
                     .child(picture(self.icon.as_ref(), 56.0))
-                    .child(heading(&format!("{} is in your apps", app.name), 1)),
+                    .child(heading(&tr!("{name} is in your apps", name = app.name), 1)),
             )
-            .child(muted(
-                "Find it in the start menu and Spotlight. To remove it, open AppImages there.",
-            ))
+            .child(muted(&tr!(
+                "Find it in the start menu and Spotlight. To remove it, open AppImages there."
+            )))
             .children(self.notes())
             .child(row().gap(8.0).child(spacer()).child(close).child(start))
     }
@@ -357,26 +368,26 @@ impl AppImages {
         let mut body = column()
             .padding(20.0)
             .gap(12.0)
-            .child(heading("AppImages", 1))
+            .child(heading(&tr!("AppImages"), 1))
             .children(self.notes());
         let busy = self.job.is_some();
         for app in self.seen.apps.clone() {
             let asked = self.removing.as_ref() == Some(&app.id);
             let facts = match &*app.version {
-                _ if asked => "This deletes the app. What it saved stays.",
-                "" => "",
-                version => version,
+                _ if asked => tr!("This deletes the app. What it saved stays."),
+                "" => String::new(),
+                version => version.to_owned(),
             };
             let mut line = row()
                 .gap(12.0)
                 .align_center()
                 .child(picture(self.seen.icons.get(&app.id), 32.0))
                 .child(heading(&app.name, 3))
-                .child(muted(facts))
+                .child(muted(&facts))
                 .child(spacer());
             if asked {
-                let keep = btn_ghost("Keep").id(button_id("Keep", &app.id));
-                let delete = btn_primary("Delete")
+                let keep = btn_ghost(&tr!("Keep")).id(button_id("Keep", &app.id));
+                let delete = btn_primary(&tr!("Delete"))
                     .id(button_id("Delete", &app.id))
                     .disabled(busy);
                 if keep.clicked() {
@@ -387,14 +398,14 @@ impl AppImages {
                     if self.library.is_none() {
                         self.seen.apps.retain(|a| a.id != app.id);
                     }
-                    self.start("Removing it…", move |library| {
+                    self.start(tr!("Removing it…"), move |library| {
                         library.remove(&app).map(|()| Done::Removed)
                     });
                 }
                 line = line.child(keep).child(delete);
             } else {
-                let remove = btn_ghost("Remove").id(button_id("Remove", &app.id));
-                let start = btn_outline("Start")
+                let remove = btn_ghost(&tr!("Remove")).id(button_id("Remove", &app.id));
+                let start = btn_outline(&tr!("Start"))
                     .id(button_id("Start", &app.id))
                     .disabled(busy);
                 if remove.clicked() {
@@ -408,15 +419,15 @@ impl AppImages {
         }
         if self.seen.apps.is_empty() && !busy {
             body = body.child(empty_state(
-                "No AppImages",
-                "Open an .AppImage file in Files to run it or add it here.",
+                &tr!("No AppImages"),
+                &tr!("Open an .AppImage file in Files to run it or add it here."),
                 None,
             ));
         }
         let mut rows = Vec::new();
         for file in self.seen.trusted.clone() {
             let place = file.parent().unwrap_or(&file).display().to_string();
-            let again = btn_outline("Ask again")
+            let again = btn_outline(&tr!("Ask again"))
                 .id(button_id("Ask again", &file.to_string_lossy()))
                 .disabled(busy);
             rows.push((file_name(&file), place, again.clicked(), again, file));
@@ -427,13 +438,13 @@ impl AppImages {
                 if clicked {
                     self.error.clear();
                     self.seen.trusted.retain(|f| *f != file);
-                    self.start("Saving…", move |library| {
+                    self.start(tr!("Saving…"), move |library| {
                         library.trust(&file, false).map(|()| Done::Removed)
                     });
                 }
                 shown.push(settings_row(&name, &place, again));
             }
-            body = body.child(settings_section("Start without asking", "", shown));
+            body = body.child(settings_section(&tr!("Start without asking"), "", shown));
         }
         body
     }

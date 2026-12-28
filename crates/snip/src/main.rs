@@ -12,6 +12,7 @@ mod view;
 use g1::cli::Args;
 use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{AppOptions, View};
+use g1::uic::tr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -58,7 +59,7 @@ fn window(shot: &Shot) -> WindowOptions {
     let fit = (1280.0 / shot.image.width() as f32).min(1.0);
     let side = |pixels: u32| ((pixels as f32 * fit) as u32).max(1);
     WindowOptions {
-        title: "Snipping tool".into(),
+        title: tr!("Snipping tool"),
         size: (side(shot.image.width()), side(shot.image.height())),
         ..WindowOptions::default()
     }
@@ -133,12 +134,14 @@ fn run(cli: &Cli) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    match run(&Cli::parse()) {
+    let cli = Cli::parse();
+    tess_ui::i18n::init();
+    match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("tess-snip: {e}");
             // Started by a shortcut, nobody sees its output.
-            output::notify("The screen can't be captured", &e);
+            output::notify(&tr!("The screen can't be captured"), &e);
             ExitCode::FAILURE
         }
     }

@@ -19,6 +19,7 @@ use std::process::ExitCode;
 
 use g1::cli::{Args, Commands};
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 use bw::Stop;
@@ -58,16 +59,15 @@ enum Action {
     Passkey,
 }
 
-pub(crate) const TITLE: &str = "Passwords";
-
 fn window(home: Option<&Path>, setup: bool) -> Result<(), String> {
+    tess_ui::i18n::init();
     let look = Appearance::load();
     // Asked before this program has a window of its own.
     let target = home.and_then(|_| hand::Window::active());
     let mut vault = view::Vault::new(home.map(Into::into), look, target.clone(), setup);
     let options = AppOptions {
         window: WindowOptions {
-            title: TITLE.into(),
+            title: tr!("Passwords"),
             size: (620, 660),
             min_size: Some((480, 420)),
             transparent: true,
@@ -83,7 +83,7 @@ fn window(home: Option<&Path>, setup: bool) -> Result<(), String> {
     if let (Some(text), Some(target)) = (vault.to_type, target)
         && let Err(error) = target.type_text(&text)
     {
-        hand::notify("Nothing was typed", &error);
+        hand::notify(&tr!("Nothing was typed"), &error);
         return Err(error);
     }
     Ok(())
