@@ -6,6 +6,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use g1::uic::tr;
 use tess_code_executor::protocol::File as Sent;
 
 use crate::git::git;
@@ -74,7 +75,8 @@ fn link_one(
     blocked: &mut Vec<String>,
 ) -> Result<(), String> {
     let at = checkout.join(name);
-    let failed = |e: std::io::Error| format!("can't link {}: {e}", at.display());
+    let failed =
+        |e: std::io::Error| tr!("can't link {path}: {error}", path = at.display(), error = e);
     match at.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => symlink(target, &at).map_err(failed)?,
         Err(e) => return Err(failed(e)),
@@ -118,8 +120,13 @@ fn unlink(dir: &Path, store: &Path, keep: &[String]) -> Result<(), String> {
             if kind.is_symlink() {
                 let ours = std::fs::read_link(&path).is_ok_and(|to| to.starts_with(store));
                 if ours && !keep.contains(&name) {
-                    std::fs::remove_file(&path)
-                        .map_err(|e| format!("can't remove {}: {e}", path.display()))?;
+                    std::fs::remove_file(&path).map_err(|e| {
+                        tr!(
+                            "can't remove {path}: {error}",
+                            path = path.display(),
+                            error = e
+                        )
+                    })?;
                 }
             } else if kind.is_dir() && KNOWN.iter().any(|known| name.starts_with(known)) {
                 folders.push(format!("{name}/"));
@@ -171,7 +178,13 @@ fn exclude(checkout: &Path, owner: &str, names: &[String]) -> Result<(), String>
     let old = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("can't read {}: {e}", path.display())),
+        Err(e) => {
+            return Err(tr!(
+                "can't read {path}: {error}",
+                path = path.display(),
+                error = e
+            ));
+        }
     };
     let new = excluding(&old, owner, names);
     if new == old {
@@ -180,8 +193,13 @@ fn exclude(checkout: &Path, owner: &str, names: &[String]) -> Result<(), String>
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    g1::fs::write_atomic(&path, new.as_bytes())
-        .map_err(|e| format!("can't write {}: {e}", path.display()))
+    g1::fs::write_atomic(&path, new.as_bytes()).map_err(|e| {
+        tr!(
+            "can't write {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    })
 }
 
 /// Gives the checkouts of one repository the links to everything in `store` and removes those to what
@@ -219,7 +237,13 @@ pub(crate) fn copies(store: &Path, folder: &str) -> Result<Vec<Sent>, String> {
     let mut size = 0;
     let mut left = wanted(store);
     while let Some((name, path)) = left.pop() {
-        let failed = |e: std::io::Error| format!("can't read {}: {e}", path.display());
+        let failed = |e: std::io::Error| {
+            tr!(
+                "can't read {path}: {error}",
+                path = path.display(),
+                error = e
+            )
+        };
         let found = path.metadata().map_err(failed)?;
         if found.is_dir() {
             // Links in there could lead round in circles.
@@ -233,8 +257,9 @@ pub(crate) fn copies(store: &Path, folder: &str) -> Result<Vec<Sent>, String> {
         }
         size += found.len() as usize;
         if size > MOST {
-            return Err(format!(
-                "The files for agents of {folder} are too large to send."
+            return Err(tr!(
+                "The files for agents of {folder} are too large to send.",
+                folder = folder
             ));
         }
         files.push(Sent {
@@ -264,14 +289,14 @@ pub(crate) fn found(checkout: &Path, store: &Path) -> Vec<String> {
 
 fn move_to(from: &Path, to: &Path) -> Result<(), String> {
     if exists(to) {
-        return Err(format!("{} is in the way", to.display()));
+        return Err(tr!("{path} is in the way", path = to.display()));
     }
     // `mv` also moves between file systems.
     let output = Command::new("mv")
         .args(["--no-target-directory", "--"])
         .args([from, to])
         .output()
-        .map_err(|e| format!("can't run mv: {e}"))?;
+        .map_err(|e| tr!("can't run mv: {error}", error = e))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -285,15 +310,25 @@ pub(crate) fn adopt(checkout: &Path, store: &Path) -> Result<Vec<String>, String
     let names = found(checkout, store);
     for name in &names {
         if exists(&store.join(name)) {
-            return Err(format!(
-                "The app has a {name} already. Merge the two by hand."
+            return Err(tr!(
+                "The app has a {name} already. Merge the two by hand.",
+                name = name
             ));
         }
         if checkout.join(name).join("worktrees").exists() {
-            return Err(format!("{name} has worktrees in it. Remove those first."));
+            return Err(tr!(
+                "{name} has worktrees in it. Remove those first.",
+                name = name
+            ));
         }
     }
-    std::fs::create_dir_all(store).map_err(|e| format!("can't make {}: {e}", store.display()))?;
+    std::fs::create_dir_all(store).map_err(|e| {
+        tr!(
+            "can't make {path}: {error}",
+            path = store.display(),
+            error = e
+        )
+    })?;
     let mut tracked = Vec::new();
     for name in names {
         let in_git = git(checkout, &["ls-files", "--", &name]).is_ok_and(|out| !out.is_empty());

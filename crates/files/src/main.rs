@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use g1::cli::Args;
 use g1::ipc::Message;
 use g1::ui::{Anchor, AppOptions, KeyboardInteractivity, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 
 use tess_files::{apps, paths};
 use view::{Files, PICKER_TITLE};
@@ -68,9 +69,10 @@ fn main() -> Result<(), String> {
     if cli.picker {
         return pick_files();
     }
+    tess_ui::i18n::init();
     let (start, select) = start(&cli.paths, cli.select);
     let mut app = Files::new(&start, select, None);
-    g1::ui::run(&mut app, options("Files", (1080, 700))).map_err(|e| e.to_string())
+    g1::ui::run(&mut app, options(tr!("Files"), (1080, 700))).map_err(|e| e.to_string())
 }
 
 fn is_desktop(program: std::ffi::OsString) -> bool {
@@ -86,6 +88,7 @@ fn desktop() -> Result<(), String> {
         }
         return Err("The icons on the desktop need a graphics card with Vulkan.".into());
     }
+    tess_ui::i18n::init();
     let folder = places::desktop();
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("can't make {}: {e}", folder.display()))?;
@@ -104,7 +107,7 @@ fn desktop() -> Result<(), String> {
     })
 }
 
-fn options(title: &str, size: (u32, u32)) -> AppOptions {
+fn options(title: impl Into<String>, size: (u32, u32)) -> AppOptions {
     AppOptions {
         window: WindowOptions {
             title: title.into(),
@@ -155,6 +158,7 @@ fn pick_files() -> Result<(), String> {
     } else {
         paths::home()
     };
+    tess_ui::i18n::init();
     let mut app = Files::new(&start, Vec::new(), Some(request));
     g1::ui::run(&mut app, options(PICKER_TITLE, (900, 600))).map_err(|e| e.to_string())?;
     std::io::stdout()

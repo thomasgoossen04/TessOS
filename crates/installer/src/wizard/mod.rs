@@ -13,10 +13,11 @@ use std::time::Duration;
 use g1::ui::{
     Action, AppOptions, Cx, Element, TextField, Theme, View, WindowOptions, run as run_window,
 };
-use g1::uic::ornate;
+use g1::uic::{ornate, tr};
 
 use crate::config::{
-    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, valid_hostname, valid_user,
+    Channel, Config, Encryption, Gpu, KEYBOARDS, Keyboard, Loader, PassphraseProblem,
+    valid_hostname, valid_user,
 };
 use crate::install::Progress;
 use crate::machine::{Disk, Firmware, Machine, Security, Wifi, Windows};
@@ -149,10 +150,11 @@ pub(crate) struct Wizard {
 
 /// Opens the wizard and returns when it is closed.
 pub(crate) fn run(machine: Machine) -> Result<(), String> {
+    tess_ui::i18n::init();
     let mut wizard = Wizard::new(machine);
     let options = AppOptions {
         window: WindowOptions {
-            title: "TessOS Setup".into(),
+            title: tr!("TessOS Setup"),
             size: (1100, 760),
             ..WindowOptions::default()
         },
@@ -172,18 +174,16 @@ impl Wizard {
             keyboard: machine.keyboard().unwrap_or_default(),
             applied: None,
             keyboard_error: String::new(),
-            try_typing: TextField::default().with_placeholder("Type here to try the layout"),
+            try_typing: TextField::default(),
             locale: 0,
             timezones: timezones(),
             timezone: "UTC".into(),
-            timezone_search: TextField::default().with_placeholder("Search a city or country"),
+            timezone_search: TextField::default(),
             online: false,
             networks: Vec::new(),
             scanned: false,
             network: None,
-            network_password: TextField::default()
-                .with_placeholder("Wi-Fi password")
-                .with_secret(),
+            network_password: TextField::default().with_secret(),
             network_job: None,
             joining: false,
             network_error: String::new(),
@@ -195,20 +195,12 @@ impl Wizard {
             loader: Loader::default(),
             tpm: false,
             encryption: Encryption::default(),
-            passphrase: TextField::default()
-                .with_placeholder("Disk passphrase")
-                .with_secret(),
-            passphrase_again: TextField::default()
-                .with_placeholder("Disk passphrase again")
-                .with_secret(),
+            passphrase: TextField::default().with_secret(),
+            passphrase_again: TextField::default().with_secret(),
             user: TextField::default().with_placeholder("alex"),
             hostname: TextField::new("tessos"),
-            password: TextField::default()
-                .with_placeholder("Password")
-                .with_secret(),
-            password_again: TextField::default()
-                .with_placeholder("Password again")
-                .with_secret(),
+            password: TextField::default().with_secret(),
+            password_again: TextField::default().with_secret(),
             show_secrets: false,
             one_password: false,
             gpus: Gpu::ALL.map(|gpu| detected.contains(&gpu)),
@@ -273,44 +265,52 @@ impl Wizard {
     }
 
     /// Why the current page can't be left forwards, if it can't.
-    fn problem(&self) -> Option<&'static str> {
+    fn problem(&self) -> Option<String> {
         let secret = |first: &TextField, again: &TextField| {
             if first.text.is_empty() {
-                Some("Choose one and type it twice.")
+                Some(tr!("Choose one and type it twice."))
             } else if first.text != again.text {
-                Some("The two do not match.")
+                Some(tr!("The two do not match."))
             } else {
                 None
             }
         };
         match self.page {
             Page::Disk => match self.chosen_disk().map(|disk| &disk.windows) {
-                None => Some("Choose a disk."),
+                None => Some(tr!("Choose a disk.")),
                 Some(Windows::Installed) if !self.erase_windows => {
-                    Some("Windows is on this disk. Tick the box to erase it.")
+                    Some(tr!("Windows is on this disk. Tick the box to erase it."))
                 }
                 _ => None,
             },
             Page::Loader => match self.config().esp {
                 Some(esp) if esp.free < self.loader.room() => {
-                    Some("The EFI partition of Windows is too full for this.")
+                    Some(tr!("The EFI partition of Windows is too full for this."))
                 }
                 _ => None,
             },
             Page::Keyboard | Page::Encryption | Page::Account
                 if !self.keyboard_error.is_empty() =>
             {
-                Some("Check the keyboard layout.")
+                Some(tr!("Check the keyboard layout."))
             }
             Page::Encryption if self.encryption.enabled() => {
-                secret(&self.passphrase, &self.passphrase_again)
-                    .or_else(|| self.encryption.passphrase_problem(&self.passphrase.text))
+                secret(&self.passphrase, &self.passphrase_again).or_else(|| {
+                    self.encryption
+                        .passphrase_problem(&self.passphrase.text)
+                        .map(|problem| match problem {
+                            PassphraseProblem::Empty => tr!("The disk passphrase is empty."),
+                            PassphraseProblem::Unprintable => tr!(
+                                "Use printable US characters, which every unlock prompt can type."
+                            ),
+                        })
+                })
             }
-            Page::Account if !valid_user(&self.user.text) => {
-                Some("The user name is lower case letters, digits, - and _, and not root.")
-            }
+            Page::Account if !valid_user(&self.user.text) => Some(tr!(
+                "The user name is lower case letters, digits, - and _, and not root."
+            )),
             Page::Account if !valid_hostname(&self.hostname.text) => {
-                Some("The computer name is letters, digits and dashes.")
+                Some(tr!("The computer name is letters, digits and dashes."))
             }
             Page::Account if self.one_password => None,
             Page::Account => secret(&self.password, &self.password_again),
@@ -389,7 +389,7 @@ impl Wizard {
         let password = self.network_password.text.clone();
         let short = network.security == Security::Psk && !(8..=63).contains(&password.len());
         if short && !(self.machine.is_simulated() && password == "wrong") {
-            self.network_error = "A Wi-Fi password has 8 to 63 characters.".into();
+            self.network_error = tr!("A Wi-Fi password has 8 to 63 characters.");
             return;
         }
         if self.network_job.is_some() || network.security == Security::Other {
@@ -474,7 +474,7 @@ impl Wizard {
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 self.network_job = None;
-                self.network_error = "the network task stopped".into();
+                self.network_error = tr!("the network task stopped");
             }
             Some(Err(TryRecvError::Empty)) | None => {}
         }
@@ -500,7 +500,7 @@ impl Wizard {
                 Ok(Progress::Finished(result)) => self.finish(result),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    self.finish(Err("the installation stopped unexpectedly".into()));
+                    self.finish(Err(tr!("the installation stopped unexpectedly")));
                 }
             }
         }
@@ -521,7 +521,7 @@ impl Wizard {
         self.menu_open = false;
         self.notice = match self.machine.open_terminal() {
             Ok(()) if self.machine.is_simulated() => {
-                "The live system opens a terminal here; the simulation has none.".into()
+                tr!("The live system opens a terminal here; the simulation has none.")
             }
             Ok(()) => String::new(),
             Err(e) => e,
@@ -537,8 +537,21 @@ impl Wizard {
         let keyboard = KEYBOARDS.get(wanted).unwrap_or(&KEYBOARDS[0]);
         self.keyboard_error = match self.machine.set_keyboard(keyboard) {
             Ok(()) => String::new(),
-            Err(e) => format!("Can't switch the keyboard layout: {e}"),
+            Err(e) => tr!("Can't switch the keyboard layout: {error}", error = e),
         };
+    }
+}
+
+impl Wizard {
+    /// Placeholders in the interface's language.
+    fn name_fields(&mut self) {
+        self.try_typing.placeholder = tr!("Type here to try the layout");
+        self.timezone_search.placeholder = tr!("Search a city or country");
+        self.network_password.placeholder = tr!("Wi-Fi password");
+        self.passphrase.placeholder = tr!("Disk passphrase");
+        self.passphrase_again.placeholder = tr!("Disk passphrase again");
+        self.password.placeholder = tr!("Password");
+        self.password_again.placeholder = tr!("Password again");
     }
 }
 
@@ -548,6 +561,7 @@ impl View for Wizard {
         tess_ui::use_theme(cx, theme);
         self.poll();
         self.apply_keyboard();
+        self.name_fields();
         if self.network_job.is_some() || self.install.events.is_some() {
             cx.request_redraw_after(Duration::from_millis(50));
         }

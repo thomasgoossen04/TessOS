@@ -1,6 +1,7 @@
 //! Folders on other computers, which gvfs shows as folders of this one: Windows and NAS shares
 //! (`smb://`), SSH (`sftp://`), WebDAV and FTP. `gio` connects them.
 
+use g1::uic::tr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -58,7 +59,7 @@ fn name(folder: &str) -> Option<String> {
     };
     let host = part("server").or_else(|| part("host"));
     Some(match (host, part("share")) {
-        (Some(host), Some(share)) => format!("{share} on {host}"),
+        (Some(host), Some(share)) => tr!("{share} on {host}", share = share, host = host),
         (Some(host), None) => host,
         (None, _) => kind.to_uppercase(),
     })
@@ -66,7 +67,7 @@ fn name(folder: &str) -> Option<String> {
 
 /// The address `gio` takes, from what the owner typed: `\\nas\photos` and `nas/photos` are Windows
 /// shares.
-pub(crate) fn address(typed: &str) -> Result<String, &'static str> {
+pub(crate) fn address(typed: &str) -> Result<String, String> {
     let text = typed.trim().replace('\\', "/");
     let full = match text.split_once("://") {
         Some(_) => text,
@@ -74,13 +75,17 @@ pub(crate) fn address(typed: &str) -> Result<String, &'static str> {
     };
     let (scheme, rest) = full.split_once("://").unwrap_or_default();
     if !["smb", "sftp", "ssh", "ftp", "ftps", "dav", "davs", "nfs"].contains(&scheme) {
-        return Err("Use an address such as smb://nas/photos or sftp://server/home.");
+        return Err(tr!(
+            "Use an address such as smb://nas/photos or sftp://server/home."
+        ));
     }
     if rest.is_empty() || rest.starts_with('/') || rest.contains(char::is_whitespace) {
-        return Err("Enter the server and the folder, such as nas/photos.");
+        return Err(tr!("Enter the server and the folder, such as nas/photos."));
     }
     if scheme == "smb" && !rest.trim_end_matches('/').contains('/') {
-        return Err("Add the name of the shared folder, such as nas/photos.");
+        return Err(tr!(
+            "Add the name of the shared folder, such as nas/photos."
+        ));
     }
     Ok(full)
 }
@@ -108,7 +113,7 @@ pub(crate) fn connect(address: &str, login: &Login) -> Result<PathBuf, String> {
     info.lines()
         .find_map(|l| l.trim().strip_prefix("local path: "))
         .map(PathBuf::from)
-        .ok_or_else(|| "It is connected, but gvfs shows no folder for it.".into())
+        .ok_or_else(|| tr!("It is connected, but gvfs shows no folder for it."))
 }
 
 /// What `gio mount` asks for, in its order. Windows shares have a domain between the two, and a
@@ -134,9 +139,9 @@ fn answers(address: &str, login: &Login) -> String {
 fn explain(why: &str) -> String {
     let lower = why.to_lowercase();
     if lower.contains("password") || lower.contains("permission denied") || lower.contains("auth") {
-        "The server refused that name and password.".into()
+        tr!("The server refused that name and password.")
     } else if lower.contains("not supported") {
-        "This kind of server needs a gvfs package that isn't installed.".into()
+        tr!("This kind of server needs a gvfs package that isn't installed.")
     } else {
         let line = why.lines().last().unwrap_or_default();
         line.rsplit("): ").next().unwrap_or(line).to_owned()
@@ -175,7 +180,7 @@ fn run(command: &mut Command, input: &str) -> Result<String, String> {
         if start.elapsed() > PATIENCE {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("The server doesn't answer.".into());
+            return Err(tr!("The server doesn't answer."));
         }
         std::thread::sleep(Duration::from_millis(50));
     };

@@ -1,6 +1,7 @@
 //! Something read on a thread for a view: it asks for it in every frame, and shows the last one until
 //! the one it asks for is there.
 
+use g1::uic::tr;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use g1::ui::Waker;
@@ -53,7 +54,7 @@ impl<K: PartialEq, T: Send + 'static> Loaded<K, T> {
         };
         let answer = match receive.try_recv() {
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("The reading stopped.".into()),
+            Err(TryRecvError::Disconnected) => Err(tr!("The reading stopped.")),
             Ok(answer) => answer,
         };
         if let Some((key, _)) = self.running.take() {

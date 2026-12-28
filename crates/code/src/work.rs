@@ -1,6 +1,8 @@
 //! What a checkout holds: its changed files, their contents before and after, its commits and
 //! branches, and the operations on them. Everything here runs git and so belongs on a thread.
 
+use g1::uic::tr;
+use g1::uic::trn;
 use std::path::{Component, Path, PathBuf};
 
 use g1::doc::{Document, ResourceKind, markdown};
@@ -380,7 +382,12 @@ pub(crate) fn model(
         (span.after.as_deref(), &change.path)
     };
     crate::model::revision(Path::new(path), version.is_none().then_some(dir), &|file| {
-        let failed = || format!("{} is too large or can't be read.", file.display());
+        let failed = || {
+            tr!(
+                "{file} is too large or can't be read.",
+                file = file.display()
+            )
+        };
         let name = file.to_str().ok_or_else(failed)?;
         if version.is_none()
             && !dir
@@ -406,7 +413,7 @@ pub(crate) enum Side {
     Missing,
     Text(Diff),
     /// It can't be shown as text, and why.
-    Other(&'static str),
+    Other(String),
 }
 
 /// How a file is drawn in a preview.
@@ -452,13 +459,13 @@ pub(crate) fn open(dir: &Path, span: &Span, change: &Change) -> Result<Opened, S
             return Side::Missing;
         }
         match contents(dir, version, path, LARGEST) {
-            None => Side::Other("This file is too large to show, or it can't be read."),
-            Some(bytes) if is_binary(&bytes) => Side::Other("This file isn't text."),
+            None => Side::Other(tr!("This file is too large to show, or it can't be read.")),
+            Some(bytes) if is_binary(&bytes) => Side::Other(tr!("This file isn't text.")),
             Some(bytes) => Side::Text(Diff::file(&text(&bytes))),
         }
     });
     let diff = match &sides {
-        [Side::Other(why), _] | [_, Side::Other(why)] => Side::Other(why),
+        [Side::Other(why), _] | [_, Side::Other(why)] => Side::Other(why.clone()),
         [_, Side::Text(_)] if change.untracked => {
             let bytes = contents(dir, None, &change.path, LARGEST).unwrap_or_default();
             Side::Text(Diff::parse(&added(&text(&bytes))))
@@ -470,7 +477,7 @@ pub(crate) fn open(dir: &Path, span: &Span, change: &Change) -> Result<Opened, S
             args.extend(change.paths());
             let patch = output(command(dir, &args), &[])?;
             if patch.len() > 2 * LARGEST {
-                Side::Other("These changes are too large to show.")
+                Side::Other(tr!("These changes are too large to show."))
             } else {
                 Side::Text(Diff::parse(&text(&patch)))
             }
@@ -675,18 +682,18 @@ pub(crate) enum Op {
 
 impl Op {
     /// What the app says while it runs.
-    pub(crate) fn busy(&self) -> &'static str {
+    pub(crate) fn busy(&self) -> String {
         match self {
-            Op::Commit { .. } => "Committing…",
-            Op::Discard(_) => "Discarding…",
-            Op::Resolve(_) => "Staging…",
-            Op::Switch(_) | Op::Create(_) => "Switching…",
-            Op::Delete(_) => "Deleting…",
-            Op::Merge(_) | Op::Deliver | Op::Update => "Merging…",
-            Op::Abort => "Going back…",
-            Op::Fetch => "Fetching…",
-            Op::Pull => "Pulling…",
-            Op::Push => "Pushing…",
+            Op::Commit { .. } => tr!("Committing…"),
+            Op::Discard(_) => tr!("Discarding…"),
+            Op::Resolve(_) => tr!("Staging…"),
+            Op::Switch(_) | Op::Create(_) => tr!("Switching…"),
+            Op::Delete(_) => tr!("Deleting…"),
+            Op::Merge(_) | Op::Deliver | Op::Update => tr!("Merging…"),
+            Op::Abort => tr!("Going back…"),
+            Op::Fetch => tr!("Fetching…"),
+            Op::Pull => tr!("Pulling…"),
+            Op::Push => tr!("Pushing…"),
         }
     }
 
@@ -723,31 +730,34 @@ pub(crate) fn apply(checkout: &Checkout, state: &State, op: &Op) -> Result<Strin
         Op::Switch(branch) => quiet(git(dir, &["switch", "--no-guess", &branch.name])),
         Op::Create(name) => quiet(git(dir, &["switch", "-c", name])),
         Op::Delete(name) => quiet(git(dir, &["branch", "-D", "--", name])),
-        Op::Merge(branch) => git::merge(dir, branch).map(|head| format!("Now at {head}")),
+        Op::Merge(branch) => git::merge(dir, branch).map(|head| tr!("Now at {head}", head = head)),
         Op::Deliver => {
             let origin = checkout.origin.as_deref();
-            let origin = origin.ok_or("This is the project's own folder already.")?;
+            let origin = origin.ok_or_else(|| tr!("This is the project's own folder already."))?;
             let branch = state.branch.as_deref().unwrap_or(&state.head);
             if !git::is_clean(dir)? {
-                return Err(format!("{branch} has changes that aren't committed."));
+                return Err(tr!(
+                    "{branch} has changes that aren't committed.",
+                    branch = branch
+                ));
             }
-            git::merge(origin, branch).map(|head| format!("Now at {head}"))
+            git::merge(origin, branch).map(|head| tr!("Now at {head}", head = head))
         }
         Op::Update => {
             let origin = checkout.origin.as_deref();
-            let origin = origin.ok_or("This is the project's own folder already.")?;
+            let origin = origin.ok_or_else(|| tr!("This is the project's own folder already."))?;
             let from = match git::branch(origin).as_str() {
                 "HEAD" | "" => git(origin, &["rev-parse", "HEAD"])?,
                 branch => branch.to_owned(),
             };
-            git::merge(dir, &from).map(|head| format!("Now at {head}"))
+            git::merge(dir, &from).map(|head| tr!("Now at {head}", head = head))
         }
         Op::Abort => quiet(git(dir, &["merge", "--abort"])),
         Op::Fetch => quiet(git(dir, &["fetch", "--all", "--prune"])),
         Op::Pull => match git(dir, &["pull", "--no-rebase", "--no-edit"]) {
             Ok(_) => Ok(String::new()),
             Err(error) if read(checkout)?.conflicts().next().is_none() => Err(error),
-            Err(_) => Err("What was pulled has conflicts with your commits.".into()),
+            Err(_) => Err(tr!("What was pulled has conflicts with your commits.")),
         },
         Op::Push => {
             let args = push(state)?;
@@ -764,10 +774,10 @@ fn push(state: &State) -> Result<Vec<&str>, String> {
     let branch = state
         .branch
         .as_deref()
-        .ok_or("There is no branch to push.")?;
+        .ok_or_else(|| tr!("There is no branch to push."))?;
     let remote = state.remotes.iter().find(|remote| *remote == "origin");
     let remote = remote.or(state.remotes.first());
-    let remote = remote.ok_or("This repository has no server to push to.")?;
+    let remote = remote.ok_or_else(|| tr!("This repository has no server to push to."))?;
     Ok(vec!["push", "--set-upstream", remote, branch])
 }
 
@@ -824,12 +834,12 @@ fn commit(
         return Ok(String::new());
     }
     if state.merging {
-        return Err("A merge is committed with all of its files.".into());
+        return Err(tr!("A merge is committed with all of its files."));
     }
     // An index of its own for this commit, without what is staged of the others.
     let index = dir.join(git(dir, &["rev-parse", "--git-path", "index"])?);
     let own = index.with_file_name(format!("tess-code-index-{}", std::process::id()));
-    std::fs::copy(&index, &own).map_err(|e| format!("can't copy the index: {e}"))?;
+    std::fs::copy(&index, &own).map_err(|e| tr!("can't copy the index: {error}", error = e))?;
     let unstage: &[&str] = if state.head.is_empty() {
         &["rm", "--cached", "-r", "--quiet", "--force"]
     } else {
@@ -884,7 +894,11 @@ fn discard(dir: &Path, state: &State, files: &[Change]) -> Result<(), String> {
     for file in new {
         match std::fs::remove_file(dir.join(&file.path)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!("can't remove {}: {e}", file.path));
+                return Err(tr!(
+                    "can't remove {path}: {error}",
+                    path = file.path,
+                    error = e
+                ));
             }
             _ => {}
         }
@@ -910,21 +924,28 @@ pub(crate) struct Unsaved {
 
 impl std::fmt::Display for Unsaved {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let count = |n: usize, what: &str| match n {
-            1 => format!("1 {what}"),
-            _ => format!("{n} {what}s"),
-        };
-        let files = count(self.files, "file");
-        let commits = count(self.commits, "commit");
+        let files = trn!(self.files as u64, "{n} file", "{n} files");
+        let commits = trn!(self.commits as u64, "{n} commit", "{n} commits");
         let folder = &self.folder;
-        match (self.files, self.commits) {
-            (_, 0) => write!(f, "{files} in {folder} not committed"),
-            (0, _) => write!(f, "{commits} in {folder} not merged"),
-            _ => write!(
-                f,
-                "{files} in {folder} not committed and {commits} not merged"
+        let text = match (self.files, self.commits) {
+            (_, 0) => tr!(
+                "{files} in {folder} not committed",
+                files = files,
+                folder = folder
             ),
-        }
+            (0, _) => tr!(
+                "{commits} in {folder} not merged",
+                commits = commits,
+                folder = folder
+            ),
+            _ => tr!(
+                "{files} in {folder} not committed and {commits} not merged",
+                files = files,
+                folder = folder,
+                commits = commits
+            ),
+        };
+        f.write_str(&text)
     }
 }
 

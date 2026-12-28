@@ -13,6 +13,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use g1::llm::JsonValue;
+use g1::uic::tr;
 use tess_code_executor::protocol::ModelTask;
 use tess_preview::model::{CORNER, Camera, Drawn, Look, Scene, count, draw, scene, sizes, summary};
 
@@ -36,7 +37,10 @@ pub(crate) fn revision(
             || info.len() > scene::LARGEST
             || !file.canonicalize().is_ok_and(|p| p.starts_with(dir))
         {
-            return Err(format!("{} is too large or can't be read.", path.display()));
+            return Err(tr!(
+                "{path} is too large or can't be read.",
+                path = path.display()
+            ));
         }
         return blender::load(&file);
     }

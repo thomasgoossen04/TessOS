@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use g1::ui::{Cx, Element, ElementId, column, label, row, spacer};
-use g1::uic::{Size, UiIcon, Variant, btn, empty_state, muted, ui_icon_button};
+use g1::uic::{Size, UiIcon, Variant, btn, empty_state, muted, tr, ui_icon_button};
 
 use tess_preview::model::{Scene, Stage, summary};
 
@@ -136,18 +136,18 @@ impl ModelView {
                     .child(muted(&material).nowrap()),
             );
             if self.page.is_some() {
-                let mention = btn("Mention", Variant::Outline, Size::Sm)
+                let mention = btn(&tr!("Mention"), Variant::Outline, Size::Sm)
                     .id(ElementId::new(&format!("model mention {id}")));
                 if mention.clicked() {
                     self.link = Some(Link::Mention(name.clone()));
                 }
                 bar = bar.child(tip(
                     &format!("model mention tip {id}"),
-                    "Put the name of this part in the agent's prompt",
+                    &tr!("Put the name of this part in the agent's prompt"),
                     mention,
                 ));
             }
-            let (hide, hides) = button("hide", UiIcon::EyeOff, "Hide this part");
+            let (hide, hides) = button("hide", UiIcon::EyeOff, &tr!("Hide this part"));
             if hides {
                 self.stage.hidden.insert(name);
                 self.choose(None);
@@ -159,7 +159,7 @@ impl ModelView {
             bar = bar.child(text.child(muted(&about).nowrap()));
         }
         if !self.stage.hidden.is_empty() {
-            let (show, shows) = button("show", UiIcon::Eye, "Show every part again");
+            let (show, shows) = button("show", UiIcon::Eye, &tr!("Show every part again"));
             if shows {
                 self.stage.hidden.clear();
                 cx.request_redraw();
@@ -168,11 +168,11 @@ impl ModelView {
         }
         bar = bar.child(spacer().width(4.0).grow(0.0));
         for (what, name, yaw, pitch) in [
-            ("front", "Front", 0.0, 0.0),
-            ("side", "Side", std::f32::consts::FRAC_PI_2, 0.0),
-            ("top", "Top", 0.0, 1.55),
+            ("front", tr!("Front"), 0.0, 0.0),
+            ("side", tr!("Side"), std::f32::consts::FRAC_PI_2, 0.0),
+            ("top", tr!("Top"), 0.0, 1.55),
         ] {
-            let side = btn(name, Variant::Ghost, Size::Sm)
+            let side = btn(&name, Variant::Ghost, Size::Sm)
                 .id(ElementId::new(&format!("model {what} {id}")))
                 .shrink(0.0);
             if side.clicked() {
@@ -181,7 +181,7 @@ impl ModelView {
             }
             bar = bar.child(side);
         }
-        let (fit, fits) = button("fit", UiIcon::Maximize, "Show all of it");
+        let (fit, fits) = button("fit", UiIcon::Maximize, &tr!("Show all of it"));
         if fits {
             self.stage.fit();
             cx.request_redraw();
@@ -201,10 +201,10 @@ impl Viewer for ModelView {
                 .justify_center()
         };
         if !self.error.is_empty() {
-            return middle().child(empty_state("Nothing to show", &self.error, None));
+            return middle().child(empty_state(&tr!("Nothing to show"), &self.error, None));
         }
         if self.stage.scene().is_none() {
-            return middle().child(muted("Reading…"));
+            return middle().child(muted(&tr!("Reading…")));
         }
         let model = self.stage.view(cx, &format!("model {id}"));
         if let Some(part) = self.stage.take_click() {

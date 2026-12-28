@@ -2,6 +2,7 @@
 //! change.
 
 use g1::ui::{Key, KeyPress, Shortcut};
+use g1::uic::tr;
 
 /// What each shortcut is called in the settings file and in the window, and its first keys.
 const ALL: [(&str, &str, &str); Shortcuts::COUNT] = [
@@ -25,6 +26,19 @@ impl Default for Shortcuts {
 
 impl Shortcuts {
     pub(crate) const COUNT: usize = 6;
+
+    /// [`Self::name`] in the interface's language.
+    pub(crate) fn title(at: usize) -> String {
+        match Self::name(at) {
+            "Next agent" => tr!("Next agent"),
+            "Previous agent" => tr!("Previous agent"),
+            "Wider column" => tr!("Wider column"),
+            "Narrower column" => tr!("Narrower column"),
+            "Show or hide the terminal" => tr!("Show or hide the terminal"),
+            "Agents or changes" => tr!("Agents or changes"),
+            other => other.to_owned(),
+        }
+    }
 
     pub(crate) fn name(at: usize) -> &'static str {
         ALL[at].1
@@ -62,15 +76,16 @@ impl Shortcuts {
             key: press.key,
             modifiers: press.modifiers,
         };
-        let name = spell(&keys).ok_or("This key can't be used.")?;
+        let name = spell(&keys).ok_or_else(|| tr!("This key can't be used."))?;
         let held = keys.modifiers;
         let function = name.rsplit('+').next().is_some_and(|key| {
             key.strip_prefix('F')
                 .is_some_and(|number| !number.is_empty())
         });
         if !(held.ctrl || held.alt || held.meta || function) {
-            return Err(format!(
-                "Agents need {name} for themselves. Hold Ctrl, Alt or Super with it."
+            return Err(tr!(
+                "Agents need {name} for themselves. Hold Ctrl, Alt or Super with it.",
+                name = name
             ));
         }
         self.give(at, vec![keys])
@@ -87,7 +102,11 @@ impl Shortcuts {
                 && other != at
             {
                 let keys = spell(keys).unwrap_or_default();
-                return Err(format!("{keys} is taken by “{}”.", Self::name(other)));
+                return Err(tr!(
+                    "{keys} is taken by “{shortcut}”.",
+                    keys = keys,
+                    shortcut = Self::title(other)
+                ));
             }
         }
         self.0[at] = keys;

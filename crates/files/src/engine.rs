@@ -1,6 +1,7 @@
 //! The small model behind searching by meaning: where it is, getting it, and running it with
 //! llama.cpp on the processor, kept in memory and off the graphics card.
 
+use g1::uic::tr;
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -53,7 +54,7 @@ pub(crate) fn download(done: &AtomicU64, stop: &AtomicBool) -> Result<PathBuf, S
     let dir = folders()
         .into_iter()
         .find(|dir| fs::create_dir_all(dir).is_ok())
-        .ok_or("There is no folder for the model.")?;
+        .ok_or_else(|| tr!("There is no folder for the model."))?;
     let part = dir.join(format!(".{FILE}.partial"));
     // A partial file of the full size is whole or wrong, and curl can't go on after it.
     if part.metadata().is_ok_and(|m| m.len() >= SIZE) {
@@ -69,13 +70,13 @@ pub(crate) fn download(done: &AtomicU64, stop: &AtomicBool) -> Result<PathBuf, S
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("curl can't run: {e}"))?;
+        .map_err(|e| tr!("curl can't run: {error}", error = e))?;
     let status = loop {
         done.store(part.metadata().map_or(0, |m| m.len()), Ordering::Relaxed);
         if stop.load(Ordering::Relaxed) {
             let _ = curl.kill();
             let _ = curl.wait();
-            return Err("Stopped.".into());
+            return Err(tr!("Stopped."));
         }
         if let Some(status) = curl.try_wait().map_err(|e| e.to_string())? {
             break status;
@@ -83,11 +84,13 @@ pub(crate) fn download(done: &AtomicU64, stop: &AtomicBool) -> Result<PathBuf, S
         std::thread::sleep(Duration::from_millis(100));
     };
     if !status.success() {
-        return Err("The model could not be downloaded. Check the internet connection.".into());
+        return Err(tr!(
+            "The model could not be downloaded. Check the internet connection."
+        ));
     }
     if checksum(&part)? != SHA256 {
         let _ = fs::remove_file(&part);
-        return Err("The download was damaged. Try again.".into());
+        return Err(tr!("The download was damaged. Try again."));
     }
     let file = dir.join(FILE);
     fs::rename(&part, &file).map_err(|e| e.to_string())?;
@@ -99,7 +102,7 @@ fn checksum(file: &Path) -> Result<String, String> {
         .arg("--")
         .arg(file)
         .output()
-        .map_err(|e| format!("sha256sum can't run: {e}"))?;
+        .map_err(|e| tr!("sha256sum can't run: {error}", error = e))?;
     let text = String::from_utf8_lossy(&out.stdout);
     Ok(text
         .trim_start_matches('\\')
@@ -169,7 +172,7 @@ impl Engine {
     pub(crate) fn start(model: &Path) -> Result<Engine, String> {
         let port = TcpListener::bind("127.0.0.1:0")
             .and_then(|l| l.local_addr())
-            .map_err(|e| format!("no port is free: {e}"))?
+            .map_err(|e| tr!("no port is free: {error}", error = e))?
             .port();
         let server = Command::new("setpriv")
             .args(args(model, port))
@@ -178,7 +181,7 @@ impl Engine {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("llama-server can't run: {e}"))?;
+            .map_err(|e| tr!("llama-server can't run: {error}", error = e))?;
         let mut engine = Engine {
             server,
             client: Client::new(Options {
@@ -191,10 +194,10 @@ impl Engine {
         let start = Instant::now();
         while engine.client.embed(&["ready"]).is_err() {
             if let Ok(Some(status)) = engine.server.try_wait() {
-                return Err(format!("llama-server ended ({status})."));
+                return Err(tr!("llama-server ended ({status}).", status = status));
             }
             if start.elapsed() > Duration::from_secs(60) {
-                return Err("The model doesn't answer.".into());
+                return Err(tr!("The model doesn't answer."));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -215,7 +218,7 @@ impl Embedder {
         let parts: Vec<&str> = texts.iter().map(String::as_str).collect();
         match self.0.embed(&parts) {
             Ok(got) if got.vectors.len() == texts.len() => Ok(got.vectors),
-            Ok(_) => Err("The model skipped a text.".into()),
+            Ok(_) => Err(tr!("The model skipped a text.")),
             // One text of the batch has more tokens than the model reads.
             Err(Error::Api { .. }) if texts.len() > 1 => {
                 let one = |t: &String| self.embed(std::slice::from_ref(t));

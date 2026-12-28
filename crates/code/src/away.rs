@@ -1,6 +1,7 @@
 //! An agent that runs on another device: its terminal here, which connects again when the connection
 //! breaks, and the copy of its work in its worktrees here.
 
+use g1::uic::tr;
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
@@ -173,7 +174,7 @@ impl Session {
         };
         let shown = Shown { chunks, rest };
         let terminal = Terminal::attach(shown, Typed(Arc::clone(&line)), there, options)
-            .map_err(|e| format!("The terminal doesn't start: {e}"))?;
+            .map_err(|e| tr!("The terminal doesn't start: {error}", error = e))?;
         let failure = Failure::default();
         let why = Arc::clone(&failure);
         if matches!(self.what, What::Agent { .. }) {
@@ -190,7 +191,11 @@ impl Session {
         let device = &self.away.device;
         let mut wait = AGAIN;
         let mut seen = false;
-        drop(shown.send(format!("Connecting to {device}…\r\n").into_bytes()));
+        drop(
+            shown.send(
+                format!("{}\r\n", tr!("Connecting to {device}…", device = device)).into_bytes(),
+            ),
+        );
         while !line.closed.load(Ordering::Relaxed) {
             let end = self.once(line, shown, &mut seen);
             *lock(&line.call) = None;
@@ -212,7 +217,10 @@ impl Session {
                     // Later the screen of the program stays, and the column says it.
                     if !seen {
                         let seconds = wait.as_secs();
-                        let text = format!("{error}\r\nTrying again in {seconds} s…\r\n");
+                        let text = format!(
+                            "{error}\r\n{}\r\n",
+                            tr!("Trying again in {seconds} s…", seconds = seconds)
+                        );
                         drop(shown.send(text.into_bytes()));
                     }
                 }
@@ -269,8 +277,8 @@ impl Session {
                     drop(call.send(&Input::Size(columns, rows)));
                 }
                 Ok(Some(Output::Ended(code))) => return Ok(End::Exited(code)),
-                Ok(Some(Output::Missing)) => return Ok(End::Lost("It is gone.".into())),
-                Ok(None) => return Ok(End::Lost("The device stopped answering.".into())),
+                Ok(Some(Output::Missing)) => return Ok(End::Lost(tr!("It is gone."))),
+                Ok(None) => return Ok(End::Lost(tr!("The device stopped answering."))),
                 Err(e) => return Ok(End::Lost(e.to_string())),
             }
         }
@@ -280,9 +288,9 @@ impl Session {
     fn start(&self, conn: &g1::ipc::Conn, info: &Info) -> Result<(), String> {
         let member = &self.member;
         let folders = self.folders();
-        let first = folders.first().ok_or(
-            "An agent on a device needs a git repository, and this project has none.".to_owned(),
-        )?;
+        let first = folders.first().ok_or(tr!(
+            "An agent on a device needs a git repository, and this project has none."
+        ))?;
         let start = |conversation: &str, program| Request::Start {
             session: self.id(),
             project: member.project.clone(),
@@ -340,7 +348,13 @@ pub(crate) fn bring(office: &Office, member: &Member) -> Result<bool, String> {
         let who = (member.name.as_str(), away.id.as_str());
         let tree = take(&conn, &member.project, who, &folder, &dir).map_err(|e| {
             let (name, device) = (&member.name, &away.device);
-            format!("The work of {name} in {folder} doesn't come from {device}: {e}")
+            tr!(
+                "The work of {name} in {folder} doesn't come from {device}: {error}",
+                name = name,
+                folder = folder,
+                device = device,
+                error = e
+            )
         })?;
         if let Some(tree) = tree {
             office.alone(|| transfer::mirror(&dir, &member.name, &member.branch, &tree))?;
@@ -407,9 +421,11 @@ pub(crate) fn close(office: &Office, member: &Member) -> Result<(), String> {
         transfer::forget_mirror(&dir, &member.name);
     }
     closed.map_err(|error| {
-        format!(
-            "{} may still run on {}, with its work under ~/.tess-code/work there: {error}",
-            member.name, away.device
+        tr!(
+            "{name} may still run on {device}, with its work under ~/.tess-code/work there: {error}",
+            name = member.name,
+            device = away.device,
+            error = error
         )
     })
 }

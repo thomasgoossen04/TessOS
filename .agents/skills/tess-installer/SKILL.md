@@ -91,3 +91,6 @@ Pitfalls:
   Keep the GRUB snapshot prompt in mind when validating passphrases.
 - GRUB asks for the passphrase on the serial console, but draws its menu only on the screen.
 - A snapshot boot masks `systemd-remount-fs`: the overlay root rejects the btrfs options in fstab.
+
+The wizard's text is wrapped for translation, by the rules in the `new-app` skill; placeholders are set
+in `Wizard::name_fields`. The command line, its errors and the install log stay English.

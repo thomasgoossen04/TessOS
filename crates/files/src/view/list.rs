@@ -7,8 +7,8 @@ use g1::ui::{
     Color, Cx, Element, ElementId, Point, Rect, Visual, column, div, image, label, row, scroll_y,
 };
 use g1::uic::{
-    Size, UiIcon, UicTheme, Variant, btn, current_theme, empty_state, muted, tone_text, ui_icon,
-    ui_icon_styled,
+    Size, UiIcon, UicTheme, Variant, btn, current_theme, empty_state, muted, tone_text, tr,
+    ui_icon, ui_icon_styled,
 };
 
 use super::{Act, Drag, Files, Where, menu::Menu, selection};
@@ -181,25 +181,30 @@ impl Files {
         }
         let tab = self.here();
         let nothing = if !tab.problem.is_empty() {
-            Some(("This folder can't be shown", tab.problem.clone()))
+            Some((tr!("This folder can't be shown"), tab.problem.clone()))
         } else if !tab.shown.is_empty() || tab.loading {
             None
         } else if tab.finding() {
             (!tab.searching && tab.note.is_empty()).then(|| {
-                let text = "Try fewer words, or search everywhere.";
-                ("Nothing found", text.into())
+                (
+                    tr!("Nothing found"),
+                    tr!("Try fewer words, or search everywhere."),
+                )
             })
         } else if tab.at == Where::Trash {
             Some((
-                "The trash is empty",
-                "What you throw away waits here.".into(),
+                tr!("The trash is empty"),
+                tr!("What you throw away waits here."),
             ))
         } else if !tab.entries.is_empty() && self.picker.is_none() {
-            Some(("Only hidden files", "Press Ctrl+H to show them.".into()))
+            Some((tr!("Only hidden files"), tr!("Press Ctrl+H to show them.")))
         } else if self.picker.is_some() {
-            Some(("Nothing to choose here", "Open another folder.".into()))
+            Some((tr!("Nothing to choose here"), tr!("Open another folder.")))
         } else {
-            Some(("This folder is empty", "Drop or paste files here.".into()))
+            Some((
+                tr!("This folder is empty"),
+                tr!("Drop or paste files here."),
+            ))
         };
         let layout = self.layout(self.tab, Some(cx));
         let view = cx
@@ -234,7 +239,7 @@ impl Files {
         if let Some((title, text)) = nothing {
             let refresh = self.here().problem.is_empty();
             let again = (!refresh).then(|| {
-                let again = btn("Try again", Variant::Outline, Size::Sm).id("files-again");
+                let again = btn(&tr!("Try again"), Variant::Outline, Size::Sm).id("files-again");
                 if again.clicked() {
                     self.acts.push(Act::Refresh);
                 }
@@ -245,7 +250,7 @@ impl Files {
                 area.child(
                     column()
                         .padding(48.0)
-                        .child(empty_state(title, &text, again)),
+                        .child(empty_state(&title, &text, again)),
                 ),
             );
         }
@@ -282,7 +287,7 @@ impl Files {
                     .gap(8.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Lightbulb, 14.0))
-                    .child(label("Related by meaning").text_size(12.0).medium())
+                    .child(label(tr!("Related by meaning")).text_size(12.0).medium())
                     .child(muted(&count.to_string()).text_size(12.0)),
             );
         }
@@ -433,7 +438,7 @@ impl Files {
                 .gap(4.0)
                 .align_center()
                 .interactive()
-                .child(label(by.label()).text_size(12.0).text_color(if on {
+                .child(label(by.title()).text_size(12.0).text_color(if on {
                     t.palette.text
                 } else {
                     t.palette.muted
@@ -528,7 +533,7 @@ impl Files {
             let text = match by {
                 SortBy::Size if entry.dir => String::new(),
                 SortBy::Size => entry::size_text(entry.size),
-                SortBy::Kind => entry.kind.label().into(),
+                SortBy::Kind => entry.kind.title(),
                 _ => entry::date_text(entry.modified, sys::now()),
             };
             line = line.child(sized(small(text), size));
