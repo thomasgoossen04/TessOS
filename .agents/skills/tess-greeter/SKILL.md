@@ -9,7 +9,8 @@ What it does and how greetd runs it: `docs/greeter/index.md`.
 
 ## Modules
 
-- `src/view.rs`: the screen and the login thread.
+- `src/view.rs`: the screen, the confirmation dialog and the login thread.
+- `src/power.rs`: shutting down and restarting through `systemctl`.
 - `src/accounts.rs`: the users, the Wayland sessions and the last login.
 - `src/greetd.rs`: greetd's protocol, tested against a fake greetd.
 - `src/session.rs`: `tess-greeter session`, the parent of a TessOS session. `after` decides what comes
@@ -24,6 +25,8 @@ writes `/etc/greetd/config.toml` and `/etc/tessos/greeter.lua`
 ## Invariants
 
 - The password goes to greetd only: never to a log, a file or a command line.
+- Nothing shuts down or restarts without the dialog, and never in `--simulate`. The dialog starts
+  on Cancel, and Enter behind it does not log in.
 - The greeter exits after a successful login; greetd waits for that to start the session.
 - The stored session is Hyprland, on the disk, before Tess Compositor starts, and stays so until the
   owner saw its screen. Test a change by stopping it with `SIGSTOP` in the VM and resetting the machine.

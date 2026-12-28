@@ -1,21 +1,22 @@
-//! The login screen's one panel.
+//! The login screen's one panel, and the buttons that shut down and restart.
 
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use g1::ui::{
-    Align, AppOptions, Cx, Element, Justify, TextField, Theme, View, WindowOptions, column, row,
-    run as run_window,
+    Align, AppOptions, Cx, Element, Justify, TextField, Theme, View, WindowOptions, column, div,
+    row, run as run_window,
 };
 use g1::uic::{
-    Tone, btn_primary, callout, card, card_header, field, ornate, select, text_field,
-    theme_backdrop, tr,
+    Size, Tone, Variant, btn, btn_primary, callout, card, card_header, dialog_card, field,
+    modal_backdrop, ornate, select, text_field, theme_backdrop, tr,
 };
 use tess_ui::Appearance;
 
 use crate::accounts::{self, Session};
 use crate::greetd::log_in;
+use crate::power::Power;
 
 struct Greeter {
     look: Appearance,
@@ -31,9 +32,18 @@ struct Greeter {
     password: TextField,
     attempt: Option<Receiver<Result<(), String>>>,
     error: String,
+    error_title: String,
     /// The name of the desktop that failed, if one did.
     failed: String,
-    focused: bool,
+    /// Set to give the password field the keyboard at the next frame.
+    focus_password: bool,
+    /// The user the password was typed for.
+    typed_for: usize,
+    /// Shutting down or restarting, waiting to be confirmed.
+    confirm: Option<Power>,
+    /// Set to give the dialog's Cancel the keyboard, so that Enter does not confirm.
+    focus_cancel: bool,
+    power: Option<(Power, Receiver<Result<(), String>>)>,
 }
 
 /// Shows the login screen until somebody is logged in.
@@ -81,8 +91,14 @@ impl Greeter {
             password: TextField::default().with_secret(),
             attempt: None,
             error: String::new(),
+            error_title: String::new(),
             failed: String::new(),
-            focused: false,
+            // The password is what is typed here, so it has the keyboard from the start.
+            focus_password: true,
+            typed_for: 0,
+            confirm: None,
+            focus_cancel: false,
+            power: None,
         }
     }
 
@@ -96,6 +112,7 @@ impl Greeter {
             // Without a last login, the desktop TessOS installs.
             .or_else(|| self.sessions.iter().position(|s| s.id == "hyprland"))
             .unwrap_or(0);
+        self.typed_for = self.user;
     }
 
     /// Chooses Hyprland after another session failed.
@@ -109,16 +126,34 @@ impl Greeter {
         self.choose(&user, crate::session::HYPRLAND);
     }
 
-    fn submit(&mut self) {
-        if self.attempt.is_some() || self.password.text.is_empty() {
+    fn show_error(&mut self, title: String, error: String) {
+        self.error_title = title;
+        self.error = error;
+    }
+
+    fn submit(&mut self, cx: &mut Cx) {
+        if self.attempt.is_some() {
             return;
         }
-        let (send, result) = channel();
         let user = self.users.get(self.user).unwrap_or(&self.typed_user.text);
         let (user, password) = (user.clone(), self.password.text.clone());
+        let title = tr!("Can't log in");
+        if user.trim().is_empty() {
+            cx.focus(self.typed_user.id());
+            self.show_error(title, tr!("Type your user name."));
+            return;
+        }
+        if password.is_empty() {
+            self.focus_password = true;
+            cx.request_redraw();
+            self.show_error(title, tr!("Type your password."));
+            return;
+        }
         let Some(session) = self.sessions.get(self.session).cloned() else {
+            self.show_error(title, tr!("No desktop is installed."));
             return;
         };
+        let (send, result) = channel();
         let simulate = self.simulate;
         std::thread::spawn(move || {
             let logged_in = if simulate {
@@ -138,24 +173,49 @@ impl Greeter {
         self.error.clear();
     }
 
+    fn confirmed(&mut self, power: Power, cx: &Cx) {
+        self.error.clear();
+        if self.simulate {
+            return;
+        }
+        let (send, result) = channel();
+        let waker = cx.waker();
+        std::thread::spawn(move || {
+            drop(send.send(power.run()));
+            waker.wake();
+        });
+        self.power = Some((power, result));
+    }
+
     fn poll(&mut self, cx: &mut Cx) {
+        if let Some((power, result)) = &self.power
+            && let Ok(done) = result.try_recv()
+        {
+            let power = *power;
+            self.power = None;
+            if let Err(error) = done {
+                self.show_error(power.refused(), error);
+            }
+        }
         match self.attempt.as_ref().map(Receiver::try_recv) {
             Some(Ok(Ok(()))) => cx.close(),
             Some(Ok(Err(e))) => {
                 self.attempt = None;
-                self.error = e;
+                self.show_error(tr!("Login failed"), e);
                 self.password.set_text("");
+                self.focus_password = true;
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 self.attempt = None;
-                self.error = tr!("the login stopped unexpectedly");
+                self.show_error(tr!("Login failed"), tr!("the login stopped unexpectedly"));
+                self.focus_password = true;
             }
             Some(Err(TryRecvError::Empty)) => cx.request_redraw_after(Duration::from_millis(50)),
             None => {}
         }
     }
 
-    fn panel(&mut self) -> Element {
+    fn panel(&mut self, cx: &mut Cx) -> Element {
         self.typed_user.placeholder = tr!("User name");
         self.password.placeholder = tr!("Password");
         let (user, typed) = if self.users.is_empty() {
@@ -170,7 +230,8 @@ impl Greeter {
         let names: Vec<&str> = self.sessions.iter().map(|s| s.name.as_str()).collect();
         let session = select("session", &names, &mut self.session, &mut self.session_open);
         let password = text_field(&mut self.password);
-        let submitted = typed || password.submitted();
+        // Behind the dialog, Enter is not the panel's.
+        let submitted = self.confirm.is_none() && (typed || password.submitted());
         let busy = self.attempt.is_some();
         let enter_label = if busy {
             tr!("Logging in…")
@@ -179,7 +240,7 @@ impl Greeter {
         };
         let enter = btn_primary(&enter_label).disabled(busy);
         if enter.clicked() || submitted {
-            self.submit();
+            self.submit(cx);
         }
         let mut panel = card()
             .width(380.0)
@@ -196,9 +257,56 @@ impl Greeter {
             panel = panel.child(callout(&tr!("Another desktop"), &notice, Tone::Accent));
         }
         if !self.error.is_empty() {
-            panel = panel.child(callout(&tr!("Login failed"), &self.error, Tone::Danger));
+            panel = panel.child(callout(&self.error_title, &self.error, Tone::Danger));
         }
         panel.child(row().justify(Justify::End).child(enter))
+    }
+
+    /// Small, and away from Log in.
+    fn power_buttons(&mut self) -> Element {
+        let mut buttons = row().padding(16.0).gap(8.0).justify(Justify::End);
+        for (id, power) in [
+            ("greeter-shut-down", Power::ShutDown),
+            ("greeter-restart", Power::Restart),
+        ] {
+            let button = btn(&power.label(), Variant::Outline, Size::Sm).id(id);
+            if button.clicked() {
+                self.confirm = Some(power);
+                self.focus_cancel = true;
+            }
+            buttons = buttons.child(button);
+        }
+        buttons
+    }
+
+    fn dialog(&mut self, cx: &mut Cx) -> Option<Element> {
+        let power = self.confirm?;
+        let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("greeter-cancel");
+        let confirm = btn(&power.label(), Variant::Danger, Size::Md).id("greeter-confirm");
+        if self.focus_cancel {
+            self.focus_cancel = false;
+            cx.focus("greeter-cancel");
+            cx.request_redraw();
+        }
+        let mut open = !cancel.clicked();
+        let confirmed = confirm.clicked();
+        let card = dialog_card(
+            &power.question(),
+            &tr!("What is running now ends."),
+            div(),
+            row().gap(8.0).child(cancel).child(confirm),
+        );
+        let dialog = modal_backdrop(card, &mut open);
+        if confirmed || !open {
+            self.confirm = None;
+            self.focus_password = true;
+            cx.request_redraw();
+            if confirmed {
+                self.confirmed(power, cx);
+            }
+            return None;
+        }
+        Some(div().absolute(0.0, 0.0).full_size().child(dialog))
     }
 }
 
@@ -207,31 +315,44 @@ impl View for Greeter {
         let theme = self.look.theme();
         tess_ui::use_theme(cx, theme);
         self.poll(cx);
-        // The password is what is typed here, so it has the keyboard from the start.
-        if !self.focused {
-            self.focused = true;
+        if self.user != self.typed_for {
+            self.typed_for = self.user;
+            self.password.set_text("");
+            self.error.clear();
+            self.focus_password = true;
+        }
+        if self.focus_password {
+            self.focus_password = false;
             cx.focus(self.password.id());
             cx.request_redraw();
         }
-        ornate(|| {
+        let chosen = self.user;
+        let root = ornate(|| {
             let mut root = column().full_size().background(theme.palette.canvas);
             if let Some(backdrop) = theme_backdrop(&theme) {
                 root = root.child(backdrop);
             }
-            root.child(
-                column()
-                    .full_size()
-                    .align(Align::Center)
-                    .justify(Justify::Center)
-                    .child(self.panel()),
-            )
-        })
+            let panel = column()
+                .full_width()
+                .grow(1.0)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .child(self.panel(cx));
+            root.child(panel)
+                .child(self.power_buttons())
+                .children(self.dialog(cx))
+        });
+        // Picked in the list just now: the next frame clears and focuses.
+        if self.user != chosen {
+            cx.request_redraw();
+        }
+        root
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use g1::ui::{InputEvent, Key, Size, Ui};
+    use g1::ui::{InputEvent, Key, MouseButton, Point, Size, Ui};
     use g1::uic::ThemePreset;
 
     use super::*;
@@ -272,6 +393,145 @@ mod tests {
             }
             assert!(greeter.error.starts_with("Wrong"), "{preset:?}");
             assert_eq!(greeter.password.text, "");
+        }
+    }
+
+    fn greeter(users: &[&str]) -> Greeter {
+        let session = Session {
+            id: "hyprland".into(),
+            name: "Hyprland".into(),
+            command: "start-hyprland".into(),
+            desktop: "Hyprland".into(),
+        };
+        let users = users.iter().map(|user| (*user).into()).collect();
+        Greeter::new(Appearance::default(), true, users, vec![session])
+    }
+
+    fn click(ui: &mut Ui, greeter: &mut Greeter, id: &str) {
+        struct Probe<'a>(&'a mut Greeter, f32);
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                let root = self.0.render(cx);
+                self.1 = cx.zoom();
+                root
+            }
+        }
+        let mut probe = Probe(greeter, 1.0);
+        ui.frame(&mut probe, Size::new(1280.0, 800.0), 1.0, 1.0 / 60.0);
+        let zoom = probe.1;
+        frames(ui, greeter, 2);
+        let rect = ui.rect_of(id).expect("drawn");
+        let point = Point::new(
+            (rect.x + rect.width / 2.0) * zoom,
+            (rect.y + rect.height / 2.0) * zoom,
+        );
+        ui.push_event(InputEvent::MouseMoved(point));
+        ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+        ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+        frames(ui, greeter, 2);
+    }
+
+    fn enter(ui: &mut Ui, greeter: &mut Greeter) {
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        frames(ui, greeter, 2);
+    }
+
+    fn typed(ui: &mut Ui, greeter: &mut Greeter, text: &str) {
+        ui.push_event(InputEvent::Text(text.into()));
+        frames(ui, greeter, 1);
+    }
+
+    #[test]
+    fn a_missing_password_or_user_name_is_named() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut screen = greeter(&["alex"]);
+        frames(&mut ui, &mut screen, 3);
+        enter(&mut ui, &mut screen);
+        assert_eq!(screen.error, "Type your password.");
+        assert!(screen.attempt.is_none());
+
+        let mut ui = Ui::new(Theme::dark());
+        let mut screen = greeter(&[]);
+        frames(&mut ui, &mut screen, 3);
+        typed(&mut ui, &mut screen, "secret");
+        enter(&mut ui, &mut screen);
+        assert_eq!(screen.error, "Type your user name.");
+        // The keyboard went to the field that is missing.
+        typed(&mut ui, &mut screen, "sam");
+        assert_eq!(screen.typed_user.text, "sam");
+    }
+
+    #[test]
+    fn the_password_field_takes_the_keyboard_after_another_user_and_a_wrong_password() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut screen = greeter(&["alex", "sam"]);
+        frames(&mut ui, &mut screen, 3);
+        typed(&mut ui, &mut screen, "for alex");
+        click(&mut ui, &mut screen, "greeter-restart");
+        click(&mut ui, &mut screen, "greeter-cancel");
+        screen.user = 1;
+        frames(&mut ui, &mut screen, 2);
+        assert_eq!(screen.password.text, "");
+        typed(&mut ui, &mut screen, "wrong");
+        assert_eq!(screen.password.text, "wrong");
+        click(&mut ui, &mut screen, "greeter-restart");
+        click(&mut ui, &mut screen, "greeter-cancel");
+        enter(&mut ui, &mut screen);
+        for _ in 0..500 {
+            frames(&mut ui, &mut screen, 1);
+            if !screen.error.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        frames(&mut ui, &mut screen, 2);
+        typed(&mut ui, &mut screen, "again");
+        assert_eq!(screen.password.text, "again");
+    }
+
+    #[test]
+    fn the_power_buttons_stay_on_a_small_screen_in_every_theme() {
+        // In logical pixels: 1024 by 768.
+        let size = Size::new(1024.0, 768.0);
+        for preset in ThemePreset::ALL {
+            let mut screen = greeter(&["alex"]);
+            screen.look.preset = preset;
+            screen.show_error("Login failed".into(), "Wrong user name or password.".into());
+            let mut ui = Ui::new(Theme::dark());
+            for _ in 0..3 {
+                ui.frame(&mut screen, size, 1.0, 1.0 / 60.0);
+            }
+            let button = ui.rect_of("greeter-restart").expect("drawn");
+            assert!(
+                button.y + button.height <= size.height,
+                "{preset:?}: {button:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn shutting_down_and_restarting_ask_first() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut screen = greeter(&["alex"]);
+        frames(&mut ui, &mut screen, 3);
+        for (button, power) in [
+            ("greeter-shut-down", Power::ShutDown),
+            ("greeter-restart", Power::Restart),
+        ] {
+            typed(&mut ui, &mut screen, "x");
+            click(&mut ui, &mut screen, button);
+            assert_eq!(screen.confirm, Some(power));
+            // Enter lands on Cancel, neither confirming nor logging in.
+            enter(&mut ui, &mut screen);
+            assert_eq!(screen.confirm, None);
+            assert!(screen.attempt.is_none() && screen.power.is_none());
+            click(&mut ui, &mut screen, button);
+            click(&mut ui, &mut screen, "greeter-confirm");
+            assert_eq!(screen.confirm, None);
+            assert!(screen.power.is_none(), "simulation does nothing");
         }
     }
 

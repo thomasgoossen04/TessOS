@@ -135,6 +135,14 @@ fn style_button(mut el: Element, variant: Variant, t: &UicTheme) -> (Element, Co
             p.on_danger
         }
     };
+    // One that can't be pressed is grey; the transparent ones only lose their text color.
+    let filled = !matches!(variant, Variant::Outline | Variant::Ghost);
+    let edged = !borderless && variant != Variant::Ghost;
+    el = el.disabled_visual(Visual {
+        background: filled.then_some(p.field),
+        border_color: edged.then_some(p.line),
+        text_color: Some(p.muted),
+    });
     (el, fg)
 }
 
@@ -244,4 +252,36 @@ pub fn kbd(keys: &str) -> Element {
                 .text_color(t.palette.muted)
                 .nowrap(),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disabled_button_looks_different() {
+        use g1_ui::{Size as Viewport, Theme, Ui, View, column};
+
+        struct One(Variant, bool);
+        impl View for One {
+            fn render(&mut self, _: &mut g1_ui::Cx) -> Element {
+                column().child(btn("Go", self.0, Size::Sm).disabled(self.1))
+            }
+        }
+        let draw = |variant, disabled| {
+            let mut ui = Ui::new(Theme::dark());
+            let mut view = One(variant, disabled);
+            let list = ui.frame(&mut view, Viewport::new(200.0, 100.0), 1.0, 0.0);
+            list.commands.clone()
+        };
+        for variant in [
+            Variant::Primary,
+            Variant::Secondary,
+            Variant::Outline,
+            Variant::Ghost,
+            Variant::Danger,
+        ] {
+            assert_ne!(draw(variant, false), draw(variant, true), "{variant:?}");
+        }
+    }
 }

@@ -17,11 +17,20 @@ it to turn this off). The disk passphrase has then already been asked for.
 
 greetd runs on the first terminal and shows the greeter in a Hyprland session of its own, as the
 user `greeter` (`/etc/greetd/config.toml`, `/etc/tessos/greeter.lua`, home
-`/var/lib/tess-greeter`). The keyboard starts in the password field. Once greetd accepts the
-password, the greeter asks it for the chosen session and exits, and greetd starts it.
+`/var/lib/tess-greeter`). The keyboard starts in the password field and goes back to it after
+another user is picked, which also empties it, and after a wrong password. Logging in without a user
+name or a password says which is missing. Once greetd accepts the password, the greeter asks it for
+the chosen session and exits, and greetd starts it.
 
 The keyboard layout is the one chosen during the installation or, later, in
 [Settings → Keyboard & mouse](../settings/index.md#keyboard--mouse).
+
+## Shutting down and restarting
+
+Two small buttons in the corner shut the computer down and restart it, after a confirmation that
+starts on Cancel. They run `systemctl --no-ask-password poweroff` or `reboot`, so logind decides
+whether the user `greeter` may: when it refuses, for example because others are logged in, the screen
+shows why.
 
 ## Changing the compositor
 
@@ -57,3 +66,4 @@ cargo run -p tess-greeter -- --simulate
 ```
 
 This shows the screen in a window. The password `wrong` is refused and any other one closes it.
+Shutting down and restarting do nothing.

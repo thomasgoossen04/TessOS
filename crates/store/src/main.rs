@@ -1,6 +1,7 @@
 //! `tess-store`, the TessOS App Store: discover, search, install, remove and update packages.
 //! See `docs/store/index.md`.
 
+mod auth;
 mod view;
 mod work;
 
@@ -16,6 +17,8 @@ use view::{AppStore, CONTENT_MIN, Page, SIDEBAR_WIDTH};
 struct Cli {
     /// Show realistic sample data and change nothing on this computer.
     simulate: bool,
+    /// Like --simulate, and every action fails.
+    simulate_failure: bool,
     /// The page to open: discover, plugins, search, installed or updates.
     page: Option<Page>,
 }
@@ -23,12 +26,16 @@ struct Cli {
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
     tess_ui::i18n::init();
-    let look = if cli.simulate {
+    let simulate = cli.simulate || cli.simulate_failure;
+    let look = if simulate {
         Appearance::default()
     } else {
         Appearance::load()
     };
-    let mut app = AppStore::new(cli.simulate, look, cli.page.unwrap_or(Page::Discover));
+    let mut app = AppStore::new(simulate, look, cli.page.unwrap_or(Page::Discover));
+    if cli.simulate_failure {
+        app.simulate_failure();
+    }
     let options = AppOptions {
         window: WindowOptions {
             title: tr!("App Store"),

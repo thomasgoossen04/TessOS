@@ -98,7 +98,7 @@ spacing are in `UicTheme::style`.
   `link_text`.
 - **Actions & indicators**: `btn`, `btn_primary`, `btn_secondary`, `btn_outline`, `btn_ghost`,
   `btn_danger`, `icon_button`, `ui_icon_button`, `kbd`, `badge`, `status_dot`, `avatar`,
-  `avatar_group`, `tag_chip`.
+  `avatar_group`, `tag_chip`. A disabled button is grey.
 - **Surfaces & feedback**: `card`, `card_header`, `callout`, `stat_card`, `separator`, `banner`,
   `toast`, `toast_layer`, `notification_item`, `empty_state`, `skeleton`, `skeleton_card`.
 - **Inputs**: `field`, `text_field`, `text_area` (`TextArea`), `search_input`, `checkbox`,

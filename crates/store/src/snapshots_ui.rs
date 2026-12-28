@@ -88,8 +88,9 @@ impl SnapshotsView {
         }
         if listing.state == State::Normal {
             let create = btn(&tr!("Take a snapshot"), Variant::Outline, Size::Sm)
-                .id(ElementId::new("snapshot-create"));
-            if create.clicked() && ready {
+                .id(ElementId::new("snapshot-create"))
+                .disabled(!ready);
+            if create.clicked() {
                 asked = Some(Action::Create);
             }
             page = page.child(row().child(create));
@@ -126,8 +127,10 @@ impl SnapshotsView {
         if details.clicked() {
             self.open = (!open).then_some(snapshot.number);
         }
-        let back = btn(&tr!("Roll back"), Variant::Outline, Size::Sm).id(id("back"));
-        let clicked = back.clicked() && ready;
+        let back = btn(&tr!("Roll back"), Variant::Outline, Size::Sm)
+            .id(id("back"))
+            .disabled(!ready);
+        let clicked = back.clicked();
         let mut head = row()
             .gap(10.0)
             .align_center()

@@ -38,7 +38,10 @@ What it offers and why: `docs/store/index.md`.
 - `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
   updates and live theme reloads (`Appearance::load()`).
 - `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Plugins, Search, virtualized
-  Installed table, Updates, floating secret `TextField` password modal, status bar and toasts).
+  Installed table, Updates, status bar, toasts for successes and the banner that keeps a failure).
+- `src/auth.rs`: the password dialog. `pacman::check_password`, which the dialog of `tess-settings`
+  uses too, runs off the UI thread before the action is sent to the worker. For a removal it first
+  lists what goes (`pacman::removal`, run in the C locale so a refusal can be read).
 - `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
 
 ## Invariants
@@ -48,7 +51,10 @@ What it offers and why: `docs/store/index.md`.
 - Package names pass `is_valid_pkg_name` and are placed after `--` before invoking `pacman` or
   `yay`.
 - `--simulate` never runs `sudo`, `pacman` or `yay`.
-- All I/O and package commands run on the background worker thread; `render` never blocks.
+- All I/O and package commands run on the background worker thread or one of their own; `render`
+  never blocks.
+- While the password dialog is open the page behind it reads no keys.
+- A button that would be ignored is `.disabled`, never only checked after `clicked()`.
 
 - `tess-snapshots report` runs without a password (`files/sudoers`), so it only reads.
 - A rollback never leaves `@` missing: the new root is complete before the exchange, and the kernel
@@ -60,5 +66,5 @@ Try a change to `tess-snapshots` in the VM only, with partial encryption and a k
 version: roll back, restart and check `uname -r` against `/usr/lib/modules`.
 
 Run `cargo test -p tess-store` and `cargo test -p tess-settings` (since `tess-settings` links the
-shared library). Preview with `cargo run -p tess-store -- --simulate`. Installed by default via
+shared library). Preview with `cargo run -p tess-store --bin tess-store -- --simulate`, or with `--simulate-failure` for actions that fail. Installed by default via
 `PACKAGES` in `crates/installer/src/packages.rs` and packaged by `pkg/tess-store/PKGBUILD`.

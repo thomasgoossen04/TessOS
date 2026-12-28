@@ -10,10 +10,9 @@ use g1::ui::{
     scroll_y, spacer,
 };
 use g1::uic::{
-    Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, btn, current_theme,
-    dialog_card, empty_state, heading, modal_backdrop, muted, ornate, panel_frame, search_input,
-    segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, text_field, toast_layer, tr, trn,
-    ui_icon, ui_icon_muted,
+    Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, banner, btn,
+    current_theme, empty_state, heading, muted, ornate, panel_frame, search_input, segmented,
+    sidebar_item_ui_icon, sidebar_toggle, status_bar, toast_layer, tr, trn, ui_icon, ui_icon_muted,
 };
 use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
@@ -25,11 +24,14 @@ use tess_store::snapshots_ui::SnapshotsView;
 use tess_store::updates_ui::{render_update_report, source_tone};
 use tess_ui::Appearance;
 
+use crate::auth::{Answer, Auth};
 use crate::work::{Event, Worker};
 
 pub(crate) const CONTENT_MIN: f32 = 640.0;
 pub(crate) const SIDEBAR_WIDTH: f32 = 216.0;
 const SIDEBAR_COLLAPSED: f32 = 58.0;
+/// Of the Installed table's tags, as wide as the longest one in any theme.
+const TAG_WIDTH: f32 = 110.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -169,7 +171,7 @@ pub(crate) struct AppStore {
     installed_map: Arc<HashMap<String, String>>,
     installed_gen: u64,
     installed_search: TextField,
-    installed_filter: usize, // 0 = Explicit, 1 = TessOS, 2 = AUR, 3 = All
+    installed_filter: usize, // 0 = Installed by you, 1 = TessOS, 2 = AUR, 3 = All
     installed_cache_key: InstalledCacheKey,
     installed_indices: Vec<usize>,
 
@@ -190,10 +192,11 @@ pub(crate) struct AppStore {
     busy: Option<String>,
     /// Of the running update, once the password was accepted.
     progress: Option<Progress>,
-    pending_auth: Option<PendingAction>,
-    auth_open: bool,
-    secret: TextField,
-    auth_error: Option<String>,
+    /// The action that waits for the password, with its dialog.
+    auth: Option<(PendingAction, Auth)>,
+    /// What failed last, with what `pacman` or `yay` said, until it is dismissed or another action
+    /// starts.
+    failure: Option<(String, String)>,
 
     toasts: Toasts,
 }
@@ -235,10 +238,8 @@ impl AppStore {
             snapshots_view: SnapshotsView::default(),
             busy: None,
             progress: None,
-            pending_auth: None,
-            auth_open: false,
-            secret: TextField::default().with_secret(),
-            auth_error: None,
+            auth: None,
+            failure: None,
             toasts,
         }
     }
@@ -300,11 +301,11 @@ impl AppStore {
                     self.progress = None;
                     // Every change of packages takes snapshots.
                     self.snapshots_asked = false;
-                    self.toasts.push(
-                        title,
-                        message,
-                        if ok { Tone::Success } else { Tone::Danger },
-                    );
+                    if ok {
+                        self.toasts.push(title, message, Tone::Success);
+                    } else {
+                        self.failure = Some((title, message));
+                    }
                     changed = true;
                 }
                 Event::Theme(fresh) => {
@@ -328,22 +329,24 @@ impl AppStore {
         }
     }
 
+    /// Makes every simulated action fail.
+    pub(crate) fn simulate_failure(&self) {
+        self.worker.fail_actions();
+    }
+
     fn trigger_action(&mut self, action: PendingAction) {
-        if self.busy.is_some() {
-            return;
-        }
-        if self.simulate {
-            self.dispatch_action(action, None);
-        } else {
-            self.pending_auth = Some(action);
-            self.auth_open = true;
-            self.auth_error = None;
-            self.secret.set_text("");
+        if self.busy.is_none() && self.auth.is_none() {
+            let removes = match &action {
+                PendingAction::Remove { pkg } => Some(pkg.clone()),
+                _ => None,
+            };
+            self.auth = Some((action, Auth::new(removes)));
         }
     }
 
     fn dispatch_action(&mut self, action: PendingAction, password: Option<String>) {
         self.busy = Some(action.busy_label());
+        self.failure = None;
         match action {
             PendingAction::Install { pkg, source } => {
                 self.worker.install(pkg, source, password);
@@ -475,7 +478,9 @@ impl AppStore {
         let footer = if self.sidebar_collapsed {
             div()
         } else {
-            let refresh = btn(&tr!("Check updates"), Variant::Outline, Size::Sm);
+            let refresh = btn(&tr!("Check updates"), Variant::Outline, Size::Sm)
+                .id("store-check")
+                .disabled(self.checking_updates);
             if refresh.clicked() {
                 self.checking_updates = true;
                 self.worker.check_updates();
@@ -590,8 +595,9 @@ impl AppStore {
 
         let action_el = if is_installed {
             let rm = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
-                .id(ElementId::new(&format!("disc-rm-{}", app.package)));
-            if rm.clicked() && !busy {
+                .id(ElementId::new(&format!("disc-rm-{}", app.package)))
+                .disabled(busy);
+            if rm.clicked() {
                 self.trigger_action(PendingAction::Remove {
                     pkg: app.package.into(),
                 });
@@ -603,8 +609,9 @@ impl AppStore {
                 .child(rm)
         } else {
             let inst = btn(&tr!("Install"), Variant::Primary, Size::Sm)
-                .id(ElementId::new(&format!("disc-inst-{}", app.package)));
-            if inst.clicked() && !busy {
+                .id(ElementId::new(&format!("disc-inst-{}", app.package)))
+                .disabled(busy);
+            if inst.clicked() {
                 self.trigger_action(PendingAction::Install {
                     pkg: app.package.into(),
                     source: app.source,
@@ -694,6 +701,7 @@ impl AppStore {
             }
             Some(plugins_ui::Action::Switch(plugin, on)) => {
                 self.busy = Some(tr!("Switching {name}...", name = plugin.name));
+                self.failure = None;
                 self.worker.switch_plugin(plugin, on);
             }
             Some(plugins_ui::Action::Open(plugin)) if !self.simulate => {
@@ -727,7 +735,9 @@ impl AppStore {
 
         self.search_field.placeholder = tr!("Search Arch repos and AUR (press Enter or Search)");
         let search = search_input("store-pkg-search", &mut self.search_field, "");
-        let enter_pressed = cx.key_presses().iter().any(|press| press.key == Key::Enter);
+        // While the password dialog is open, its keys are not the page's.
+        let enter_pressed =
+            self.auth.is_none() && cx.key_presses().iter().any(|press| press.key == Key::Enter);
         let search_btn = btn(&tr!("Search"), Variant::Primary, Size::Sm);
         let seg_all = tr!("Official + AUR");
         let seg_official = tr!("Official only");
@@ -778,8 +788,9 @@ impl AppStore {
                 };
                 let action_btn = if item.installed {
                     let b = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
-                        .id(ElementId::new("sr-rm").child(idx as u64));
-                    if b.clicked() && !busy {
+                        .id(ElementId::new("sr-rm").child(idx as u64))
+                        .disabled(busy);
+                    if b.clicked() {
                         self.trigger_action(PendingAction::Remove {
                             pkg: item.name.clone(),
                         });
@@ -791,8 +802,9 @@ impl AppStore {
                         .child(b)
                 } else {
                     let b = btn(&tr!("Install"), Variant::Primary, Size::Sm)
-                        .id(ElementId::new("sr-inst").child(idx as u64));
-                    if b.clicked() && !busy {
+                        .id(ElementId::new("sr-inst").child(idx as u64))
+                        .disabled(busy);
+                    if b.clicked() {
                         self.trigger_action(PendingAction::Install {
                             pkg: item.name.clone(),
                             source: item.source,
@@ -903,16 +915,11 @@ impl AppStore {
 
         self.installed_search.placeholder = tr!("Filter installed packages");
         let search = search_input("store-inst-search", &mut self.installed_search, "");
-        let filter_explicit = tr!("Explicit");
+        let filter_own = tr!("Installed by you");
         let filter_all = tr!("All");
         let filter_seg = segmented(
             "store-inst-filter",
-            &[
-                filter_explicit.as_str(),
-                "TessOS",
-                "AUR",
-                filter_all.as_str(),
-            ],
+            &[filter_own.as_str(), "TessOS", "AUR", filter_all.as_str()],
             self.installed_filter,
         );
         if let Some(i) = filter_seg.selected() {
@@ -950,7 +957,7 @@ impl AppStore {
             )
             .child(
                 label(tr!("Tag"))
-                    .width(90.0)
+                    .width(TAG_WIDTH)
                     .shrink(0.0)
                     .text_size(11.5)
                     .text_color(p.muted)
@@ -994,14 +1001,15 @@ impl AppStore {
                 } else if pkg.foreign {
                     ("AUR".into(), Tone::Warning)
                 } else if pkg.explicit {
-                    (tr!("Explicit"), Tone::Success)
+                    (tr!("Installed by you"), Tone::Success)
                 } else {
-                    (tr!("Dep"), Tone::Neutral)
+                    (tr!("Dependency"), Tone::Neutral)
                 };
 
                 let rm_btn = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
-                    .id(ElementId::new("inst-rm").child(pkg_idx as u64));
-                if rm_btn.clicked() && !busy {
+                    .id(ElementId::new("inst-rm").child(pkg_idx as u64))
+                    .disabled(busy);
+                if rm_btn.clicked() {
                     self.trigger_action(PendingAction::Remove {
                         pkg: pkg.name.clone(),
                     });
@@ -1030,7 +1038,17 @@ impl AppStore {
                             .text_color(p.muted)
                             .truncate(),
                     )
-                    .child(row().width(90.0).shrink(0.0).child(badge(&tag, tone)))
+                    .child(
+                        row()
+                            .id(ElementId::new("inst-tags").child(pkg_idx as u64))
+                            .width(TAG_WIDTH)
+                            .shrink(0.0)
+                            .child(
+                                badge(&tag, tone)
+                                    .id(ElementId::new("inst-tag").child(pkg_idx as u64))
+                                    .shrink(0.0),
+                            ),
+                    )
                     .child(
                         row()
                             .width(82.0)
@@ -1100,20 +1118,26 @@ impl AppStore {
 
     fn render_updates(&mut self) -> Element {
         let busy = self.busy.is_some();
-        let check_btn = btn(&tr!("Check for updates"), Variant::Outline, Size::Sm);
-        if check_btn.clicked() && !self.checking_updates {
+        let check_btn = btn(&tr!("Check for updates"), Variant::Outline, Size::Sm)
+            .id("store-check-updates")
+            .disabled(self.checking_updates);
+        if check_btn.clicked() {
             self.checking_updates = true;
             self.worker.check_updates();
         }
 
         let mut actions = row().gap(8.0).align_center().child(check_btn);
         if self.updates.count() > 0 {
-            let sys_btn = btn(&tr!("Update system"), Variant::Outline, Size::Sm);
-            if sys_btn.clicked() && !busy {
+            let sys_btn = btn(&tr!("Update system"), Variant::Outline, Size::Sm)
+                .id("store-update-system")
+                .disabled(busy);
+            if sys_btn.clicked() {
                 self.trigger_action(PendingAction::UpdateSystem { include_aur: false });
             }
-            let all_btn = btn(&tr!("Update all"), Variant::Primary, Size::Sm);
-            if all_btn.clicked() && !busy {
+            let all_btn = btn(&tr!("Update all"), Variant::Primary, Size::Sm)
+                .id("store-update-all")
+                .disabled(busy);
+            if all_btn.clicked() {
                 self.trigger_action(PendingAction::UpdateSystem { include_aur: true });
             }
             actions = actions.child(sys_btn).child(all_btn);
@@ -1169,6 +1193,35 @@ impl AppStore {
             .child(list)
     }
 
+    /// The banner of the last failure, over the pages so that no scrolling hides it.
+    fn failure_banner(&mut self) -> Option<Element> {
+        let (title, message) = self.failure.as_ref()?;
+        let t = current_theme();
+        let dismiss = btn(&tr!("Dismiss"), Variant::Outline, Size::Sm).id("store-failure-dismiss");
+        let dismissed = dismiss.clicked();
+        let said = scroll_y("store-failure-text")
+            .max_height(140.0)
+            .padding_xy(14.0, 8.0)
+            .background(t.surface_fill())
+            .border(t.style.border_width.max(1.0), t.panel_border())
+            .rounded(t.style.radius)
+            .child(
+                label(message.clone())
+                    .text_size(12.0)
+                    .text_color(t.palette.text),
+            );
+        let banner = column()
+            .id("store-failure")
+            .padding_xy(20.0, 10.0)
+            .gap(6.0)
+            .child(banner(title, Tone::Danger, Some(dismiss)))
+            .child(said);
+        if dismissed {
+            self.failure = None;
+        }
+        Some(banner)
+    }
+
     fn bottom_bar(&self) -> Element {
         let t = current_theme();
         let p = &t.palette;
@@ -1203,51 +1256,16 @@ impl AppStore {
 
     fn overlay(&mut self, cx: &mut Cx) -> Option<Element> {
         let mut layers = Vec::new();
-        if self.auth_open
-            && let Some(pending) = self.pending_auth.clone()
-        {
-            let submit_key = cx.key_presses().iter().any(|press| press.key == Key::Enter);
-            let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md);
-            let confirm = btn(&tr!("Authenticate"), Variant::Primary, Size::Md);
-            self.secret.placeholder = tr!("Account password");
-            let mut body = column().gap(8.0).child(text_field(&mut self.secret));
-            if let Some(err) = &self.auth_error {
-                body = body.child(
-                    label(err)
-                        .text_size(12.0)
-                        .text_color(current_theme().palette.danger),
-                );
-            }
-            if cancel.clicked() {
-                self.auth_open = false;
-                self.pending_auth = None;
-                self.secret.set_text("");
-            } else if confirm.clicked() || submit_key {
-                let pw = self.secret.text.clone();
-                if pw.is_empty() {
-                    self.auth_error = Some(tr!("Enter your account password."));
-                } else {
-                    self.auth_open = false;
-                    self.pending_auth = None;
-                    self.secret.set_text("");
-                    self.dispatch_action(pending.clone(), Some(pw));
+        if let Some((action, auth)) = &mut self.auth {
+            match auth.render(cx, &action.description(), self.simulate) {
+                Answer::Open(dialog) => layers.push(*dialog),
+                Answer::Cancelled => self.auth = None,
+                Answer::Confirmed(password) => {
+                    if let Some((action, _)) = self.auth.take() {
+                        self.dispatch_action(action, Some(password));
+                    }
                 }
             }
-            let dlg = modal_backdrop(
-                dialog_card(
-                    &tr!("Administrator password"),
-                    &pending.description(),
-                    body,
-                    row().gap(8.0).child(cancel).child(confirm),
-                )
-                .id(ElementId::new("store-auth-dialog")),
-                &mut self.auth_open,
-            );
-            if !self.auth_open {
-                self.pending_auth = None;
-                self.secret.set_text("");
-            }
-            layers.push(dlg);
         }
         if !self.toasts.is_empty() {
             layers.push(toast_layer(&mut self.toasts));
@@ -1271,21 +1289,24 @@ impl View for AppStore {
         let cat_before = self.category;
         let collapsed_before = self.sidebar_collapsed;
         let filter_before = (self.installed_filter, self.search_include_aur);
-        let auth_before = self.auth_open;
+        let failed_before = self.failure.is_some();
+        let auth_before = self.auth.is_some();
 
         let sidebar = ornate(|| self.sidebar());
+        let failure = ornate(|| self.failure_banner());
         let content = ornate(|| self.content(cx));
         let bottom = ornate(|| self.bottom_bar());
         let overlay = ornate(|| self.overlay(cx));
 
-        let root = app_shell(Some(sidebar), None, content, Some(bottom), overlay)
+        let root = app_shell(Some(sidebar), failure, content, Some(bottom), overlay)
             .background(self.look.window_fill());
 
         if self.page != page_before
             || self.category != cat_before
             || self.sidebar_collapsed != collapsed_before
             || (self.installed_filter, self.search_include_aur) != filter_before
-            || self.auth_open != auth_before
+            || self.auth.is_some() != auth_before
+            || self.failure.is_some() != failed_before
         {
             cx.request_redraw();
         }
@@ -1314,7 +1335,7 @@ mod tests {
         panic!("worker did not deliver initial package list");
     }
 
-    fn click(ui: &mut Ui, app: &mut AppStore, id: &str) {
+    fn click(ui: &mut Ui, app: &mut AppStore, id: impl Into<ElementId>) {
         struct Probe<'a>(&'a mut AppStore, f32);
         impl View for Probe<'_> {
             fn render(&mut self, cx: &mut Cx) -> Element {
@@ -1326,7 +1347,7 @@ mod tests {
         let mut probe = Probe(app, 1.0);
         ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
         let zoom = probe.1;
-        let rect = ui.rect_of(ElementId::new(id)).expect("element present");
+        let rect = ui.rect_of(id.into()).expect("element present");
         let pt = Point::new(
             (rect.x + rect.width * 0.5) * zoom,
             (rect.y + rect.height * 0.5) * zoom,
@@ -1336,6 +1357,256 @@ mod tests {
         ui.push_event(InputEvent::MouseUp(MouseButton::Left));
         ui.frame(app, WIN, 1.0, 1.0 / 60.0);
         ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+    }
+
+    fn frame(ui: &mut Ui, app: &mut AppStore) {
+        ui.frame(app, WIN, 1.0, 1.0 / 60.0);
+    }
+
+    /// Types `password` into the open dialog and waits for the check.
+    fn authenticate(ui: &mut Ui, app: &mut AppStore, password: &str) {
+        assert!(app.auth.is_some(), "no password dialog");
+        for _ in 0..200 {
+            frame(ui, app);
+            if app.auth.as_ref().is_some_and(|(_, auth)| auth.read()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        frame(ui, app);
+        ui.push_event(InputEvent::Text(password.into()));
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        for _ in 0..200 {
+            frame(ui, app);
+            if app.auth.as_ref().is_none_or(|(_, auth)| auth.failed()) {
+                frame(ui, app);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the password was not checked");
+    }
+
+    #[test]
+    fn a_wrong_password_keeps_the_dialog_for_another_try() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        wait_loaded(&mut ui, &mut app);
+        click(&mut ui, &mut app, "disc-rm-firefox");
+        authenticate(&mut ui, &mut app, "wrong");
+        assert!(app.auth.is_some() && app.busy.is_none());
+        // The field is empty and has the keyboard, so typing again is all it takes.
+        authenticate(&mut ui, &mut app, "right");
+        assert!(app.auth.is_none());
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if !app.installed_map.contains_key("firefox") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("firefox was not removed");
+    }
+
+    #[test]
+    fn a_failure_stays_until_dismissed_or_the_next_action() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        app.simulate_failure();
+        wait_loaded(&mut ui, &mut app);
+        let fail = |ui: &mut Ui, app: &mut AppStore| {
+            click(ui, app, "disc-rm-firefox");
+            authenticate(ui, app, "right");
+            for _ in 0..200 {
+                frame(ui, app);
+                if app.failure.is_some() {
+                    frame(ui, app);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the action did not fail");
+        };
+        fail(&mut ui, &mut app);
+        assert!(app.toasts.is_empty());
+        // Long output scrolls instead of taking the window.
+        let said = ui
+            .rect_of(ElementId::new("store-failure-text"))
+            .expect("said");
+        assert!(said.height <= 140.0, "{said:?}");
+        click(&mut ui, &mut app, "store-failure-dismiss");
+        assert!(app.failure.is_none());
+        fail(&mut ui, &mut app);
+        app.trigger_action(PendingAction::UpdateSystem { include_aur: false });
+        assert!(app.failure.is_some(), "not before the password");
+        app.auth = None;
+        app.dispatch_action(PendingAction::UpdateSystem { include_aur: false }, None);
+        assert!(app.failure.is_none());
+    }
+
+    /// Whether Tab reaches the element, which it does not while it is disabled.
+    fn reachable(ui: &mut Ui, app: &mut AppStore, id: impl Into<ElementId>) -> bool {
+        struct Probe<'a>(&'a mut AppStore, ElementId);
+        impl View for Probe<'_> {
+            fn render(&mut self, cx: &mut Cx) -> Element {
+                self.1 = cx.focused();
+                self.0.render(cx)
+            }
+        }
+        let id = id.into();
+        let mut probe = Probe(app, ElementId::default());
+        (0..200).any(|_| {
+            ui.push_event(InputEvent::KeyDown {
+                key: Key::Tab,
+                repeat: false,
+            });
+            ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
+            ui.frame(&mut probe, WIN, 1.0, 1.0 / 60.0);
+            probe.1 == id
+        })
+    }
+
+    #[test]
+    fn buttons_that_would_do_nothing_are_disabled() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        wait_loaded(&mut ui, &mut app);
+        let check = |ui: &mut Ui, app: &mut AppStore, ids: &[ElementId], enabled: bool| {
+            frame(ui, app);
+            frame(ui, app);
+            for id in ids {
+                assert_eq!(reachable(ui, app, *id), enabled, "{id:?}");
+            }
+        };
+        let featured = [
+            ElementId::new("disc-rm-firefox"),
+            ElementId::new("disc-inst-chromium"),
+        ];
+        check(&mut ui, &mut app, &featured, true);
+        app.busy = Some("Working".into());
+        check(&mut ui, &mut app, &featured, false);
+
+        app.page = Page::Updates;
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if app.updates_loaded {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let updates = ["store-update-system", "store-update-all"].map(ElementId::new);
+        check(&mut ui, &mut app, &updates, false);
+        app.busy = None;
+        check(&mut ui, &mut app, &updates, true);
+        let checks = ["store-check", "store-check-updates"].map(ElementId::new);
+        check(&mut ui, &mut app, &checks, true);
+        app.checking_updates = true;
+        check(&mut ui, &mut app, &checks, false);
+
+        app.page = Page::Snapshots;
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if app.snapshots.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let snapshots = ["snapshot-create", "snapshot-back-12"].map(ElementId::new);
+        check(&mut ui, &mut app, &snapshots, true);
+        app.busy = Some("Working".into());
+        check(&mut ui, &mut app, &snapshots, false);
+    }
+
+    #[test]
+    fn a_removal_lists_what_goes_and_a_refused_one_asks_no_password() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        wait_loaded(&mut ui, &mut app);
+        let open = |ui: &mut Ui, app: &mut AppStore, pkg: &str| {
+            app.trigger_action(PendingAction::Remove { pkg: pkg.into() });
+            for _ in 0..200 {
+                frame(ui, app);
+                if app.auth.as_ref().is_some_and(|(_, auth)| auth.read()) {
+                    frame(ui, app);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the removal was not read");
+        };
+        let has = |ui: &Ui, id: &str| ui.rect_of(ElementId::new(id)).is_some();
+        open(&mut ui, &mut app, "firefox");
+        assert!(has(&ui, "store-removal-list") && has(&ui, "store-auth-confirm"));
+        click(&mut ui, &mut app, "store-auth-cancel");
+        assert!(app.auth.is_none());
+        open(&mut ui, &mut app, "hyprland");
+        assert!(has(&ui, "store-removal-refused") && !has(&ui, "store-auth-confirm"));
+        ui.push_event(InputEvent::KeyDown {
+            key: Key::Enter,
+            repeat: false,
+        });
+        frame(&mut ui, &mut app);
+        assert!(app.busy.is_none());
+    }
+
+    #[test]
+    fn the_installed_words_fit_in_every_theme() {
+        let narrow = UiSize::new(SIDEBAR_WIDTH + CONTENT_MIN, 720.0);
+        for preset in ThemePreset::ALL {
+            let look = Appearance {
+                preset,
+                ..Default::default()
+            };
+            let mut ui = Ui::new(Theme::dark());
+            let mut app = AppStore::new(true, look, Page::Installed);
+            wait_loaded(&mut ui, &mut app);
+            // All packages, so that every kind of tag is there.
+            app.installed_filter = 3;
+            ui.frame(&mut app, narrow, 1.0, 1.0 / 60.0);
+            ui.frame(&mut app, narrow, 1.0, 1.0 / 60.0);
+            for i in 0..app.installed.len() as u64 {
+                let rect = |name: &str| ui.rect_of(ElementId::new(name).child(i));
+                if let (Some(column), Some(tag)) = (rect("inst-tags"), rect("inst-tag")) {
+                    assert!(tag.width <= column.width, "{preset:?}: {tag:?} {column:?}");
+                }
+            }
+            let filter = ui
+                .rect_of(ElementId::new("store-inst-filter"))
+                .expect("filter");
+            let search = ui
+                .rect_of(ElementId::new("store-inst-search"))
+                .expect("search");
+            assert!(search.width >= 120.0, "{preset:?}: {search:?}");
+            assert!(
+                filter.x + filter.width <= narrow.width,
+                "{preset:?}: {filter:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn enter_in_the_dialog_does_not_search_again() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Search);
+        wait_loaded(&mut ui, &mut app);
+        app.search_field.set_text("blender");
+        app.run_search();
+        for _ in 0..200 {
+            frame(&mut ui, &mut app);
+            if !app.search_results.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let asked = app.search_id;
+        click(&mut ui, &mut app, ElementId::new("sr-inst").child(0));
+        // The search field had the keyboard until the dialog opened.
+        authenticate(&mut ui, &mut app, "right");
+        assert!(app.auth.is_none());
+        assert_eq!(app.search_id, asked);
     }
 
     #[test]
@@ -1372,6 +1643,9 @@ mod tests {
         wait_loaded(&mut ui, &mut app);
         let mut act = |button: &str, installed: bool, on: bool| {
             click(&mut ui, &mut app, button);
+            if app.auth.is_some() {
+                authenticate(&mut ui, &mut app, "right");
+            }
             for _ in 0..100 {
                 if app.busy.is_none() {
                     break;
@@ -1401,6 +1675,7 @@ mod tests {
         ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
         assert!(ui.rect_of(id).is_some());
         app.trigger_action(PendingAction::UpdateSystem { include_aur: true });
+        authenticate(&mut ui, &mut app, "right");
         for _ in 0..500 {
             ui.frame(&mut app, WIN, 1.0, 1.0 / 60.0);
             if app.busy.is_none() {
@@ -1431,9 +1706,11 @@ mod tests {
         };
         wait(&mut app, &mut ui, &|l| l.snapshots.len() == 3);
         click(&mut ui, &mut app, "snapshot-create");
+        authenticate(&mut ui, &mut app, "right");
         wait(&mut app, &mut ui, &|l| l.snapshots.len() == 4);
         click(&mut ui, &mut app, "snapshot-details-14");
         click(&mut ui, &mut app, "snapshot-back-14");
+        authenticate(&mut ui, &mut app, "right");
         wait(&mut app, &mut ui, &|l| l.state == State::Restart);
         assert!(ui.rect_of(ElementId::new("snapshot-restart")).is_some());
         assert!(ui.rect_of(ElementId::new("snapshot-create")).is_none());
