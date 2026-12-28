@@ -1558,6 +1558,61 @@ impl Desk {
         group.shown = to;
     }
 
+    /// Moves a tab to a place among those of its group, counted from 1.
+    pub(crate) fn set_tab(&mut self, id: WinId, place: i32) {
+        let shown = self.tab_of(id);
+        let group = self.win(id).and_then(|w| w.group);
+        let Some(group) = group.and_then(|group| self.groups.get_mut(&group)) else {
+            return;
+        };
+        group.wins.retain(|other| *other != id);
+        let at = (place.max(1) as usize - 1).min(group.wins.len());
+        group.wins.insert(at, id);
+        group.shown = group.wins.iter().position(|w| *w == shown).unwrap_or(0);
+    }
+
+    pub(crate) fn groups_on(&self, ws: &Ws) -> i32 {
+        let on = |group: &&Group| {
+            let first = group.wins.first().and_then(|id| self.win(*id));
+            first.is_some_and(|win| win.ws == *ws)
+        };
+        self.groups.values().filter(on).count() as i32
+    }
+
+    /// Shows a workspace on a monitor without taking the focus to another one.
+    pub(crate) fn show_on(&mut self, ws: &Ws, monitor: &str) {
+        let (here, focused) = (self.focused_monitor.clone(), self.focused);
+        self.open_ws(ws, monitor);
+        if self.monitor_of(ws).is_some_and(|m| m.name != monitor) {
+            self.move_ws_to_monitor(ws, monitor);
+        }
+        self.show(ws, reason::KEY);
+        if here != monitor {
+            self.focus_monitor(&here);
+            let still = focused.and_then(|id| self.win(id));
+            let still = still.is_some_and(|win| self.is_visible(win));
+            self.focus(focused.filter(|_| still), reason::KEY);
+        }
+    }
+
+    /// Shows a special workspace on a monitor, or none.
+    pub(crate) fn set_special(&mut self, monitor: &str, ws: Option<&Ws>) {
+        let wanted = match ws {
+            Some(Ws::Special(name)) => Some(name.clone()),
+            _ => None,
+        };
+        let shown = self.monitor(monitor).and_then(|m| m.special.clone());
+        if shown == wanted {
+            return;
+        }
+        let here = self.focused_monitor.clone();
+        self.focus_monitor(monitor);
+        if let Some(name) = wanted.or(shown) {
+            self.toggle_special(&name);
+        }
+        self.focus_monitor(&here);
+    }
+
     /// Gives every window its place.
     pub(crate) fn arrange(&mut self, style: &Style) {
         let mut places: Vec<(WinId, Rect)> = Vec::new();

@@ -241,6 +241,10 @@ impl State {
         let size = self.source_size(&shot.source).ok_or(Failure::Gone)?;
         let whole = Rectangle::from_size((size.w, size.h).into());
         let area = shot.area.unwrap_or(whole);
+        // The monitor may have changed since the area was fitted into it.
+        if !whole.contains_rect(area) {
+            return Err(Failure::Buffer);
+        }
         self.captures.making = Some(shot.pointer);
         let made = self.parts_for(&shot.source);
         self.captures.making = None;

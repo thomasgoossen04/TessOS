@@ -233,6 +233,14 @@ impl State {
                         .collect()
                 })
             }
+            "locked" => show(map! { "locked" => self.lock.on }, &|of| {
+                plain(of.get("locked"))
+            }),
+            "descriptions" => {
+                let all = crate::options::names().map(|name| self.config.about(name));
+                let all: Vec<Value> = all.collect();
+                Value::List(all).json()
+            }
             "cursorpos" => {
                 let at = self.pointer.current_location();
                 let (x, y) = (at.x as i32, at.y as i32);
@@ -454,8 +462,10 @@ impl State {
                     };
                     return Ok(Value::List(all.map(own).collect()).json());
                 }
-                all.map(|g| format!("{} -> {}\n", g.name, g.description))
-                    .collect()
+                let all: String = all
+                    .map(|g| format!("{} -> {}\n", g.name, g.description))
+                    .collect();
+                if all.is_empty() { "none".into() } else { all }
             }
             "systeminfo" => {
                 let card = self.gfx.node.map(|n| n.to_string()).unwrap_or_default();

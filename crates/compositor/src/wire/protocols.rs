@@ -338,3 +338,34 @@ fn a_program_makes_its_window_see_through() {
     desktop.talk(&mut program);
     assert!(alike(desktop.picture()[150][200], 0xff_ffff));
 }
+
+#[test]
+fn a_picture_of_a_part_that_is_gone_fails() {
+    let Some(mut desktop) = Desktop::new(PLAIN) else {
+        return;
+    };
+    let mut program = desktop.connect();
+    let window = desktop.window(&mut program, "red", 0xffff_0000);
+    let manager = program.global("zwlr_screencopy_manager_v1");
+    let output = program.global("wl_output");
+    desktop.settle();
+    let shoot = |program: &mut Program| {
+        let frame = program.id();
+        let part = [frame as i32, 0, output as i32, 300, 200, 100, 100];
+        program.send(manager, 1, ints(part));
+        let (buffer, _) = program.shared_buffer(100, 100, 0);
+        program.send(frame, 2, ints([buffer as i32]));
+        frame
+    };
+    shoot(&mut program);
+    desktop.talk(&mut program);
+    let frame = shoot(&mut program);
+    desktop.talk(&mut program);
+    assert!(program.last(frame, 2).is_none(), "it waits");
+    desktop.eval("hl.monitor({ output = '', mode = '320x240', position = '0x0', scale = 1 })");
+    desktop.fill(&mut program, window, 0xff00_00ff);
+    desktop.talk(&mut program);
+    assert_eq!(desktop.ask("hl.get_active_monitor().width"), "320");
+    assert!(program.last(frame, 2).is_none());
+    assert!(program.last(frame, 3).is_some(), "it failed");
+}

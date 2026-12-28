@@ -577,7 +577,8 @@ impl State {
         let inhibited = self.inhibits_shortcuts();
         let all = self.config.binds.iter();
         all.filter(|bind| {
-            (bind.submap == self.submap || bind.in_all_submaps)
+            bind.enabled
+                && (bind.submap == self.submap || bind.in_all_submaps)
                 && (bind.ignore_mods || bind.mods == mods.0 || bind.release && bind.mods == mods.1)
                 && (bind.locked || !self.lock.on)
                 && (bind.dont_inhibit || !inhibited)
@@ -653,7 +654,7 @@ impl State {
         };
         let all = self.config.binds.iter();
         let binds: Vec<Bind> = all
-            .filter(|bind| (bind.locked || !self.lock.on) && fits(bind.key))
+            .filter(|bind| bind.enabled && (bind.locked || !self.lock.on) && fits(bind.key))
             .cloned()
             .collect();
         for bind in binds {

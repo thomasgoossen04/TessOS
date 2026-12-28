@@ -101,6 +101,21 @@ pub(crate) struct Layer {
     pub(crate) look: Look,
 }
 
+impl Layer {
+    /// Takes over what the rules that fit it say.
+    fn dress(&mut self, effects: &Value, blur: bool) {
+        self.blur = blur && effects.get("blur").bool() == Some(true);
+        self.ignore_alpha = effects.get("ignore_alpha").num().unwrap_or(0.) as f32;
+        self.blur_popups = effects.get("blur_popups").bool() == Some(true);
+        self.xray = effects.get("xray").bool();
+        self.dim_around = effects.get("dim_around").bool() == Some(true);
+        self.order = effects.get("order").int().unwrap_or(0);
+        self.above_lock = effects.get("above_lock").num().is_some_and(|on| on > 0.)
+            || effects.get("above_lock").bool() == Some(true);
+        self.private = effects.get("no_screen_share").bool() == Some(true);
+    }
+}
+
 /// The last picture of something that closed.
 pub(crate) struct Ghost {
     pub(crate) parts: Vec<Part>,
@@ -297,6 +312,19 @@ impl Shell {
 }
 
 impl State {
+    /// Gives the panels that are open what changed rules say.
+    pub(crate) fn dress_layers(&mut self) {
+        let blur = self.config.bool("decoration.blur.enabled");
+        for layer in &mut self.layers {
+            let subject = Subject {
+                namespace: layer.surface.namespace(),
+                ..Subject::default()
+            };
+            let effects = self.config.layer_effects(&subject);
+            layer.dress(&effects, blur);
+        }
+    }
+
     /// The window that a surface, a part of it or one of its popups belongs to.
     pub(crate) fn window_of(&self, surface: &WlSurface) -> Option<WinId> {
         let mut root = root_of(surface);
@@ -952,23 +980,15 @@ impl State {
             let effects = self.config.layer_effects(&subject);
             let still = effects.get("no_anim").bool() == Some(true);
             let fade = self.glide("fadeLayersIn").filter(|_| !still);
-            let blur = self.config.bool("decoration.blur.enabled");
             let size = if still { 1. } else { self.pop_size("layersIn") };
             let slide = self.glide("layersIn").filter(|_| !still);
+            let blur = self.config.bool("decoration.blur.enabled");
             let layer = &mut self.layers[at];
             layer.mapped = mapped;
             layer.alpha.jump(0.);
+            layer.dress(&effects, blur);
             if mapped {
                 layer.alpha.go(1., now, fade);
-                layer.blur = blur && effects.get("blur").bool() == Some(true);
-                layer.ignore_alpha = effects.get("ignore_alpha").num().unwrap_or(0.) as f32;
-                layer.blur_popups = effects.get("blur_popups").bool() == Some(true);
-                layer.xray = effects.get("xray").bool();
-                layer.dim_around = effects.get("dim_around").bool() == Some(true);
-                layer.order = effects.get("order").int().unwrap_or(0);
-                layer.above_lock = effects.get("above_lock").num().is_some_and(|on| on > 0.)
-                    || effects.get("above_lock").bool() == Some(true);
-                layer.private = effects.get("no_screen_share").bool() == Some(true);
                 layer.pop.jump(size);
                 layer.pop.go(1., now, slide);
                 self.ipc.event("openlayer", &namespace);

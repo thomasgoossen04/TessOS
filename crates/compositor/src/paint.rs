@@ -16,6 +16,7 @@ use smithay::backend::renderer::{Frame, Texture};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use crate::blur::{Programs, Settings, SharedFrost};
+use crate::cursor::Arrow;
 
 type Area = Rectangle<i32, Physical>;
 
@@ -78,6 +79,7 @@ pub(crate) struct Clip {
 pub(crate) enum What {
     Surface(Rc<WaylandSurfaceRenderElement<GlesRenderer>>),
     Image(GlesTexture),
+    Arrow(crate::cursor::Arrow),
     /// Premultiplied, like all colors here.
     Fill([f32; 4]),
     /// Around the clip.
@@ -307,7 +309,9 @@ impl Element for Part {
     fn src(&self) -> Rectangle<f64, Buffer> {
         match &self.what {
             What::Surface(surface) => surface.src(),
-            What::Image(texture) => Rectangle::from_size(texture.size().to_f64()),
+            What::Image(texture) | What::Arrow(Arrow { texture, .. }) => {
+                Rectangle::from_size(texture.size().to_f64())
+            }
             _ => Rectangle::from_size((1., 1.).into()),
         }
     }
@@ -439,7 +443,7 @@ impl RenderElement<GlesRenderer> for Part {
             radius: 0.,
         };
         match &self.what {
-            What::Surface(_) | What::Image(_) => {
+            What::Surface(_) | What::Image(_) | What::Arrow(_) => {
                 let cut = self.cut();
                 if let Some(clip) = cut {
                     let onto = Onto::new(frame);
@@ -471,16 +475,18 @@ impl RenderElement<GlesRenderer> for Part {
                             shape(frame, cut.unwrap_or(whole), look)
                         }
                     },
-                    What::Image(texture) => Frame::render_texture_from_to(
-                        frame,
-                        texture,
-                        src,
-                        dst,
-                        damage,
-                        opaque,
-                        Transform::Normal,
-                        self.alpha,
-                    ),
+                    What::Image(texture) | What::Arrow(Arrow { texture, .. }) => {
+                        Frame::render_texture_from_to(
+                            frame,
+                            texture,
+                            src,
+                            dst,
+                            damage,
+                            opaque,
+                            Transform::Normal,
+                            self.alpha,
+                        )
+                    }
                     _ => Ok(()),
                 };
                 if cut.is_some() {
@@ -544,6 +550,7 @@ impl RenderElement<GlesRenderer> for Part {
             {
                 surface.underlying_storage(renderer)
             }
+            What::Arrow(arrow) => Some(UnderlyingStorage::Memory(&arrow.pixels)),
             _ => None,
         }
     }

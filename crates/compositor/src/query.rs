@@ -116,6 +116,7 @@ impl State {
             "addressable_name" => ws.address(),
             "special" => ws.is_special(),
             "windows" => windows,
+            "groups" => self.desk.groups_on(ws),
             "is_empty" => windows == 0,
             "active" => self.desk.active_ws().as_ref() == Some(ws),
             "visible" => visible,
@@ -372,6 +373,11 @@ impl State {
                 })
                 .into()
             }
+            "get_bind" => {
+                let id = of.int().map(i64::from);
+                let bind = self.config.binds.iter().find(|b| Some(b.id) == id);
+                bind.map_or(Value::Nil, bind_info)
+            }
             "is_key_down" => match crate::config::parse_key(&of.text().unwrap_or_default())? {
                 crate::config::Key::Sym(sym) => self.is_down(sym).into(),
                 crate::config::Key::Code(code) => {
@@ -398,6 +404,47 @@ pub(crate) fn transform_number(transform: smithay::utils::Transform) -> i32 {
         Transform::Flipped90 => 5,
         Transform::Flipped180 => 6,
         Transform::Flipped270 => 7,
+    }
+}
+
+/// A shortcut as Lua sees it.
+fn bind_info(bind: &crate::config::Bind) -> Value {
+    use crate::config::{Action, Key};
+    let (handler, arg) = match &bind.action {
+        Action::Run(id) => ("__lua", id.to_string()),
+        Action::Dispatch(name, of) => (name.as_str(), of.text().unwrap_or_default()),
+    };
+    let devices = bind.devices.clone();
+    let inclusive = devices.as_ref().is_none_or(|(only, _)| *only);
+    let devices = devices.map(|(_, names)| names).unwrap_or_default();
+    map! {
+        "enabled" => bind.enabled,
+        "display_key" => bind.keys.as_str(),
+        "key" => bind.keys.rsplit('+').next().unwrap_or_default().trim(),
+        "keycode" => if let Key::Code(code) = bind.key { code as i32 } else { 0 },
+        "modmask" => bind.mods.mask(),
+        "handler" => handler,
+        "arg" => arg,
+        "submap" => bind.submap.as_str(),
+        "submap_universal" => bind.in_all_submaps,
+        "description" => bind.description.as_str(),
+        "has_description" => !bind.description.is_empty(),
+        "locked" => bind.locked,
+        "mouse" => bind.mouse,
+        "release" => bind.release,
+        "repeating" => bind.repeating,
+        "long_press" => bind.long_press,
+        "click" => bind.click,
+        "drag" => bind.drag,
+        "non_consuming" => bind.non_consuming,
+        "auto_consuming" => false,
+        "transparent" => bind.transparent,
+        "ignore_mods" => bind.ignore_mods,
+        "dont_inhibit" => bind.dont_inhibit,
+        "catchall" => false,
+        "allow_input_capture" => false,
+        "device_inclusive" => inclusive,
+        "devices" => devices.into_iter().map(Value::from).collect::<Vec<Value>>(),
     }
 }
 

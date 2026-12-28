@@ -1079,7 +1079,7 @@ impl State {
                     let corner = tip - Point::from(shown.hot);
                     let rect = Area::new(corner, shown.size.into());
                     let of = (icon.name(), shown.at, shown.size);
-                    let what = What::Image(shown.texture);
+                    let what = What::Arrow(shown.arrow);
                     let look = &self.cursor_look;
                     let mut part = self.gfx.part(look, mark::CURSOR, of, rect, 1., what);
                     part.kind = kind;

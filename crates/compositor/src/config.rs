@@ -205,6 +205,9 @@ impl Action {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bind {
+    /// What the config's Lua calls it.
+    pub(crate) id: i64,
+    pub(crate) enabled: bool,
     /// As the config wrote it.
     pub(crate) keys: String,
     pub(crate) mods: Mods,
@@ -257,6 +260,8 @@ pub(crate) struct Gesture {
 /// A window rule or a layer rule.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Rule {
+    /// What the config's Lua calls it: its name or a number.
+    id: String,
     name: String,
     enabled: bool,
     matches: Vec<(String, Match)>,
@@ -313,10 +318,11 @@ impl Rule {
         let effects = value
             .members()
             .iter()
-            .filter(|(key, _)| !["name", "match", "enabled"].contains(&key.as_str()))
+            .filter(|(key, _)| !["name", "match", "enabled", "_id"].contains(&key.as_str()))
             .cloned()
             .collect();
         Ok(Rule {
+            id: value.get("_id").text().unwrap_or_default(),
             name: value.get("name").text().unwrap_or_default(),
             enabled: value.get("enabled").bool().unwrap_or(true),
             matches,
@@ -369,6 +375,14 @@ fn effects(rules: &[Rule], of: &Subject) -> Value {
         }
     }
     Value::Map(all)
+}
+
+fn enable_rule(rules: &mut [Rule], value: &Value) -> Result<(), String> {
+    let id = value.get("id").text().unwrap_or_default();
+    for rule in rules.iter_mut().filter(|rule| rule.id == id) {
+        rule.enabled = value.get("on").bool() == Some(true);
+    }
+    Ok(())
 }
 
 fn add_rule(rules: &mut Vec<Rule>, value: &Value) -> Result<(), String> {
@@ -582,6 +596,20 @@ impl Config {
                 return Some(Ok(value.text().map_or(Value::Nil, |name| self.get(&name))));
             }
             "bind" => self.bind(value),
+            "unbind" if !value.get("id").is_nil() => {
+                let id = value.get("id").int().map(i64::from);
+                self.binds.retain(|bind| Some(bind.id) != id);
+                Ok(())
+            }
+            "enable_bind" => {
+                let id = value.get("id").int().map(i64::from);
+                for bind in self.binds.iter_mut().filter(|bind| Some(bind.id) == id) {
+                    bind.enabled = value.get("on").bool() == Some(true);
+                }
+                Ok(())
+            }
+            "enable_window_rule" => enable_rule(&mut self.window_rules, value),
+            "enable_layer_rule" => enable_rule(&mut self.layer_rules, value),
             "unbind" => value
                 .text()
                 .ok_or_else(|| "unbind needs the keys".to_owned())
@@ -703,6 +731,16 @@ impl Config {
     }
 
     /// How Hyprland's IPC shows an option.
+    /// An option for `hyprctl descriptions`, without the words on what it does.
+    pub(crate) fn about(&self, name: &str) -> Value {
+        map! {
+            "name" => name.replacen('.', ":", 1),
+            "description" => "",
+            "default" => crate::options::default(name),
+            "current" => self.get(name),
+        }
+    }
+
     pub(crate) fn describe(&self, name: &str) -> Option<Value> {
         let value = self.get(name);
         let set = self.options.contains_key(&normal(name));
@@ -836,6 +874,8 @@ impl Config {
         let on = |name| options.get(name).bool().unwrap_or(false);
         let described = [options.get("description"), options.get("desc")];
         self.binds.push(Bind {
+            id: value.get("id").int().unwrap_or(0).into(),
+            enabled: on("enabled") || options.get("enabled").is_nil(),
             keys,
             mods,
             key,

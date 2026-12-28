@@ -23,6 +23,10 @@ pub(crate) fn default(name: &str) -> Option<Value> {
     })
 }
 
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    OPTIONS.iter().map(|(name, _)| *name)
+}
+
 /// Sorted by name.
 const OPTIONS: &[(&str, Preset)] = &[
     ("animations.enabled", Is(true)),

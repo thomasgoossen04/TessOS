@@ -406,6 +406,103 @@ mod tests {
     }
 
     #[test]
+    fn what_the_config_made_can_be_changed_later() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        desktop.eval(
+            "count = 0
+             bind = hl.bind('SUPER + Q', function() count = count + 1 end, { description = 'one' })
+             rule = hl.window_rule({ match = { class = 'loose' }, float = true })
+             heard = hl.on('window.open', function() count = count + 10 end)",
+        );
+        let press = |desktop: &mut Desktop| {
+            for (code, down) in [(SUPER, true), (Q, true), (Q, false), (SUPER, false)] {
+                desktop.state.key(code.into(), down, "test");
+            }
+            desktop.settle();
+        };
+        press(&mut desktop);
+        assert_eq!(desktop.ask("count .. bind.description"), "1one");
+        desktop.eval("bind:set_enabled(false)");
+        press(&mut desktop);
+        assert_eq!(
+            desktop.ask("count .. tostring(bind:is_enabled())"),
+            "1false"
+        );
+        desktop.eval("bind:set_enabled(true)");
+        press(&mut desktop);
+        desktop.eval("hl.unbind(bind)");
+        press(&mut desktop);
+        assert_eq!(desktop.ask("count"), "2");
+
+        desktop.eval("rule:set_enabled(false)");
+        desktop.window(&mut program, "loose", 0xffff_ffff);
+        assert_eq!(
+            desktop.ask("tostring(hl.get_active_window().floating)"),
+            "false"
+        );
+        assert_eq!(desktop.ask("count"), "12");
+        desktop.eval("rule:set_enabled(true) heard:remove()");
+        desktop.window(&mut program, "loose", 0xffff_ffff);
+        assert_eq!(
+            desktop.ask("tostring(hl.get_active_window().floating)"),
+            "true"
+        );
+        assert_eq!(
+            desktop.ask("count .. tostring(heard:is_active())"),
+            "12false"
+        );
+    }
+
+    #[test]
+    fn workspaces_monitors_and_groups_have_methods() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        for name in ["a", "b", "c"] {
+            desktop.window(&mut program, name, 0xffff_ffff);
+        }
+        desktop.eval(
+            "function named(class) return hl.get_windows({ class = class })[1] end
+             hl.dispatch(hl.dsp.group.toggle({ window = named('a') }))
+             named('a').group:add(named('b'))
+             named('a').group:add(named('c'), 1)",
+        );
+        let tabs = "(function() local all = '' for _, w in ipairs(named('a').group.members) do
+             all = all .. w.class end return all end)()";
+        assert_eq!(desktop.ask(tabs), "cab");
+        assert_eq!(desktop.ask("#hl.get_active_workspace():get_groups()"), "1");
+        assert_eq!(desktop.ask("hl.get_active_workspace().groups"), "1");
+        desktop.eval("named('a').group:remove(1)");
+        assert_eq!(desktop.ask(tabs), "ab");
+        assert_eq!(desktop.ask("tostring(named('c').group)"), "nil");
+        assert_eq!(desktop.ask("#hl.get_active_workspace():get_windows()"), "3");
+
+        desktop.eval("hl.get_active_monitor():set_workspace(4)");
+        assert_eq!(
+            desktop.ask("hl.get_active_monitor().active_workspace.id"),
+            "4"
+        );
+        assert_eq!(
+            desktop.ask("hl.get_active_workspace().monitor.width"),
+            "400"
+        );
+        desktop.eval("hl.get_active_monitor():set_special_workspace('special:x')");
+        assert_eq!(
+            desktop.ask("hl.get_active_special_workspace().name"),
+            "special:x"
+        );
+        desktop.eval("hl.get_active_monitor():set_special_workspace(nil)");
+        assert_eq!(
+            desktop.ask("tostring(hl.get_active_special_workspace())"),
+            "nil"
+        );
+    }
+
+    #[test]
     fn a_floating_window_is_rounded_and_can_be_seen_through() {
         let Some(mut desktop) = Desktop::new(PLAIN) else {
             return;

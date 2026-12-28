@@ -64,6 +64,9 @@ looks different, so what forgets that stays as it was on the screen.
 - One OpenGL ES renderer on the first graphics card draws every monitor. A fullscreen window goes to
   the monitor without being drawn at all if the monitor takes its buffer.
 - Windows and their title bars share one rounded clip.
+- The six shaders are GLSL and not g1's `shader!`: Smithay compiles `rounded.frag`, `frost.frag` and
+  `shape.frag` itself, with its own vertex shader and variants, and the other three are GLSL so there
+  is one way of writing them.
 
 Smithay calls some handlers while it holds the pointer or the keyboard (`cursor_image`, the ends of
 drag and drop). Asking for the pointer's place there waits forever. Such a handler sets a mark, and

@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::element::memory::MemoryBuffer;
 use smithay::backend::renderer::gles::GlesTexture;
 use smithay::input::pointer::CursorIcon;
 
@@ -21,7 +23,7 @@ pub(crate) struct Frame {
 }
 
 struct Loaded {
-    frames: Vec<(GlesTexture, Frame)>,
+    frames: Vec<(Arrow, Frame)>,
 }
 
 #[derive(Default)]
@@ -31,9 +33,16 @@ pub(crate) struct Cursors {
     loaded: BTreeMap<(&'static str, i32), Option<Loaded>>,
 }
 
+/// A picture for the graphics card, and its pixels for the plane that monitors have for the pointer.
+#[derive(Debug, Clone)]
+pub(crate) struct Arrow {
+    pub(crate) texture: GlesTexture,
+    pub(crate) pixels: MemoryBuffer,
+}
+
 /// The picture to show, how long until the next one, and its place among them.
 pub(crate) struct Shown {
-    pub(crate) texture: GlesTexture,
+    pub(crate) arrow: Arrow,
     pub(crate) size: (i32, i32),
     pub(crate) hot: (i32, i32),
     pub(crate) next: Option<Duration>,
@@ -74,7 +83,11 @@ impl Cursors {
                 let frames = frames.unwrap_or_else(|| vec![arrow(size)]);
                 let frames = frames.into_iter().filter_map(|mut frame| {
                     let pixels = std::mem::take(&mut frame.pixels);
-                    Some((gfx.image(&pixels, frame.size)?, frame))
+                    let arrow = Arrow {
+                        texture: gfx.image(&pixels, frame.size)?,
+                        pixels: MemoryBuffer::from_slice(&pixels, Fourcc::Argb8888, frame.size),
+                    };
+                    Some((arrow, frame))
                 });
                 Some(Loaded {
                     frames: frames.collect(),
@@ -95,10 +108,10 @@ impl Cursors {
             left -= frame.delay;
             at += 1;
         }
-        let (texture, frame) = loaded.frames.get(at)?;
+        let (arrow, frame) = loaded.frames.get(at)?;
         let moves = loaded.frames.len() > 1 && !whole.is_zero();
         Some(Shown {
-            texture: texture.clone(),
+            arrow: arrow.clone(),
             size: frame.size,
             hot: frame.hot,
             next: moves.then(|| frame.delay.saturating_sub(left)),

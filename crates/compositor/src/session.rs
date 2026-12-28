@@ -101,6 +101,47 @@ impl Host for State {
             "dismiss" => self.dismiss(of.int()),
             "refresh" => self.apply_stale(),
             "clear_crashed_lockscreen" => self.clear_crashed_lock()?,
+            "monitor_workspace" => {
+                let name = self
+                    .find_monitor(of.get("monitor"))
+                    .ok_or("monitor not found")?;
+                let ws = self.workspace_from(of.get("workspace"));
+                let ws = ws.filter(|ws| !ws.is_special());
+                self.desk
+                    .show_on(&ws.ok_or("there is no such workspace")?, &name);
+                self.changed = true;
+            }
+            "monitor_special" => {
+                let name = self
+                    .find_monitor(of.get("monitor"))
+                    .ok_or("monitor not found")?;
+                let ws = match of.get("workspace") {
+                    Value::Nil => None,
+                    ws => Some(
+                        self.workspace_from(ws)
+                            .ok_or("there is no such workspace")?,
+                    ),
+                };
+                self.desk.set_special(&name, ws.as_ref());
+                self.changed = true;
+            }
+            "group_add" | "group_remove" => {
+                let index = of.get("index").int();
+                let of = |key: &str| self.window_from(of.get(key)).ok_or("window not found");
+                let (inside, id) = (of("group")?, of("window")?);
+                let style = self.style();
+                if name == "group_add" {
+                    if !self.desk.join_group(id, inside) {
+                        return Err("the group doesn't take this window".into());
+                    }
+                    if let Some(index) = index {
+                        self.desk.set_tab(id, index);
+                    }
+                } else if self.desk.tabs(inside).contains(&id) {
+                    self.desk.out_of_group(id, &style);
+                }
+                self.changed = true;
+            }
             "unknown" => {
                 let name = of.text().unwrap_or_default();
                 self.complain(format!("{name} is not something this compositor has"));
@@ -174,6 +215,7 @@ impl State {
     fn apply_config(&mut self) {
         self.desk.rules.clone_from(&self.config.workspaces);
         self.desk.open_persistent();
+        self.dress_layers();
         self.set_up_devices();
         self.titlebars.load();
         let env = |name: &str| {
