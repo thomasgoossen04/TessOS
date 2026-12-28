@@ -13,6 +13,7 @@ mod links;
 mod master;
 mod numbers;
 mod pdf;
+mod permission;
 mod progress;
 mod series;
 mod sidebar;
@@ -31,7 +32,7 @@ use g1::uic::{
 use progress::Progress;
 use series::{Series, page_parts};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt::Display,
     io,
     path::PathBuf,
@@ -59,14 +60,68 @@ enum Shown {
     Changes,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum DocumentLook {
+    /// What differs, as Markdown text.
+    Changes,
+    /// The one version there is, formatted.
+    Page,
+}
+
 /// The changes of a page, and what they were made from.
 struct Compared {
+    look: DocumentLook,
     saved: String,
     text: String,
     css: String,
     added: usize,
     removed: usize,
     view: DocumentView,
+}
+
+impl Compared {
+    /// Makes the comparison again if something it shows is different.
+    fn update(slot: &mut Option<Self>, saved: &str, text: &str, css: String, look: DocumentLook) {
+        let same = |c: &Self| c.saved == saved && c.text == text && c.css == css && c.look == look;
+        if slot.as_ref().is_some_and(same) {
+            return;
+        }
+        let (document, added, removed) = match look {
+            DocumentLook::Changes => {
+                let changes = diff::compare(saved, text);
+                let document = Document::html(&changes.html(&css));
+                (document, changes.added, changes.removed)
+            }
+            DocumentLook::Page => {
+                let page = if text.is_empty() { saved } else { text };
+                let words = |text: &str| text.split_whitespace().count();
+                let document = Document::html(&g1::doc::markdown(page));
+                (document, words(text), words(saved))
+            }
+        };
+        let view = match slot.take() {
+            Some(mut old) if old.look == look => {
+                old.view.update_document(document);
+                old.view
+            }
+            _ => {
+                let mut view = DocumentView::new(document);
+                if look == DocumentLook::Page {
+                    view.look = Look::Reader;
+                }
+                view
+            }
+        };
+        *slot = Some(Compared {
+            look,
+            saved: saved.to_owned(),
+            text: text.to_owned(),
+            css,
+            added,
+            removed,
+            view,
+        });
+    }
 }
 
 /// What the window shows of an open series.
@@ -126,6 +181,11 @@ struct Writer {
     /// The formatted page and the text it was made from.
     formatted: Option<(String, DocumentView)>,
     compared: Option<Compared>,
+    /// What the story chat wants pages of the series to say, or nothing for one to delete.
+    wants: BTreeMap<String, Option<String>>,
+    /// The one of them that shows beside the chat.
+    asked: Option<String>,
+    reviewed: Option<Compared>,
     direction: TextArea,
     previous: Option<String>,
     feedback: String,
@@ -413,9 +473,10 @@ impl Writer {
         self.say("Saved to your series.");
         self.book.changed();
         self.back_up(cx);
-        if let Some(master) = &mut self.master
+        if let (Some(master), Some(series)) = (&mut self.master, &self.series)
             && let Err(e) = master
-                .saved(&self.key, &self.draft.text)
+                .bring(&series.pages)
+                .and_then(|()| master.saved(&self.key, &self.draft.text))
                 .and_then(|()| master.share(&self.key, &self.draft.text, true))
         {
             self.fail(format!("Saved, but the story chat is not up to date: {e}"));
@@ -591,30 +652,13 @@ impl Writer {
             .as_ref()
             .and_then(|s| s.pages.get(&self.key))
             .map_or("", String::as_str);
-        let (text, css) = (&self.draft.text, changes_css(cx));
-        if self
-            .compared
-            .as_ref()
-            .is_none_or(|c| c.saved != saved || c.text != *text || c.css != css)
-        {
-            let changes = diff::compare(saved, text);
-            let document = Document::html(&changes.html(&css));
-            let view = match self.compared.take() {
-                Some(mut old) => {
-                    old.view.update_document(document);
-                    old.view
-                }
-                None => DocumentView::new(document),
-            };
-            self.compared = Some(Compared {
-                saved: saved.to_owned(),
-                text: text.clone(),
-                css,
-                added: changes.added,
-                removed: changes.removed,
-                view,
-            });
-        }
+        Compared::update(
+            &mut self.compared,
+            saved,
+            &self.draft.text,
+            changes_css(cx),
+            DocumentLook::Changes,
+        );
         let page = document_panel("changed", height);
         match &mut self.compared {
             Some(compared) => page.child(compared.view.view(cx, "changed-page")),
@@ -831,6 +875,7 @@ impl View for Writer {
         {
             self.fail(e);
         }
+        self.poll_wants();
         self.poll_book(cx);
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
@@ -970,7 +1015,7 @@ mod tests {
         }
     }
 
-    fn frames(ui: &mut Ui, app: &mut Writer) -> f32 {
+    pub(crate) fn frames(ui: &mut Ui, app: &mut Writer) -> f32 {
         let mut app = Zoomed(app, 1.);
         for _ in 0..3 {
             ui.frame(&mut app, SMALLEST, 1., 1. / 60.);
@@ -983,7 +1028,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{name} is missing"))
     }
 
-    fn click(ui: &mut Ui, app: &mut Writer, id: &str) {
+    pub(crate) fn click(ui: &mut Ui, app: &mut Writer, id: &str) {
         press(ui, app, id, MouseButton::Left);
     }
 
@@ -1446,6 +1491,27 @@ mod tests {
             frames(&mut ui, &mut app);
             inside(&ui, "do-chat", 272., width);
             assert!(rect(&ui, "do-chat", "chat").width > 500.);
+            app.place = Place::Chat;
+            app.wants = BTreeMap::from([
+                (chapter.clone(), Some("It rained.".into())),
+                ("World/ABC.md".into(), Some("Darker".into())),
+                ("World/New.md".into(), Some("Light".into())),
+            ]);
+            app.asked = Some(chapter.clone());
+            frames(&mut ui, &mut app);
+            for id in [
+                "want-yes",
+                "want-no",
+                "want-edit",
+                "want-next",
+                "want-all",
+                "want-later",
+            ] {
+                inside(&ui, id, 272., width);
+            }
+            assert!(rect(&ui, "asked", "the change").height > 150.);
+            app.wants.clear();
+            app.asked = None;
             app.place = Place::Page;
             app.say("Saved to your series.");
             for _ in 0..60 {

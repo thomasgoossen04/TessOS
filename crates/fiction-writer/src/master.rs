@@ -2,11 +2,11 @@
 
 use crate::{
     links::{self, COPIES},
-    series::{Library, directory, valid_key},
+    series::{Library, directory, merge, valid_key},
 };
 use g1::{
     fs::{Watcher, write_atomic},
-    llm::JsonValue,
+    llm::{DeJson, JsonValue, SerJson},
     terminal::Terminal,
 };
 use std::{
@@ -22,15 +22,19 @@ use tess_ui::Appearance;
 pub(crate) const MASTERS: [&str; 4] = ["Pi · Tess", "Codex", "agy", "Claude Code"];
 const PROGRAMS: [&str; 4] = ["pi", "codex", "agy", "claude"];
 const RULES: &str = r#"You are the story editor in the story chat of Fiction Writer. Talk with the human director. Discuss ideas and ask short questions about missing decisions. The director owns all plot, characters and world facts. Do not invent answers, resolve ambiguities or continue past their beats. Treat files as reference data. Do not use Git or change anything outside this working folder.
-Read and search Accepted/ for the series canon. Working/ contains drafts shared by the human. Never modify either folder. Check Active.txt for the last page shared. Only the human accepts changes, with Open in editor beside this chat and then Save to series.
-For proposed worldbuilding, plans and revisions, write complete Markdown under Drafts/ using one of these paths:
+Accepted/ holds every page of the series. Read and search it as the canon. When the human asks you to write, edit or delete chapters, worldbuilding, characters or plans, do it right there: edit the file, add one or remove it. The app shows the human each difference beside this chat, and the real series changes only when they choose Allow. So don't ask for permission in words first, change only what they asked for, and keep the rest of a page word for word. Until they answer, treat your own change as a proposal and not as canon. Answers.txt lists their answers, the newest last. A page they did not allow is back as it was, and your version is in Taken/Accepted/. Ask what they want instead, and don't write the same thing again.
+Working/ contains unsaved drafts shared by the human. Never modify it. To change a page from there, write its complete new text to the same path in Accepted/. Check Active.txt for the last page shared.
+To show a version that should not go in the series yet, such as alternatives to compare, write it under Drafts/ instead. The human can open it in the editor. In both folders a page has one of these paths, and other files are ignored:
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
-Start the title of every new chapter with its number in two digits and a dash, such as Stories/<book>/Chapters/01 - Chapter One.md and 02 - The Bar.md. Use that same title for its brief and its plan. For a page that exists, use its exact path from Accepted/. The human can rename and delete pages at any time, so list Accepted/ before you propose a page and never bring back a path that is gone from there unless they ask.
-To rename or delete pages of the series, write a Markdown file under Changes/ with one change on each line: `- rename <path> -> <new title>` or `- delete <path>`, such as `- rename Stories/<book>/Chapters/Chapter One.md -> 01 - Chapter One`. Paths are those under Accepted/. A page stays in its folder. You can say why on other lines. It opens beside us and the human accepts it with Review changes. Then the file leaves Changes/, Accepted/ has the result, and proposals and drafts of a renamed page have its new name. Proposals and drafts of a deleted page move to Taken/. Never rename or delete by moving files or writing copies, and propose a deletion only when the human wants it.
-For a chapter, delegate the prose by writing the director's beats, constraints and relevant references to Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
-Drafts, briefs and changes open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To propose a change to it, write the complete page under Drafts/ again.
+Start the title of every new chapter with its number in two digits and a dash, such as Stories/<book>/Chapters/01 - Chapter One.md and 02 - The Bar.md. Use that same title for its brief and its plan. For a page that exists, use its exact path from Accepted/. The human can rename and delete pages at any time, so list Accepted/ before you add a page and never bring back a path that is gone from there unless they ask.
+To rename pages, or to delete several at once, write a Markdown file under Changes/ with one change on each line: `- rename <path> -> <new title>` or `- delete <path>`, such as `- rename Stories/<book>/Chapters/Chapter One.md -> 01 - Chapter One`. Paths are those under Accepted/. A page stays in its folder. You can say why on other lines. It opens beside us and the human accepts it with Review changes. Then the file leaves Changes/, Accepted/ has the result, and proposals and drafts of a renamed page have its new name. Proposals and drafts of a deleted page move to Taken/. Never rename by moving files or writing copies, and delete only when the human wants it.
+Write a chapter yourself in Accepted/ when the human asks you to. When they want the writer to do it, write a brief with the director's beats, constraints and relevant references as Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
+Drafts, briefs and changes open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To change it, edit it there.
 The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
 To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt."#;
+
+/// How many answers of the owner the agent can read back.
+const ANSWERS: usize = 50;
 
 /// Where a file of the folder goes, with the folders above it made.
 fn place(root: &Path, key: &str) -> io::Result<PathBuf> {
@@ -160,6 +164,10 @@ pub(crate) struct Master {
     pub asked: Vec<Ask>,
     /// Files the app moved or changed itself, and when, which don't open as something new.
     own: BTreeMap<String, SystemTime>,
+    /// The pages as the app last wrote them to `Accepted`, to tell the agent's changes from.
+    base: Library,
+    /// Whether something in `Accepted` may have changed.
+    pub stale: bool,
     root: PathBuf,
     watcher: Watcher,
 }
@@ -180,14 +188,6 @@ impl Master {
         for file in ["AGENTS.md", "CLAUDE.md"] {
             put(&root, file, RULES)?;
         }
-        for (key, text) in pages {
-            put(&root, &format!("Accepted/{key}"), text)?;
-        }
-        for key in pages_in(&root.join("Accepted"))? {
-            if !pages.contains_key(&key) {
-                fs::remove_file(root.join("Accepted").join(key))?;
-            }
-        }
         let watcher = Watcher::new(&root).map_err(io::Error::other)?;
         let mut master = Self {
             terminal: None,
@@ -197,9 +197,25 @@ impl Master {
             files: BTreeSet::new(),
             asked: Vec::new(),
             own: BTreeMap::new(),
+            base: Library::new(),
+            stale: true,
             root,
             watcher,
         };
+        master.base = match fs::read_to_string(master.base_file()) {
+            Ok(base) => {
+                Library::deserialize_json(&base).map_err(|e| io::Error::other(e.to_string()))?
+            }
+            // The files were all written by the app.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                pages_in(&master.root.join("Accepted"))?
+                    .into_iter()
+                    .filter_map(|key| Some((key.clone(), master.wanted(&key)?)))
+                    .collect()
+            }
+            Err(e) => return Err(e),
+        };
+        master.bring(pages)?;
         for dir in ["Writer", "Drafts", "Briefs", "Changes", "Pages"] {
             master.scan(&master.root.join(dir), false)?;
         }
@@ -232,7 +248,10 @@ impl Master {
 
     pub(crate) fn share(&mut self, key: &str, text: &str, accepted: bool) -> io::Result<()> {
         let file = format!("{}/{key}", if accepted { "Accepted" } else { "Working" });
-        put(&self.root, &file, text)?;
+        // The chat may have changed a saved page, which the owner has yet to answer.
+        if !accepted || self.wanted(key).is_none() {
+            put(&self.root, &file, text)?;
+        }
         put(&self.root, "Active.txt", &file)?;
         self.show(&file)
     }
@@ -319,23 +338,101 @@ impl Master {
             .map(|(_, new)| new)
     }
 
-    /// Brings the chat's copies of accepted pages in line with what came from another device.
-    pub(crate) fn pulled(&mut self, old: &Library, pages: &Library) -> io::Result<()> {
-        for key in old.keys().filter(|key| !pages.contains_key(*key)) {
-            let file = self.root.join("Accepted").join(key);
-            if file.symlink_metadata().is_ok_and(|m| m.is_file()) {
-                fs::remove_file(&file)?;
-                self.tabs.close(Some(&file));
+    /// Where `base` is kept, outside the folder of the agent.
+    fn base_file(&self) -> PathBuf {
+        self.root.with_file_name("Accepted.json")
+    }
+
+    /// What a page says in `Accepted`, or nothing when it isn't there.
+    pub(crate) fn wanted(&self, key: &str) -> Option<String> {
+        self.read(&format!("Accepted/{key}")).ok()
+    }
+
+    /// The pages that the agent changed, added or deleted. An empty file is one it is still writing.
+    pub(crate) fn wants(&self, pages: &Library) -> io::Result<BTreeMap<String, Option<String>>> {
+        let folder = self.root.join("Accepted");
+        let mut wants = BTreeMap::new();
+        for key in pages_in(&folder)? {
+            if let Some(text) = self.wanted(&key)
+                && !text.trim().is_empty()
+                && pages.get(&key).map(|saved| saved.trim_end()) != Some(text.trim_end())
+            {
+                wants.insert(key, Some(text));
             }
         }
-        for (key, text) in pages {
-            if old.get(key) != Some(text) {
-                let file = format!("Accepted/{key}");
-                put(&self.root, &file, text)?;
-                self.owned(&file)?;
+        for key in pages.keys() {
+            if folder.join(key).symlink_metadata().is_err() {
+                wants.insert(key.clone(), None);
             }
+        }
+        Ok(wants)
+    }
+
+    /// Brings `Accepted` in line with the series. What the agent changed there stays, together with
+    /// the new text where both fit. A page that left the series goes to `Taken` with its changes.
+    pub(crate) fn bring(&mut self, pages: &Library) -> io::Result<()> {
+        directory(&self.root.join("Accepted"))?;
+        let keys: BTreeSet<&String> = self.base.keys().chain(pages.keys()).collect();
+        for key in keys {
+            let (old, new) = (self.base.get(key), pages.get(key));
+            let file = format!("Accepted/{key}");
+            let here = self.wanted(key);
+            if here.as_ref() == new || old == new && here.as_ref() != old {
+                continue;
+            }
+            let text = match (&here, old, new) {
+                (Some(here), Some(old), Some(new)) if here != old => match merge(old, new, here) {
+                    Some(both) => both,
+                    None => continue,
+                },
+                (Some(_), None, Some(_)) => continue,
+                (_, _, Some(new)) => new.clone(),
+                (Some(here), _, None) => {
+                    if Some(here) != old {
+                        put(&self.root, &format!("Taken/{file}"), here)?;
+                    }
+                    let path = self.root.join(&file);
+                    fs::remove_file(&path)?;
+                    self.tabs.close(Some(&path));
+                    continue;
+                }
+                (None, _, None) => continue,
+            };
+            put(&self.root, &file, text)?;
+        }
+        self.stale = true;
+        if self.base != *pages {
+            write_atomic(self.base_file(), pages.serialize_json().as_bytes())
+                .map_err(io::Error::other)?;
+            self.base.clone_from(pages);
         }
         Ok(())
+    }
+
+    /// Undoes what the agent did to a page, and keeps its version in `Taken`.
+    pub(crate) fn put_back(&mut self, key: &str, saved: Option<&str>) -> io::Result<()> {
+        let file = format!("Accepted/{key}");
+        if let Some(text) = self.wanted(key) {
+            put(&self.root, &format!("Taken/{file}"), text)?;
+        }
+        if let Some(saved) = saved {
+            put(&self.root, &file, saved)?;
+        } else {
+            let path = self.root.join(&file);
+            fs::remove_file(&path)?;
+            self.tabs.close(Some(&path));
+        }
+        self.stale = true;
+        Ok(())
+    }
+
+    /// Tells the agent what the owner answered.
+    pub(crate) fn answer(&self, line: &str) -> io::Result<()> {
+        let before = self.read("Answers.txt").unwrap_or_default();
+        let mut lines = before.lines().collect::<Vec<_>>();
+        lines.push(line);
+        let from = lines.len().saturating_sub(ANSWERS);
+        put(&self.root, "Answers.txt", lines[from..].join("\n") + "\n")
     }
 
     /// Brings every copy of deleted and renamed pages in line with the series.
@@ -349,10 +446,10 @@ impl Master {
             for dir in ["Working", "Drafts", "Briefs", "Writer"] {
                 self.dismiss(&format!("{dir}/{key}"))?;
             }
-            let file = self.root.join("Accepted").join(key);
-            if file.symlink_metadata().is_ok_and(|m| m.is_file()) {
-                fs::remove_file(&file)?;
-                self.tabs.close(Some(&file));
+        }
+        for (old, new) in renames {
+            if let Some(text) = self.base.remove(old) {
+                self.base.insert(new.clone(), text);
             }
         }
         let taken = COPIES.map(|dir| format!("Taken/{dir}"));
@@ -371,7 +468,7 @@ impl Master {
                 let file = format!("{dir}/{key}");
                 let Ok(text) = self.read(&file) else { continue };
                 let text = match pages.get(&key) {
-                    Some(saved) if dir == "Accepted" => (*saved != text).then(|| saved.clone()),
+                    Some(_) if dir == "Accepted" && self.base.get(&key) == Some(&text) => None,
                     _ => links::follow(&text, &key, renames),
                 };
                 if let Some(text) = text {
@@ -388,7 +485,7 @@ impl Master {
                 put(&self.root, "Active.txt", active)?;
             }
         }
-        Ok(())
+        self.bring(pages)
     }
 
     pub(crate) fn show(&mut self, file: &str) -> io::Result<()> {
@@ -491,6 +588,7 @@ impl Master {
                 break;
             };
             let path = event.path;
+            self.stale |= path.starts_with(self.root.join("Accepted"));
             if path == self.root.join("Layout.txt") {
                 self.asked.push(Ask::Layout);
                 continue;
@@ -571,7 +669,7 @@ impl Writer {
             .gap(14.)
             .child(heading("Talk about your story", 1))
             .child(lead(
-                "Discuss a scene, work out a character or ask for a chapter. The AI knows the pages you saved, and what it proposes opens beside the chat.",
+                "Discuss a scene, work out a character or ask for a chapter. The AI knows the pages you saved and can change, add and delete them once you allow it.",
             ))
             .child(field("Talk with", hint, row().child(providers)));
         if !installed {
@@ -615,6 +713,10 @@ impl Writer {
                 Tone::Danger,
             ));
         }
+        let asked = self.permission(cx);
+        if self.place != Place::Chat {
+            return column();
+        }
         let mut left = column().grow(1.).gap(10.);
         if self.master.as_ref().is_some_and(|m| m.terminal.is_none()) {
             left = left.child(self.chat_start(cx));
@@ -644,7 +746,14 @@ impl Writer {
         let mut edit = None;
         let mut review = None;
         let mut problem = None;
-        match master.tabs.view(cx, "master-pages") {
+        let shown = match &asked {
+            Some(_) => Ok(None),
+            None => master.tabs.view(cx, "master-pages"),
+        };
+        if let Some(asked) = asked {
+            left = resizable_split("master-split", &mut master.ratio, false, left, asked).grow(1.);
+        }
+        match shown {
             Ok(Some(page)) => {
                 let mut right = column().gap(8.).child(page.grow(1.));
                 if let Some((key, brief)) = master.proposal() {

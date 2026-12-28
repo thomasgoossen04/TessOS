@@ -272,7 +272,7 @@ impl Writer {
         let gone = text.is_none() && old.contains_key(&self.key);
         let other = text.map_or("", String::as_str) != self.draft.text;
         let shared = match &mut self.master {
-            Some(master) => master.pulled(&old, &series.pages),
+            Some(master) => master.bring(&series.pages),
             None => Ok(()),
         };
         if gone {

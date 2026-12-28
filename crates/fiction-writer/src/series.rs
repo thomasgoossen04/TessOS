@@ -1,6 +1,6 @@
 //! A series owns one repository. Only the director's accepted page enters history.
 
-use crate::{links, numbers};
+use crate::{agents::Scratch, links, numbers};
 use g1::fs::{FileLock, write_atomic};
 use g1::llm::{DeJson, SerJson};
 use std::{
@@ -128,6 +128,16 @@ fn git_raw(root: &Path, args: &[&str], timeout: Duration) -> io::Result<String> 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Puts two changes of a text together, or returns nothing when they conflict.
+pub(crate) fn merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
+    let dir = Scratch::new().ok()?;
+    for (name, text) in [("base", base), ("ours", ours), ("theirs", theirs)] {
+        fs::write(dir.0.join(name), text).ok()?;
+    }
+    let args = ["merge-file", "-p", "-q", "ours", "base", "theirs"];
+    git_raw(&dir.0, &args, Duration::from_secs(60)).ok()
+}
+
 use crate::Draft;
 pub(crate) struct Series {
     pub drafts: BTreeMap<String, Draft>,
@@ -200,6 +210,35 @@ impl Series {
     }
 
     pub(crate) fn save(&mut self, key: &str, text: &str) -> io::Result<()> {
+        self.write(key, text)?;
+        self.remember(key, None)
+    }
+
+    /// Saves a page that someone else wrote. Unsaved text of the owner stays, with the changes in it
+    /// where both fit together. Returns whether they don't.
+    pub(crate) fn accept(&mut self, key: &str, text: &str) -> io::Result<bool> {
+        let old = self.pages.get(key).cloned().unwrap_or_default();
+        let mut draft = self.drafts.get(key).cloned();
+        self.write(key, text)?;
+        let mut apart = false;
+        if let Some(draft) = &mut draft {
+            if draft.text == old {
+                text.clone_into(&mut draft.text);
+            } else if draft.text != text {
+                match merge(&old, &draft.text, text) {
+                    Some(both) => draft.text = both,
+                    None => apart = true,
+                }
+            }
+        }
+        self.remember(
+            key,
+            draft.filter(|d| d.text != text || !d.direction.is_empty()),
+        )?;
+        Ok(apart)
+    }
+
+    fn write(&mut self, key: &str, text: &str) -> io::Result<()> {
         if !valid_key(key) {
             return Err(io::Error::other("Invalid page path."));
         }
@@ -227,8 +266,7 @@ impl Series {
         write_atomic(&path, text.as_bytes()).map_err(io::Error::other)?;
         self.pages.insert(key.into(), text.into());
         self.git_on(&["add"], &[key])?;
-        self.commit(&format!("Revise {key}"), &[key])?;
-        self.remember(key, None)
+        self.commit(&format!("Revise {key}"), &[key])
     }
 
     fn git_on(&self, args: &[&str], keys: &[&str]) -> io::Result<String> {
