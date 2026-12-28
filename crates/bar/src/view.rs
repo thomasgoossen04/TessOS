@@ -831,7 +831,7 @@ impl BarView {
             return;
         }
         let rect = cx.rect_of(id).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-        popup::open(kind, self.monitor.as_deref(), &self.bar, rect);
+        let _ = popup::open(kind, self.monitor.as_deref(), &self.bar, rect);
     }
 
     fn render_menu(&mut self, key: &str, cx: &Cx, p: &Paint) -> Element {

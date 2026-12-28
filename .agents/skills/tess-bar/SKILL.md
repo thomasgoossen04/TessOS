@@ -65,6 +65,7 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
   socket (`$XDG_RUNTIME_DIR/tess-bar-popup-<pid>.sock`), reaps spawned popup children, and passes
   the bar's geometry in `TESS_POPUP_AT`. Popups start their background probes before opening the
   surface and animate in and out on the theme's spring (`Motion`).
+  `open` closes on a thread to keep the bar smooth, and a command that ends right away joins it.
 - `src/desktop.rs`: `tess-bar apply-look` and `start-ai`, processes of their own for what has to
   outlive the popup that asked for it. They report failures with `notify-send`.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)

@@ -29,6 +29,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 use tess_bar::audio::{self, Audio, Change, Side};
 use tess_bar::icons::{AppIcon, DesktopApp, IconCache};
@@ -366,13 +367,14 @@ fn closed_by_click(state: &str, tag: &str, closed: SystemTime, now: SystemTime) 
         && now.duration_since(closed).is_ok_and(|ago| ago < CLICK)
 }
 
-/// Asks the open popup, if any, to close cleanly so it can animate out, and says which it was.
-fn close_open() -> Option<String> {
+/// Asks the open popup, if any, to close cleanly so it can animate out. Says which it was, with the
+/// thread that asks: a program that ends before that thread leaves the popup open.
+fn close_open() -> Option<(String, JoinHandle<()>)> {
     let (pid, tag, _) = read_open()?;
     if let Some(path) = state_path() {
         let _ = std::fs::remove_file(path);
     }
-    std::thread::spawn(move || {
+    let asking = std::thread::spawn(move || {
         let sent = close_socket_path(pid)
             .and_then(|sock| Conn::connect(sock).ok())
             .is_some_and(|conn| conn.request::<String, String>(&"close".into()).is_ok());
@@ -385,18 +387,23 @@ fn close_open() -> Option<String> {
                 .status();
         }
     });
-    Some(tag)
+    Some((tag, asking))
 }
 
 /// Opens `popup` next to the bar item at `item` (in the bar surface's coordinates), or closes it
-/// when it is the one open.
-pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: Rect) {
+/// when it is the one open. Returns the thread that closes what was open.
+pub(crate) fn open(
+    popup: Popup,
+    monitor: Option<&str>,
+    bar: &BarConfig,
+    item: Rect,
+) -> Option<JoinHandle<()>> {
     let tag = popup.tag();
-    match close_open() {
-        Some(open) if open == tag => return,
-        None if just_closed(&tag) => return,
-        _ => {}
-    }
+    let closing = match close_open() {
+        Some((open, closing)) if open == tag => return Some(closing),
+        None if just_closed(&tag) => return None,
+        closed => closed.map(|(_, closing)| closing),
+    };
     let dock = bar.mode == BarMode::Dock;
     let at = At {
         edge: bar.edge,
@@ -411,7 +418,7 @@ pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: R
         item,
     };
     let Ok(exe) = g1::current_exe() else {
-        return;
+        return closing;
     };
     let mut command = Command::new(exe);
     command
@@ -429,6 +436,7 @@ pub(crate) fn open(popup: Popup, monitor: Option<&str>, bar: &BarConfig, item: R
             let _ = child.wait();
         });
     }
+    closing
 }
 
 /// Where the menu button of `bar` about is, for a menu opened without a click on it. `screen` is
@@ -497,12 +505,15 @@ pub(crate) fn start_menu() -> Result<(), String> {
         }
     });
     let item = menu_item(&bar, screen);
-    open(
+    let closing = open(
         Popup::Start,
         monitor.as_ref().map(|(name, ..)| name.as_str()),
         &bar,
         item,
     );
+    if let Some(closing) = closing {
+        let _ = closing.join();
+    }
     Ok(())
 }
 
