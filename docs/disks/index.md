@@ -16,7 +16,7 @@ part, with what can be done with it:
 |--------|--------------|
 | Mount, Unmount | Makes the files available, or closes them |
 | Unlock, Lock | Opens an encrypted volume with its passphrase, or closes it |
-| Mount when the computer starts | Adds a line to `/etc/fstab`, with a folder in `/mnt` and `nofail`, so the computer also starts without the drive. For volumes on internal drives that aren't encrypted |
+| Mount when the computer starts | Adds a line to `/etc/fstab`, with a folder in `/mnt` named after the volume (with part of its id when another line uses that) and `nofail`, so the computer also starts without the drive. For volumes on internal drives that aren't encrypted |
 | Resize | Keeps the files. A partition grows into the free space right behind it; its start never moves |
 | Check, Repair | Looks for damage in the file system, or repairs it. The volume is unmounted meanwhile |
 | Rename | The name of the file system |

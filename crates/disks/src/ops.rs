@@ -472,18 +472,45 @@ fn resize_steps(
     if tidy { ready() } else { Ok(()) }
 }
 
-/// The `fstab` line that mounts a volume at each start. `nofail` lets the computer start without it.
-fn fstab_line(volume: &Volume) -> Value {
-    let path = |text: String| Value::Bytes([text.as_bytes(), b"\0"].concat());
+/// The folder of `/mnt` that `fstab` doesn't use for another volume: after the volume's name, with
+/// part of its id when another has that name.
+fn free_folder(volume: &Volume, fstab: &str) -> String {
+    let own = format!("UUID={}", volume.uuid);
+    let taken: Vec<&str> = fstab
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let (source, dir) = (fields.next()?, fields.next()?);
+            (!source.starts_with('#') && source != own).then(|| dir.trim_end_matches('/'))
+        })
+        .collect();
+    let free = |folder: &str| !taken.contains(&format!("/mnt/{folder}").as_str());
     let safe: String = volume
         .name()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect();
-    let folder = match safe.trim_matches('-') {
+    let name = match safe.trim_matches('-') {
         "" => volume.uuid.as_str(),
         name => name,
     };
+    if free(name) {
+        return name.to_owned();
+    }
+    let short: String = volume.uuid.chars().take(8).collect();
+    [short.trim_end_matches('-'), volume.uuid.as_str()]
+        .iter()
+        .map(|id| format!("{name}-{id}"))
+        .chain((2..).map(|n| format!("{name}-{}-{n}", volume.uuid)))
+        .find(|folder| free(folder))
+        .expect("a free folder")
+}
+
+/// The `fstab` line that mounts a volume at each start, in a folder that `fstab`, the lines there
+/// are, leaves free. `nofail` lets the computer start without it.
+fn fstab_line(volume: &Volume, fstab: &str) -> Value {
+    let path = |text: String| Value::Bytes([text.as_bytes(), b"\0"].concat());
+    let folder = free_folder(volume, fstab);
     // A file system without owners belongs to the person who set this up.
     let options_text = if matches!(volume.fs.as_str(), "vfat" | "exfat" | "ntfs") {
         let id = std::os::unix::fs::MetadataExt::uid;
@@ -509,7 +536,10 @@ fn at_start(volume: &Volume, on: bool) -> Result<String, String> {
             return Err("It has no id to find it by at the next start.".into());
         }
         let was = !volume.mounts.is_empty();
-        let body = [fstab_line(volume), none()];
+        // Drives that aren't plugged in have their lines there too.
+        let fstab = std::fs::read_to_string("/etc/fstab")
+            .map_err(|e| format!("Can't read /etc/fstab: {e}"))?;
+        let body = [fstab_line(volume, &fstab), none()];
         call(&volume.object, "Block", "AddConfigurationItem", &body)?;
         // Mounted in its new place right away, if nothing uses the old one.
         if was && unmount(volume).is_err() {
@@ -745,7 +775,7 @@ mod tests {
             fs: "exfat".into(),
             ..Volume::default()
         };
-        let Value::Struct(line) = fstab_line(&volume) else {
+        let Value::Struct(line) = fstab_line(&volume, "") else {
             panic!("no line");
         };
         let fields = udisks::props(&line[1]);
@@ -756,6 +786,23 @@ mod tests {
         assert_eq!(text("fsname"), "UUID=12-34");
         assert_eq!(text("dir"), "/mnt/My-photos-2024");
         assert!(text("opts").starts_with("defaults,nofail,uid="));
+    }
+
+    #[test]
+    fn volumes_of_one_name_get_their_own_folders() {
+        let volume = |uuid: &str, label: &str| Volume {
+            label: label.into(),
+            uuid: uuid.into(),
+            ..Volume::default()
+        };
+        let first = volume("11111111-aaaa", "Data");
+        let second = volume("22222222-bbbb", "Data?");
+        let fstab = "# /mnt/Music\nUUID=11111111-aaaa /mnt/Data ext4 defaults 0 0\n";
+        assert_eq!(free_folder(&first, fstab), "Data");
+        assert_eq!(free_folder(&second, fstab), "Data-22222222");
+        assert_eq!(free_folder(&volume("3", "Music"), fstab), "Music");
+        let full = format!("{fstab}LABEL=x /mnt/Data-22222222/ ext4 defaults 0 0\n");
+        assert_eq!(free_folder(&second, &full), "Data-22222222-bbbb");
     }
 
     /// Everything on a real drive, whose contents are lost. Run it in the VM as root:
