@@ -14,6 +14,13 @@ loses its protection, or another monitor gets it. The sections of `wallpaper.con
 - **Done when:** after a restart that swaps the connector names, each monitor has its own protection,
   wallpaper and widgets, and files that name connectors still work.
 
+### Wrap Fiction Writer for translation
+Its interface is English in every language. The rules of the story chat name
+buttons that the owner is told to click, so the AI has to know those names in the owner's language.
+What is parsed, stored or sent to a model stays English.
+- **Done when:** its text is in `translations/en.json`, a chat in another language names the buttons as
+  they are shown, and the full `cargo xtask check` passes.
+
 ### Reopen apps after switching compositors
 - **Done when:** in the VM, supported apps that were open before a switch are open after it, on their
   workspaces.

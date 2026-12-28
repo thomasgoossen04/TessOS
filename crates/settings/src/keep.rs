@@ -32,10 +32,16 @@ fn now() -> Duration {
 
 /// Tells `tess-greeter session` that the owner saw the screen and wants to stay.
 fn keep() -> Result<(), String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?;
+    let runtime =
+        std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| tr!("XDG_RUNTIME_DIR isn't set"))?;
     let file = PathBuf::from(runtime).join("tess-session-keep");
-    std::fs::write(&file, format!("{PACKAGE}\n"))
-        .map_err(|e| format!("can't write {}: {e}", file.display()))
+    std::fs::write(&file, format!("{PACKAGE}\n")).map_err(|e| {
+        tr!(
+            "can't write {file}: {error}",
+            file = file.display(),
+            error = e
+        )
+    })
 }
 
 impl View for Keep {

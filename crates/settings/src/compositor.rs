@@ -53,7 +53,8 @@ fn goes_on() -> bool {
 
 /// Says which session comes next, and ends this one.
 pub(crate) fn switch(id: &str, home: &Path) -> Result<(), String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?;
+    let runtime =
+        std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| tr!("XDG_RUNTIME_DIR isn't set"))?;
     let mut files = vec![PathBuf::from(runtime).join("tess-session-next")];
     if !goes_on() {
         // For an automatic login. The login screen asks otherwise.
@@ -63,8 +64,13 @@ pub(crate) fn switch(id: &str, home: &Path) -> Result<(), String> {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         }
-        std::fs::write(file, format!("{id}\n"))
-            .map_err(|e| format!("can't write {}: {e}", file.display()))?;
+        std::fs::write(file, format!("{id}\n")).map_err(|e| {
+            tr!(
+                "can't write {file}: {error}",
+                file = file.display(),
+                error = e
+            )
+        })?;
     }
     let reply = hypr::request("dispatch hl.dsp.exit()");
     if let Err(problem) = &reply {
@@ -187,7 +193,8 @@ impl CompositorSection {
                     let pacman = ["/usr/bin/pacman", "-S", "--needed", "--noconfirm", PACKAGE];
                     let command = tess_plugins::fresh(&pacman);
                     let words: Vec<&str> = command.iter().map(String::as_str).collect();
-                    let (program, arguments) = words.split_first().ok_or("nothing to run")?;
+                    let (program, arguments) =
+                        words.split_first().ok_or_else(|| tr!("nothing to run"))?;
                     sudo.run(program, arguments)?;
                     Ok(String::new())
                 }));
