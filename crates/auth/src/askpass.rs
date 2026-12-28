@@ -5,6 +5,8 @@ use std::os::unix::process::{CommandExt, parent_id};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use g1::uic::tr;
+
 use crate::view::{self, Kind, View};
 
 /// What `sudo` runs when it needs a password. It takes a program without arguments.
@@ -20,7 +22,7 @@ pub(crate) fn run(question: &[String]) -> Result<bool, String> {
     );
     let spelled = is_spelled(&view.about);
     if parent.asked_before() && view.kind == Kind::Secret {
-        view.error = "That password is wrong.".into();
+        view.error = tr!("That password is wrong.");
     }
     let answer = view::show(view, false)?;
     match &answer {
@@ -47,8 +49,8 @@ fn view_of(question: &str, command: &[String], confirm: bool) -> View {
     if program == "sudo" {
         return View::new(
             Kind::Secret,
-            "Administrator password",
-            "A command wants to run with administrator rights.",
+            &tr!("Administrator password"),
+            &tr!("A command wants to run with administrator rights."),
             &command.join(" ").replacen("sudo -A ", "sudo ", 1),
         );
     }
@@ -60,15 +62,15 @@ fn view_of(question: &str, command: &[String], confirm: bool) -> View {
         Kind::Secret
     };
     let title = match (kind, program) {
-        (Kind::Confirm, _) => "Do you agree?".into(),
-        (_, "") => "Password".into(),
-        (_, program) => format!("{program} asks"),
+        (Kind::Confirm, _) => tr!("Do you agree?"),
+        (_, "") => tr!("Password"),
+        (_, program) => tr!("{program} asks", program = program),
     };
     let about = match question {
-        "" => "A program wants a password.",
-        question => question,
+        "" => tr!("A program wants a password."),
+        question => question.into(),
     };
-    View::new(kind, &title, about, "")
+    View::new(kind, &title, &about, "")
 }
 
 /// The program that asks.

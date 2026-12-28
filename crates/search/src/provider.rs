@@ -5,7 +5,7 @@
 
 use crate::config::SearchConfig;
 use crate::match_score;
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 
 /// One candidate returned by a provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +118,10 @@ pub trait Provider: Send + Sync {
     fn id(&self) -> &str;
     /// Human-readable name (e.g. `"Applications"`, `"Calculator"`).
     fn label(&self) -> &str;
+    /// Translated human-readable name shown in the interface.
+    fn translated_label(&self) -> String {
+        self.label().to_owned()
+    }
     /// Primary `/prefix` that focuses this provider.
     fn prefix(&self) -> Option<&str> {
         Some(self.id())
@@ -185,7 +189,7 @@ impl Registry {
             .iter()
             .map(|p| ProviderMeta {
                 id: p.id().into(),
-                label: p.label().into(),
+                label: p.translated_label(),
                 prefix: p.prefix().map(ToOwned::to_owned),
                 aliases: p.aliases(),
                 icon: p.icon(),
@@ -252,14 +256,17 @@ impl Registry {
                 prefixes.push(p.to_owned());
             }
             prefixes.extend(provider.aliases());
+            let label = provider.translated_label();
             for prefix in prefixes {
                 let display = format!("/{prefix}");
-                if let Some(s) = match_score::score_fields(filter, &prefix, &[provider.label()]) {
+                if let Some(s) =
+                    match_score::score_fields(filter, &prefix, &[&label, provider.label()])
+                {
                     items.push(ResultItem {
                         provider_id: PREFIX_PROVIDER_ID.into(),
-                        badge: "Provider".into(),
+                        badge: tr!("Provider"),
                         title: display,
-                        subtitle: provider.label().into(),
+                        subtitle: label.clone(),
                         payload: format!("/{prefix} "),
                         icon: provider.icon(),
                         icon_name: None,
@@ -282,7 +289,7 @@ impl Registry {
             .providers
             .iter()
             .find(|p| p.id() == item.provider_id)
-            .ok_or_else(|| format!("provider `{}` is not registered", item.provider_id))?;
+            .ok_or_else(|| tr!("provider `{id}` is not registered", id = item.provider_id))?;
         provider.execute(item, secondary)
     }
 }

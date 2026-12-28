@@ -13,7 +13,7 @@ use g1::ui::{
 };
 use g1::uic::{
     Tone, btn_ghost, btn_outline, btn_primary, callout, field, heading, muted, ornate,
-    progress_bar, radio_group, text_field,
+    progress_bar, radio_group, text_field, tr,
 };
 use tess_ui::Appearance;
 
@@ -46,11 +46,12 @@ struct Creator {
 }
 
 pub(crate) fn run(output: Option<PathBuf>) -> Result<(), String> {
+    tess_ui::i18n::init();
     let mut window = Creator::new(output.unwrap_or_else(downloads));
     window.list();
     let options = AppOptions {
         window: WindowOptions {
-            title: "TessOS ISO Creator".into(),
+            title: tr!("TessOS ISO Creator"),
             size: (600, 520),
             min_size: Some((460, 400)),
             transparent: true,
@@ -59,6 +60,14 @@ pub(crate) fn run(output: Option<PathBuf>) -> Result<(), String> {
         ..Default::default()
     };
     g1::ui::run(&mut window, options).map_err(|e| e.to_string())
+}
+
+fn release_title(release: &Release) -> String {
+    if release.nightly() {
+        tr!("Nightly ({date})", date = release.date)
+    } else {
+        release.tag.clone()
+    }
 }
 
 /// The owner's folder for downloads, or their home.
@@ -97,7 +106,7 @@ impl Creator {
     fn make(&mut self, release: Release) {
         let target = PathBuf::from(self.folder.text.trim());
         if target.as_os_str().is_empty() {
-            self.error = "Choose a folder first.".into();
+            self.error = tr!("Choose a folder first.");
             return;
         }
         let status = Arc::new(Status::default());
@@ -115,7 +124,7 @@ impl Creator {
             match answer {
                 Ok(Some(paths)) => self.folder.set_text(paths[0].to_string_lossy()),
                 Ok(None) => {}
-                Err(_) => self.error = "Type the folder instead: no dialog opened.".into(),
+                Err(_) => self.error = tr!("Type the folder instead: no dialog opened."),
             }
         }
         let Some(job) = &self.job else { return };
@@ -124,7 +133,7 @@ impl Creator {
                 cx.request_redraw_after(Duration::from_millis(100));
                 return;
             }
-            Err(TryRecvError::Disconnected) => Err("Something went wrong.".into()),
+            Err(TryRecvError::Disconnected) => Err(tr!("Something went wrong.")),
             Ok(done) => done,
         };
         self.job = None;
@@ -144,42 +153,47 @@ impl Creator {
     }
 
     fn choose(&mut self, releases: Option<&[Release]>, cx: &mut Cx) -> Element {
-        let body = column().gap(16.0).child(heading("Make a TessOS ISO", 1));
+        let body = column()
+            .gap(16.0)
+            .child(heading(&tr!("Make a TessOS ISO"), 1));
         let body = body.children(self.note());
         let Some(releases) = releases else {
-            return body.child(muted("Looking for releases…"));
+            return body.child(muted(&tr!("Looking for releases…")));
         };
         if releases.is_empty() {
-            let again = btn_outline("Look again");
+            let again = btn_outline(&tr!("Look again"));
             if again.clicked() {
                 self.list();
             }
             return body
-                .child(muted("There are no releases to choose from."))
+                .child(muted(&tr!("There are no releases to choose from.")))
                 .child(row().child(again));
         }
         let titles: Vec<String> = releases
             .iter()
             .enumerate()
             .map(|(at, release)| match (at, release.nightly()) {
-                (_, true) => format!("{}, the latest changes, less tested", release.title()),
-                (0, false) => format!("{} (latest)", release.title()),
-                _ => release.title(),
+                (_, true) => tr!(
+                    "{title}, the latest changes, less tested",
+                    title = release_title(release)
+                ),
+                (0, false) => tr!("{title} (latest)", title = release_title(release)),
+                _ => release_title(release),
             })
             .collect();
         let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
         let list = radio_group("release", &titles, &mut self.chosen);
         self.chosen = self.chosen.min(releases.len() - 1);
-        let browse = btn_outline("Browse").disabled(self.dialog.is_some());
+        let browse = btn_outline(&tr!("Browse")).disabled(self.dialog.is_some());
         if browse.clicked() {
             self.dialog = Some(cx.open_dialog(FileDialog {
                 kind: FileDialogKind::OpenFolder,
-                title: "Where to put the ISO".into(),
+                title: tr!("Where to put the ISO"),
                 start_folder: Some(PathBuf::from(self.folder.text.trim())),
                 ..Default::default()
             }));
         }
-        let start = btn_primary("Make the ISO");
+        let start = btn_primary(&tr!("Make the ISO"));
         if start.clicked() {
             self.make(releases[self.chosen].clone());
         }
@@ -188,55 +202,59 @@ impl Creator {
             .align_center()
             .child(text_field(&mut self.folder).grow(1.0))
             .child(browse);
-        body.child(field("Version", "", list))
-            .child(field("Folder", "It takes about 4 GB.", folder))
+        body.child(field(&tr!("Version"), "", list))
+            .child(field(&tr!("Folder"), &tr!("It takes about 4 GB."), folder))
             .child(row().child(spacer()).child(start))
     }
 
     fn making(&mut self, release: &Release, status: &Status) -> Element {
         let percent = (status.fraction() * 100.0) as u32;
         let what = if status.cancel.load(Ordering::Relaxed) {
-            "Stopping…".into()
+            tr!("Stopping…")
         } else if status.checking.load(Ordering::Relaxed) {
-            format!("Checking the ISO, {percent}%")
+            tr!("Checking the ISO, {percent}%", percent = percent)
         } else {
-            format!("Downloading, {percent}%")
+            tr!("Downloading, {percent}%", percent = percent)
         };
-        let cancel = btn_outline("Cancel");
+        let cancel = btn_outline(&tr!("Cancel"));
         if cancel.clicked() {
             status.cancel.store(true, Ordering::Relaxed);
         }
         column()
             .gap(16.0)
-            .child(heading(&format!("Making {}", release.title()), 1))
+            .child(heading(
+                &tr!("Making {title}", title = release_title(release)),
+                1,
+            ))
             .child(progress_bar(status.fraction(), Tone::Accent))
             .child(muted(&what))
-            .child(muted(
-                "If you stop, it goes on from here when you make the same ISO again.",
-            ))
+            .child(muted(&tr!(
+                "If you stop, it goes on from here when you make the same ISO again."
+            )))
             .child(row().child(spacer()).child(cancel))
     }
 
     fn done(&mut self, iso: &Path) -> Element {
-        let another = btn_ghost("Make another");
-        let close = btn_primary("Close");
+        let another = btn_ghost(&tr!("Make another"));
+        let close = btn_primary(&tr!("Close"));
         self.close |= close.clicked();
         if another.clicked() {
             self.list();
         }
         column()
             .gap(16.0)
-            .child(heading("The ISO is ready", 1))
+            .child(heading(&tr!("The ISO is ready"), 1))
             .child(muted(&iso.display().to_string()))
-            .child(muted(
+            .child(muted(&tr!(
                 "Write it to a USB stick with a program such as Impression, balenaEtcher or dd, \
-                 and start the computer from it.",
-            ))
+                 and start the computer from it."
+            )))
             .child(row().gap(8.0).child(spacer()).child(another).child(close))
     }
 
     fn note(&self) -> Option<Element> {
-        (!self.error.is_empty()).then(|| callout("That didn't work", &self.error, Tone::Danger))
+        (!self.error.is_empty())
+            .then(|| callout(&tr!("That didn't work"), &self.error, Tone::Danger))
     }
 }
 

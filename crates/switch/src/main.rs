@@ -11,6 +11,7 @@ use g1::Mutex;
 use g1::gpu::{KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ipc::{Conn, Listener};
 use g1::ui::{AppOptions, Waker};
+use g1::uic::tr;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, ExitCode, Stdio};
@@ -212,6 +213,7 @@ fn switch(
         }
         selected = step(order, selected, windows.len());
     }
+    tess_ui::i18n::init();
     let mut view = Switcher::new(windows, selected, Appearance::load(), icons, orders, wake);
     let window = WindowOptions {
         title: "tess-switch".into(),
@@ -247,6 +249,7 @@ fn show(view: &mut Switcher, window: WindowOptions) -> Result<(), String> {
 
 /// Sample windows in an ordinary window, where Tab goes on and Enter chooses.
 fn simulate() -> Result<(), String> {
+    tess_ui::i18n::init();
     let (_send, orders) = channel();
     let wake = Wake::default();
     let mut icons = icons(&wake);
@@ -255,7 +258,7 @@ fn simulate() -> Result<(), String> {
     show(
         &mut view,
         WindowOptions {
-            title: "Window switcher (simulated)".into(),
+            title: tr!("Window switcher (simulated)"),
             size: SIZE,
             ..WindowOptions::default()
         },

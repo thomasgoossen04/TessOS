@@ -304,6 +304,9 @@ and a search finds them by city or country. The date and time can be typed while
 internet. After a change the bar shows the new time at once, and the clock on the wallpaper at the next
 minute. Apps that are open may keep the old time zone until they are started again.
 
+The page also chooses the [language of the interface](../translations/index.md), for this account
+alone, from English and the languages that have a catalog.
+
 The format is the owner's. 24 or 12 hours goes for the bar (`format` of `[module.clock]` in
 [`bar.conf`](../bar/index.md)) and the clock on the wallpaper (`time` of `[clock]` in `shell.conf`). The
 date and the seconds are for the bar; the clock on the wallpaper has its own on the

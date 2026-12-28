@@ -9,20 +9,27 @@ use g1::ui::{Cx, Element, ElementId, Key, TextField, View, column, row, scroll_y
 use g1::uic::{
     Tone, UiIcon, body_text, btn_ghost, btn_outline, btn_primary, callout, card, empty_state,
     field, heading, kbd, muted, ornate, radio_group, search_input, segmented, settings_row,
-    settings_section, switch_toggle, text_field, ui_icon,
+    settings_section, switch_toggle, text_field, tr, trn, ui_icon,
 };
 use tess_ui::{Appearance, section_header};
 
 use crate::bw::{Client, Item, Kind, NewLogin, Part, Proof, Stop};
 use crate::conf::{self, Conf, LOCK_AFTER, NEVER, Server};
 use crate::hand::{self, Window};
-use crate::{TITLE, agent, local};
+use crate::{agent, local};
 
 /// Rows that are built at most. Typing narrows the rest down.
 const ROWS: usize = 60;
 
 /// The two-step login methods that work without a browser, with their numbers in Bitwarden.
-const METHODS: [(u8, &str); 3] = [(0, "Authenticator app"), (1, "Email"), (3, "YubiKey")];
+const METHODS: [u8; 3] = [0, 1, 3];
+
+fn server_place(conf: &Conf) -> String {
+    match conf.server {
+        Server::Local => tr!("this computer"),
+        _ => conf.place(),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -184,7 +191,7 @@ impl Vault {
             page,
             items: Vec::new(),
             loaded: false,
-            query: TextField::default().with_placeholder("Search your passwords"),
+            query: TextField::default(),
             selected: 0,
             server: Server::ALL
                 .iter()
@@ -247,7 +254,7 @@ impl Vault {
     }
 
     fn load(&mut self) {
-        self.run("Opening your vault…", Done::Nothing, |home| {
+        self.run(&tr!("Opening your vault…"), Done::Nothing, |home| {
             let mut items = agent::list();
             // With a key that no longer works the vault is as good as locked.
             if matches!(items, Err(Stop::Locked)) && agent::resume(&home).is_ok() {
@@ -262,10 +269,14 @@ impl Vault {
             return;
         }
         let password = self.password.text.clone();
-        self.run("Opening your vault…", Done::Items(sample()), move |home| {
-            agent::start(&Client::new(&home).unlock(&password)?)?;
-            agent::list().map(Done::Items)
-        });
+        self.run(
+            &tr!("Opening your vault…"),
+            Done::Items(sample()),
+            move |home| {
+                agent::start(&Client::new(&home).unlock(&password)?)?;
+                agent::list().map(Done::Items)
+            },
+        );
     }
 
     fn poll(&mut self, cx: &mut Cx) {
@@ -277,7 +288,7 @@ impl Vault {
                 cx.request_redraw_after(Duration::from_millis(60));
                 return;
             }
-            Err(TryRecvError::Disconnected) => Err(Stop::Failed("That stopped halfway.".into())),
+            Err(TryRecvError::Disconnected) => Err(Stop::Failed(tr!("That stopped halfway."))),
             Ok(outcome) => outcome,
         };
         self.job = None;
@@ -292,7 +303,7 @@ impl Vault {
             Err(Stop::Code) => self.page = Page::Code,
             Err(Stop::LoggedOut) => {
                 self.page = Page::Connect;
-                self.error = "The server has logged this computer out. Log in again.".into();
+                self.error = tr!("The server has logged this computer out. Log in again.");
             }
             Err(Stop::Failed(error)) => self.error = error,
             Ok(Done::Nothing) => {}
@@ -323,14 +334,15 @@ impl Vault {
                 self.new = Vault::empty_login();
                 self.selected = 0;
                 self.page = Page::List;
-                self.said = "Saved.".into();
+                self.said = tr!("Saved.");
             }
             Ok(Done::Generated(password)) => self.new[3].set_text(password),
             Ok(Done::Type(text)) => self.to_type = Some(text),
             Ok(Done::Copied) => {
-                self.said = format!(
-                    "Copied. You can paste it for {} seconds.",
-                    hand::PASTE.as_secs()
+                self.said = trn!(
+                    hand::PASTE.as_secs(),
+                    "Copied. You can paste it for {n} second.",
+                    "Copied. You can paste it for {n} seconds."
                 );
             }
             Ok(Done::LoggedOut) => {
@@ -375,7 +387,7 @@ impl Vault {
         });
         let missing = match &api_key {
             Some((id, secret)) if id.is_empty() || secret.is_empty() => {
-                Some("Enter both parts of the API key.".to_owned())
+                Some(tr!("Enter both parts of the API key."))
             }
             Some(_) => None,
             None => conf::email(&self.email.text)
@@ -383,9 +395,11 @@ impl Vault {
                 .err(),
         };
         let password = self.password.text.clone();
-        let missing = missing.or(password
-            .is_empty()
-            .then(|| "Enter your master password.".into()));
+        let missing = missing.or_else(|| {
+            password
+                .is_empty()
+                .then(|| tr!("Enter your master password."))
+        });
         if let Some(missing) = missing {
             self.error = missing;
             return;
@@ -396,7 +410,7 @@ impl Vault {
             api_key,
         };
         let simulated = Done::LoggedIn(conf.clone());
-        self.run("Logging in…", simulated, move |home| {
+        self.run(&tr!("Logging in…"), simulated, move |home| {
             let session = Client::new(&home).login(&mut conf, &proof)?;
             // Only an account that works is remembered.
             conf.save(&home)?;
@@ -410,15 +424,23 @@ impl Vault {
     }
 
     fn second_step(&mut self) -> Element {
-        let choice = radio_group("method", &METHODS.map(|(_, name)| name), &mut self.method);
-        let (number, _) = METHODS[self.method];
+        let auth_app = tr!("Authenticator app");
+        let email = tr!("Email");
+        let choice = radio_group(
+            "method",
+            &[auth_app.as_str(), email.as_str(), "YubiKey"],
+            &mut self.method,
+        );
+        let number = METHODS[self.method];
         let input = text_field(&mut self.code);
         let idle = self.idle();
-        let back = btn_outline("Back").id("back").disabled(!idle);
-        let next = btn_primary("Log in").id("next").disabled(!idle);
+        let back = btn_outline(&tr!("Back")).id("back").disabled(!idle);
+        let next = btn_primary(&tr!("Log in")).id("next").disabled(!idle);
         let mut buttons = row().gap(8.0);
         if number == 1 {
-            let send = btn_outline("Send me a code").id("send").disabled(!idle);
+            let send = btn_outline(&tr!("Send me a code"))
+                .id("send")
+                .disabled(!idle);
             if send.clicked() {
                 self.login(Some((number, String::new())));
             }
@@ -430,7 +452,7 @@ impl Vault {
         } else if (next.clicked() || input.submitted()) && idle {
             let code = self.code.text.trim().to_owned();
             if code.is_empty() {
-                self.error = "Enter the code.".into();
+                self.error = tr!("Enter the code.");
             } else {
                 self.login(Some((number, code)));
             }
@@ -440,11 +462,11 @@ impl Vault {
             .shrink(0.0)
             .gap(14.0)
             .child(section_header(
-                "Two-step login",
-                "Your account asks for a code as well.",
+                &tr!("Two-step login"),
+                &tr!("Your account asks for a code as well."),
             ))
             .child(choice)
-            .child(field("Code", "", input))
+            .child(field(&tr!("Code"), "", input))
             .child(buttons.child(spacer()).child(back).child(next))
     }
 
@@ -453,7 +475,12 @@ impl Vault {
     fn master_password(&mut self) -> (Element, bool) {
         let input = text_field(&mut self.password);
         let submitted = input.submitted();
-        let show = btn_outline(if self.password.secret { "Show" } else { "Hide" }).id("show");
+        let show_label = if self.password.secret {
+            tr!("Show")
+        } else {
+            tr!("Hide")
+        };
+        let show = btn_outline(&show_label).id("show");
         if show.clicked() {
             self.password.secret = !self.password.secret;
         }
@@ -463,71 +490,84 @@ impl Vault {
             .align_center()
             .child(column().grow(1.0).child(input))
             .child(show);
-        (field("Master password", "", line), submitted)
+        (field(&tr!("Master password"), "", line), submitted)
     }
 
     fn locked(&mut self) -> Element {
         let (password, enter) = self.master_password();
-        let next = btn_primary("Unlock").id("unlock").disabled(!self.idle());
+        let next = btn_primary(&tr!("Unlock"))
+            .id("unlock")
+            .disabled(!self.idle());
         if next.clicked() || enter {
             self.unlock();
         }
-        let change = btn_ghost("Use another account")
+        let change = btn_ghost(&tr!("Use another account"))
             .id("change")
             .disabled(!self.idle());
         if change.clicked() {
             self.error.clear();
             self.page = Page::Connect;
         }
-        let about = format!("{} on {}", self.conf.email, self.conf.place());
+        let about = tr!(
+            "{email} on {place}",
+            email = self.conf.email,
+            place = server_place(&self.conf)
+        );
         card()
             .full_width()
             .shrink(0.0)
             .gap(14.0)
-            .child(section_header("Unlock your passwords", &about))
+            .child(section_header(&tr!("Unlock your passwords"), &about))
             .child(password)
             .child(row().child(change).child(spacer()).child(next))
     }
 
     fn connect(&mut self) -> Element {
-        let choice = radio_group("server", &Server::LABELS, &mut self.server);
+        let server_labels = Server::LABELS.map(|label| match label {
+            "My own server (Vaultwarden or Bitwarden)" => {
+                tr!("My own server (Vaultwarden or Bitwarden)")
+            }
+            "Only on this computer" => tr!("Only on this computer"),
+            other => other.to_owned(),
+        });
+        let server_refs = server_labels.each_ref().map(String::as_str);
+        let choice = radio_group("server", &server_refs, &mut self.server);
         let server = Server::ALL[self.server];
-        let next = btn_primary(if server == Server::Local {
-            "Set it up"
+        let next_label = if server == Server::Local {
+            tr!("Set it up")
         } else {
-            "Log in"
-        })
-        .id("next")
-        .disabled(!self.idle());
+            tr!("Log in")
+        };
+        let next = btn_primary(&next_label).id("next").disabled(!self.idle());
         let mut form = card().full_width().shrink(0.0).gap(14.0).child(section_header(
-            "Where are your passwords?",
-            "TessOS works with Bitwarden and with Vaultwarden, the server you can run yourself.",
+            &tr!("Where are your passwords?"),
+            &tr!("TessOS works with Bitwarden and with Vaultwarden, the server you can run yourself."),
         ));
         form = form.child(choice);
         let mut enter = false;
         if server == Server::Own {
             let input = text_field(&mut self.url);
             enter |= input.submitted();
-            form = form.child(field("Address of the server", "", input));
+            form = form.child(field(&tr!("Address of the server"), "", input));
         }
         if server == Server::Local {
             form = form.child(callout(
-                "This is the only copy",
-                "The server runs on this computer and only this computer reaches it. If the disk breaks, your passwords are gone, unless you save copies elsewhere: Settings has a button for it.",
+                &tr!("This is the only copy"),
+                &tr!("The server runs on this computer and only this computer reaches it. If the disk breaks, your passwords are gone, unless you save copies elsewhere: Settings has a button for it."),
                 Tone::Warning,
             ));
-            form = form.child(muted(
-                "Installs Vaultwarden, about 200 MB, for which an administrator's password is needed.",
-            ));
+            form = form.child(muted(&tr!(
+                "Installs Vaultwarden, about 200 MB, for which an administrator's password is needed."
+            )));
         } else {
             if server == Server::Own {
                 let input = text_field(&mut self.email);
                 enter |= input.submitted();
-                form = form.child(field("Email of your account", "", input));
+                form = form.child(field(&tr!("Email of your account"), "", input));
             } else {
-                form = form.child(muted(
-                    "Bitwarden asks for your API key once. In its web vault: Settings, Security, Keys, View API key.",
-                ));
+                form = form.child(muted(&tr!(
+                    "Bitwarden asks for your API key once. In its web vault: Settings, Security, Keys, View API key."
+                )));
                 let [id, secret] = &mut self.api_key;
                 form = form
                     .child(field("client_id", "", text_field(id)))
@@ -542,7 +582,7 @@ impl Vault {
             self.error.clear();
             if server == Server::Local {
                 let simulated = Done::Installed("https://localhost:8222".into());
-                self.run("Setting up the server…", simulated, |home| {
+                self.run(&tr!("Setting up the server…"), simulated, |home| {
                     Ok(Done::Installed(local::install(&home)?))
                 });
             } else {
@@ -561,7 +601,7 @@ impl Vault {
         }
         let mut buttons = row().gap(8.0).child(spacer());
         if self.home.as_ref().is_some_and(|h| Conf::load(h).ready()) || self.home.is_none() {
-            let back = btn_outline("Back").id("back").disabled(!self.idle());
+            let back = btn_outline(&tr!("Back")).id("back").disabled(!self.idle());
             if back.clicked() {
                 self.back_to_list();
             }
@@ -572,13 +612,13 @@ impl Vault {
 
     fn sign_up(&mut self) -> Element {
         let page = format!("{}/#/signup", self.conf.url);
-        let open = btn_primary("Open the sign-up page").id("signup");
+        let open = btn_primary(&tr!("Open the sign-up page")).id("signup");
         if open.clicked() {
             self.open(&page);
         }
         let input = text_field(&mut self.email);
         let (password, enter) = self.master_password();
-        let next = btn_primary("I have made it, log in")
+        let next = btn_primary(&tr!("I have made it, log in"))
             .id("next")
             .disabled(!self.idle());
         if (next.clicked() || input.submitted() || enter) && self.idle() {
@@ -589,25 +629,25 @@ impl Vault {
             .shrink(0.0)
             .gap(14.0)
             .child(section_header(
-                "Make your account",
-                "The server runs. Your browser opens its page, where you choose a master password.",
+                &tr!("Make your account"),
+                &tr!("The server runs. Your browser opens its page, where you choose a master password."),
             ))
             .child(callout(
-                "Remember the master password",
-                "It encrypts everything, and nobody can reset it. The email address is only a name here; the server sends no mail.",
+                &tr!("Remember the master password"),
+                &tr!("It encrypts everything, and nobody can reset it. The email address is only a name here; the server sends no mail."),
                 Tone::Accent,
             ))
             .child(row().child(open))
-            .child(field("The email you entered there", "", input))
+            .child(field(&tr!("The email you entered there"), "", input))
             .child(password)
             .child(row().child(spacer()).child(next))
     }
 
     fn open(&mut self, url: &str) {
         if self.home.is_none() {
-            self.said = format!("Opens {url}");
+            self.said = tr!("Opens {url}", url = url);
         } else if let Err(e) = std::process::Command::new("xdg-open").arg(url).spawn() {
-            self.error = format!("can't open the browser: {e}");
+            self.error = tr!("can't open the browser: {error}", error = e);
         }
     }
 
@@ -617,7 +657,17 @@ impl Vault {
             .iter()
             .position(|(seconds, _)| *seconds == self.conf.lock_after)
             .unwrap_or(LOCK_AFTER.len());
-        let after = segmented("lock-after", &LOCK_AFTER.map(|(_, name)| name), chosen);
+        let lock_labels = LOCK_AFTER.map(|(_, name)| match name {
+            "15 minutes" => tr!("15 minutes"),
+            "1 hour" => tr!("1 hour"),
+            "4 hours" => tr!("4 hours"),
+            "12 hours" => tr!("12 hours"),
+            "A week" => tr!("A week"),
+            "Never" => tr!("Never"),
+            other => other.to_owned(),
+        });
+        let lock_refs = lock_labels.each_ref().map(String::as_str);
+        let after = segmented("lock-after", &lock_refs, chosen);
         if let Some(index) = after.selected()
             && index != chosen
             && self.idle()
@@ -628,17 +678,20 @@ impl Vault {
             }
             self.save_conf();
             let seconds = self.conf.lock_after;
-            self.run("Saving…", Done::Nothing, move |_| {
+            self.run(&tr!("Saving…"), Done::Nothing, move |_| {
                 agent::set_lock_after(seconds)?;
                 Ok(Done::Nothing)
             });
         }
-        let screen = switch_toggle("Lock with the screen", &mut self.conf.lock_with_screen);
+        let screen = switch_toggle(
+            &tr!("Lock with the screen"),
+            &mut self.conf.lock_with_screen,
+        );
         changed |= screen.changed();
-        let ssh = switch_toggle("SSH keys from the vault", &mut self.conf.ssh);
+        let ssh = switch_toggle(&tr!("SSH keys from the vault"), &mut self.conf.ssh);
         let ssh_changed = ssh.changed();
         changed |= ssh_changed;
-        let passkeys = switch_toggle("Passkeys from the vault", &mut self.conf.passkeys);
+        let passkeys = switch_toggle(&tr!("Passkeys from the vault"), &mut self.conf.passkeys);
         let passkeys_changed = passkeys.changed();
         changed |= passkeys_changed;
         if changed {
@@ -646,7 +699,7 @@ impl Vault {
         }
         if ssh_changed && self.idle() {
             let on = self.conf.ssh;
-            self.run("Saving…", Done::Nothing, move |_| {
+            self.run(&tr!("Saving…"), Done::Nothing, move |_| {
                 agent::set_ssh(on)?;
                 reload_desktop();
                 Ok(Done::Nothing)
@@ -654,15 +707,15 @@ impl Vault {
         }
         if passkeys_changed && self.idle() {
             let on = self.conf.passkeys;
-            self.run("Saving…", Done::Nothing, move |_| {
+            self.run(&tr!("Saving…"), Done::Nothing, move |_| {
                 agent::set_passkeys(on)?;
                 Ok(Done::Nothing)
             });
         }
         let never = (self.conf.lock_after == NEVER).then(|| {
             callout(
-                "Less secure",
-                "You are not asked for the master password again, also after a restart. The key to your vault is kept in a file on this computer, so whoever can read your files can open it. Encrypt the disk if others can get at the computer. Lock still locks the vault until you enter the password.",
+                &tr!("Less secure"),
+                &tr!("You are not asked for the master password again, also after a restart. The key to your vault is kept in a file on this computer, so whoever can read your files can open it. Encrypt the disk if others can get at the computer. Lock still locks the vault until you enter the password."),
                 Tone::Warning,
             )
         });
@@ -670,48 +723,48 @@ impl Vault {
             column()
                 .full_width()
                 .gap(8.0)
-                .child(body_text("Lock when not used for"))
+                .child(body_text(&tr!("Lock when not used for")))
                 .child(row().child(after))
                 .children(never),
-            settings_row("", "Whenever the lock screen appears.", screen),
+            settings_row("", &tr!("Whenever the lock screen appears."), screen),
             settings_row(
                 "",
-                "Programs opened from now on use them for ssh and git.",
+                &tr!("Programs opened from now on use them for ssh and git."),
                 ssh,
             ),
             settings_row(
                 "",
-                "Browsers find them as a security key while the vault is open.",
+                &tr!("Browsers find them as a security key while the vault is open."),
                 passkeys,
             ),
         ]
     }
 
     fn extension(&mut self) -> Element {
-        let get = btn_outline("Get the extension").id("extension");
+        let get = btn_outline(&tr!("Get the extension")).id("extension");
         if get.clicked() {
             self.open("https://bitwarden.com/download/#downloads-web-browser");
         }
         let hint = match self.conf.server {
-            Server::Own | Server::Local => format!(
-                "Fills in logins and passkeys on websites. When it asks where to log in, choose self-hosted and enter {}",
-                self.conf.url
+            Server::Own | Server::Local => tr!(
+                "Fills in logins and passkeys on websites. When it asks where to log in, choose self-hosted and enter {url}",
+                url = self.conf.url
             ),
-            _ => format!(
-                "Fills in logins and passkeys on websites. When it asks where to log in, choose {}.",
-                self.conf.place()
+            _ => tr!(
+                "Fills in logins and passkeys on websites. When it asks where to log in, choose {place}.",
+                place = self.conf.place()
             ),
         };
         settings_section(
-            "In your browser",
+            &tr!("In your browser"),
             &hint,
-            vec![settings_row("Bitwarden's own extension", "", get)],
+            vec![settings_row(&tr!("Bitwarden's own extension"), "", get)],
         )
     }
 
     fn ready(&mut self) -> Element {
         let rows = self.choices();
-        let done = btn_primary("Show my passwords")
+        let done = btn_primary(&tr!("Show my passwords"))
             .id("done")
             .disabled(!self.idle());
         if done.clicked() {
@@ -720,11 +773,15 @@ impl Vault {
         column()
             .gap(14.0)
             .child(callout(
-                "Your vault is connected",
-                "Press Super + Shift + P in any window to type or copy a login.",
+                &tr!("Your vault is connected"),
+                &tr!("Press Super + Shift + P in any window to type or copy a login."),
                 Tone::Success,
             ))
-            .child(settings_section("Locking, SSH and passkeys", "", rows))
+            .child(settings_section(
+                &tr!("Locking, SSH and passkeys"),
+                "",
+                rows,
+            ))
             .child(self.extension())
             .child(row().child(spacer()).child(done))
     }
@@ -743,21 +800,21 @@ impl Vault {
 
     fn settings(&mut self) -> Element {
         let idle = self.idle();
-        let back = btn_outline("Back").id("back").disabled(!idle);
-        let sync = btn_outline("Sync now").id("sync").disabled(!idle);
-        let change = btn_outline("Change").id("change").disabled(!idle);
-        let out = btn_outline("Log out").id("logout").disabled(!idle);
+        let back = btn_outline(&tr!("Back")).id("back").disabled(!idle);
+        let sync = btn_outline(&tr!("Sync now")).id("sync").disabled(!idle);
+        let change = btn_outline(&tr!("Change")).id("change").disabled(!idle);
+        let out = btn_outline(&tr!("Log out")).id("logout").disabled(!idle);
         if back.clicked() {
             self.back_to_list();
         } else if sync.clicked() {
-            self.run("Syncing…", Done::Said("Up to date.".into()), |_| {
+            self.run(&tr!("Syncing…"), Done::Said(tr!("Up to date.")), |_| {
                 agent::sync()?;
                 agent::list().map(Done::Items)
             });
         } else if change.clicked() {
             self.page = Page::Connect;
         } else if out.clicked() {
-            self.run("Logging out…", Done::LoggedOut, |home| {
+            self.run(&tr!("Logging out…"), Done::LoggedOut, |home| {
                 agent::lock()?;
                 Client::new(&home).remove()?;
                 let mut conf = Conf::load(&home);
@@ -769,33 +826,35 @@ impl Vault {
         let mut account = vec![
             settings_row(
                 &self.conf.email.clone(),
-                &format!("On {}", self.conf.place()),
+                &tr!("On {place}", place = server_place(&self.conf)),
                 row().gap(8.0).child(change).child(out),
             ),
             settings_row(
-                "Changes from other devices",
-                "They arrive by themselves within the hour.",
+                &tr!("Changes from other devices"),
+                &tr!("They arrive by themselves within the hour."),
                 sync,
             ),
         ];
         if self.conf.server == Server::Local {
-            let copy = btn_outline("Save a copy").id("backup").disabled(!idle);
+            let copy = btn_outline(&tr!("Save a copy"))
+                .id("backup")
+                .disabled(!idle);
             if copy.clicked() {
                 self.run(
-                    "Saving a copy…",
-                    Done::Said("Saved a copy.".into()),
+                    &tr!("Saving a copy…"),
+                    Done::Said(tr!("Saved a copy.")),
                     |home| {
                         let folder = local::backup(&home, &home.join("Documents"))?;
-                        Ok(Done::Said(format!(
-                            "Saved in {}. Put it on another device.",
-                            folder.display()
+                        Ok(Done::Said(tr!(
+                            "Saved in {folder}. Put it on another device.",
+                            folder = folder.display()
                         )))
                     },
                 );
             }
             account.push(settings_row(
-                "Copy of the vault",
-                "Goes to Documents, encrypted with your master password.",
+                &tr!("Copy of the vault"),
+                &tr!("Goes to Documents, encrypted with your master password."),
                 copy,
             ));
         }
@@ -805,21 +864,30 @@ impl Vault {
             .child(
                 row()
                     .align_center()
-                    .child(heading("Settings", 2))
+                    .child(heading(&tr!("Settings"), 2))
                     .child(spacer())
                     .child(back),
             )
-            .child(settings_section("Account", "", account))
-            .child(settings_section("Locking, SSH and passkeys", "", rows))
+            .child(settings_section(&tr!("Account"), "", account))
+            .child(settings_section(
+                &tr!("Locking, SSH and passkeys"),
+                "",
+                rows,
+            ))
             .child(self.extension())
     }
 
     fn new_login(&mut self) -> Element {
         let idle = self.idle();
-        let make = btn_outline("Generate").id("generate").disabled(!idle);
-        let show = btn_outline(if self.new[3].secret { "Show" } else { "Hide" }).id("show");
-        let cancel = btn_outline("Cancel").id("back").disabled(!idle);
-        let save = btn_primary("Save").id("save").disabled(!idle);
+        let make = btn_outline(&tr!("Generate")).id("generate").disabled(!idle);
+        let show_label = if self.new[3].secret {
+            tr!("Show")
+        } else {
+            tr!("Hide")
+        };
+        let show = btn_outline(&show_label).id("show");
+        let cancel = btn_outline(&tr!("Cancel")).id("back").disabled(!idle);
+        let save = btn_primary(&tr!("Save")).id("save").disabled(!idle);
         if make.clicked() {
             self.run("", Done::Generated("sample-Password-1".into()), |home| {
                 Client::new(&home).generate().map(Done::Generated)
@@ -844,7 +912,7 @@ impl Vault {
                 user: new.user.clone(),
                 ..Default::default()
             });
-            self.run("Saving…", Done::Saved(items), move |_| {
+            self.run(&tr!("Saving…"), Done::Saved(items), move |_| {
                 agent::add(new)?;
                 agent::list().map(Done::Saved)
             });
@@ -854,11 +922,11 @@ impl Vault {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(section_header("New login", ""))
-            .child(field("Name", "", text_field(name)))
-            .child(field("User name", "", text_field(user)))
-            .child(field("Website", "", text_field(website)))
-            .child(field("Password", "", text_field(password)))
+            .child(section_header(&tr!("New login"), ""))
+            .child(field(&tr!("Name"), "", text_field(name)))
+            .child(field(&tr!("User name"), "", text_field(user)))
+            .child(field(&tr!("Website"), "", text_field(website)))
+            .child(field(&tr!("Password"), "", text_field(password)))
             .child(
                 row()
                     .gap(8.0)
@@ -889,7 +957,7 @@ impl Vault {
 
     fn title(&self) -> String {
         match &self.target {
-            Some(window) if window.title != TITLE => window.title.clone(),
+            Some(window) if window.title != tr!("Passwords") => window.title.clone(),
             Some(_) => String::new(),
             None if self.home.is_none() => "Sign in to GitHub · GitHub".into(),
             None => String::new(),
@@ -897,17 +965,23 @@ impl Vault {
     }
 
     /// The shortcuts for the selected item, which are its buttons as well.
-    fn parts(&self, item: &Item) -> Vec<(&'static str, &'static str, Part, bool)> {
+    fn parts(&self, item: &Item) -> Vec<(&'static str, String, &'static str, Part, bool)> {
         if item.kind != Kind::Login {
-            return vec![("Copy", "Enter", Part::Content, false)];
+            return vec![("Copy", tr!("Copy"), "Enter", Part::Content, false)];
         }
         let mut parts = Vec::new();
         if self.home.is_none() || self.target.as_ref().is_some_and(Window::takes_typing) {
-            parts.push(("Type login", "Enter", Part::Login, true));
+            parts.push(("Type login", tr!("Type login"), "Enter", Part::Login, true));
         }
-        parts.push(("Copy password", "Ctrl P", Part::Password, false));
-        parts.push(("User name", "Ctrl U", Part::User, false));
-        parts.push(("Code", "Ctrl O", Part::Code, false));
+        parts.push((
+            "Copy password",
+            tr!("Copy password"),
+            "Ctrl P",
+            Part::Password,
+            false,
+        ));
+        parts.push(("User name", tr!("User name"), "Ctrl U", Part::User, false));
+        parts.push(("Code", tr!("Code"), "Ctrl O", Part::Code, false));
         parts
     }
 
@@ -942,13 +1016,14 @@ impl Vault {
             };
             if let (Some(wanted), Some(item)) = (wanted, shown.get(self.selected)) {
                 let parts = self.parts(item);
-                let pressed = parts.iter().find(|(_, keys, ..)| *keys == wanted);
+                let pressed = parts.iter().find(|(_, _, keys, ..)| *keys == wanted);
                 // Without a window to type in, Enter copies the password.
                 let pressed = pressed.or(parts.first().filter(|_| wanted == "Enter"));
-                hand = pressed.map(|(_, _, part, typing)| (item.clone(), *part, *typing));
+                hand = pressed.map(|(_, _, _, part, typing)| (item.clone(), *part, *typing));
             }
         }
         let before = self.query.text.clone();
+        self.query.placeholder = tr!("Search your passwords");
         let search = search_input("search", &mut self.query, "Esc");
         if self.query.text != before {
             self.selected = 0;
@@ -964,8 +1039,15 @@ impl Vault {
                 Kind::Note => UiIcon::File,
             };
             let about = match item.user.as_str() {
-                "" => item.kind.name(),
-                user => user,
+                "" => match item.kind.name() {
+                    "Login" => tr!("Login"),
+                    "Note" => tr!("Note"),
+                    "Card" => tr!("Card"),
+                    "Identity" => tr!("Identity"),
+                    "SSH key" => tr!("SSH key"),
+                    other => other.to_owned(),
+                },
+                user => user.to_owned(),
             };
             let mut line = row()
                 .full_width()
@@ -973,22 +1055,23 @@ impl Vault {
                 .align_center()
                 .child(ui_icon(icon, 18.0))
                 .child(body_text(&item.name))
-                .child(muted(about))
+                .child(muted(&about))
                 .child(spacer());
             if fits(item, &title) {
-                line = line.child(muted("For this window"));
+                line = line.child(muted(&tr!("For this window")));
             }
             let id = ElementId::new(&format!("item {}", item.id));
             let mut entry = card().full_width().shrink(0.0).gap(10.0).child(line);
             if selected {
                 let mut buttons = row().gap(8.0).align_center();
-                for (n, (name, keys, part, typing)) in self.parts(item).into_iter().enumerate() {
+                for (n, (id, name, keys, part, typing)) in self.parts(item).into_iter().enumerate()
+                {
                     let button = if n == 0 {
-                        btn_primary(name)
+                        btn_primary(&name)
                     } else {
-                        btn_outline(name)
+                        btn_outline(&name)
                     }
-                    .id(ElementId::new(name));
+                    .id(ElementId::new(id));
                     if button.clicked() {
                         hand = Some((item.clone(), part, typing));
                     }
@@ -1010,11 +1093,13 @@ impl Vault {
         if shown.is_empty() {
             rows = rows.child(self.nothing());
         }
-        let add = btn_outline("New login")
+        let add = btn_outline(&tr!("New login"))
             .id("new")
             .disabled(!self.loaded || !self.idle());
-        let lock = btn_ghost("Lock").id("lock").disabled(!self.idle());
-        let settings = btn_ghost("Settings").id("settings").disabled(!self.idle());
+        let lock = btn_ghost(&tr!("Lock")).id("lock").disabled(!self.idle());
+        let settings = btn_ghost(&tr!("Settings"))
+            .id("settings")
+            .disabled(!self.idle());
         if add.clicked() {
             self.page = Page::New;
         } else if settings.clicked() {
@@ -1045,12 +1130,12 @@ impl Vault {
     fn nothing(&mut self) -> Element {
         if self.loaded {
             return empty_state(
-                "Nothing found",
-                "Try another word, or add a new login.",
+                &tr!("Nothing found"),
+                &tr!("Try another word, or add a new login."),
                 None,
             );
         }
-        empty_state("Opening your vault…", "", None)
+        empty_state(&tr!("Opening your vault…"), "", None)
     }
 
     fn draw(&mut self, cx: &mut Cx) -> Element {
@@ -1072,7 +1157,7 @@ impl Vault {
             top = top.child(callout("", &self.said, Tone::Success));
         }
         if !self.error.is_empty() {
-            top = top.child(callout("That didn't work", &self.error, Tone::Danger));
+            top = top.child(callout(&tr!("That didn't work"), &self.error, Tone::Danger));
         }
         let body = column().full_size().padding(18.0).gap(12.0);
         if self.page == Page::List {

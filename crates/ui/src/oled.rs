@@ -43,6 +43,15 @@ impl PanelMode {
         }
     }
 
+    pub fn translated_label(self) -> String {
+        match self {
+            PanelMode::Always => g1::uic::tr!("Always visible"),
+            PanelMode::Dim => g1::uic::tr!("Dim until hovered"),
+            PanelMode::AutoHide => g1::uic::tr!("Auto-hide"),
+            PanelMode::Overlap => g1::uic::tr!("Hide behind windows"),
+        }
+    }
+
     pub fn parse(name: &str) -> Option<PanelMode> {
         PanelMode::ALL.into_iter().find(|mode| mode.name() == name)
     }
@@ -80,6 +89,14 @@ impl Backdrop {
             Backdrop::Keep => "Your wallpaper",
             Backdrop::Rotate => "Rotating pictures",
             Backdrop::Black => "Black",
+        }
+    }
+
+    pub fn translated_label(self) -> String {
+        match self {
+            Backdrop::Keep => g1::uic::tr!("Your wallpaper"),
+            Backdrop::Rotate => g1::uic::tr!("Rotating pictures"),
+            Backdrop::Black => g1::uic::tr!("Black"),
         }
     }
 
@@ -123,12 +140,32 @@ impl Preset {
         }
     }
 
+    pub fn translated_label(self) -> String {
+        match self {
+            Preset::Off => g1::uic::tr!("Off"),
+            Preset::Balanced => g1::uic::tr!("Balanced"),
+            Preset::Protective => g1::uic::tr!("Protective"),
+            Preset::Maximum => g1::uic::tr!("Maximum"),
+        }
+    }
+
     pub fn summary(self) -> &'static str {
         match self {
             Preset::Off => "Everything stays as it is.",
             Preset::Balanced => "The bar dims and the dock makes way for windows.",
             Preset::Protective => "Dark panels, a hidden dock and rotating pictures.",
             Preset::Maximum => "Hidden panels, a black wallpaper and an early standby.",
+        }
+    }
+
+    pub fn translated_summary(self) -> String {
+        match self {
+            Preset::Off => g1::uic::tr!("Everything stays as it is."),
+            Preset::Balanced => g1::uic::tr!("The bar dims and the dock makes way for windows."),
+            Preset::Protective => g1::uic::tr!("Dark panels, a hidden dock and rotating pictures."),
+            Preset::Maximum => {
+                g1::uic::tr!("Hidden panels, a black wallpaper and an early standby.")
+            }
         }
     }
 

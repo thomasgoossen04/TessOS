@@ -3,7 +3,7 @@
 use g1::ui::{Color, Cx, Element, ElementId, Visual, column, div, label, row};
 use g1::uic::{
     Tone, UiIcon, Variant, badge, callout, current_theme, heading, kv_text, muted, switch_toggle,
-    ui_icon, ui_icon_button, ui_icon_styled,
+    tr, trn, ui_icon, ui_icon_button, ui_icon_styled,
 };
 use tess_disks::size_text;
 
@@ -33,20 +33,24 @@ fn icon(volume: &Volume) -> UiIcon {
 fn health_text(health: &Health) -> (String, Tone) {
     let mut facts = Vec::new();
     if health.celsius > 0 {
-        facts.push(format!("{} °C", health.celsius));
+        facts.push(tr!("{celsius} °C", celsius = health.celsius));
     }
     if health.hours > 0 {
         let days = health.hours / 24;
-        facts.push(format!("{days} days in use"));
+        facts.push(trn!(days, "{n} day in use", "{n} days in use"));
     }
     if let Some(worn) = health.worn {
-        facts.push(format!("{worn}% worn"));
+        facts.push(tr!("{worn}% worn", worn = worn));
     }
     if let Some(written) = health.written {
-        facts.push(format!("{} written", size_text(written)));
+        facts.push(tr!("{size} written", size = size_text(written)));
     }
     if health.bad_sectors > 0 {
-        facts.push(format!("{} bad sectors", health.bad_sectors));
+        facts.push(trn!(
+            health.bad_sectors,
+            "{n} bad sector",
+            "{n} bad sectors"
+        ));
     }
     let tone = if health.failing {
         Tone::Danger
@@ -64,8 +68,8 @@ impl Disks {
         if let Some(health) = disk.health.as_ref().filter(|h| h.failing) {
             let (facts, _) = health_text(health);
             page = page.child(callout(
-                "This drive is about to fail",
-                &format!("Copy what you need from it now. {facts}"),
+                &tr!("This drive is about to fail"),
+                &tr!("Copy what you need from it now. {facts}", facts = facts),
                 Tone::Danger,
             ));
         }
@@ -79,14 +83,14 @@ impl Disks {
     fn header(&mut self, cx: &mut Cx, disk: &Disk) -> Element {
         let busy = self.running.is_some();
         let kind = match (disk.medium, disk.bus.as_str()) {
-            (Medium::Ssd, _) => "SSD",
-            (Medium::HardDisk, _) => "Hard disk",
-            (Medium::Usb, _) => "USB drive",
-            (Medium::Card, _) => "Memory card",
-            (Medium::Other, _) => "Drive",
+            (Medium::Ssd, _) => tr!("SSD"),
+            (Medium::HardDisk, _) => tr!("Hard disk"),
+            (Medium::Usb, _) => tr!("USB drive"),
+            (Medium::Card, _) => tr!("Memory card"),
+            (Medium::Other, _) => tr!("Drive"),
         };
         let table = match &disk.table {
-            Table::None => "No partitions".to_owned(),
+            Table::None => tr!("No partitions"),
             Table::Gpt => "GPT".into(),
             Table::Dos => "MBR".into(),
             Table::Other(kind) => kind.clone(),
@@ -104,28 +108,28 @@ impl Disks {
         if let Some(health) = &disk.health {
             let (facts, tone) = health_text(health);
             let word = match tone {
-                Tone::Danger => "Failing",
-                Tone::Warning => "Wearing out",
-                _ => "Healthy",
+                Tone::Danger => tr!("Failing"),
+                Tone::Warning => tr!("Wearing out"),
+                _ => tr!("Healthy"),
             };
             text = text.child(
                 row()
                     .gap(8.0)
                     .align_center()
-                    .child(badge(word, tone))
+                    .child(badge(&word, tone))
                     .child(muted(&facts).text_size(12.0)),
             );
         }
         let mut actions = row().gap(8.0);
         if disk.removable && !disk.protected() {
-            let eject = button("eject", "Eject", Variant::Outline).disabled(busy);
+            let eject = button("eject", &tr!("Eject"), Variant::Outline).disabled(busy);
             if eject.clicked() && !busy {
                 self.start(cx, Op::Eject(disk.clone()));
             }
             actions = actions.child(eject);
         }
         let stuck = busy || disk.protected() || disk.read_only;
-        let erase = button("erase", "Erase drive", Variant::Outline).disabled(stuck);
+        let erase = button("erase", &tr!("Erase drive"), Variant::Outline).disabled(stuck);
         if erase.clicked() && !stuck {
             self.dialog = Some(Dialog::erase(disk));
         }
@@ -147,7 +151,7 @@ impl Disks {
             let active = self.part == Some(part.offset);
             let share = part.size as f32 / disk.size.max(1) as f32;
             let (name, tint, used) = match &part.kind {
-                Kind::Free => ("Free".to_owned(), p.muted, None),
+                Kind::Free => (tr!("Free"), p.muted, None),
                 Kind::Volume(volume) => (volume.name(), color(volume), volume.content().space),
             };
             let mut inside = column()
@@ -207,17 +211,19 @@ impl Disks {
         let stuck = self.running.is_some() || disk.read_only;
         let (text, word) = if blank {
             (
-                "Nothing is on this drive. Set it up to put files on it.",
-                "Set up drive",
+                tr!("Nothing is on this drive. Set it up to put files on it."),
+                tr!("Set up drive"),
             )
         } else {
             (
-                "No partition uses this space. A new one can take it, or the partition in front of \
-                 it can grow into it.",
-                "New partition",
+                tr!(
+                    "No partition uses this space. A new one can take it, or the partition in \
+                     front of it can grow into it."
+                ),
+                tr!("New partition"),
             )
         };
-        let make = button("create", word, Variant::Primary).disabled(stuck);
+        let make = button("create", &word, Variant::Primary).disabled(stuck);
         if make.clicked() && !stuck {
             self.dialog = Some(if blank {
                 Dialog::erase(disk)
@@ -226,8 +232,8 @@ impl Disks {
             });
         }
         panel().padding(18.0).gap(12.0).children([
-            heading(&format!("{} free", size_text(part.size)), 3),
-            muted(text),
+            heading(&tr!("{size} free", size = size_text(part.size)), 3),
+            muted(&text),
             row().child(make),
         ])
     }
@@ -256,11 +262,11 @@ impl Disks {
                     .full_width()
                     .gap(6.0)
                     .child(meter(used, all))
-                    .child(muted(&format!(
-                        "{} used, {} free of {}",
-                        size_text(used),
-                        size_text(free),
-                        size_text(all)
+                    .child(muted(&tr!(
+                        "{used} used, {free} free of {total}",
+                        used = size_text(used),
+                        free = size_text(free),
+                        total = size_text(all),
                     ))),
             );
         }
@@ -275,11 +281,11 @@ impl Disks {
         }
         let mut page = column().full_width().gap(14.0).child(card);
         if !volume.protected.is_empty() {
-            let text = format!(
-                "{} So it can't be erased, unmounted or made smaller.",
-                volume.protected
+            let text = tr!(
+                "{reason} So it can't be erased, unmounted or made smaller.",
+                reason = volume.protected
             );
-            page = page.child(callout("Protected", &text, Tone::Neutral));
+            page = page.child(callout(&tr!("Protected"), &text, Tone::Neutral));
         }
         page.child(self.changes(cx, disk, volume, busy))
     }
@@ -289,49 +295,49 @@ impl Disks {
         let mut actions = row().gap(8.0);
         let free = volume.protected.is_empty();
         if volume.locked() {
-            let unlock = button("unlock", "Unlock", Variant::Primary).disabled(busy);
+            let unlock = button("unlock", &tr!("Unlock"), Variant::Primary).disabled(busy);
             if unlock.clicked() && !busy {
                 self.dialog = Some(Dialog::unlock(volume));
             }
             return actions.child(unlock);
         }
         if let Some(mount) = volume.mounted() {
-            let open = button("open", "Open folder", Variant::Primary);
+            let open = button("open", &tr!("Open folder"), Variant::Primary);
             if open.clicked() && !self.simulate {
                 self.problem = open_folder(mount).err();
             }
-            let look = button("usage", "Show disk usage", Variant::Outline);
+            let look = button("usage", &tr!("Show disk usage"), Variant::Outline);
             if look.clicked() {
                 self.show_space(mount.to_owned());
             }
             actions = actions.child(open).child(look);
             if free {
-                let unmount = button("unmount", "Unmount", Variant::Outline).disabled(busy);
+                let unmount = button("unmount", &tr!("Unmount"), Variant::Outline).disabled(busy);
                 if unmount.clicked() && !busy {
                     self.start(cx, Op::Unmount(volume.clone()));
                 }
                 actions = actions.child(unmount);
             }
         } else if volume.content().holds == Holds::Files {
-            let mount = button("mount", "Mount", Variant::Primary).disabled(busy);
+            let mount = button("mount", &tr!("Mount"), Variant::Primary).disabled(busy);
             if mount.clicked() && !busy {
                 self.start(cx, Op::Mount(volume.clone()));
             }
             actions = actions.child(mount);
         } else if volume.holds == Holds::Swap {
             let word = if volume.swap_on {
-                "Stop using it"
+                tr!("Stop using it")
             } else {
-                "Use as swap"
+                tr!("Use as swap")
             };
-            let swap = button("swap", word, Variant::Outline).disabled(busy);
+            let swap = button("swap", &word, Variant::Outline).disabled(busy);
             if swap.clicked() && !busy {
                 self.start(cx, Op::Swap(volume.clone(), !volume.swap_on));
             }
             actions = actions.child(swap);
         }
         if volume.inner.is_some() && free {
-            let lock = button("lock", "Lock", Variant::Outline).disabled(busy);
+            let lock = button("lock", &tr!("Lock"), Variant::Outline).disabled(busy);
             if lock.clicked() && !busy {
                 self.start(cx, Op::Lock(volume.clone()));
             }
@@ -358,10 +364,10 @@ impl Disks {
                 column()
                     .grow(1.0)
                     .gap(2.0)
-                    .child(label("Mount when the computer starts").text_size(13.5))
-                    .child(muted(
-                        "The drive gets a fixed folder in /mnt, for games and backups.",
-                    )),
+                    .child(label(tr!("Mount when the computer starts")).text_size(13.5))
+                    .child(muted(&tr!(
+                        "The drive gets a fixed folder in /mnt, for games and backups."
+                    ))),
             )
             .child(toggle)
     }
@@ -375,18 +381,18 @@ impl Disks {
         let files = volume.content().holds == Holds::Files && !volume.locked();
         if volume.partition && ops::resizable(volume) {
             let can = !stuck && (room > 0 || ops::shrinkable(volume));
-            let resize = button("resize", "Resize", Variant::Outline).disabled(!can);
+            let resize = button("resize", &tr!("Resize"), Variant::Outline).disabled(!can);
             if resize.clicked() && can {
                 self.dialog = Some(Dialog::resize(disk, volume));
             }
             actions = actions.child(resize);
         }
         if files && (free || volume.mounted().is_none()) {
-            let check = button("check", "Check", Variant::Outline).disabled(stuck);
+            let check = button("check", &tr!("Check"), Variant::Outline).disabled(stuck);
             if check.clicked() && !stuck {
                 self.start(cx, Op::Check(volume.clone()));
             }
-            let repair = button("repair", "Repair", Variant::Outline).disabled(stuck);
+            let repair = button("repair", &tr!("Repair"), Variant::Outline).disabled(stuck);
             if repair.clicked() && !stuck {
                 self.dialog = Some(Dialog::Repair(Box::new(volume.clone())));
             }
@@ -394,20 +400,20 @@ impl Disks {
         }
         if volume.holds == Holds::Secret {
             let change =
-                button("passphrase", "Change passphrase", Variant::Outline).disabled(stuck);
+                button("passphrase", &tr!("Change passphrase"), Variant::Outline).disabled(stuck);
             if change.clicked() && !stuck {
                 self.dialog = Some(Dialog::passphrase(volume));
             }
             actions = actions.child(change);
         }
         if free {
-            let format = button("format", "Format", Variant::Outline).disabled(stuck);
+            let format = button("format", &tr!("Format"), Variant::Outline).disabled(stuck);
             if format.clicked() && !stuck {
                 self.dialog = Some(Dialog::format(disk, volume));
             }
             actions = actions.child(format);
             if volume.partition {
-                let delete = button("delete", "Delete", Variant::Danger).disabled(stuck);
+                let delete = button("delete", &tr!("Delete"), Variant::Danger).disabled(stuck);
                 if delete.clicked() && !stuck {
                     self.dialog = Some(Dialog::delete(disk, volume));
                 }
@@ -422,22 +428,26 @@ fn facts(volume: &Volume) -> Element {
     let mut list = column()
         .full_width()
         .gap(6.0)
-        .child(kv_text("Contents", &volume.fs_name()))
-        .child(kv_text("Size", &size_text(volume.size)))
-        .child(kv_text("Device", &volume.device));
+        .child(kv_text(&tr!("Contents"), &volume.fs_name()))
+        .child(kv_text(&tr!("Size"), &size_text(volume.size)))
+        .child(kv_text(&tr!("Device"), &volume.device));
     let mounts = &volume.content().mounts;
     if let Some(first) = mounts.first() {
         let text = match mounts.len() {
             1 => first.display().to_string(),
-            2 => format!("{} and one more folder", first.display()),
-            n => format!("{} and {} more folders", first.display(), n - 1),
+            n => trn!(
+                (n - 1) as u64,
+                "{path} and one more folder",
+                "{path} and {n} more folders",
+                path = first.display(),
+            ),
         };
-        list = list.child(kv_text("Mounted at", &text));
+        list = list.child(kv_text(&tr!("Mounted at"), &text));
     } else if volume.holds == Holds::Files {
-        list = list.child(kv_text("Mounted at", "Not mounted"));
+        list = list.child(kv_text(&tr!("Mounted at"), &tr!("Not mounted")));
     }
     if !volume.title.is_empty() && volume.title != volume.name() {
-        list = list.child(kv_text("Partition name", &volume.title));
+        list = list.child(kv_text(&tr!("Partition name"), &volume.title));
     }
     list
 }

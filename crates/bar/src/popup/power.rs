@@ -1,10 +1,10 @@
 //! The popup of the battery and the power button: the battery with the time it lasts, the power
 //! profile, and locking, restarting or turning off the computer.
 
-use super::{Outcome, caption, glyph, launch, menu_row, note, title};
+use super::{Outcome, caption, glyph, launch, menu_row, note, power_action_label, title};
 use crate::power;
 use g1::ui::{Align, Element, Waker, column, div, label, row, spacer};
-use g1::uic::{ThemeColors, Tone, UiIcon, progress_bar, segmented};
+use g1::uic::{ThemeColors, Tone, UiIcon, progress_bar, segmented, tr};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 use tess_bar::battery::{self, Battery, Status};
@@ -104,14 +104,15 @@ impl PowerPanel {
         let mut body = column().gap(12.0);
         body = match &self.battery {
             Some(battery) => body.child(self.battery(battery, colors)),
-            None => body.child(title("Power", colors)),
+            None => body.child(title(&tr!("Power"), colors)),
         };
         if let Some(profiles) = &mut self.profiles {
             let (choice, picked) = profile_choice("power-profile", profiles, colors);
             body = body.child(choice);
             if !profiles.degraded.is_empty() {
-                let text = "The computer holds performance back, for example because it is hot.";
-                body = body.child(note(text, colors));
+                let text =
+                    tr!("The computer holds performance back, for example because it is hot.");
+                body = body.child(note(&text, colors));
             }
             if let Some(profile) = picked {
                 self.run(move |send| {
@@ -129,7 +130,7 @@ impl PowerPanel {
             let item = menu_row(
                 &format!("power-{}", action.label),
                 Some(glyph(action.icon, 16.0, colors.text)),
-                action.label,
+                &power_action_label(action.label),
                 colors.text,
                 colors,
             );
@@ -153,7 +154,8 @@ impl PowerPanel {
             .child(caption(&says(battery, self.rate.mean()), colors))
             .child(spacer());
         if battery.rate >= 0.1 {
-            state = state.child(caption(&format!("{:.1} W", battery.rate), colors));
+            let rate = format!("{:.1}", battery.rate);
+            state = state.child(caption(&tr!("{rate} W", rate = rate), colors));
         }
         column()
             .id("power-battery")
@@ -163,7 +165,7 @@ impl PowerPanel {
                     .align(Align::Center)
                     .gap(8.0)
                     .child(glyph(icon, 18.0, colors.text))
-                    .child(title("Battery", colors))
+                    .child(title(&tr!("Battery"), colors))
                     .child(spacer())
                     .child(title(&format!("{}%", battery.percent), colors)),
             )
@@ -175,16 +177,29 @@ impl PowerPanel {
 /// What the battery does, and for how long at `rate` watts.
 fn says(battery: &Battery, rate: f64) -> String {
     let time = battery.minutes(rate).map(|minutes| match minutes {
-        0..60 => format!("{minutes} min"),
-        _ => format!("{} h {} min", minutes / 60, minutes % 60),
+        0..60 => tr!("{minutes} min", minutes = minutes),
+        _ => tr!(
+            "{hours} h {minutes} min",
+            hours = minutes / 60,
+            minutes = minutes % 60
+        ),
     });
     match (battery.status, time) {
-        (Status::Charging, Some(time)) => format!("Charging, full in about {time}"),
-        (Status::Charging, None) => "Charging".into(),
-        (Status::Discharging, Some(time)) => format!("About {time} left"),
-        (Status::Discharging, None) => "On battery".into(),
-        (Status::Full, _) => "Fully charged".into(),
-        (Status::Idle, _) => "Plugged in, not charging".into(),
+        (Status::Charging, Some(time)) => tr!("Charging, full in about {time}", time = time),
+        (Status::Charging, None) => tr!("Charging"),
+        (Status::Discharging, Some(time)) => tr!("About {time} left", time = time),
+        (Status::Discharging, None) => tr!("On battery"),
+        (Status::Full, _) => tr!("Fully charged"),
+        (Status::Idle, _) => tr!("Plugged in, not charging"),
+    }
+}
+
+fn profile_label(profile: &str) -> String {
+    match profile {
+        "power-saver" => tr!("Power saver"),
+        "balanced" => tr!("Balanced"),
+        "performance" => tr!("Performance"),
+        other => profiles::label(other).to_owned(),
     }
 }
 
@@ -194,11 +209,12 @@ pub(super) fn profile_choice(
     profiles: &mut Profiles,
     colors: &ThemeColors,
 ) -> (Element, Option<String>) {
-    let names: Vec<&str> = profiles
+    let labels: Vec<String> = profiles
         .available
         .iter()
-        .map(|p| profiles::label(p))
+        .map(|p| profile_label(p))
         .collect();
+    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
     let active = profiles
         .available
         .iter()
@@ -212,7 +228,7 @@ pub(super) fn profile_choice(
     }
     let control = column()
         .gap(6.0)
-        .child(caption("Power profile", colors))
+        .child(caption(&tr!("Power profile"), colors))
         .child(choice);
     (control, picked)
 }

@@ -51,7 +51,7 @@ booted and rolled back to.
 |------|-------|
 | Picking up, finishing or adding work | `.agents/skills/planning/SKILL.md` |
 | Writing Rust, needing something g1 doesn't have, or changing g1 | `.agents/skills/using-g1/SKILL.md` |
-| Starting a new app (crate) | `.agents/skills/new-app/SKILL.md` |
+| Starting a new app (crate); adding or changing interface text | `.agents/skills/new-app/SKILL.md` |
 | Building, testing, the ISO and the VM | `.agents/skills/build-and-test/SKILL.md` |
 | Writing docs, README, skills or comments | `.agents/skills/writing-docs/SKILL.md` |
 | Starting any task that changes a crate; version numbers | `.agents/skills/versioning/SKILL.md` |

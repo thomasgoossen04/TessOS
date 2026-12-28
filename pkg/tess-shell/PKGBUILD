@@ -22,6 +22,7 @@ package() {
     install -Dm644 "$files/gtk-compose" "$pkgdir/usr/share/tessos/gtk-compose"
     install -Dm644 "$files/session.lua" "$pkgdir/usr/share/tessos/session.lua"
     install -Dm644 "$files/stacking.lua" "$pkgdir/usr/share/tessos/stacking.lua"
+    install -Dm644 "$_root/translations/en.json" "$pkgdir/usr/share/tessos/translations/en.json"
     install -Dm644 "$files/tess-lock.pam" "$pkgdir/etc/pam.d/tess-lock"
     install -Dm755 "$_root/target/release/tess-shell" -t "$pkgdir/usr/bin"
 }

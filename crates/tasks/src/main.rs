@@ -10,7 +10,7 @@ mod work;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
-use g1::uic::{Mode, ThemePreset};
+use g1::uic::{Mode, ThemePreset, tr};
 use tess_ui::Appearance;
 
 use view::{CONTENT_MIN, Page, SIDEBAR_WIDTH, TaskManager};
@@ -53,6 +53,7 @@ impl Cli {
 }
 
 fn main() -> Result<(), String> {
+    tess_ui::i18n::init();
     let cli = Cli::parse();
     let look = if cli.simulate {
         Appearance::default()
@@ -61,6 +62,7 @@ fn main() -> Result<(), String> {
     };
     let themed = cli.themed(look)?;
     let follow_theme = !cli.simulate && themed.is_none();
+    tess_ui::i18n::init();
     let mut app = TaskManager::new(
         cli.simulate,
         themed.unwrap_or(look),
@@ -69,7 +71,7 @@ fn main() -> Result<(), String> {
     );
     let options = AppOptions {
         window: WindowOptions {
-            title: "Task Manager".into(),
+            title: tr!("Task Manager"),
             size: (1140, 740),
             min_size: Some(((SIDEBAR_WIDTH + CONTENT_MIN) as u32, 520)),
             transparent: true,

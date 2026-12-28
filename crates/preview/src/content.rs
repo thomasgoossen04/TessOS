@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use g1::doc::{Document, Look};
+use g1::uic::{tr, trn};
 
 use crate::kind::Kind;
 use crate::model::{Scene, scene};
@@ -49,20 +50,24 @@ pub(crate) fn clock(seconds: f64) -> String {
 }
 
 pub fn size_text(bytes: u64) -> String {
-    let mut size = bytes as f64;
-    let mut units = ["bytes", "KB", "MB", "GB"].into_iter();
-    let mut unit = units.next().unwrap_or_default();
-    for next in units {
-        if size < 1000.0 {
-            break;
-        }
-        size /= 1000.0;
-        unit = next;
+    if bytes < 1000 {
+        return trn!(bytes, "{n} byte", "{n} bytes");
     }
-    if unit == "bytes" || size >= 100.0 {
-        format!("{size:.0} {unit}")
+    let mut size = bytes as f64 / 1000.0;
+    let mut step = 0usize;
+    while size >= 1000.0 && step < 2 {
+        size /= 1000.0;
+        step += 1;
+    }
+    let n = if size >= 100.0 {
+        format!("{size:.0}")
     } else {
-        format!("{size:.1} {unit}")
+        format!("{size:.1}")
+    };
+    match step {
+        0 => tr!("{n} KB", n = n),
+        1 => tr!("{n} MB", n = n),
+        _ => tr!("{n} GB", n = n),
     }
 }
 
@@ -133,10 +138,15 @@ fn comic(path: &Path, page: usize) -> Option<Preview> {
 /// Reads a page of the file, counted from 0.
 pub fn load(path: &Path, page: usize) -> Result<Preview, String> {
     if !path.exists() {
-        return Err("The file is gone.".into());
+        return Err(tr!("The file is gone."));
     }
-    let kind = Kind::read(path).ok_or("There is no preview for this kind of file.")?;
-    let broken = || format!("This {} can't be read.", kind.label().to_lowercase());
+    let kind = Kind::read(path).ok_or_else(|| tr!("There is no preview for this kind of file."))?;
+    let broken = || {
+        tr!(
+            "This {kind} can't be read.",
+            kind = kind.translated_label().to_lowercase()
+        )
+    };
     match kind {
         Kind::Picture(format) => {
             let frames = picture::frames(path, format).ok_or_else(broken)?;
@@ -154,7 +164,7 @@ pub fn load(path: &Path, page: usize) -> Result<Preview, String> {
         Kind::Text(language) => {
             let lines = lines(path)?;
             Ok(Preview {
-                about: crate::model::count(lines.len(), "line"),
+                about: trn!(lines.len() as u64, "{n} line", "{n} lines"),
                 content: Content::Text { lines, language },
                 page: 0,
                 pages: 1,

@@ -22,7 +22,7 @@ use g1::ui::{
     View, Waker, column, div, image, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    ThemeColors, UiIcon, card, current_theme, ornate, slider, text_field, ui_icon_styled,
+    ThemeColors, UiIcon, card, current_theme, ornate, slider, text_field, tr, trn, ui_icon_styled,
 };
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -708,7 +708,7 @@ impl View for PopupView {
                 Content::Calendar(cal) => cal.render(&colors),
                 Content::Audio(panel) => column()
                     .gap(10.0)
-                    .child(title("Sound", &colors))
+                    .child(title(&tr!("Sound"), &colors))
                     .child(panel.render(&colors)),
                 Content::Media(panel) => panel.render(cx, &colors, &mut outcome),
                 Content::Network(panel) => panel.render(cx, &colors),
@@ -766,6 +766,7 @@ impl View for PopupView {
 /// Runs the popup `args` names (`start`, `quick`, `ai`, `power`, `calendar`, `audio`, `media`,
 /// `network`, `tray ...`, `app ...`).
 pub(crate) fn run(args: &[&str], simulate: bool) -> Result<(), String> {
+    tess_ui::i18n::init();
     let popup = Popup::parse(args).ok_or("unknown popup")?;
     let tag = popup.tag();
     let pid = std::process::id();
@@ -975,6 +976,19 @@ fn note(text: &str, colors: &ThemeColors) -> Element {
         .text_color(colors.muted)
 }
 
+fn power_action_label(name: &str) -> String {
+    match name {
+        "Lock" => tr!("Lock"),
+        "Log out" => tr!("Log out"),
+        "Suspend" => tr!("Suspend"),
+        "Restart" => tr!("Restart"),
+        "Shut down" => tr!("Shut down"),
+        "Screen saver" => tr!("Screen saver"),
+        "Boot Windows" => tr!("Boot Windows"),
+        other => other.to_owned(),
+    }
+}
+
 fn percent(value: f32, colors: &ThemeColors) -> Element {
     row()
         .width(36.0)
@@ -1035,7 +1049,7 @@ impl StartMenu {
     fn new(config: StartMenuConfig) -> StartMenu {
         StartMenu {
             config,
-            query: TextField::new("").with_placeholder("Search apps"),
+            query: TextField::new(""),
             selected: 0,
             user: user_name(),
             apps_version: u64::MAX,
@@ -1131,6 +1145,7 @@ impl StartMenu {
                 cx.focus(self.query.id());
             }
             let before = self.query.text.clone();
+            self.query.placeholder = tr!("Search apps");
             body = body.child(text_field(&mut self.query));
             if self.query.text != before {
                 self.selected = 0;
@@ -1138,7 +1153,7 @@ impl StartMenu {
         }
 
         if query.is_empty() {
-            body = body.child(caption("Pinned", colors));
+            body = body.child(caption(&tr!("Pinned"), colors));
             let mut grid = column().gap(6.0);
             for chunk in self.pinned.chunks(6) {
                 let mut line = row().gap(6.0);
@@ -1172,16 +1187,19 @@ impl StartMenu {
             }
             if self.pinned.is_empty() {
                 grid = grid.child(caption(
-                    "Pin apps with `pinned` under [start_menu] in bar.conf",
+                    &tr!("Pin apps with `pinned` under [start_menu] in bar.conf"),
                     colors,
                 ));
             }
             body = body.child(grid);
-            body = body.child(caption("All apps", colors));
+            body = body.child(caption(&tr!("All apps"), colors));
             body = body
                 .child(self.app_list("all", icons, &self.apps, None, colors, outcome, simulate));
         } else if self.found.is_empty() {
-            body = body.child(caption("No app matches. Enter opens Spotlight.", colors));
+            body = body.child(caption(
+                &tr!("No app matches. Enter opens Spotlight."),
+                colors,
+            ));
         } else {
             body = body.child(self.app_list(
                 "found",
@@ -1332,7 +1350,7 @@ impl StartMenu {
             let item = menu_row(
                 "search",
                 Some(glyph(UiIcon::Search, 18.0, colors.text)),
-                "Search…",
+                &tr!("Search…"),
                 colors.text,
                 colors,
             );
@@ -1348,7 +1366,7 @@ impl StartMenu {
                 let item = menu_row(
                     &format!("power-{}", action.label),
                     Some(glyph(action.icon, 18.0, colors.text)),
-                    action.label,
+                    &power_action_label(action.label),
                     colors.text,
                     colors,
                 );
@@ -1390,29 +1408,46 @@ struct Calendar {
     month: u32,
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const WEEKDAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
+fn month_name(month: u32) -> String {
+    match month {
+        1 => tr!("January"),
+        2 => tr!("February"),
+        3 => tr!("March"),
+        4 => tr!("April"),
+        5 => tr!("May"),
+        6 => tr!("June"),
+        7 => tr!("July"),
+        8 => tr!("August"),
+        9 => tr!("September"),
+        10 => tr!("October"),
+        11 => tr!("November"),
+        _ => tr!("December"),
+    }
+}
+
+fn weekday_name(day: u32) -> String {
+    match day {
+        0 => tr!("Monday"),
+        1 => tr!("Tuesday"),
+        2 => tr!("Wednesday"),
+        3 => tr!("Thursday"),
+        4 => tr!("Friday"),
+        5 => tr!("Saturday"),
+        _ => tr!("Sunday"),
+    }
+}
+
+fn weekday_short(day: u32) -> String {
+    match day {
+        0 => tr!(in "calendar", "Mo"),
+        1 => tr!(in "calendar", "Tu"),
+        2 => tr!(in "calendar", "We"),
+        3 => tr!(in "calendar", "Th"),
+        4 => tr!(in "calendar", "Fr"),
+        5 => tr!(in "calendar", "Sa"),
+        _ => tr!(in "calendar", "Su"),
+    }
+}
 
 fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
@@ -1492,10 +1527,14 @@ impl Calendar {
         };
         let back = nav("cal-back", UiIcon::ChevronLeft);
         let forward = nav("cal-forward", UiIcon::ChevronRight);
-        let mut month_title = label(format!("{} {}", MONTHS[self.month as usize - 1], self.year))
-            .text_size(13.0)
-            .medium()
-            .text_color(colors.text);
+        let mut month_title = label(tr!(
+            "{month} {year}",
+            month = month_name(self.month),
+            year = self.year
+        ))
+        .text_size(13.0)
+        .medium()
+        .text_color(colors.text);
         let shown_today = (self.year, self.month) == (ty, tm);
         let reset = (!shown_today).then(|| {
             div()
@@ -1504,7 +1543,11 @@ impl Calendar {
                 .padding_xy(8.0, 3.0)
                 .rounded(radius)
                 .hover_background(colors.text.with_alpha(0.08))
-                .child(label("Today").text_size(12.0).text_color(colors.accent))
+                .child(
+                    label(tr!("Today"))
+                        .text_size(12.0)
+                        .text_color(colors.accent),
+                )
         });
         if back.clicked() {
             self.step(false);
@@ -1519,12 +1562,12 @@ impl Calendar {
 
         let mut grid = column().gap(2.0);
         let mut head = row().gap(2.0);
-        for day in WEEKDAYS {
+        for day in 0..7 {
             head = head.child(
                 row()
                     .width(36.0)
                     .justify(Justify::Center)
-                    .child(caption(&day[..2], colors)),
+                    .child(caption(&weekday_short(day), colors)),
             );
         }
         grid = grid.child(head);
@@ -1575,12 +1618,12 @@ impl Calendar {
             header = header.child(reset);
         }
         header = header.child(back).child(forward);
-        let today_line = format!(
-            "{}, {} {} {}",
-            WEEKDAYS[weekday(ty, tm, td) as usize],
-            td,
-            MONTHS[tm as usize - 1],
-            ty
+        let today_line = tr!(
+            "{weekday}, {day} {month} {year}",
+            weekday = weekday_name(weekday(ty, tm, td)),
+            day = td,
+            month = month_name(tm),
+            year = ty
         );
         column()
             .gap(10.0)
@@ -1718,19 +1761,19 @@ impl AudioPanel {
         self.poll();
         let body = column().gap(10.0);
         let several = match &self.audio {
-            None => return body.child(caption("Reading the sound settings…", colors)),
+            None => return body.child(caption(&tr!("Reading the sound settings…"), colors)),
             Some(Err(e)) => return body.child(note(e, colors)),
             Some(Ok(audio)) => audio.output.devices.len() > 1,
         };
         let Some(volume) = self.volume_row(colors) else {
-            return body.child(caption("No sound output was found.", colors));
+            return body.child(caption(&tr!("No sound output was found."), colors));
         };
         let body = body.child(volume);
         if !several {
             return body;
         }
         body.child(div().height(1.0).background(colors.line))
-            .child(caption("Output", colors))
+            .child(caption(&tr!("Output"), colors))
             .child(self.outputs(colors))
     }
 }
@@ -1759,6 +1802,7 @@ struct NetworkPanel {
     asking: Option<String>,
     passphrase: Option<TextField>,
     status: Option<String>,
+    scanning: bool,
     simulate: bool,
 }
 
@@ -1820,9 +1864,9 @@ impl NetworkPanel {
         wifi.powered = on;
         let device = wifi.path.clone();
         let status = if on {
-            "Turning Wi-Fi on…"
+            tr!("Turning Wi-Fi on…")
         } else {
-            "Turning Wi-Fi off…"
+            tr!("Turning Wi-Fi off…")
         };
         self.run(
             move || {
@@ -1831,7 +1875,7 @@ impl NetworkPanel {
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 Ok(())
             },
-            status,
+            &status,
         );
     }
 
@@ -1839,6 +1883,7 @@ impl NetworkPanel {
         let Some(waker) = self.waker.clone() else {
             return;
         };
+        self.scanning = false;
         self.status = Some(done.to_owned());
         if self.simulate {
             return;
@@ -1855,7 +1900,8 @@ impl NetworkPanel {
         if let Some(rx) = &self.rx {
             while let Ok(scan) = rx.try_recv() {
                 self.scan = Some(scan);
-                if self.status.as_deref() == Some("Scanning…") {
+                if self.scanning {
+                    self.scanning = false;
                     self.status = None;
                 }
             }
@@ -1870,7 +1916,7 @@ impl NetworkPanel {
                 }
                 Err(e) => {
                     self.status = Some(if e.is_empty() {
-                        "That didn't work.".into()
+                        tr!("That didn't work.")
                     } else {
                         e
                     })
@@ -1884,16 +1930,16 @@ impl NetworkPanel {
         let Some(scan) = &self.scan else {
             return column()
                 .gap(8.0)
-                .child(title("Network", colors))
-                .child(caption("Looking for networks…", colors));
+                .child(title(&tr!("Network"), colors))
+                .child(caption(&tr!("Looking for networks…"), colors));
         };
         let state = scan.state.clone();
         let summary = if !state.online {
-            "Not connected".to_owned()
+            tr!("Not connected")
         } else if state.wifi {
-            format!("Connected to {}", state.name)
+            tr!("Connected to {name}", name = state.name)
         } else {
-            format!("Wired ({})", state.name)
+            tr!("Wired ({name})", name = state.name)
         };
         let rescan = div()
             .id("net-rescan")
@@ -1910,26 +1956,27 @@ impl NetworkPanel {
                     column()
                         .grow(1.0)
                         .gap(2.0)
-                        .child(title("Network", colors))
+                        .child(title(&tr!("Network"), colors))
                         .child(caption(&summary, colors)),
                 )
                 .child(rescan.clone()),
         );
         if rescan.clicked() {
-            self.status = Some("Scanning…".into());
+            self.scanning = true;
+            self.status = Some(tr!("Scanning…"));
             self.refresh(true);
             return body;
         }
         let wifi = match &scan.wifi {
             Ok(Some(wifi)) => wifi.clone(),
-            Ok(None) => return body.child(caption("This computer has no Wi-Fi.", colors)),
+            Ok(None) => return body.child(caption(&tr!("This computer has no Wi-Fi."), colors)),
             Err(e) => return body.child(caption(e, colors)),
         };
         if !wifi.powered {
             let on = menu_row(
                 "wifi-on",
                 Some(glyph(UiIcon::Wifi, 16.0, colors.text)),
-                "Turn Wi-Fi on",
+                &tr!("Turn Wi-Fi on"),
                 colors.text,
                 colors,
             );
@@ -1941,7 +1988,7 @@ impl NetworkPanel {
         let networks = wifi.networks.clone();
         body = body.child(div().height(1.0).background(colors.line));
         if networks.is_empty() {
-            body = body.child(caption("No Wi-Fi networks in range.", colors));
+            body = body.child(caption(&tr!("No Wi-Fi networks in range."), colors));
         }
         let mut list = scroll_y("networks").max_height(300.0).gap(1.0);
         let mut chosen = None;
@@ -1969,7 +2016,7 @@ impl NetworkPanel {
                         .grow(1.0),
                 );
             if net.connected {
-                line = line.child(caption("Connected", colors));
+                line = line.child(caption(&tr!("Connected"), colors));
             } else if secured {
                 line = line.child(glyph(UiIcon::Lock, 13.0, colors.muted));
             }
@@ -1987,6 +2034,7 @@ impl NetworkPanel {
             if self.asking.as_deref() == Some(net.path.as_str())
                 && let Some(field) = &mut self.passphrase
             {
+                field.placeholder = tr!("Passphrase");
                 if cx.focused() != field.id() {
                     cx.focus(field.id());
                 }
@@ -1999,7 +2047,7 @@ impl NetworkPanel {
                     .background(colors.accent)
                     .hover_background(colors.accent.lerp(colors.on_accent, 0.14))
                     .child(
-                        label("Join")
+                        label(tr!("Join"))
                             .text_size(12.5)
                             .medium()
                             .text_color(colors.on_accent),
@@ -2016,7 +2064,7 @@ impl NetworkPanel {
                     let path = net.path.clone();
                     self.run(
                         move || wifi::connect(&path, Some(&pass)),
-                        &format!("Joining {}…", net.name),
+                        &tr!("Joining {name}…", name = net.name),
                     );
                 }
             }
@@ -2025,20 +2073,16 @@ impl NetworkPanel {
         if let Some(net) = chosen {
             if net.connected {
                 let device = wifi.path.clone();
-                self.run(move || wifi::disconnect(&device), "Disconnecting…");
+                self.run(move || wifi::disconnect(&device), &tr!("Disconnecting…"));
             } else if !net.secured() || net.known {
                 let path = net.path.clone();
                 self.run(
                     move || wifi::connect(&path, None),
-                    &format!("Joining {}…", net.name),
+                    &tr!("Joining {name}…", name = net.name),
                 );
             } else {
                 self.asking = Some(net.path.clone());
-                self.passphrase = Some(
-                    TextField::new("")
-                        .with_placeholder("Passphrase")
-                        .with_secret(),
-                );
+                self.passphrase = Some(TextField::new("").with_secret());
             }
         }
         if let Some(status) = &self.status {
@@ -2180,10 +2224,10 @@ impl TrayMenu {
             );
         }
         let Some(items) = &self.items else {
-            return body.child(caption("Loading…", colors));
+            return body.child(caption(&tr!("Loading…"), colors));
         };
         if items.is_empty() {
-            let open = menu_row("tray-activate", None, "Open", colors.text, colors);
+            let open = menu_row("tray-activate", None, &tr!("Open"), colors.text, colors);
             if open.clicked() {
                 let (service, path) = (self.item.service.clone(), self.item.path.clone());
                 std::thread::spawn(move || {
@@ -2266,14 +2310,15 @@ impl AppMenu {
         let mut body = column()
             .gap(1.0)
             .child(row().padding_xy(10.0, 6.0).child(title(&self.name, colors)));
+        let open_text = if self.windows.is_empty() {
+            tr!("Open")
+        } else {
+            tr!("New window")
+        };
         let new = menu_row(
             "app-new",
             Some(glyph(UiIcon::Plus, 16.0, colors.text)),
-            if self.windows.is_empty() {
-                "Open"
-            } else {
-                "New window"
-            },
+            &open_text,
             colors.text,
             colors,
         );
@@ -2282,6 +2327,11 @@ impl AppMenu {
             outcome.close = true;
         }
         body = body.child(new);
+        let pin_text = if self.pinned {
+            tr!("Unpin from dock")
+        } else {
+            tr!("Pin to dock")
+        };
         let pin = menu_row(
             "app-pin",
             Some(glyph(
@@ -2293,11 +2343,7 @@ impl AppMenu {
                 16.0,
                 colors.text,
             )),
-            if self.pinned {
-                "Unpin from dock"
-            } else {
-                "Pin to dock"
-            },
+            &pin_text,
             colors.text,
             colors,
         );
@@ -2310,11 +2356,11 @@ impl AppMenu {
         body = body.child(pin);
         if !self.windows.is_empty() {
             body = body.child(div().height(1.0).margin(4.0).background(colors.line));
-            let text = if self.windows.len() == 1 {
-                "Close window".to_owned()
-            } else {
-                format!("Close {} windows", self.windows.len())
-            };
+            let text = trn!(
+                self.windows.len() as u64,
+                "Close window",
+                "Close {n} windows"
+            );
             let close = menu_row(
                 "app-close",
                 Some(glyph(UiIcon::Close, 16.0, colors.danger)),

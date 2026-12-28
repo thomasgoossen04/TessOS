@@ -26,6 +26,8 @@ each app, so it has no package.
   the notifications. `Appearance::panel_fill` is the background of the bar's popups, Spotlight, Tess,
   the clipboard, the window switcher and the power menu. With see-through windows Hyprland frosts the
   desktop behind it, and it is at least 72% opaque so that text reads on any wallpaper.
+- **Language.** `i18n` loads the [catalog](../translations/index.md) of the chosen language into
+  g1-uic and follows changes to it.
 - **Cards inside a window.** `section_header` is a card's header without the window buttons of Glass
   and the title bar of Classic, which belong only to a panel that stands for a window.
 - **Floating windows.** `Appearance::titlebar_preview` draws a sample [title bar](../titlebars/index.md)

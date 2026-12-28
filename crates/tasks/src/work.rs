@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use g1::ui::Waker;
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 use crate::sample::{Sampler, Snapshot, simulated_services};
@@ -245,12 +246,12 @@ fn run_worker(
                 let ev = match result {
                     Ok(()) => Event::ActionResult {
                         ok: true,
-                        title: format!("Sent {}", signal.name()),
-                        message: format!("{name} (PID {pid})"),
+                        title: tr!("Sent {signal}", signal = signal.name()),
+                        message: tr!("{name} (PID {pid})", name = name, pid = pid),
                     },
                     Err(e) => Event::ActionResult {
                         ok: false,
-                        title: format!("Could not send {}", signal.name()),
+                        title: tr!("Could not send {signal}", signal = signal.name()),
                         message: e,
                     },
                 };
@@ -286,12 +287,20 @@ fn run_worker(
                 let ev = match result {
                     Ok(()) => Event::ActionResult {
                         ok: true,
-                        title: format!("Service {}ed", action.verb()),
+                        title: match action {
+                            ServiceAction::Start => tr!("Service started"),
+                            ServiceAction::Stop => tr!("Service stopped"),
+                            ServiceAction::Restart => tr!("Service restarted"),
+                        },
                         message: unit,
                     },
                     Err(e) => Event::ActionResult {
                         ok: false,
-                        title: format!("Failed to {} service", action.verb()),
+                        title: match action {
+                            ServiceAction::Start => tr!("Failed to start service"),
+                            ServiceAction::Stop => tr!("Failed to stop service"),
+                            ServiceAction::Restart => tr!("Failed to restart service"),
+                        },
                         message: e,
                     },
                 };

@@ -4,7 +4,7 @@ use super::{Outcome, caption, glyph, launch, menu_row, note, title};
 use crate::desktop::StartAi;
 use crate::system;
 use g1::ui::{Element, Waker, column, div};
-use g1::uic::{ThemeColors, Tone, UiIcon, progress_bar};
+use g1::uic::{ThemeColors, Tone, UiIcon, progress_bar, tr};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 use tess_strata::status::{Phase, Status};
@@ -70,9 +70,9 @@ impl AiPanel {
         while let Some(ai) = self.rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.ai = Some(ai);
         }
-        let mut head = column().gap(4.0).child(title("AI", colors));
+        let mut head = column().gap(4.0).child(title(&tr!("AI"), colors));
         let Some(ai) = &self.ai else {
-            return head.child(caption("Reading its status…", colors));
+            return head.child(caption(&tr!("Reading its status…"), colors));
         };
         if let Some(model) = &ai.model {
             head = head.child(caption(model, colors));
@@ -102,31 +102,32 @@ impl AiPanel {
         let mut start = None;
         if !ai.elsewhere {
             let stopped = *phase == Phase::Stopped;
-            if stopped && add("ai-start", UiIcon::Play, "Start now") {
+            if stopped && add("ai-start", UiIcon::Play, &tr!("Start now")) {
                 start = Some(StartAi::Now);
             }
             let failed = matches!(phase, Phase::Failed(_));
-            if failed && add("ai-retry", UiIcon::Refresh, "Try again now") {
+            if failed && add("ai-retry", UiIcon::Refresh, &tr!("Try again now")) {
                 start = Some(StartAi::Again);
             }
             if *phase != Phase::Unset
                 && !ai.status.enabled
-                && add("ai-always", UiIcon::Power, "Start with the computer")
+                && add("ai-always", UiIcon::Power, &tr!("Start with the computer"))
             {
                 start = Some(StartAi::Always);
             }
         }
-        if (ai.elsewhere || *phase == Phase::Ready) && add("ai-open", UiIcon::Sparkles, "Open Tess")
+        if (ai.elsewhere || *phase == Phase::Ready)
+            && add("ai-open", UiIcon::Sparkles, &tr!("Open Tess"))
         {
             launch("tess-shell toggle tess", self.simulate);
             outcome.close = true;
         }
         let settings = if *phase == Phase::Unset {
-            "Choose a model"
+            tr!("Choose a model")
         } else {
-            "AI settings"
+            tr!("AI settings")
         };
-        if add("ai-settings", UiIcon::Settings, settings) {
+        if add("ai-settings", UiIcon::Settings, &settings) {
             launch("tess-settings --page ai", self.simulate);
             outcome.close = true;
         }
@@ -144,23 +145,23 @@ impl AiPanel {
 /// What the AI is doing, for people.
 fn says(ai: &Ai) -> String {
     if ai.elsewhere {
-        return "Tess uses the server set up in Settings.".into();
+        return tr!("Tess uses the server set up in Settings.");
     }
     match &ai.status.phase {
-        Phase::Unset => "No model is set up on this computer.".into(),
-        Phase::Stopped => "The model isn't running.".into(),
-        Phase::Failed(why) => format!("{why} It tries again each minute."),
-        Phase::Installing => "Installing Strata before its first start.".into(),
+        Phase::Unset => tr!("No model is set up on this computer."),
+        Phase::Stopped => tr!("The model isn't running."),
+        Phase::Failed(why) => tr!("{why} It tries again each minute.", why = why),
+        Phase::Installing => tr!("Installing Strata before its first start."),
         Phase::Downloading { done, total } => {
-            let gb = |bytes: u64| bytes as f64 / 1e9;
-            format!(
-                "Downloading the model: {:.1} of {:.1} GB.",
-                gb(*done),
-                gb(*total)
+            let gb = |bytes: u64| format!("{:.1}", bytes as f64 / 1e9);
+            tr!(
+                "Downloading the model: {done} of {total} GB.",
+                done = gb(*done),
+                total = gb(*total)
             )
         }
-        Phase::Loading => "Loading the model into memory.".into(),
-        Phase::Ready => "The model is running.".into(),
-        Phase::Paused => "Paused to keep the graphics card free.".into(),
+        Phase::Loading => tr!("Loading the model into memory."),
+        Phase::Ready => tr!("The model is running."),
+        Phase::Paused => tr!("Paused to keep the graphics card free."),
     }
 }

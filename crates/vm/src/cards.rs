@@ -8,6 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use g1::uic::tr;
+
 const DEVICES: &str = "/sys/bus/pci/devices";
 /// The names of PCI vendors and devices, from the package `hwdata`.
 const PCI_IDS: &str = "/usr/share/hwdata/pci.ids";
@@ -82,39 +84,38 @@ fn find_in(devices: &Path) -> Option<Result<Card, String>> {
         return None;
     }
     let Some(card) = cards.iter().find(|a| of(a, "boot_vga") != "1") else {
-        return Some(Err("The firmware starts on every card.".into()));
+        return Some(Err(tr!("The firmware starts on every card.")));
     };
     let vendor = of(card, "vendor");
     // The programs of the desktop open every card their driver runs.
     if cards.iter().any(|a| a != card && of(a, "vendor") == vendor) {
-        return Some(Err(
-            "Both cards are of the same make, so the desktop can't leave one of them alone.".into(),
-        ));
+        return Some(Err(tr!(
+            "Both cards are of the same make, so the desktop can't leave one of them alone."
+        )));
     }
     let Ok(group) = std::fs::read_dir(devices.join(card.as_str()).join("iommu_group/devices"))
     else {
-        return Some(Err(
-            "Turn on the IOMMU in the firmware settings (AMD) or start with intel_iommu=on (Intel) to give a machine the second card.".into(),
-        ));
+        return Some(Err(tr!(
+            "Turn on the IOMMU in the firmware settings (AMD) or start with intel_iommu=on (Intel) to give a machine the second card."
+        )));
     };
     let shared = group
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .any(|a| slot(&a) != slot(card) && !of(&a, "class").starts_with("0x0604"));
     if shared {
-        return Some(Err(
-            "The second card shares its IOMMU group with other devices, so it can't leave without them. Another slot may help.".into(),
-        ));
+        return Some(Err(tr!(
+            "The second card shares its IOMMU group with other devices, so it can't leave without them. Another slot may help."
+        )));
     }
     Some(Ok(Card {
         address: (*card).clone(),
         name: match vendor.as_str() {
-            "0x10de" => "NVIDIA card",
-            "0x1002" => "AMD card",
-            "0x8086" => "Intel card",
-            _ => "Second card",
-        }
-        .into(),
+            "0x10de" => tr!("NVIDIA card"),
+            "0x1002" => tr!("AMD card"),
+            "0x8086" => tr!("Intel card"),
+            _ => tr!("Second card"),
+        },
         functions: all
             .iter()
             .filter(|a| slot(a) == slot(card))
@@ -187,12 +188,12 @@ fn attach(address: &str, seat: &str) -> Result<(), String> {
         .flatten()
         .flatten()
         .find(|entry| entry.file_name().to_string_lossy().starts_with("card"))
-        .ok_or("The card has no driver here. Shut down the machine that has it.")?;
+        .ok_or_else(|| tr!("The card has no driver here. Shut down the machine that has it."))?;
     let out = Command::new("/usr/bin/loginctl")
         .args(["attach", seat])
         .arg(node.path())
         .output()
-        .map_err(|e| format!("can't run loginctl: {e}"))?;
+        .map_err(|e| tr!("can't run loginctl: {error}", error = e))?;
     if out.status.success() {
         return Ok(());
     }
@@ -206,7 +207,13 @@ pub(crate) fn set_aside(home: &Path, card: &Card) -> Result<(), String> {
     let text = format!("address={}\nvendor={}\n", card.address, card.vendor);
     std::fs::create_dir_all(home.join(".config/tessos"))
         .and_then(|()| std::fs::write(&path, text))
-        .map_err(|e| format!("can't write {}: {e}", path.display()))
+        .map_err(|e| {
+            tr!(
+                "can't write {path}: {error}",
+                path = path.display(),
+                error = e
+            )
+        })
 }
 
 /// Lets the desktop use the card again from the next login.
@@ -222,7 +229,13 @@ pub(crate) fn give_back(home: &Path) -> Result<(), String> {
     {
         attach(address, "seat0")?;
     }
-    std::fs::remove_file(&path).map_err(|e| format!("can't remove {}: {e}", path.display()))
+    std::fs::remove_file(&path).map_err(|e| {
+        tr!(
+            "can't remove {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    })
 }
 
 /// The command that runs `program` with the card in sight, where the session hides it.

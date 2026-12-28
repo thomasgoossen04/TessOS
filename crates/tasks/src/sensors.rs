@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use g1::uic::tr;
+
 use crate::sys::RawGpu;
 
 /// Hardware category used to order sensor groups from most to least important.
@@ -128,11 +130,11 @@ pub(crate) fn read_sensors(
     for (id, name, watts) in rapl_watts {
         let lower = name.to_lowercase();
         let (label, priority) = if lower.starts_with("package") {
-            ("Package Power".to_string(), 25)
+            (tr!("Package Power"), 25)
         } else if lower == "core" {
-            ("Core Power".to_string(), 28)
+            (tr!("Core Power"), 28)
         } else if lower == "dram" {
-            ("DRAM Power".to_string(), 32)
+            (tr!("DRAM Power"), 32)
         } else {
             (format!("RAPL {name}"), 35)
         };
@@ -507,11 +509,11 @@ fn format_channel_label_and_priority(
                 raw_label.to_string()
             } else {
                 match kind {
-                    SensorKind::TempC => format!("CPU Temp {}", ch.index),
-                    SensorKind::PowerW => "CPU Power".into(),
-                    SensorKind::VoltageV => format!("CPU Voltage {}", ch.index),
-                    SensorKind::CurrentA => format!("CPU Current {}", ch.index),
-                    _ => format!("CPU {}", ch.index),
+                    SensorKind::TempC => tr!("CPU Temp {n}", n = ch.index),
+                    SensorKind::PowerW => tr!("CPU Power"),
+                    SensorKind::VoltageV => tr!("CPU Voltage {n}", n = ch.index),
+                    SensorKind::CurrentA => tr!("CPU Current {n}", n = ch.index),
+                    _ => tr!("CPU {n}", n = ch.index),
                 }
             };
             let priority = match kind {
@@ -539,20 +541,20 @@ fn format_channel_label_and_priority(
         SensorGroup::Gpu => {
             let label = if !raw_label.is_empty() {
                 match lower.as_str() {
-                    "edge" => "GPU Core (Edge)".into(),
-                    "junction" => "GPU Hotspot".into(),
-                    "mem" => "GPU Memory".into(),
-                    "ppt" => "GPU Power (PPT)".into(),
-                    "vddgfx" => "GPU Core Voltage".into(),
-                    "vddnb" => "GPU SoC Voltage".into(),
+                    "edge" => tr!("GPU Core (Edge)"),
+                    "junction" => tr!("GPU Hotspot"),
+                    "mem" => tr!("GPU Memory"),
+                    "ppt" => tr!("GPU Power (PPT)"),
+                    "vddgfx" => tr!("GPU Core Voltage"),
+                    "vddnb" => tr!("GPU SoC Voltage"),
                     _ => raw_label.to_string(),
                 }
             } else {
                 match kind {
-                    SensorKind::TempC => format!("GPU Temp {}", ch.index),
-                    SensorKind::PowerW => "GPU Power".into(),
-                    SensorKind::VoltageV => format!("GPU Voltage {}", ch.index),
-                    _ => format!("GPU {}", ch.index),
+                    SensorKind::TempC => tr!("GPU Temp {n}", n = ch.index),
+                    SensorKind::PowerW => tr!("GPU Power"),
+                    SensorKind::VoltageV => tr!("GPU Voltage {n}", n = ch.index),
+                    _ => tr!("GPU {n}", n = ch.index),
                 }
             };
             let priority = match kind {
@@ -578,14 +580,14 @@ fn format_channel_label_and_priority(
             let drive = model
                 .or(block)
                 .map(str::to_string)
-                .unwrap_or_else(|| "Drive".into());
+                .unwrap_or_else(|| tr!("Drive"));
             let is_primary = lower == "composite" || (raw_label.is_empty() && ch.index == 1);
             let label = if is_primary {
                 drive
             } else if !raw_label.is_empty() {
                 format!("{drive} ({raw_label})")
             } else {
-                format!("{drive} (Sensor {})", ch.index)
+                tr!("{drive} (Sensor {n})", drive = drive, n = ch.index)
             };
             let priority = if is_primary { 0 } else { 10 + ch.index as u16 };
             (label, priority)
@@ -594,9 +596,9 @@ fn format_channel_label_and_priority(
             let label = if !raw_label.is_empty() {
                 raw_label.to_string()
             } else if matches!(driver, "amdgpu" | "nouveau" | "radeon") {
-                "GPU Fan".into()
+                tr!("GPU Fan")
             } else {
-                format!("Fan {}", ch.index)
+                tr!("Fan {n}", n = ch.index)
             };
             let base = if lower.contains("cpu") {
                 0
@@ -619,7 +621,7 @@ fn format_channel_label_and_priority(
             let label = if !raw_label.is_empty() {
                 format!("DIMM {n} ({raw_label})")
             } else {
-                format!("DIMM {n}")
+                tr!("DIMM {n}", n = n)
             };
             (label, n as u16)
         }
@@ -628,11 +630,11 @@ fn format_channel_label_and_priority(
                 raw_label.to_string()
             } else {
                 match kind {
-                    SensorKind::PowerW => format!("Power {}", ch.index),
-                    SensorKind::VoltageV => format!("Voltage {}", ch.index),
-                    SensorKind::CurrentA => format!("Current {}", ch.index),
-                    SensorKind::TempC => format!("Power Temp {}", ch.index),
-                    _ => format!("Sensor {}", ch.index),
+                    SensorKind::PowerW => tr!("Power {n}", n = ch.index),
+                    SensorKind::VoltageV => tr!("Voltage {n}", n = ch.index),
+                    SensorKind::CurrentA => tr!("Current {n}", n = ch.index),
+                    SensorKind::TempC => tr!("Power Temp {n}", n = ch.index),
+                    _ => tr!("Sensor {n}", n = ch.index),
                 }
             };
             (label, ch.index as u16)
@@ -641,21 +643,21 @@ fn format_channel_label_and_priority(
             let label = if !raw_label.is_empty() {
                 raw_label.to_string()
             } else if driver == "acpitz" {
-                format!("ACPI Zone {}", ch.index)
+                tr!("ACPI Zone {n}", n = ch.index)
             } else if driver.starts_with("iwlwifi")
                 || driver.starts_with("r8169")
                 || driver.starts_with("mt79")
             {
-                "Network Adapter".into()
+                tr!("Network Adapter")
             } else if driver.starts_with("prom") {
-                "Chipset".into()
+                tr!("Chipset")
             } else {
                 match kind {
-                    SensorKind::TempC => format!("Board Temp {}", ch.index),
-                    SensorKind::VoltageV => format!("Voltage {}", ch.index),
-                    SensorKind::PowerW => format!("Board Power {}", ch.index),
-                    SensorKind::CurrentA => format!("Board Current {}", ch.index),
-                    _ => format!("Sensor {}", ch.index),
+                    SensorKind::TempC => tr!("Board Temp {n}", n = ch.index),
+                    SensorKind::VoltageV => tr!("Voltage {n}", n = ch.index),
+                    SensorKind::PowerW => tr!("Board Power {n}", n = ch.index),
+                    SensorKind::CurrentA => tr!("Board Current {n}", n = ch.index),
+                    _ => tr!("Sensor {n}", n = ch.index),
                 }
             };
             let priority = match kind {
@@ -693,7 +695,7 @@ fn append_nvidia_sensors(gpu: &RawGpu, out: &mut Vec<RawSensor>) {
             group: SensorGroup::Gpu,
             kind: SensorKind::TempC,
             priority: 0,
-            label: "GPU Core".into(),
+            label: tr!("GPU Core"),
             source: gpu.name.clone(),
             device: None,
             value: temp,
@@ -707,7 +709,7 @@ fn append_nvidia_sensors(gpu: &RawGpu, out: &mut Vec<RawSensor>) {
             group: SensorGroup::Gpu,
             kind: SensorKind::PowerW,
             priority: 20,
-            label: "GPU Power".into(),
+            label: tr!("GPU Power"),
             source: gpu.name.clone(),
             device: None,
             value: power,
@@ -721,7 +723,7 @@ fn append_nvidia_sensors(gpu: &RawGpu, out: &mut Vec<RawSensor>) {
             group: SensorGroup::Gpu,
             kind: SensorKind::ClockMhz,
             priority: 30,
-            label: "GPU Clock".into(),
+            label: tr!("GPU Clock"),
             source: gpu.name.clone(),
             device: None,
             value: clock,
@@ -735,7 +737,7 @@ fn append_nvidia_sensors(gpu: &RawGpu, out: &mut Vec<RawSensor>) {
             group: SensorGroup::Fans,
             kind: SensorKind::FanPct,
             priority: if fan_pct > 0.0 { 5 } else { 105 },
-            label: "GPU Fan".into(),
+            label: tr!("GPU Fan"),
             source: gpu.name.clone(),
             device: None,
             value: fan_pct,
@@ -777,7 +779,7 @@ fn read_batteries() -> Vec<RawSensor> {
                 group: SensorGroup::Power,
                 kind: SensorKind::BatteryPct,
                 priority: 0,
-                label: "Battery Charge".into(),
+                label: tr!("Battery Charge"),
                 source: source.clone(),
                 device: None,
                 value: cap.clamp(0.0, 100.0),
@@ -798,7 +800,7 @@ fn read_batteries() -> Vec<RawSensor> {
                 group: SensorGroup::Power,
                 kind: SensorKind::PowerW,
                 priority: 5,
-                label: "Battery Power".into(),
+                label: tr!("Battery Power"),
                 source: source.clone(),
                 device: None,
                 value: w,
@@ -812,7 +814,7 @@ fn read_batteries() -> Vec<RawSensor> {
                 group: SensorGroup::Power,
                 kind: SensorKind::VoltageV,
                 priority: 10,
-                label: "Battery Voltage".into(),
+                label: tr!("Battery Voltage"),
                 source: source.clone(),
                 device: None,
                 value: uv / 1_000_000.0,
@@ -828,7 +830,7 @@ fn read_batteries() -> Vec<RawSensor> {
                     group: SensorGroup::Power,
                     kind: SensorKind::TempC,
                     priority: 15,
-                    label: "Battery Temp".into(),
+                    label: tr!("Battery Temp"),
                     source,
                     device: None,
                     value: c,

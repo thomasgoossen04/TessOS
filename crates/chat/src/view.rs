@@ -8,7 +8,7 @@ use g1::ui::{
 };
 use g1::uic::{
     Mode, Size, ThemePreset, Tone, UiIcon, Variant, badge, btn, card, current_theme, kbd, ornate,
-    separator, text_field, tone_border, tone_surface, tone_text, ui_icon_styled,
+    separator, text_field, tone_border, tone_surface, tone_text, tr, ui_icon_styled,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,7 +42,7 @@ impl ChatView {
         toggle_requested: Arc<AtomicBool>,
         simulate: bool,
     ) -> ChatView {
-        let prompt = TextField::new("").with_placeholder("Ask Tess anything…");
+        let prompt = TextField::new("");
         let mut look = Appearance::load();
         overrides.apply(&mut look);
         ChatView {
@@ -51,9 +51,7 @@ impl ChatView {
             theme_watch: Default::default(),
             agent,
             prompt,
-            password: TextField::default()
-                .with_placeholder("Account password for sudo")
-                .with_secret(),
+            password: TextField::default().with_secret(),
             show_password: false,
             show_history: false,
             window_expanded,
@@ -206,6 +204,8 @@ impl View for ChatView {
         let mut theme_delta: isize = 0;
         let mut toggle_mode = false;
 
+        self.prompt.placeholder = tr!("Ask Tess anything…");
+        self.password.placeholder = tr!("Account password for sudo");
         let ui = ornate(|| {
             let t = current_theme();
             let p = &t.palette;
@@ -221,8 +221,8 @@ impl View for ChatView {
 
             if self.simulate {
                 let mode_label = match self.look.mode {
-                    Mode::Dark => "Dark",
-                    Mode::Light => "Light",
+                    Mode::Dark => tr!("Dark"),
+                    Mode::Light => tr!("Light"),
                 };
                 let prev_btn = row()
                     .id(ElementId::new("chat-sim-prev"))
@@ -302,7 +302,7 @@ impl View for ChatView {
                             .child(text_field(&mut self.prompt)),
                     )
                     .child({
-                        let b = btn("Ask", Variant::Primary, Size::Sm);
+                        let b = btn(&tr!("Ask"), Variant::Primary, Size::Sm);
                         if b.clicked() {
                             clicked_send = true;
                         }
@@ -314,14 +314,24 @@ impl View for ChatView {
                     .align(Align::Center)
                     .gap(8.0)
                     .child(kbd("Enter"))
-                    .child(label("Send").text_size(11.0).text_color(p.muted).nowrap())
+                    .child(
+                        label(tr!("Send"))
+                            .text_size(11.0)
+                            .text_color(p.muted)
+                            .nowrap(),
+                    )
                     .child(kbd("Esc"))
-                    .child(label("Hide").text_size(11.0).text_color(p.muted).nowrap())
+                    .child(
+                        label(tr!("Hide"))
+                            .text_size(11.0)
+                            .text_color(p.muted)
+                            .nowrap(),
+                    )
                     .child(spacer());
 
                 if !past_chats.is_empty() {
                     let h = btn(
-                        &format!("History ({})", past_chats.len()),
+                        &tr!("History ({count})", count = past_chats.len()),
                         Variant::Ghost,
                         Size::Sm,
                     );
@@ -352,35 +362,32 @@ impl View for ChatView {
                 .child(badge(&server_label, Tone::Neutral))
                 .child(spacer());
 
-            let hist_btn = btn(
-                if self.show_history {
-                    "Hide History"
-                } else {
-                    "History"
-                },
-                Variant::Ghost,
-                Size::Sm,
-            );
+            let hist_label = if self.show_history {
+                tr!("Hide History")
+            } else {
+                tr!("History")
+            };
+            let hist_btn = btn(&hist_label, Variant::Ghost, Size::Sm);
             if hist_btn.clicked() {
                 clicked_history = true;
             }
             header = header.child(hist_btn);
 
-            let new_btn = btn("New", Variant::Outline, Size::Sm);
+            let new_btn = btn(&tr!("New"), Variant::Outline, Size::Sm);
             if new_btn.clicked() {
                 clicked_new = true;
             }
             header = header.child(new_btn);
 
             if busy {
-                let stop_btn = btn("Stop", Variant::Danger, Size::Sm);
+                let stop_btn = btn(&tr!("Stop"), Variant::Danger, Size::Sm);
                 if stop_btn.clicked() {
                     clicked_stop = true;
                 }
                 header = header.child(stop_btn);
             }
 
-            let hide_btn = btn("Hide", Variant::Ghost, Size::Sm);
+            let hide_btn = btn(&tr!("Hide"), Variant::Ghost, Size::Sm);
             if hide_btn.clicked() {
                 clicked_hide = true;
             }
@@ -397,7 +404,7 @@ impl View for ChatView {
                     .padding_edges(Edges::xy(2.0, 2.0));
                 if past_chats.is_empty() {
                     sidebar = sidebar.child(
-                        label("No past conversations")
+                        label(tr!("No past conversations"))
                             .text_size(11.5)
                             .text_color(p.muted),
                     );
@@ -439,9 +446,11 @@ impl View for ChatView {
                         .align(Align::Center)
                         .justify(Justify::Center)
                         .child(
-                            label("Ask Tess to install a package, inspect the system, or edit a config.")
-                                .text_size(13.0)
-                                .text_color(p.muted),
+                            label(tr!(
+                                "Ask Tess to install a package, inspect the system, or edit a config."
+                            ))
+                            .text_size(13.0)
+                            .text_color(p.muted),
                         ),
                 );
             }
@@ -501,14 +510,14 @@ impl View for ChatView {
                             .rounded(box_r)
                             .background(t.control_fill())
                             .child(
-                                label(format!("Thinking: {}", streaming_reasoning.trim()))
+                                label(tr!("Thinking: {text}", text = streaming_reasoning.trim()))
                                     .text_size(11.5)
                                     .text_color(p.muted),
                             ),
                     );
                 }
                 let live = if streaming_text.is_empty() {
-                    "Thinking…".to_owned()
+                    tr!("Thinking…")
                 } else {
                     streaming_text.clone()
                 };
@@ -529,6 +538,11 @@ impl View for ChatView {
 
             // Inline action approval card when a tool requests confirmation.
             if let Some((ref preview, needs_sudo)) = approval_info {
+                let scope_badge = if needs_sudo {
+                    "sudo".to_owned()
+                } else {
+                    tr!("user")
+                };
                 let mut approval_card = column()
                     .shrink(0.0)
                     .gap(8.0)
@@ -542,28 +556,26 @@ impl View for ChatView {
                             .gap(6.0)
                             .child(
                                 label(if needs_sudo {
-                                    "Privileged action requires approval"
+                                    tr!("Privileged action requires approval")
                                 } else {
-                                    "Action requires approval"
+                                    tr!("Action requires approval")
                                 })
                                 .text_size(12.5)
                                 .medium()
                                 .text_color(tone_text(&t, Tone::Warning)),
                             )
                             .child(spacer())
-                            .child(badge(
-                                if needs_sudo { "sudo" } else { "user" },
-                                Tone::Warning,
-                            )),
+                            .child(badge(&scope_badge, Tone::Warning)),
                     )
                     .child(label(preview.clone()).text_size(12.0).text_color(p.text));
 
                 if needs_sudo {
-                    let toggle_btn = btn(
-                        if self.show_password { "Hide" } else { "Show" },
-                        Variant::Ghost,
-                        Size::Sm,
-                    );
+                    let toggle_label = if self.show_password {
+                        tr!("Hide")
+                    } else {
+                        tr!("Show")
+                    };
+                    let toggle_btn = btn(&toggle_label, Variant::Ghost, Size::Sm);
                     if toggle_btn.clicked() {
                         clicked_toggle_pw = true;
                     }
@@ -582,11 +594,11 @@ impl View for ChatView {
                     );
                 }
 
-                let approve_btn = btn("Approve", Variant::Primary, Size::Sm);
+                let approve_btn = btn(&tr!("Approve"), Variant::Primary, Size::Sm);
                 if approve_btn.clicked() {
                     clicked_approve = true;
                 }
-                let decline_btn = btn("Decline", Variant::Outline, Size::Sm);
+                let decline_btn = btn(&tr!("Decline"), Variant::Outline, Size::Sm);
                 if decline_btn.clicked() {
                     clicked_decline = true;
                 }
@@ -599,7 +611,7 @@ impl View for ChatView {
                         .child(decline_btn)
                         .child(spacer())
                         .child(
-                            label("Enter approve · Esc decline")
+                            label(tr!("Enter approve · Esc decline"))
                                 .text_size(11.0)
                                 .text_color(p.muted)
                                 .nowrap(),
@@ -620,7 +632,8 @@ impl View for ChatView {
                         .child(text_field(&mut self.prompt)),
                 )
                 .child({
-                    let b = btn(if busy { "…" } else { "Send" }, Variant::Primary, Size::Sm);
+                    let send_label = if busy { "…".to_owned() } else { tr!("Send") };
+                    let b = btn(&send_label, Variant::Primary, Size::Sm);
                     if b.clicked() && !busy {
                         clicked_send = true;
                     }

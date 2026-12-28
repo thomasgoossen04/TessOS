@@ -5,7 +5,7 @@ use g1::dbus::Value;
 use g1::ui::{Cx, Element, Justify, Shadows, View, Waker, column, label, row, scroll_y, spacer};
 use g1::uic::{
     Size, Tone, UiIcon, Variant, btn, card, current_theme, ornate, progress_bar, separator,
-    switch_toggle, ui_icon, ui_icon_button,
+    switch_toggle, tr, ui_icon, ui_icon_button,
 };
 use std::sync::{Arc, Condvar, Mutex};
 use tess_shell::ThemeWatch;
@@ -99,9 +99,9 @@ fn notice(n: &Notice, popup: bool) -> Element {
         .child(ui_icon(UiIcon::Bell, 16.0))
         .child(
             label(if n.app.is_empty() {
-                "Notification"
+                tr!("Notification")
             } else {
-                &n.app
+                n.app.clone()
             })
             .text_size(12.0)
             .text_color(c.muted)
@@ -132,17 +132,18 @@ fn history(items: &[Notice], mut quiet: bool) -> Element {
     if close.clicked() {
         send("History", vec![]);
     }
-    let clear = btn("Clear", Variant::Outline, Size::Sm);
+    let clear = btn(&tr!("Clear"), Variant::Outline, Size::Sm);
     if clear.clicked() {
         send("Clear", vec![]);
     }
-    let toggle = switch_toggle("Do not disturb", &mut quiet);
+    let toggle = switch_toggle(&tr!("Do not disturb"), &mut quiet);
     if toggle.changed() {
         send("Quiet", vec![]);
     }
     let mut list = scroll_y("notifications").grow(1.0).gap(12.0);
     if items.is_empty() {
-        list = list.child(label("No notifications").text_color(current_theme().colors().muted));
+        list =
+            list.child(label(tr!("No notifications")).text_color(current_theme().colors().muted));
     }
     for item in items {
         list = list
@@ -156,7 +157,7 @@ fn history(items: &[Notice], mut quiet: bool) -> Element {
             row()
                 .align_center()
                 .gap(8.0)
-                .child(label("Notifications").medium().text_size(18.0))
+                .child(label(tr!("Notifications")).medium().text_size(18.0))
                 .child(spacer())
                 .child(clear)
                 .child(close),

@@ -3,6 +3,8 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
+use g1::uic::tr;
+
 /// How the registry file writes the key `Control Panel\Desktop`.
 const SECTION: &str = r"[Control Panel\\Desktop]";
 const VALUE: &str = "\"LogPixels\"=dword:";
@@ -51,7 +53,13 @@ pub(crate) fn set(prefix: &Path, dpi: u32) -> Result<(), String> {
     let text = match std::fs::read_to_string(&registry) {
         Ok(text) => text,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => return Ok(()),
-        Err(e) => return Err(format!("can't read {}: {e}", registry.display())),
+        Err(e) => {
+            return Err(tr!(
+                "can't read {path}: {error}",
+                path = registry.display(),
+                error = e
+            ));
+        }
     };
     let note = prefix.with_file_name("dpi");
     let ours = std::fs::read_to_string(&note)
@@ -59,8 +67,13 @@ pub(crate) fn set(prefix: &Path, dpi: u32) -> Result<(), String> {
         .and_then(|text| text.trim().parse().ok());
     if let Some(new) = changed(&text, dpi, ours) {
         for (path, text) in [(&note, dpi.to_string()), (&registry, new)] {
-            g1::fs::write_atomic(path, text.as_bytes())
-                .map_err(|e| format!("can't write {}: {e}", path.display()))?;
+            g1::fs::write_atomic(path, text.as_bytes()).map_err(|e| {
+                tr!(
+                    "can't write {path}: {error}",
+                    path = path.display(),
+                    error = e
+                )
+            })?;
         }
     }
     Ok(())

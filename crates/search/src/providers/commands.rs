@@ -2,8 +2,8 @@
 
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
-use crate::providers::{spawn_in_terminal, spawn_shell};
-use g1::uic::UiIcon;
+use crate::providers::{shell_quote, spawn_in_terminal, spawn_shell};
+use g1::uic::{UiIcon, tr};
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -32,6 +32,10 @@ impl Provider for CommandsProvider {
         "Commands"
     }
 
+    fn translated_label(&self) -> String {
+        tr!("Commands")
+    }
+
     fn prefix(&self) -> Option<&str> {
         Some("cmd")
     }
@@ -54,9 +58,9 @@ impl Provider for CommandsProvider {
         if !trimmed.is_empty() {
             out.push(ResultItem {
                 provider_id: self.id().into(),
-                badge: "Run".into(),
+                badge: tr!("Run"),
                 title: trimmed.into(),
-                subtitle: "Run command (Shift+Enter: run in terminal)".into(),
+                subtitle: tr!("Run command (Shift+Enter: run in terminal)"),
                 payload: trimmed.into(),
                 icon: UiIcon::Terminal,
                 icon_name: None,
@@ -72,9 +76,9 @@ impl Provider for CommandsProvider {
                 if let Some(s) = match_score::score(first_word, bin) {
                     out.push(ResultItem {
                         provider_id: self.id().into(),
-                        badge: "Bin".into(),
+                        badge: tr!("Bin"),
                         title: bin.clone(),
-                        subtitle: "Executable on $PATH (Shift+Enter: run in terminal)".into(),
+                        subtitle: tr!("Executable on $PATH (Shift+Enter: run in terminal)"),
                         payload: bin.clone(),
                         icon: UiIcon::Terminal,
                         icon_name: None,
@@ -93,10 +97,8 @@ impl Provider for CommandsProvider {
 
     fn execute(&self, item: &ResultItem, secondary: bool) -> Result<Outcome, String> {
         if secondary {
-            let cmd = format!(
-                "{}; echo; read -n 1 -s -r -p 'Press any key…'",
-                item.payload
-            );
+            let prompt = shell_quote(&tr!("Press any key…"));
+            let cmd = format!("{}; echo; read -n 1 -s -r -p {prompt}", item.payload);
             spawn_in_terminal(&self.terminal, None, &["sh".into(), "-lc".into(), cmd])?;
         } else {
             spawn_shell(&item.payload)?;

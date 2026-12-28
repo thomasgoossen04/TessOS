@@ -1906,6 +1906,7 @@ impl View for DesktopSimulator {
 }
 
 fn main() -> ExitCode {
+    tess_ui::i18n::init();
     let mut sim = DesktopSimulator::default();
     let options = AppOptions {
         window: WindowOptions {

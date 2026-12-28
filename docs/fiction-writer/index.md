@@ -21,7 +21,7 @@ The sidebar stays the same wherever you are:
 | Arrow beside the name | Goes back to all series |
 | **Overview** and **Story chat** | The start page, and the conversation with an AI |
 | **Book and export** | How the finished book looks, and its PDF and EPUB files |
-| **From the story chat** | What the AI proposed. These pages are outside the series until you save them, which takes them off this list |
+| **From the story chat** | What the AI wants to change, marked *Add?*, *Change?* or *Delete?*, and its proposals. Nothing here is in the series until you allow or save it |
 | **Stories** | Each story with its chapters and plans. Click its name to fold it |
 | **World**, **Characters**, **Series plans** | Pages that every story shares |
 | Bottom row | Whether the series is backed up, and the backup settings |
@@ -97,19 +97,41 @@ Open **Story chat**, choose **Pi · Tess**, **Codex**, **agy** or **Claude Code*
 in this series. The chat stays open while you edit pages. **End chat** stops it.
 
 Try “Planet ABC has no sunlight. Ask me about its inhabitants before you write a page about it.”
-What the AI proposes opens beside the chat and changes while it works. Drag the divider for more room.
+
+### Let the chat change your series
+
+The AI in the chat can write, edit and delete every page: chapters, world, characters and plans. Ask for it
+in your own words, such as “Make Mara older everywhere” or “Write the next chapter”. Each page it touches
+opens beside the chat, with added and removed words marked, and your series stays the same until you answer:
+
+| Button | What it does |
+|---|---|
+| **Allow** | Saves the page to your series, or deletes it |
+| **Don’t allow** | Leaves the page as it was. The AI's version is kept in `Taken/Accepted/` |
+| **Edit first** | Opens the AI's version in the editor as unsaved text |
+| **Allow all** | Saves every new and changed page. Deleting is asked page by page |
+| **Later** | Closes the question. It waits in the sidebar, also when you close the app |
+
+Unsaved text of yours in the same page stays, and gets the AI's changes where both fit together. When you
+both changed the same part, yours is kept as unsaved text and a message names the page. The program in the
+chat can ask for its own permission too, before it writes a file. That one is about its copy of the pages.
+
+### Proposals
+
+The AI can also show a version that isn't meant for the series yet, such as two openings to choose from.
+It opens beside the chat and changes while the AI works. Drag the divider for more room.
 The [Code Preview plugin](../code/index.md#plugins) shows up to four live tabs.
 **Open in editor** takes a proposal to its page, where you can change and save it.
 Saving clears the proposal, unless the AI has changed it since you opened it.
 **Discuss in chat** in the editor lets the AI read that page with its unsaved changes.
 
-For a chapter, say what happens and ask for a brief. Read it beside the chat, choose who writes it
+To have the writer write a chapter, say what happens and ask for a brief. Read it beside the chat, choose who writes it
 and choose **Write chapter**. The writer gets that brief directly, and its chapter opens in
 another tab. Ask the chat to review it, or change the brief and write it again.
 
 A new chapter that the AI proposes gets a number in front of its name when it has none.
 
-Ask the chat to rename or delete pages, such as “the plans of finished chapters can go”. It lists the
+Ask the chat to rename pages, or to delete many at once, such as “the plans of finished chapters can go”. It lists the
 changes in a file that opens beside the chat. **Review changes** shows each one with a tick, and nothing
 happens until you accept. **Dismiss**, on a right-click in **From the story chat**, takes a proposal off
 the list and keeps it in `Taken/`.
@@ -127,7 +149,7 @@ The CLI has its usual access to the computer and may send content to its provide
 requests and use a local Tess endpoint with Pi for local conversations.
 
 The chat runs in `~/.local/share/tessos/fiction-writer/<series>/Desk`. This folder persists
-outside the series repository. It contains copies of accepted pages in `Accepted/`, shared drafts
+outside the series repository. It contains a copy of the series in `Accepted/`, which the AI edits, shared drafts
 in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/`, `Changes/` and `Pages/`.
 `Taken/` keeps each proposal as it was when you opened it in the editor, dismissed ones, and the proposals
 and drafts of deleted pages. A file in `Changes/` has a line for each page:
@@ -139,7 +161,7 @@ and drafts of deleted pages. A file in `Changes/` has a line for each page:
 
 The AI can open a local preview by writing its relative path to `Open.txt` and close one
 through `Close.txt`. A star closes all tabs. `Active.txt` points to the last shared page or writer output.
-The folder separates proposals from Git history. It provides no process sandbox.
+`Answers.txt` tells the AI what you allowed. The folder separates its changes from Git history. It provides no process sandbox.
 
 ## Make a book
 

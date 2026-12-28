@@ -18,6 +18,10 @@ See [the agent guide](../../../docs/agent/index.md) for the CLI and VM test.
   whose model repeats one call or only reads guides.
 - `guides/tessos.md` is the system prompt: how to operate TessOS. When an app gains a command or a
   setting an owner would ask for, or a docs topic is added, update it and the `guide` tool's topics.
+- `src/translate.rs`: the `translate` tool, which makes an
+  [interface catalog](../../../docs/translations/index.md). Its validation mirrors
+  `g1::uic::Catalog::parse_json` and is stricter for what the model returns. Actions need the model
+  client for it, so CLI and chat call the `..._with_client` forms.
 - `src/action.rs` previews and executes actions (`perform` for `/dev/tty` and `perform_with_password`
   for GUI masked sudo via `sudo -k -S`). Only pacman uses sudo, and snap-pac snapshots around it.
   Bash runs through g1-proc with no-new-privileges: `shell` read-only, `run_command` with the

@@ -2,6 +2,7 @@
 
 use g1::ipc::Message;
 use g1::ui::Image;
+use g1::uic::tr;
 use std::sync::Arc;
 
 /// The most entries kept.
@@ -82,7 +83,10 @@ impl History {
                 (shown, names.join("\n").to_lowercase())
             }
             Kind::Picture(_, size) => (
-                size.map_or("Picture".into(), |(w, h)| format!("Picture, {w} × {h}")),
+                size.map_or_else(
+                    || tr!("Picture"),
+                    |(w, h)| tr!("Picture, {w} × {h}", w = w, h = h),
+                ),
                 "picture image".into(),
             ),
         };

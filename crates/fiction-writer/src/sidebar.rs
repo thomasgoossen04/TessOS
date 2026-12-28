@@ -25,6 +25,8 @@ enum Go {
     Page(String),
     New(usize, String),
     Proposal(String),
+    /// A page that the chat wants to change.
+    Wanted(String),
     Fold(String),
     Menu(Menu, Point),
     Backup,
@@ -94,7 +96,11 @@ impl Writer {
                 UiIcon::MessageSquare,
                 "Story chat",
                 Place::Chat,
-                if running { "Open" } else { "" },
+                match (self.wants.is_empty(), running) {
+                    (false, _) => "Asks",
+                    (true, true) => "Open",
+                    (true, false) => "",
+                },
             ),
             (
                 "nav-book",
@@ -188,7 +194,7 @@ impl Writer {
 
         let mut list = column().gap(2.).full_width();
         if let Some(master) = &self.master
-            && !master.files.is_empty()
+            && !(master.files.is_empty() && self.wants.is_empty())
             && find.is_empty()
         {
             let open = !self.folded.contains("/chat");
@@ -201,7 +207,7 @@ impl Writer {
                 },
                 "From the story chat",
                 false,
-                &master.files.len().to_string(),
+                &(master.files.len() + self.wants.len()).to_string(),
             );
             if fold.clicked() {
                 go = Some(Go::Fold("/chat".into()));
@@ -209,9 +215,26 @@ impl Writer {
             list = list.child(fold);
             if open {
                 let mut files = column().gap(2.).margin_edges(indent());
+                for (key, text) in &self.wants {
+                    let (title, _) = proposal_name(&format!("Accepted/{key}"));
+                    let kind = match text {
+                        None => "Delete?",
+                        Some(_) if series.pages.contains_key(key) => "Change?",
+                        Some(_) => "Add?",
+                    };
+                    let active = self.place == Place::Chat && self.asked.as_ref() == Some(key);
+                    let id = format!("wants-{key}");
+                    let item = sidebar_item_ui_icon(&id, UiIcon::Sparkles, &title, active, kind);
+                    if item.clicked() {
+                        go = Some(Go::Wanted(key.clone()));
+                    }
+                    files = files.child(item);
+                }
                 for file in &master.files {
                     let (title, kind) = proposal_name(file);
-                    let active = self.place == Place::Chat && master.front() == Some(file);
+                    let active = self.place == Place::Chat
+                        && self.asked.is_none()
+                        && master.front() == Some(file);
                     let item = sidebar_item_ui_icon(
                         &format!("agent-{file}"),
                         UiIcon::Sparkles,
@@ -354,6 +377,11 @@ impl Writer {
                 }
             }
             Go::Proposal(file) => self.show_proposal(&file),
+            Go::Wanted(key) => {
+                self.status.clear();
+                self.place = Place::Chat;
+                self.asked = Some(key);
+            }
             Go::Menu(menu, at) => self.open_menu(menu, at),
             Go::Backup => {
                 self.problem.clear();
@@ -372,6 +400,7 @@ impl Writer {
 
     pub(crate) fn show_proposal(&mut self, file: &str) {
         self.place = Place::Chat;
+        self.asked = None;
         if let Some(master) = &mut self.master
             && let Err(e) = master.show(file)
         {

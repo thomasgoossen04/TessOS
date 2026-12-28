@@ -53,6 +53,10 @@ before approving a read or command. Only the two package tools ask for a passwor
 | `run_command` | Bash command that may change the owner's desktop and files | Exit status and up to 16 KiB of output |
 | `read_file` | Relative path | UTF-8 text up to 16 KiB |
 | `write_file` | Relative path and complete replacement text with escapes such as `\n` | Byte count |
+| `translate` | Language tag and whether to switch to it | How many texts were translated |
+
+`translate` [translates the interface](../translations/index.md): it sends the English texts to the
+model and writes the catalog and `language.conf` in the owner's home.
 
 File tools reject absolute paths, parent traversal and symlinks. Writes create missing directories
 and replace the whole file atomically, up to 16 KiB. Work in a directory you control to avoid

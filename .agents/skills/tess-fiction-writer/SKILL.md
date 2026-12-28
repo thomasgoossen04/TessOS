@@ -32,6 +32,11 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   tab, and `own` notes files the app moved itself, so the watcher doesn't open them as new. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
   the agents to the folder names, validated page keys, the names of the buttons and the writer handoff. The working folder is
   separate storage, not a sandbox. Keep CLI permissions visible to the owner.
+- `src/permission.rs` asks the owner about what the agent changed in `Accepted/`, its copy of the series.
+  `Master::wants` lists each page that differs from the series, and only `allow` saves or deletes one, after
+  checking that the file still says what the owner saw. `Accepted.json` beside the Desk holds the pages as
+  the app last wrote them. Change `Accepted/` only through `Master::bring`, which uses it to keep the agent's
+  unanswered changes. `Series::accept` keeps the owner's unsaved text. Never drop either text.
 - `src/layout.rs` has every setting of a book in one table, `settings`. The page, `Layout.txt` and its
   checks all come from it, so a new setting needs the field, its default, a line there and its use in
   `pdf.rs` or `epub.rs`.

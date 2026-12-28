@@ -56,3 +56,6 @@ Run `cargo test -p tess-tasks` for parser, sampler, chart and headless UI tests,
 Installed by default through `PACKAGES` in `crates/installer/src/packages.rs`, bound to
 `Ctrl+Shift+Esc` in `crates/installer/files/hyprland.lua`, and packaged by
 `pkg/tess-tasks/PKGBUILD`.
+
+Interface text is wrapped for translation, by the rules in the `new-app` skill. Sensor names that
+the hardware reports, process and unit names stay as they are.

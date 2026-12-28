@@ -5,7 +5,7 @@ use crate::config::{ProviderConfig, parse_icon};
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, shell_quote, spawn_shell};
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 use std::process::Command;
 
 pub struct ScriptProvider {
@@ -117,7 +117,11 @@ impl Provider for ScriptProvider {
                 provider_id: self.id.clone(),
                 badge: self.label.clone(),
                 title: trimmed.into(),
-                subtitle: format!("Run {} with `{trimmed}`", self.label),
+                subtitle: tr!(
+                    "Run {label} with `{query}`",
+                    label = self.label,
+                    query = trimmed
+                ),
                 payload: trimmed.into(),
                 icon: self.icon,
                 icon_name: None,

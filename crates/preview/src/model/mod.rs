@@ -8,6 +8,8 @@ pub use draw::{Camera, Drawn, Look, draw};
 pub use scene::{Scene, Vec3};
 pub use stage::Stage;
 
+use g1::uic::{tr, trn};
+
 /// The yaw and pitch a model is first seen from.
 pub const CORNER: (f32, f32) = (0.6, 0.35);
 
@@ -31,10 +33,17 @@ pub fn sizes(low: Vec3, high: Vec3) -> String {
 }
 
 pub fn summary(scene: &Scene) -> String {
-    format!(
-        "{}, {}, {} (x, y, z with z up).",
-        count(scene.parts.len(), "part"),
-        count(scene.triangles.len(), "triangle"),
-        sizes(scene.low, scene.high)
+    let parts = trn!(scene.parts.len() as u64, "{n} part", "{n} parts");
+    let triangles = trn!(
+        scene.triangles.len() as u64,
+        "{n} triangle",
+        "{n} triangles"
+    );
+    let size = sizes(scene.low, scene.high);
+    tr!(
+        "{parts}, {triangles}, {size} (x, y, z with z up).",
+        parts = parts,
+        triangles = triangles,
+        size = size
     )
 }

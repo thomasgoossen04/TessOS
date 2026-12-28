@@ -10,7 +10,7 @@ mod view;
 
 use g1::gpu::{FocusGrab, KeyboardInteractivity, Layer, WindowOptions};
 use g1::ui::AppOptions;
-use g1::uic::{Mode, ThemePreset};
+use g1::uic::{Mode, ThemePreset, tr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
@@ -60,6 +60,7 @@ fn format_prefix(prefix: &str) -> String {
 }
 
 fn run_widget(initial_query: &str) -> Result<(), String> {
+    tess_ui::i18n::init();
     let switch = Arc::new(Mutex::new(Switch {
         open: true,
         ..Switch::default()
@@ -138,6 +139,7 @@ fn run_simulate(args: &[&str]) -> Result<(), String> {
             }
         }
     }
+    tess_ui::i18n::init();
     let initial_query = query_parts.join(" ");
     let config = load_config();
     let registry = providers::build_registry(&config, true);
@@ -145,7 +147,7 @@ fn run_simulate(args: &[&str]) -> Result<(), String> {
         SpotlightView::with_appearance(config, registry, &initial_query, look, true);
     let options = AppOptions {
         window: WindowOptions {
-            title: "tess-search (simulated)".into(),
+            title: tr!("tess-search (simulated)"),
             size: SIZE,
             transparent: true,
             ..WindowOptions::default()

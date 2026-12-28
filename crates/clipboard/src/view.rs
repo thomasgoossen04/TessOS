@@ -5,7 +5,7 @@ use g1::ui::{
     row, scroll_y, spacer,
 };
 use g1::uic::{
-    Size, UiIcon, Variant, btn, card, empty_state, kbd, muted, ornate, search_input, separator,
+    Size, UiIcon, Variant, btn, card, empty_state, kbd, muted, ornate, search_input, separator, tr,
     ui_icon_button, ui_icon_styled,
 };
 use std::sync::mpsc::Sender;
@@ -37,7 +37,7 @@ impl Panel {
             history,
             requests,
             look,
-            query: TextField::default().with_placeholder("Search what you copied"),
+            query: TextField::default(),
             selected: None,
             reveal: false,
             chosen: None,
@@ -196,6 +196,7 @@ impl View for Panel {
         let mut entries = self.history.find(&self.query.text);
         self.keys(cx, &entries);
         let before = self.query.text.clone();
+        self.query.placeholder = tr!("Search what you copied");
         let search = ornate(|| search_input("search", &mut self.query, "Esc"));
         if self.query.text != before {
             self.selected = None;
@@ -212,16 +213,19 @@ impl View for Panel {
         let list = if entries.is_empty() {
             let (title, text) = if empty {
                 (
-                    "Nothing copied",
-                    "Text, pictures and files you copy show up here.",
+                    tr!("Nothing copied"),
+                    tr!("Text, pictures and files you copy show up here."),
                 )
             } else {
-                ("Nothing found", "Nothing you copied has these words.")
+                (
+                    tr!("Nothing found"),
+                    tr!("Nothing you copied has these words."),
+                )
             };
             column()
                 .grow(1.0)
                 .justify_center()
-                .child(empty_state(title, text, None))
+                .child(empty_state(&title, &text, None))
         } else {
             let mut list = scroll_y(LIST).grow(1.0).min_height(0.0).gap(2.0);
             for entry in &entries {
@@ -241,11 +245,11 @@ impl View for Panel {
             .shrink(0.0)
             .gap(12.0)
             .align_center()
-            .child(hint("↵", "Paste"))
-            .child(hint("Shift+↵", "Copy"))
-            .child(hint("Del", "Delete"))
+            .child(hint("↵", &tr!("Paste")))
+            .child(hint("Shift+↵", &tr!("Copy")))
+            .child(hint("Del", &tr!("Delete")))
             .child(spacer());
-        let clear = btn("Clear all", Variant::Ghost, Size::Sm).disabled(empty);
+        let clear = btn(&tr!("Clear all"), Variant::Ghost, Size::Sm).disabled(empty);
         if clear.clicked() {
             self.history.clear();
             let _ = self.requests.send("clear".into());

@@ -106,6 +106,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 - `src/datetime.rs`: the Date & time page: `timedatectl` through `Admin` for the time zone, network time
   and the clock, and the clocks' formats in `bar.conf` and `shell.conf`. `with_hours` changes any format
   between 24 and 12 hours; `BarFormat` knows the formats the page can make, and others are the owner's.
+  The page also sets the interface language through `tess_ui::i18n`.
 - `src/widgets.rs`: the Widgets page: `Edit`s to `shell.conf`, applied to the page's copy at once and
   to the file as it is when they are saved. Turning a widget off sets `enabled = false`. A setting of
   the clock goes in here when `tess-clock` gets one.

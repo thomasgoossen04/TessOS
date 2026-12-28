@@ -16,7 +16,7 @@ use g1::uic::{
     Chart, Size, ToastPosition, Toasts, Tone, UiIcon, UicTheme, Variant, alert_dialog, app_shell,
     badge, btn, chart, current_theme, empty_state, heading, kv_text, muted, ornate, overline,
     panel_frame, progress_bar, search_input, segmented, sidebar_item_ui_icon, sidebar_toggle,
-    status_bar, toast_layer, tone_color, tone_surface, tone_text, ui_icon, ui_icon_muted,
+    status_bar, toast_layer, tone_color, tone_surface, tone_text, tr, trn, ui_icon, ui_icon_muted,
 };
 use tess_ui::Appearance;
 
@@ -66,13 +66,13 @@ impl Page {
         Page::Details,
     ];
 
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Page::Processes => "Processes",
-            Page::Performance => "Performance",
-            Page::Sensors => "Sensors",
-            Page::Services => "Services",
-            Page::Details => "Details",
+            Page::Processes => tr!("Processes"),
+            Page::Performance => tr!("Performance"),
+            Page::Sensors => tr!("Sensors"),
+            Page::Services => tr!("Services"),
+            Page::Details => tr!("Details"),
         }
     }
 
@@ -233,7 +233,8 @@ impl TaskManager {
             services: Vec::new(),
             services_gen: 0,
             services_loaded: false,
-            proc_search: TextField::default().with_placeholder("Search name, PID, user or command"),
+            proc_search: TextField::default()
+                .with_placeholder(tr!("Search name, PID, user or command")),
             proc_filter: 0,
             sort_col: SortCol::Cpu,
             sort_desc: true,
@@ -244,10 +245,10 @@ impl TaskManager {
             cpu_per_core: false,
             temp_unit: TempUnit::Celsius,
             sensor_search: TextField::default()
-                .with_placeholder("Filter sensors by name, device or category"),
+                .with_placeholder(tr!("Filter sensors by name, device or category")),
             sensor_filter: 0,
             svc_search: TextField::default()
-                .with_placeholder("Filter services by unit or description"),
+                .with_placeholder(tr!("Filter services by unit or description")),
             svc_scope_filter: 0,
             svc_state_filter: 0,
             selected_service: None,
@@ -420,7 +421,7 @@ impl TaskManager {
                 .align_center()
                 .padding_xy(6.0, 4.0)
                 .child(ui_icon(UiIcon::Activity, 20.0))
-                .child(heading("Task Manager", 3).grow(1.0))
+                .child(heading(&tr!("Task Manager"), 3).grow(1.0))
                 .child(toggle)
         };
 
@@ -466,7 +467,7 @@ impl TaskManager {
                 let item = sidebar_item_ui_icon(
                     page.slug(),
                     page.icon(),
-                    page.title(),
+                    &page.title(),
                     active,
                     &count_badge,
                 );
@@ -498,7 +499,7 @@ impl TaskManager {
             }
             b
         } else {
-            let mut speed_col = column().gap(6.0).child(overline("UPDATE SPEED"));
+            let mut speed_col = column().gap(6.0).child(overline(&tr!("UPDATE SPEED")));
             let mut speed_btns = column().gap(3.0);
             for sp in Speed::ALL {
                 let active = self.speed == sp;
@@ -513,18 +514,18 @@ impl TaskManager {
                     .background(if active { sel_bg } else { Color::TRANSPARENT })
                     .hover(Visual::background(if active { sel_bg } else { p.field }))
                     .focusable()
-                    .child(label(sp.label()).text_size(12.0).text_color(if active {
-                        p.text
-                    } else {
-                        p.muted
-                    }));
+                    .child(
+                        label(speed_label(sp))
+                            .text_size(12.0)
+                            .text_color(if active { p.text } else { p.muted }),
+                    );
                 if item.clicked() && self.speed != sp {
                     self.speed = sp;
                     self.worker.set_speed(sp);
                 }
                 speed_btns = speed_btns.child(item);
             }
-            let refresh = btn("Refresh now", Variant::Outline, Size::Sm);
+            let refresh = btn(&tr!("Refresh now"), Variant::Outline, Size::Sm);
             if refresh.clicked() {
                 self.worker.refresh_now();
                 if self.page == Page::Services {
@@ -551,8 +552,8 @@ impl TaskManager {
     fn content(&mut self, cx: &Cx) -> Element {
         let Some(snap) = self.snapshot.as_ref().map(Arc::clone) else {
             return column().padding(32.0).child(empty_state(
-                "Reading system telemetry",
-                "Collecting CPU, memory, disk, network and process counters.",
+                &tr!("Reading system telemetry"),
+                &tr!("Collecting CPU, memory, disk, network and process counters."),
                 None,
             ));
         };
@@ -574,9 +575,12 @@ impl TaskManager {
         let search = search_input("tasks-proc-search", &mut self.proc_search, "");
 
         let filter_el = if !details_mode {
+            let apps = tr!("Apps & user");
+            let all = tr!("All");
+            let active = tr!("Active");
             let seg = segmented(
                 "proc-filter-seg",
-                &["Apps & user", "All", "Active"],
+                &[apps.as_str(), all.as_str(), active.as_str()],
                 self.proc_filter,
             );
             if let Some(idx) = seg.selected() {
@@ -596,7 +600,7 @@ impl TaskManager {
 
         let mut actions = row().gap(6.0).align_center();
         if let Some(sel) = selected_proc {
-            let end_btn = btn("End task", Variant::Outline, Size::Sm);
+            let end_btn = btn(&tr!("End task"), Variant::Outline, Size::Sm);
             if end_btn.clicked() {
                 if sel.user == "root" || sel.pid <= 2 {
                     self.request_confirm(sel.pid, sel.name.clone(), Signal::Term);
@@ -605,16 +609,17 @@ impl TaskManager {
                         .send_signal(sel.pid, sel.name.clone(), Signal::Term);
                 }
             }
-            let kill_btn = btn("Force kill", Variant::Danger, Size::Sm);
+            let kill_btn = btn(&tr!("Force kill"), Variant::Danger, Size::Sm);
             if kill_btn.clicked() {
                 self.request_confirm(sel.pid, sel.name.clone(), Signal::Kill);
             }
             let is_stopped = sel.state == 'T' || sel.state == 't';
-            let pause_btn = btn(
-                if is_stopped { "Resume" } else { "Suspend" },
-                Variant::Ghost,
-                Size::Sm,
-            );
+            let pause_label = if is_stopped {
+                tr!("Resume")
+            } else {
+                tr!("Suspend")
+            };
+            let pause_btn = btn(&pause_label, Variant::Ghost, Size::Sm);
             if pause_btn.clicked() {
                 let sig = if is_stopped {
                     Signal::Cont
@@ -625,14 +630,18 @@ impl TaskManager {
             }
             actions = actions.child(end_btn).child(kill_btn).child(pause_btn);
         } else {
-            actions = actions.child(muted("Select a process to manage it"));
+            actions = actions.child(muted(&tr!("Select a process to manage it")));
         }
 
-        let title = if details_mode { "Details" } else { "Processes" };
-        let subtitle = if details_mode {
-            "All system and kernel processes with scheduling and memory counters."
+        let title = if details_mode {
+            tr!("Details")
         } else {
-            "Live CPU, memory and disk usage per process. Click a column header to sort."
+            tr!("Processes")
+        };
+        let subtitle = if details_mode {
+            tr!("All system and kernel processes with scheduling and memory counters.")
+        } else {
+            tr!("Live CPU, memory and disk usage per process. Click a column header to sort.")
         };
 
         let mut toolbar = row().gap(10.0).align_center().child(search.grow(1.0));
@@ -668,8 +677,8 @@ impl TaskManager {
 
         let body = if total_matches == 0 {
             column().padding(24.0).child(empty_state(
-                "No matching processes",
-                "Try clearing the search query or switching the process filter.",
+                &tr!("No matching processes"),
+                &tr!("Try clearing the search query or switching the process filter."),
                 None,
             ))
         } else {
@@ -733,11 +742,14 @@ impl TaskManager {
                         },
                         22.0,
                     ))
-                    .child(heading(title, 1))
+                    .child(heading(&title, 1))
                     .child(spacer())
-                    .child(badge(&format!("{total_matches} shown"), Tone::Neutral)),
+                    .child(badge(
+                        &trn!(total_matches as u64, "{n} shown", "{n} shown"),
+                        Tone::Neutral,
+                    )),
             )
-            .child(muted(subtitle))
+            .child(muted(&subtitle))
             .child(toolbar);
 
         if let Some(sel) = selected_proc {
@@ -765,11 +777,17 @@ impl TaskManager {
                                             .text_color(p.text)
                                             .medium(),
                                     )
-                                    .child(badge(&format!("PID {}", sel.pid), Tone::Accent))
-                                    .child(badge(sel.state_label(), state_tone(sel.state)))
-                                    .child(muted(&format!(
-                                        "User: {}  •  PPID: {}  •  Threads: {}  •  Nice: {}",
-                                        sel.user, sel.ppid, sel.threads, sel.nice
+                                    .child(badge(&tr!("PID {pid}", pid = sel.pid), Tone::Accent))
+                                    .child(badge(
+                                        &process_state_label(sel.state),
+                                        state_tone(sel.state),
+                                    ))
+                                    .child(muted(&tr!(
+                                        "User: {user}  •  PPID: {ppid}  •  Threads: {threads}  •  Nice: {nice}",
+                                        user = sel.user,
+                                        ppid = sel.ppid,
+                                        threads = sel.threads,
+                                        nice = sel.nice,
                                     ))),
                             )
                             .child(
@@ -861,14 +879,26 @@ impl TaskManager {
         let disk_tot_bps: f64 = snap.disks.iter().map(|d| d.read_bps + d.write_bps).sum();
         let disk_tot = format::bytes_per_sec(disk_tot_bps);
 
-        let c_name = self.sort_header_cell("hdr-name", "Name", None, SortCol::Name, 0.0);
-        let c_status = self.sort_header_cell("hdr-status", "Status", None, SortCol::Status, 86.0);
-        let c_cpu = self.sort_header_cell("hdr-cpu", "CPU", Some(&cpu_tot), SortCol::Cpu, 82.0);
-        let c_mem =
-            self.sort_header_cell("hdr-mem", "Memory", Some(&mem_tot), SortCol::Memory, 102.0);
-        let c_disk =
-            self.sort_header_cell("hdr-disk", "Disk", Some(&disk_tot), SortCol::Disk, 96.0);
-        let c_pid = self.sort_header_cell("hdr-pid", "PID", None, SortCol::Pid, 68.0);
+        let c_name = self.sort_header_cell("hdr-name", &tr!("Name"), None, SortCol::Name, 0.0);
+        let c_status =
+            self.sort_header_cell("hdr-status", &tr!("Status"), None, SortCol::Status, 86.0);
+        let c_cpu =
+            self.sort_header_cell("hdr-cpu", &tr!("CPU"), Some(&cpu_tot), SortCol::Cpu, 82.0);
+        let c_mem = self.sort_header_cell(
+            "hdr-mem",
+            &tr!("Memory"),
+            Some(&mem_tot),
+            SortCol::Memory,
+            102.0,
+        );
+        let c_disk = self.sort_header_cell(
+            "hdr-disk",
+            &tr!("Disk"),
+            Some(&disk_tot),
+            SortCol::Disk,
+            96.0,
+        );
+        let c_pid = self.sort_header_cell("hdr-pid", &tr!("PID"), None, SortCol::Pid, 68.0);
 
         row()
             .padding_xy(8.0, 4.0)
@@ -918,7 +948,7 @@ impl TaskManager {
                     .truncate(),
             )
             .child(
-                label(pr.state_label())
+                label(process_state_label(pr.state))
                     .width(86.0)
                     .shrink(0.0)
                     .padding_xy(6.0, 0.0)
@@ -982,15 +1012,17 @@ impl TaskManager {
 
     fn details_header(&mut self) -> Element {
         let t = current_theme();
-        let c_name = self.sort_header_cell("dh-name", "Name", None, SortCol::Name, 0.0);
-        let c_pid = self.sort_header_cell("dh-pid", "PID", None, SortCol::Pid, 64.0);
-        let c_user = self.sort_header_cell("dh-user", "User", None, SortCol::User, 82.0);
-        let c_state = self.sort_header_cell("dh-state", "Status", None, SortCol::Status, 76.0);
-        let c_nice = self.sort_header_cell("dh-nice", "Nice", None, SortCol::Nice, 48.0);
-        let c_thr = self.sort_header_cell("dh-thr", "Threads", None, SortCol::Threads, 64.0);
-        let c_cpu = self.sort_header_cell("dh-cpu", "CPU", None, SortCol::Cpu, 64.0);
-        let c_mem = self.sort_header_cell("dh-mem", "RSS", None, SortCol::Memory, 88.0);
-        let c_virt = self.sort_header_cell("dh-virt", "Virtual", None, SortCol::Virtual, 88.0);
+        let c_name = self.sort_header_cell("dh-name", &tr!("Name"), None, SortCol::Name, 0.0);
+        let c_pid = self.sort_header_cell("dh-pid", &tr!("PID"), None, SortCol::Pid, 64.0);
+        let c_user = self.sort_header_cell("dh-user", &tr!("User"), None, SortCol::User, 82.0);
+        let c_state =
+            self.sort_header_cell("dh-state", &tr!("Status"), None, SortCol::Status, 76.0);
+        let c_nice = self.sort_header_cell("dh-nice", &tr!("Nice"), None, SortCol::Nice, 48.0);
+        let c_thr = self.sort_header_cell("dh-thr", &tr!("Threads"), None, SortCol::Threads, 64.0);
+        let c_cpu = self.sort_header_cell("dh-cpu", &tr!("CPU"), None, SortCol::Cpu, 64.0);
+        let c_mem = self.sort_header_cell("dh-mem", &tr!("RSS"), None, SortCol::Memory, 88.0);
+        let c_virt =
+            self.sort_header_cell("dh-virt", &tr!("Virtual"), None, SortCol::Virtual, 88.0);
 
         row()
             .padding_xy(8.0, 4.0)
@@ -1051,7 +1083,7 @@ impl TaskManager {
             .child(cell(&pr.pid_text, 64.0, p.muted))
             .child(cell(&pr.user, 82.0, p.muted))
             .child(cell(
-                pr.state_label(),
+                &process_state_label(pr.state),
                 76.0,
                 tone_text(&t, state_tone(pr.state)),
             ))
@@ -1086,7 +1118,7 @@ impl TaskManager {
         };
         res_list = res_list.child(self.resource_tile(
             "res-cpu",
-            "CPU",
+            &tr!("CPU"),
             &cpu_sub,
             pal.cpu,
             cpu_thumb,
@@ -1096,7 +1128,7 @@ impl TaskManager {
         let mem_thumb = self.thumb_chart("thumb-mem", 100.0, &[(&snap.mem.history, pal.mem)]);
         res_list = res_list.child(self.resource_tile(
             "res-mem",
-            "Memory",
+            &tr!("Memory"),
             &format!(
                 "{}/{} ({})",
                 format::bytes(snap.mem.used),
@@ -1115,17 +1147,17 @@ impl TaskManager {
                 &[(&d.active_history, pal.disk)],
             );
             let sub = if let Some(temp) = d.temp_c {
-                format!(
-                    "{} active · {}",
-                    format::percent(d.active_pct),
-                    format::temp_short(temp, self.temp_unit)
+                tr!(
+                    "{pct} active · {temp}",
+                    pct = format::percent(d.active_pct),
+                    temp = format::temp_short(temp, self.temp_unit),
                 )
             } else {
-                format!("{} active", format::percent(d.active_pct))
+                tr!("{pct} active", pct = format::percent(d.active_pct))
             };
             res_list = res_list.child(self.resource_tile(
                 &format!("res-disk-{}", d.name),
-                &format!("Disk ({})", d.name),
+                &tr!("Disk ({name})", name = d.name),
                 &sub,
                 pal.disk,
                 thumb,
@@ -1142,17 +1174,17 @@ impl TaskManager {
                 &[(&n.rx_history, pal.net), (&n.tx_history, pal.mem)],
             );
             let title = if n.is_wireless {
-                format!("Wi-Fi ({})", n.name)
+                tr!("Wi-Fi ({name})", name = n.name)
             } else {
-                format!("Ethernet ({})", n.name)
+                tr!("Ethernet ({name})", name = n.name)
             };
             res_list = res_list.child(self.resource_tile(
                 &format!("res-net-{}", n.name),
                 &title,
-                &format!(
-                    "R: {}  S: {}",
-                    format::bits_per_sec(n.rx_bps),
-                    format::bits_per_sec(n.tx_bps)
+                &tr!(
+                    "R: {rx}  S: {tx}",
+                    rx = format::bits_per_sec(n.rx_bps),
+                    tx = format::bits_per_sec(n.tx_bps),
                 ),
                 pal.net,
                 thumb,
@@ -1177,7 +1209,7 @@ impl TaskManager {
             };
             res_list = res_list.child(self.resource_tile(
                 &format!("res-gpu-{}", g.id),
-                &format!("GPU {i}"),
+                &tr!("GPU {index}", index = i),
                 &sub,
                 pal.gpu,
                 thumb,
@@ -1220,7 +1252,7 @@ impl TaskManager {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Activity, 22.0))
-                    .child(heading("Performance", 1)),
+                    .child(heading(&tr!("Performance"), 1)),
             )
             .child(
                 row().gap(16.0).align(Align::Start).child(res_list).child(
@@ -1350,9 +1382,16 @@ impl TaskManager {
     /// How long ago `samples` samples were, such as `25s`.
     fn age(&self, samples: usize, suffix: &str) -> String {
         if samples == 0 {
-            "now".into()
+            tr!("now")
         } else {
-            format!("{}s{suffix}", samples as f64 * self.sample_secs)
+            let secs = samples as f64 * self.sample_secs;
+            if suffix.is_empty() {
+                tr!("{n}s", n = secs)
+            } else if suffix == " ago" {
+                tr!("{n}s ago", n = secs)
+            } else {
+                format!("{secs}s{suffix}")
+            }
         }
     }
 
@@ -1367,9 +1406,11 @@ impl TaskManager {
     fn render_cpu_detail(&mut self, snap: &Snapshot, accent: Color) -> Element {
         let t = current_theme();
         let p = &t.palette;
+        let overall = tr!("Overall");
+        let logical = tr!("Logical processors");
         let mode_seg = segmented(
             "cpu-graph-mode",
-            &["Overall", "Logical processors"],
+            &[overall.as_str(), logical.as_str()],
             usize::from(self.cpu_per_core),
         );
         if let Some(idx) = mode_seg.selected() {
@@ -1388,7 +1429,7 @@ impl TaskManager {
                 for (c_idx, hist) in cores.iter().enumerate() {
                     let core_no = row_idx * cols + c_idx;
                     let pct = snap.cpu.per_core_pct.get(core_no).copied().unwrap_or(0.0);
-                    let name = format!("CPU {core_no}");
+                    let name = tr!("CPU {index}", index = core_no);
                     let id = format!("chart-core-{core_no}");
                     let chart = self
                         .history_chart(&id, CORE_TICKS)
@@ -1420,33 +1461,42 @@ impl TaskManager {
             }
             grid
         } else {
-            let chart = self.percent_chart("chart-cpu", "CPU", &snap.cpu.history, accent);
+            let chart = self.percent_chart("chart-cpu", &tr!("CPU"), &snap.cpu.history, accent);
             column()
                 .gap(4.0)
-                .child(muted("% Utilization"))
+                .child(muted(&tr!("% Utilization")))
                 .child(chart.build())
         };
 
         let mut big_stats = row()
             .gap(20.0)
             .child(metric_big(
-                "Utilization",
+                &tr!("Utilization"),
                 &format::percent(snap.cpu.total_pct),
             ))
-            .child(metric_big("Speed", &format::freq_mhz(snap.cpu.freq_mhz)));
+            .child(metric_big(
+                &tr!("Speed"),
+                &format::freq_mhz(snap.cpu.freq_mhz),
+            ));
         if let Some(temp) = snap.cpu.temp_c {
             big_stats = big_stats.child(metric_big(
-                "Temperature",
+                &tr!("Temperature"),
                 &format::temp(temp, self.temp_unit),
             ));
         }
         if let Some(power) = snap.cpu.power_w {
-            big_stats = big_stats.child(metric_big("Power", &format::power_w(power)));
+            big_stats = big_stats.child(metric_big(&tr!("Power"), &format::power_w(power)));
         }
         big_stats = big_stats
-            .child(metric_big("Processes", &snap.total_processes.to_string()))
-            .child(metric_big("Threads", &snap.total_threads.to_string()))
-            .child(metric_big("Up time", &format::uptime(snap.cpu.uptime_secs)));
+            .child(metric_big(
+                &tr!("Processes"),
+                &snap.total_processes.to_string(),
+            ))
+            .child(metric_big(&tr!("Threads"), &snap.total_threads.to_string()))
+            .child(metric_big(
+                &tr!("Up time"),
+                &format::uptime(snap.cpu.uptime_secs),
+            ));
 
         let details = row()
             .gap(24.0)
@@ -1454,27 +1504,30 @@ impl TaskManager {
                 column()
                     .gap(6.0)
                     .grow(1.0)
-                    .child(kv_text("Cores", &snap.cpu.physical_cores.to_string()))
+                    .child(kv_text(&tr!("Cores"), &snap.cpu.physical_cores.to_string()))
                     .child(kv_text(
-                        "Logical processors",
+                        &tr!("Logical processors"),
                         &snap.cpu.logical_cores.to_string(),
                     ))
-                    .child(kv_text("Running", &snap.cpu.procs_running.to_string())),
+                    .child(kv_text(
+                        &tr!("Running"),
+                        &snap.cpu.procs_running.to_string(),
+                    )),
             )
             .child(
                 column()
                     .gap(6.0)
                     .grow(1.0)
                     .child(kv_text(
-                        "Load average",
+                        &tr!("Load average"),
                         &format!(
                             "{:.2}, {:.2}, {:.2}",
                             snap.cpu.load_avg[0], snap.cpu.load_avg[1], snap.cpu.load_avg[2]
                         ),
                     ))
                     .child(kv_text(
-                        "Context switches",
-                        &format!("{}/s", snap.cpu.context_switches_per_sec),
+                        &tr!("Context switches"),
+                        &tr!("{n}/s", n = snap.cpu.context_switches_per_sec),
                     )),
             );
 
@@ -1484,7 +1537,7 @@ impl TaskManager {
                 row()
                     .align_center()
                     .gap(12.0)
-                    .child(heading("CPU", 2))
+                    .child(heading(&tr!("CPU"), 2))
                     .child(muted(&snap.cpu.model).grow(1.0))
                     .child(mode_seg.shrink(0.0)),
             )
@@ -1494,7 +1547,7 @@ impl TaskManager {
     }
 
     fn render_mem_detail(&mut self, snap: &Snapshot, accent: Color) -> Element {
-        let chart = self.percent_chart("chart-mem", "Memory", &snap.mem.history, accent);
+        let chart = self.percent_chart("chart-mem", &tr!("Memory"), &snap.mem.history, accent);
         let frac = if snap.mem.total > 0 {
             snap.mem.used as f32 / snap.mem.total as f32
         } else {
@@ -1507,7 +1560,7 @@ impl TaskManager {
                 format::bytes(snap.mem.swap_total)
             )
         } else {
-            "None".into()
+            tr!("None")
         };
 
         column()
@@ -1516,34 +1569,40 @@ impl TaskManager {
                 row()
                     .align_center()
                     .justify(Justify::SpaceBetween)
-                    .child(heading("Memory", 2))
+                    .child(heading(&tr!("Memory"), 2))
                     .child(muted(&format::bytes(snap.mem.total))),
             )
             .child(
                 column()
                     .gap(4.0)
-                    .child(muted("Memory usage"))
+                    .child(muted(&tr!("Memory usage")))
                     .child(chart.build()),
             )
             .child(
                 column()
                     .gap(4.0)
-                    .child(muted("Memory composition"))
+                    .child(muted(&tr!("Memory composition")))
                     .child(progress_bar(frac, Tone::Accent)),
             )
             .child(
                 row()
                     .gap(20.0)
-                    .child(metric_big("In use", &format::bytes(snap.mem.used)))
-                    .child(metric_big("Available", &format::bytes(snap.mem.available)))
-                    .child(metric_big("Cached", &format::bytes(snap.mem.cached)))
-                    .child(metric_big("Buffers", &format::bytes(snap.mem.buffers))),
+                    .child(metric_big(&tr!("In use"), &format::bytes(snap.mem.used)))
+                    .child(metric_big(
+                        &tr!("Available"),
+                        &format::bytes(snap.mem.available),
+                    ))
+                    .child(metric_big(&tr!("Cached"), &format::bytes(snap.mem.cached)))
+                    .child(metric_big(
+                        &tr!("Buffers"),
+                        &format::bytes(snap.mem.buffers),
+                    )),
             )
             .child(
                 column()
                     .gap(6.0)
-                    .child(kv_text("Total RAM", &format::bytes(snap.mem.total)))
-                    .child(kv_text("Swap used", &swap_str)),
+                    .child(kv_text(&tr!("Total RAM"), &format::bytes(snap.mem.total)))
+                    .child(kv_text(&tr!("Swap used"), &swap_str)),
             )
     }
 
@@ -1561,9 +1620,9 @@ impl TaskManager {
         let chart = self
             .history_chart(&id, TICKS)
             .range(0.0, top)
-            .area("Read", &read)
+            .area(&tr!("Read"), &read)
             .color(read_col)
-            .area("Write", &write)
+            .area(&tr!("Write"), &write)
             .color(write_col)
             .format(|v| format::bytes_per_sec(v * MB));
         let subtitle = if d.model.is_empty() {
@@ -1574,15 +1633,21 @@ impl TaskManager {
 
         let mut disk_stats = row()
             .gap(20.0)
-            .child(metric_big("Active time", &format::percent(d.active_pct)))
-            .child(metric_big("Read speed", &format::bytes_per_sec(d.read_bps)))
             .child(metric_big(
-                "Write speed",
+                &tr!("Active time"),
+                &format::percent(d.active_pct),
+            ))
+            .child(metric_big(
+                &tr!("Read speed"),
+                &format::bytes_per_sec(d.read_bps),
+            ))
+            .child(metric_big(
+                &tr!("Write speed"),
                 &format::bytes_per_sec(d.write_bps),
             ));
         if let Some(temp) = d.temp_c {
             disk_stats = disk_stats.child(metric_big(
-                "Temperature",
+                &tr!("Temperature"),
                 &format::temp(temp, self.temp_unit),
             ));
         }
@@ -1593,7 +1658,7 @@ impl TaskManager {
                 row()
                     .align_center()
                     .justify(Justify::SpaceBetween)
-                    .child(heading(&format!("Disk ({})", d.name), 2))
+                    .child(heading(&tr!("Disk ({name})", name = d.name), 2))
                     .child(muted(&subtitle)),
             )
             .child(chart.build())
@@ -1601,8 +1666,8 @@ impl TaskManager {
             .child(
                 column()
                     .gap(6.0)
-                    .child(kv_text("Device", &format!("/dev/{}", d.name)))
-                    .child(kv_text("Capacity", &format::bytes(d.capacity_bytes))),
+                    .child(kv_text(&tr!("Device"), &format!("/dev/{}", d.name)))
+                    .child(kv_text(&tr!("Capacity"), &format::bytes(d.capacity_bytes))),
             )
     }
 
@@ -1619,15 +1684,29 @@ impl TaskManager {
         let chart = self
             .history_chart(&id, TICKS)
             .range(0.0, top)
-            .area("Receive", &receive)
+            .area(&tr!("Receive"), &receive)
             .color(rx_col)
-            .area("Send", &send)
+            .area(&tr!("Send"), &send)
             .color(tx_col)
             .format(|v| format::bits_per_sec(v / 8.0));
-        let kind = if n.is_wireless { "Wi-Fi" } else { "Ethernet" };
+        let kind = if n.is_wireless {
+            tr!("Wi-Fi")
+        } else {
+            tr!("Ethernet")
+        };
+        let title = if n.is_wireless {
+            tr!("Wi-Fi ({name})", name = n.name)
+        } else {
+            tr!("Ethernet ({name})", name = n.name)
+        };
+        let status_label = if n.up {
+            tr!("Connected")
+        } else {
+            tr!("Disconnected")
+        };
         let link = n
             .link_mbps
-            .map(|m| format!("{m} Mbps"))
+            .map(|m| tr!("{n} Mbps", n = m))
             .unwrap_or_else(|| "—".into());
 
         column()
@@ -1636,9 +1715,9 @@ impl TaskManager {
                 row()
                     .align_center()
                     .justify(Justify::SpaceBetween)
-                    .child(heading(&format!("{kind} ({})", n.name), 2))
+                    .child(heading(&title, 2))
                     .child(badge(
-                        if n.up { "Connected" } else { "Disconnected" },
+                        &status_label,
                         if n.up { Tone::Success } else { Tone::Neutral },
                     )),
             )
@@ -1646,22 +1725,22 @@ impl TaskManager {
             .child(
                 row()
                     .gap(20.0)
-                    .child(metric_big("Receive", &format::bits_per_sec(n.rx_bps)))
-                    .child(metric_big("Send", &format::bits_per_sec(n.tx_bps)))
-                    .child(metric_big("Link speed", &link)),
+                    .child(metric_big(&tr!("Receive"), &format::bits_per_sec(n.rx_bps)))
+                    .child(metric_big(&tr!("Send"), &format::bits_per_sec(n.tx_bps)))
+                    .child(metric_big(&tr!("Link speed"), &link)),
             )
             .child(
                 column()
                     .gap(6.0)
-                    .child(kv_text("Adapter", &n.name))
-                    .child(kv_text("Connection type", kind)),
+                    .child(kv_text(&tr!("Adapter"), &n.name))
+                    .child(kv_text(&tr!("Connection type"), &kind)),
             )
     }
 
     fn render_gpu_detail(&mut self, g: &crate::sample::GpuStats, accent: Color) -> Element {
         let chart = self.percent_chart(
             &format!("chart-gpu-{}", g.id),
-            "Utilization",
+            &tr!("Utilization"),
             &g.history,
             accent,
         );
@@ -1691,27 +1770,33 @@ impl TaskManager {
                 row()
                     .align_center()
                     .justify(Justify::SpaceBetween)
-                    .child(heading("GPU", 2))
+                    .child(heading(&tr!("GPU"), 2))
                     .child(muted(&g.name)),
             )
             .child(
                 column()
                     .gap(4.0)
-                    .child(muted("3D / Compute utilization"))
+                    .child(muted(&tr!("3D / Compute utilization")))
                     .child(chart.build()),
             )
             .child(
                 column()
                     .gap(4.0)
-                    .child(muted(&format!("Dedicated GPU memory ({vram_str})")))
+                    .child(muted(&tr!(
+                        "Dedicated GPU memory ({vram})",
+                        vram = vram_str,
+                    )))
                     .child(progress_bar(vram_frac, Tone::Danger)),
             )
             .child(
                 row()
                     .gap(20.0)
-                    .child(metric_big("Utilization", &format::percent(g.util_pct)))
-                    .child(metric_big("Temperature", &temp_str))
-                    .child(metric_big("Power draw", &power_str)),
+                    .child(metric_big(
+                        &tr!("Utilization"),
+                        &format::percent(g.util_pct),
+                    ))
+                    .child(metric_big(&tr!("Temperature"), &temp_str))
+                    .child(metric_big(&tr!("Power draw"), &power_str)),
             )
     }
 
@@ -1729,15 +1814,26 @@ impl TaskManager {
             };
         }
 
-        let reset_btn = btn("Reset min/max", Variant::Outline, Size::Sm);
+        let reset_btn = btn(&tr!("Reset min/max"), Variant::Outline, Size::Sm);
         if reset_btn.clicked() {
             self.worker.reset_sensor_bounds();
         }
 
         let search = search_input("tasks-sensors-search", &mut self.sensor_search, "");
+        let all = tr!("All");
+        let temps = tr!("Temps");
+        let fans = tr!("Fans");
+        let power = tr!("Power");
+        let voltages = tr!("Voltages");
         let filter_seg = segmented(
             "sensors-filter",
-            &["All", "Temps", "Fans", "Power", "Voltages"],
+            &[
+                all.as_str(),
+                temps.as_str(),
+                fans.as_str(),
+                power.as_str(),
+                voltages.as_str(),
+            ],
             self.sensor_filter,
         );
         if let Some(idx) = filter_seg.selected() {
@@ -1756,19 +1852,20 @@ impl TaskManager {
 
         let list_h = (cx.viewport().height - 320.0).max(240.0);
         let body = if matching.is_empty() {
-            column().padding(24.0).child(empty_state(
-                if snap.sensors.is_empty() {
-                    "No hardware sensors detected"
-                } else {
-                    "No matching sensors"
-                },
-                if snap.sensors.is_empty() {
-                    "This system does not expose hwmon, thermal or GPU sensors."
-                } else {
-                    "Try clearing the search query or switching the sensor filter."
-                },
-                None,
-            ))
+            let (empty_title, empty_desc) = if snap.sensors.is_empty() {
+                (
+                    tr!("No hardware sensors detected"),
+                    tr!("This system does not expose hwmon, thermal or GPU sensors."),
+                )
+            } else {
+                (
+                    tr!("No matching sensors"),
+                    tr!("Try clearing the search query or switching the sensor filter."),
+                )
+            };
+            column()
+                .padding(24.0)
+                .child(empty_state(&empty_title, &empty_desc, None))
         } else {
             let mut groups = column().gap(14.0).padding_xy(0.0, 2.0);
             for group in SensorGroup::ALL {
@@ -1796,18 +1893,18 @@ impl TaskManager {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Thermometer, 22.0))
-                    .child(heading("Sensors", 1))
+                    .child(heading(&tr!("Sensors"), 1))
                     .child(spacer())
                     .child(badge(
-                        &format!("{} sensors", snap.sensors.len()),
+                        &trn!(snap.sensors.len() as u64, "{n} sensor", "{n} sensors"),
                         Tone::Neutral,
                     ))
                     .child(unit_seg.shrink(0.0))
                     .child(reset_btn),
             )
-            .child(muted(
-                "Live hardware temperatures, fan speeds, power draw and voltages ordered by priority.",
-            ));
+            .child(muted(&tr!(
+                "Live hardware temperatures, fan speeds, power draw and voltages ordered by priority."
+            )));
         if let Some(strip) = highlights {
             page = page.child(strip);
         }
@@ -1834,7 +1931,7 @@ impl TaskManager {
             } else {
                 cpu_temp.label.clone()
             };
-            cards.push(self.highlight_card("CPU", UiIcon::Cpu, cpu_temp, &sub));
+            cards.push(self.highlight_card(&tr!("CPU"), UiIcon::Cpu, cpu_temp, &sub));
         }
 
         if let Some(gpu_temp) = snap
@@ -1852,7 +1949,7 @@ impl TaskManager {
             } else {
                 gpu_temp.source.clone()
             };
-            cards.push(self.highlight_card("GPU", UiIcon::Monitor, gpu_temp, &sub));
+            cards.push(self.highlight_card(&tr!("GPU"), UiIcon::Monitor, gpu_temp, &sub));
         }
 
         if let Some(drive_temp) = snap
@@ -1862,7 +1959,7 @@ impl TaskManager {
             .max_by(|a, b| a.value.total_cmp(&b.value))
         {
             cards.push(self.highlight_card(
-                "STORAGE",
+                &tr!("STORAGE"),
                 UiIcon::HardDrive,
                 drive_temp,
                 &drive_temp.label,
@@ -1875,13 +1972,13 @@ impl TaskManager {
             .find(|s| s.group == SensorGroup::Fans && s.value > 0.0)
             .or_else(|| snap.sensors.iter().find(|s| s.group == SensorGroup::Fans))
         {
-            cards.push(self.highlight_card("COOLING", UiIcon::Wind, fan, &fan.label));
+            cards.push(self.highlight_card(&tr!("COOLING"), UiIcon::Wind, fan, &fan.label));
         } else if let Some(bat) = snap
             .sensors
             .iter()
             .find(|s| s.group == SensorGroup::Power && s.kind == SensorKind::BatteryPct)
         {
-            cards.push(self.highlight_card("BATTERY", UiIcon::Battery, bat, &bat.source));
+            cards.push(self.highlight_card(&tr!("BATTERY"), UiIcon::Battery, bat, &bat.source));
         }
 
         if cards.is_empty() {
@@ -1901,15 +1998,15 @@ impl TaskManager {
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
         let value_str = format_sensor_value(sensor.kind, sensor.value, self.temp_unit);
-        let bounds_str = format!(
-            "Min {}  ·  Max {}",
-            format_sensor_value(sensor.kind, sensor.min, self.temp_unit),
-            format_sensor_value(sensor.kind, sensor.max, self.temp_unit),
+        let bounds_str = tr!(
+            "Min {min}  ·  Max {max}",
+            min = format_sensor_value(sensor.kind, sensor.min, self.temp_unit),
+            max = format_sensor_value(sensor.kind, sensor.max, self.temp_unit),
         );
 
         let (val_color, status_badge) = if sensor.kind == SensorKind::TempC {
             let (tone, tag) = temp_status(sensor.value, sensor.high, sensor.crit, sensor.group);
-            (tone_text(&t, tone), Some(badge(tag, tone)))
+            (tone_text(&t, tone), Some(badge(&tag, tone)))
         } else {
             (p.text, None)
         };
@@ -1948,7 +2045,7 @@ impl TaskManager {
                         .truncate(),
                 )
                 .child(
-                    label(&bounds_str)
+                    label(bounds_str)
                         .text_size(11.0)
                         .text_color(p.muted)
                         .truncate(),
@@ -1970,7 +2067,7 @@ impl TaskManager {
             .background(p.field.with_alpha(0.65))
             .child(ui_icon(sensor_group_icon(group), 16.0))
             .child(
-                label(group.title())
+                label(sensor_group_title(group))
                     .text_size(13.0)
                     .text_color(p.text)
                     .medium(),
@@ -1978,7 +2075,7 @@ impl TaskManager {
             .child(badge(&items.len().to_string(), Tone::Neutral))
             .child(spacer())
             .child(
-                label("Current")
+                label(tr!("Current"))
                     .width(104.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -1986,7 +2083,7 @@ impl TaskManager {
                     .medium(),
             )
             .child(
-                label("Min")
+                label(tr!("Min"))
                     .width(92.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -1994,7 +2091,7 @@ impl TaskManager {
                     .medium(),
             )
             .child(
-                label("Max")
+                label(tr!("Max"))
                     .width(92.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -2130,17 +2227,22 @@ impl TaskManager {
         let bw = t.style.border_width.max(1.0);
 
         let search = search_input("tasks-svc-search", &mut self.svc_search, "");
+        let all = tr!("All");
+        let user_scope = tr!("User");
+        let system_scope = tr!("System");
         let scope_seg = segmented(
             "svc-scope",
-            &["All", "User", "System"],
+            &[all.as_str(), user_scope.as_str(), system_scope.as_str()],
             self.svc_scope_filter,
         );
         if let Some(i) = scope_seg.selected() {
             self.svc_scope_filter = i;
         }
+        let active_state = tr!("Active");
+        let failed_state = tr!("Failed");
         let state_seg = segmented(
             "svc-state",
-            &["All", "Active", "Failed"],
+            &[all.as_str(), active_state.as_str(), failed_state.as_str()],
             self.svc_state_filter,
         );
         if let Some(i) = state_seg.selected() {
@@ -2152,27 +2254,27 @@ impl TaskManager {
 
         let mut actions = row().gap(6.0).align_center();
         if let Some((unit, scope)) = self.selected_service.clone() {
-            let start = btn("Start", Variant::Outline, Size::Sm);
+            let start = btn(&tr!("Start"), Variant::Outline, Size::Sm);
             if start.clicked() {
                 self.worker
                     .control_service(unit.clone(), scope, ServiceAction::Start);
             }
-            let stop = btn("Stop", Variant::Danger, Size::Sm);
+            let stop = btn(&tr!("Stop"), Variant::Danger, Size::Sm);
             if stop.clicked() {
                 self.worker
                     .control_service(unit.clone(), scope, ServiceAction::Stop);
             }
-            let restart = btn("Restart", Variant::Ghost, Size::Sm);
+            let restart = btn(&tr!("Restart"), Variant::Ghost, Size::Sm);
             if restart.clicked() {
                 self.worker
                     .control_service(unit, scope, ServiceAction::Restart);
             }
             actions = actions.child(start).child(stop).child(restart);
         } else {
-            actions = actions.child(muted("Select a service to control it"));
+            actions = actions.child(muted(&tr!("Select a service to control it")));
         }
 
-        let refresh_btn = btn("Reload", Variant::Outline, Size::Sm);
+        let refresh_btn = btn(&tr!("Reload"), Variant::Outline, Size::Sm);
         if refresh_btn.clicked() {
             self.worker.refresh_services();
         }
@@ -2184,7 +2286,7 @@ impl TaskManager {
             .align_center()
             .background(p.field.with_alpha(0.65))
             .child(
-                label("Unit")
+                label(tr!("Unit"))
                     .width(220.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -2192,7 +2294,7 @@ impl TaskManager {
                     .medium(),
             )
             .child(
-                label("Scope")
+                label(tr!("Scope"))
                     .width(68.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -2200,7 +2302,7 @@ impl TaskManager {
                     .medium(),
             )
             .child(
-                label("Status")
+                label(tr!("Status"))
                     .width(96.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -2208,7 +2310,7 @@ impl TaskManager {
                     .medium(),
             )
             .child(
-                label("Description")
+                label(tr!("Description"))
                     .grow(1.0)
                     .text_size(11.5)
                     .text_color(p.muted)
@@ -2222,8 +2324,8 @@ impl TaskManager {
 
         let body = if total == 0 {
             column().padding(24.0).child(empty_state(
-                "No matching services",
-                "Try clearing the filter or clicking Reload.",
+                &tr!("No matching services"),
+                &tr!("Try clearing the filter or clicking Reload."),
                 None,
             ))
         } else {
@@ -2256,8 +2358,8 @@ impl TaskManager {
                     _ => Tone::Neutral,
                 };
                 let scope_label = match s.scope {
-                    ServiceScope::User => "User",
-                    ServiceScope::System => "System",
+                    ServiceScope::User => tr!("User"),
+                    ServiceScope::System => tr!("System"),
                 };
                 let row_el = row()
                     .id(ElementId::new("svc-row").child(self.svc_indices[vis_idx] as u64))
@@ -2326,12 +2428,15 @@ impl TaskManager {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Server, 22.0))
-                    .child(heading("Services", 1))
+                    .child(heading(&tr!("Services"), 1))
                     .child(spacer())
-                    .child(badge(&format!("{total} units"), Tone::Neutral))
+                    .child(badge(
+                        &trn!(total as u64, "{n} unit", "{n} units"),
+                        Tone::Neutral,
+                    ))
                     .child(refresh_btn),
             )
-            .child(muted("Systemd user and system services."))
+            .child(muted(&tr!("Systemd user and system services.")))
             .child(
                 row()
                     .gap(10.0)
@@ -2348,40 +2453,43 @@ impl TaskManager {
         let t = current_theme();
         let p = &t.palette;
         let Some(snap) = &self.snapshot else {
-            return status_bar(vec![muted("Starting...")], vec![]);
+            return status_bar(vec![muted(&tr!("Starting..."))], vec![]);
         };
         let mut left = vec![
-            label(format!("Processes: {}", snap.total_processes))
+            label(tr!("Processes: {n}", n = snap.total_processes))
                 .text_size(11.5)
                 .text_color(p.muted),
-            label(format!("Threads: {}", snap.total_threads))
+            label(tr!("Threads: {n}", n = snap.total_threads))
                 .text_size(11.5)
                 .text_color(p.muted),
-            label(format!("Up time: {}", format::uptime(snap.cpu.uptime_secs)))
-                .text_size(11.5)
-                .text_color(p.muted),
+            label(tr!(
+                "Up time: {time}",
+                time = format::uptime(snap.cpu.uptime_secs),
+            ))
+            .text_size(11.5)
+            .text_color(p.muted),
         ];
         if self.simulate {
-            left.push(badge("Simulated", Tone::Warning));
+            left.push(badge(&tr!("Simulated"), Tone::Warning));
         }
         if self.speed == Speed::Paused {
-            left.push(badge("Paused", Tone::Neutral));
+            left.push(badge(&tr!("Paused"), Tone::Neutral));
         }
         let cpu_status = if let Some(temp) = snap.cpu.temp_c {
-            format!(
-                "CPU {} · {}",
-                format::percent(snap.cpu.total_pct),
-                format::temp_short(temp, self.temp_unit)
+            tr!(
+                "CPU {pct} · {temp}",
+                pct = format::percent(snap.cpu.total_pct),
+                temp = format::temp_short(temp, self.temp_unit),
             )
         } else {
-            format!("CPU {}", format::percent(snap.cpu.total_pct))
+            tr!("CPU {pct}", pct = format::percent(snap.cpu.total_pct))
         };
         let right = vec![
             label(cpu_status)
                 .text_size(11.5)
                 .text_color(p.text)
                 .medium(),
-            label(format!("Memory {}", format::percent(snap.mem.pct)))
+            label(tr!("Memory {pct}", pct = format::percent(snap.mem.pct)))
                 .text_size(11.5)
                 .text_color(p.text)
                 .medium(),
@@ -2402,22 +2510,23 @@ impl TaskManager {
             let pid = pending.pid;
             let name = pending.name.clone();
             let signal = pending.signal;
-            let title = format!("{} {}?", signal.name(), name);
-            let desc = format!(
-                "Send {} to {} (PID {}). Unsaved data in this process may be lost.",
-                signal.name(),
-                name,
-                pid
+            let title = tr!("{signal} {name}?", signal = signal.name(), name = name);
+            let desc = tr!(
+                "Send {signal} to {name} (PID {pid}). Unsaved data in this process may be lost.",
+                signal = signal.name(),
+                name = name,
+                pid = pid,
             );
+            let confirm_label = if signal == Signal::Kill {
+                tr!("Force kill")
+            } else {
+                tr!("End task")
+            };
             let dlg = alert_dialog(
                 "tasks-confirm-signal",
                 &title,
                 &desc,
-                if signal == Signal::Kill {
-                    "Force kill"
-                } else {
-                    "End task"
-                },
+                &confirm_label,
                 true,
                 &mut self.confirm_open,
             );
@@ -2638,12 +2747,45 @@ fn format_sensor_value(kind: SensorKind, value: f32, unit: TempUnit) -> String {
     }
 }
 
+fn speed_label(speed: Speed) -> String {
+    match speed {
+        Speed::Fast => tr!("Fast (0.5s)"),
+        Speed::Normal => tr!("Normal (1s)"),
+        Speed::Slow => tr!("Slow (2s)"),
+        Speed::Paused => tr!("Paused"),
+    }
+}
+
+fn process_state_label(state: char) -> String {
+    match state {
+        'R' => tr!("Running"),
+        'S' => tr!("Sleeping"),
+        'D' => tr!("Disk wait"),
+        'Z' => tr!("Zombie"),
+        'T' | 't' => tr!("Suspended"),
+        'I' => tr!("Idle"),
+        _ => tr!("Other"),
+    }
+}
+
+fn sensor_group_title(group: SensorGroup) -> String {
+    match group {
+        SensorGroup::Cpu => tr!("CPU"),
+        SensorGroup::Gpu => tr!("GPU"),
+        SensorGroup::Storage => tr!("Storage"),
+        SensorGroup::Fans => tr!("Cooling & Fans"),
+        SensorGroup::Memory => tr!("Memory"),
+        SensorGroup::Power => tr!("Power & Battery"),
+        SensorGroup::Motherboard => tr!("Motherboard & Other"),
+    }
+}
+
 fn temp_status(
     temp_c: f32,
     high: Option<f32>,
     crit: Option<f32>,
     group: SensorGroup,
-) -> (Tone, &'static str) {
+) -> (Tone, String) {
     let (default_warn, default_hot) = match group {
         SensorGroup::Storage => (55.0, 70.0),
         SensorGroup::Memory => (50.0, 65.0),
@@ -2660,11 +2802,11 @@ fn temp_status(
         .unwrap_or(default_warn)
         .min(hot - 5.0);
     if temp_c >= hot {
-        (Tone::Danger, "Hot")
+        (Tone::Danger, tr!("Hot"))
     } else if temp_c >= warn {
-        (Tone::Warning, "Warm")
+        (Tone::Warning, tr!("Warm"))
     } else {
-        (Tone::Success, "Normal")
+        (Tone::Success, tr!("Normal"))
     }
 }
 

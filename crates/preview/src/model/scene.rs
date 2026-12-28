@@ -4,6 +4,7 @@
 use std::path::{Component, Path};
 
 use g1::llm::JsonValue;
+use g1::uic::tr;
 
 /// The largest file and the most triangles that are read.
 pub const LARGEST: u64 = 512 << 20;
@@ -132,10 +133,16 @@ pub fn extension(path: &Path) -> String {
 }
 
 fn contents(path: &Path) -> Result<Vec<u8>, String> {
-    let failed = |e| format!("can't read {}: {e}", path.display());
+    let failed = |e| {
+        tr!(
+            "can't read {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    };
     let info = std::fs::metadata(path).map_err(failed)?;
     if !info.is_file() || info.len() > LARGEST {
-        return Err(format!("{} is too large.", path.display()));
+        return Err(tr!("{path} is too large.", path = path.display()));
     }
     std::fs::read(path).map_err(failed)
 }
@@ -151,7 +158,7 @@ fn beside(
         .components()
         .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
     if !is_inside {
-        return Err(format!("{name} isn't in the folder of the model."));
+        return Err(tr!("{name} isn't in the folder of the model.", name = name));
     }
     get(&path.with_file_name(name))
 }
@@ -196,7 +203,7 @@ pub fn read_with(
         "obj" => obj(&neighbor, &String::from_utf8_lossy(&bytes))?,
         "stl" => stl(&bytes)?,
         "ply" => ply(&bytes)?,
-        other => return Err(format!("A .{other} file can't be shown.")),
+        other => return Err(tr!("A .{ext} file can't be shown.", ext = other)),
     };
     scene.finish()?;
     Ok(scene)
@@ -216,7 +223,7 @@ impl Scene {
         let is_real = |t: &Triangle| t.corners.iter().all(|c| c.at.iter().all(|v| v.is_finite()));
         self.triangles.retain(is_real);
         if self.triangles.is_empty() {
-            return Err("There are no faces in it.".into());
+            return Err(tr!("There are no faces in it."));
         }
         if self.materials.is_empty() {
             self.materials.push(Material::default());
@@ -365,14 +372,14 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 fn resource(neighbor: &Neighbor<'_>, uri: &str) -> Result<Vec<u8>, String> {
     if let Some(data) = uri.strip_prefix("data:") {
         let data = data.split_once(";base64,").and_then(|(_, d)| base64(d));
-        return data.ok_or_else(|| "It has data that can't be read.".into());
+        return data.ok_or_else(|| tr!("It has data that can't be read."));
     }
     neighbor(uri)
 }
 
 impl Gltf {
     fn open(neighbor: &Neighbor<'_>, bytes: &[u8]) -> Result<Gltf, String> {
-        let broken = || "It is cut off or not a glTF file.".to_owned();
+        let broken = || tr!("It is cut off or not a glTF file.");
         let (json, mut own) = if bytes.starts_with(b"glTF") {
             let (mut at, mut json, mut data) = (12, None, None);
             while let (Some(length), Some(kind)) = (u32_at(bytes, at), u32_at(bytes, at + 4)) {
@@ -394,7 +401,9 @@ impl Gltf {
         for needed in list(&json, "extensionsRequired") {
             let name = needed.as_str().unwrap_or("");
             if name.contains("draco") || name.contains("meshopt") {
-                return Err("Its shapes are compressed. Export it without compression.".into());
+                return Err(tr!(
+                    "Its shapes are compressed. Export it without compression."
+                ));
             }
         }
         let mut buffers = Vec::new();
@@ -548,7 +557,7 @@ impl Gltf {
             }
             let none = JsonValue::Null;
             let attributes = primitive.get("attributes").unwrap_or(&none);
-            let broken = || "It has shapes that can't be read.".to_owned();
+            let broken = || tr!("It has shapes that can't be read.");
             let at = index(attributes, "POSITION").ok_or_else(broken)?;
             let at = self.read::<3>(at).ok_or_else(broken)?;
             let normals = index(attributes, "NORMAL").and_then(|i| self.read::<3>(i));
@@ -577,7 +586,7 @@ impl Gltf {
                 _ => order.len().saturating_sub(2),
             };
             if scene.triangles.len() + count > MOST {
-                return Err("It has too many faces to show.".into());
+                return Err(tr!("It has too many faces to show."));
             }
             for n in 0..count {
                 let three = match mode {
@@ -668,7 +677,7 @@ fn gltf(neighbor: &Neighbor<'_>, bytes: &[u8]) -> Result<Scene, String> {
     while let Some((at, parent)) = left.pop() {
         seen += 1;
         let Some(node) = nodes.get(at).filter(|_| seen <= nodes.len()) else {
-            return Err("Its parts refer to each other wrongly.".into());
+            return Err(tr!("Its parts refer to each other wrongly."));
         };
         let place = product(&parent, &placed(node));
         if let Some(mesh) = index(node, "mesh") {
@@ -806,9 +815,10 @@ fn obj(neighbor: &Neighbor<'_>, source: &str) -> Result<Scene, String> {
                     })
                 };
                 let corners: Option<Vec<Corner>> = rest.split_whitespace().map(corner).collect();
-                let corners = corners.ok_or("It has a face with points that aren't there.")?;
+                let corners =
+                    corners.ok_or_else(|| tr!("It has a face with points that aren't there."))?;
                 if scene.triangles.len() + corners.len() > MOST {
-                    return Err("It has too many faces to show.".into());
+                    return Err(tr!("It has too many faces to show."));
                 }
                 let part = *part.get_or_insert_with(|| scene.add_part("model"));
                 for pair in corners.get(1..).unwrap_or_default().windows(2) {
@@ -832,7 +842,7 @@ fn stl(bytes: &[u8]) -> Result<Scene, String> {
     // In a text file those bytes are letters, which make a count far beyond its size.
     if count > 0 && bytes.len() >= 84 + count * 50 {
         if count > MOST {
-            return Err("It has too many faces to show.".into());
+            return Err(tr!("It has too many faces to show."));
         }
         for face in bytes[84..].as_chunks::<50>().0.iter().take(count) {
             let value = |i: usize| f32::from_bits(u32_at(face, 12 + i * 4).unwrap_or(0));
@@ -912,7 +922,7 @@ fn ply(bytes: &[u8]) -> Result<Scene, String> {
     const END: &[u8] = b"end_header";
     let start = bytes.get(..64 << 10).unwrap_or(bytes);
     let end = start.windows(END.len()).position(|w| w == END);
-    let end = end.ok_or("It has no header.")?;
+    let end = end.ok_or_else(|| tr!("It has no header."))?;
     let header = String::from_utf8_lossy(&bytes[..end]);
     let line = bytes[end..].iter().position(|b| *b == b'\n');
     let mut values = PlyValues {
@@ -928,7 +938,7 @@ fn ply(bytes: &[u8]) -> Result<Scene, String> {
         let words: Vec<&str> = line.split_whitespace().collect();
         match (words.as_slice(), elements.last_mut()) {
             (["element", name, count], _) => {
-                let count = count.parse().map_err(|_| "Its header is broken.")?;
+                let count = count.parse().map_err(|_| tr!("Its header is broken."))?;
                 elements.push((name, count, Vec::new()));
             }
             (["property", "list", length, kind, name], Some(last)) => {
@@ -938,13 +948,13 @@ fn ply(bytes: &[u8]) -> Result<Scene, String> {
             _ => {}
         }
     }
-    let short = "It ends too early.";
+    let short = || tr!("It ends too early.");
     let mut scene = Scene::default();
     let part = scene.add_part("model");
     let mut points: Vec<Corner> = Vec::new();
     for (element, count, properties) in elements {
         if count > 3 * MOST {
-            return Err("It has too many points to show.".into());
+            return Err(tr!("It has too many points to show."));
         }
         if properties.is_empty() {
             continue;
@@ -956,10 +966,10 @@ fn ply(bytes: &[u8]) -> Result<Scene, String> {
             };
             for (name, kind, length) in &properties {
                 if let Some(length) = length {
-                    let length = values.next(length).ok_or(short)? as usize;
+                    let length = values.next(length).ok_or_else(short)? as usize;
                     let mut face = Vec::new();
                     for _ in 0..length {
-                        let value = values.next(kind).ok_or(short)?;
+                        let value = values.next(kind).ok_or_else(short)?;
                         face.push(value as usize);
                     }
                     if element != "face" || !name.starts_with("vertex_ind") {
@@ -967,9 +977,10 @@ fn ply(bytes: &[u8]) -> Result<Scene, String> {
                     }
                     let corners: Option<Vec<Corner>> =
                         face.iter().map(|at| points.get(*at).copied()).collect();
-                    let corners = corners.ok_or("It has a face with points that aren't there.")?;
+                    let corners = corners
+                        .ok_or_else(|| tr!("It has a face with points that aren't there."))?;
                     if scene.triangles.len() + corners.len() > MOST {
-                        return Err("It has too many faces to show.".into());
+                        return Err(tr!("It has too many faces to show."));
                     }
                     for pair in corners.get(1..).unwrap_or_default().windows(2) {
                         scene.triangles.push(Triangle {
@@ -980,7 +991,7 @@ fn ply(bytes: &[u8]) -> Result<Scene, String> {
                     }
                     continue;
                 }
-                let value = values.next(kind).ok_or(short)? as f32;
+                let value = values.next(kind).ok_or_else(short)? as f32;
                 let color = if ["uchar", "uint8"].contains(kind) {
                     (value / 255.0).powf(2.2)
                 } else {

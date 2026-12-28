@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use g1::uic::tr;
 use tess_plugins::{Owner, Plugin};
 
 use crate::pacman;
@@ -37,9 +38,9 @@ fn run(root: Root, commands: Vec<Vec<String>>) -> Result<(), String> {
 }
 
 fn not_available(missing: &[&str]) -> String {
-    format!(
-        "{} is not in the package lists of this computer. Install the updates, then try again.",
-        missing.join(", ")
+    tr!(
+        "{packages} is not in the package lists of this computer. Install the updates, then try again.",
+        packages = missing.join(", ")
     )
 }
 
@@ -67,7 +68,7 @@ pub fn remove(plugin: &Plugin, root: Root) -> Result<String, String> {
         "/usr/bin/pacman",
         &["-Rs", "--noconfirm", "--", &plugin.package],
     )?;
-    Ok(format!("Removed {}.", plugin.name))
+    Ok(tr!("Removed {name}.", name = plugin.name))
 }
 
 /// Turns an installed plugin on or off for the owner. Returns what to tell them.
@@ -77,7 +78,7 @@ pub fn switch(plugin: &Plugin, on: bool) -> Result<String, String> {
         Ok(next(plugin))
     } else {
         owner()?.disable(&plugin.id)?;
-        Ok("It stays installed.".into())
+        Ok(tr!("It stays installed."))
     }
 }
 
@@ -86,6 +87,6 @@ pub fn next(plugin: &Plugin) -> String {
     if plugin.groups.is_empty() {
         plugin.next.clone()
     } else {
-        format!("Log out and in again first. {}", plugin.next)
+        tr!("Log out and in again first. {next}", next = plugin.next)
     }
 }

@@ -8,7 +8,7 @@ use super::{
     note, percent, title,
 };
 use g1::ui::{Align, Cx, Element, Waker, column, div, label, row, scroll_y};
-use g1::uic::{Mode, ThemeColors, ThemePreset, UiIcon, current_theme, slider};
+use g1::uic::{Mode, ThemeColors, ThemePreset, UiIcon, current_theme, slider, tr, trn};
 use std::sync::mpsc::{self, Receiver, Sender};
 use tess_bar::bluetooth::{self, Bluetooth, Device};
 use tess_bar::profiles::{self, Profiles};
@@ -141,11 +141,11 @@ impl QuickPanel {
         };
         // The network page has a title of its own, beside its summary.
         let name = match self.page {
-            Page::Main | Page::Network => "Quick settings",
-            Page::Bluetooth => "Bluetooth",
-            Page::Sound => "Sound",
-            Page::Theme => "Theme",
-            Page::Colors => "Colors",
+            Page::Main | Page::Network => tr!("Quick settings"),
+            Page::Bluetooth => tr!("Bluetooth"),
+            Page::Sound => tr!("Sound"),
+            Page::Theme => tr!("Theme"),
+            Page::Colors => tr!("Colors"),
         };
         let back = icon_button("quick-back", UiIcon::ChevronLeft, colors);
         if back.clicked() {
@@ -158,7 +158,7 @@ impl QuickPanel {
                     .align(Align::Center)
                     .gap(6.0)
                     .child(back)
-                    .child(title(name, colors)),
+                    .child(title(&name, colors)),
             )
             .child(page)
             .child(self.problem(colors))
@@ -211,7 +211,7 @@ impl QuickPanel {
         let theme = more_row(
             "quick-theme",
             UiIcon::Palette,
-            "Theme",
+            &tr!("Theme"),
             look.preset.name(),
             colors,
         );
@@ -221,8 +221,8 @@ impl QuickPanel {
         let palette = more_row(
             "quick-colors",
             UiIcon::Droplet,
-            "Colors",
-            look.palette_name(),
+            &tr!("Colors"),
+            &look.translated_palette_name(),
             colors,
         );
         if palette.clicked() {
@@ -231,7 +231,7 @@ impl QuickPanel {
         let settings = menu_row(
             "quick-settings",
             Some(glyph(UiIcon::Settings, 16.0, colors.text)),
-            "All settings",
+            &tr!("All settings"),
             colors.text,
             colors,
         );
@@ -254,10 +254,17 @@ impl QuickPanel {
 
     fn network_tile(&mut self, colors: &ThemeColors) -> Element {
         let (icon, name, state, on, wifi) = match &self.network.scan {
-            None => (UiIcon::Wifi, "Network", "…".to_owned(), false, None),
-            Some(scan) => network_state(scan),
+            None => (UiIcon::Wifi, tr!("Network"), "…".to_owned(), false, None),
+            Some(scan) => {
+                let (icon, raw_name, state, on, wifi) = network_state(scan);
+                let name = match raw_name {
+                    "Wi-Fi" => tr!("Wi-Fi"),
+                    _ => tr!("Network"),
+                };
+                (icon, name, state, on, wifi)
+            }
         };
-        let (tile, pressed, more) = tile("network", icon, name, &state, on, true, colors);
+        let (tile, pressed, more) = tile("network", icon, &name, &state, on, true, colors);
         match wifi {
             Some(powered) if pressed => self.network.set_wifi(!powered),
             _ if pressed || more => {
@@ -276,14 +283,14 @@ impl QuickPanel {
         };
         let state = match (&self.bluetooth, &adapter) {
             (None, _) => "…".into(),
-            (_, None) => "Not available".into(),
+            (_, None) => tr!("Not available"),
             (_, Some(adapter)) => bluetooth_state(adapter),
         };
         let on = adapter.as_ref().is_some_and(|a| a.powered);
         let (tile, pressed, more) = tile(
             "bluetooth",
             UiIcon::Bluetooth,
-            "Bluetooth",
+            &tr!("Bluetooth"),
             &state,
             on,
             adapter.is_some(),
@@ -310,12 +317,20 @@ impl QuickPanel {
     fn quiet_tile(&mut self, colors: &ThemeColors) -> Element {
         let on = self.quiet == Some(true);
         let state = match self.quiet {
-            Some(true) => "On",
-            Some(false) => "Off",
-            None => "Not available",
+            Some(true) => tr!("On"),
+            Some(false) => tr!("Off"),
+            None => tr!("Not available"),
         };
         let icon = if on { UiIcon::BellOff } else { UiIcon::Bell };
-        let (tile, pressed, _) = tile("quiet", icon, "Do not disturb", state, on, false, colors);
+        let (tile, pressed, _) = tile(
+            "quiet",
+            icon,
+            &tr!("Do not disturb"),
+            &state,
+            on,
+            false,
+            colors,
+        );
         if pressed && self.quiet.is_some() {
             self.quiet = Some(!on);
             self.run(move || quiet::set(!on));
@@ -364,13 +379,13 @@ impl QuickPanel {
     fn bluetooth(&mut self, colors: &ThemeColors, outcome: &mut Outcome) -> Element {
         let mut body = column().gap(8.0);
         let Some(Ok(Some(adapter))) = self.bluetooth.clone() else {
-            return body.child(caption("This computer has no Bluetooth.", colors));
+            return body.child(caption(&tr!("This computer has no Bluetooth."), colors));
         };
         if !adapter.powered {
             let on = menu_row(
                 "bluetooth-on",
                 Some(glyph(UiIcon::Bluetooth, 16.0, colors.text)),
-                "Turn Bluetooth on",
+                &tr!("Turn Bluetooth on"),
                 colors.text,
                 colors,
             );
@@ -381,11 +396,15 @@ impl QuickPanel {
         }
         let paired: Vec<&Device> = adapter.devices.iter().filter(|d| d.paired).collect();
         if paired.is_empty() {
-            body = body.child(caption("No paired devices.", colors));
+            body = body.child(caption(&tr!("No paired devices."), colors));
         }
         let mut list = scroll_y("quick-devices").max_height(300.0).gap(1.0);
         for device in paired {
-            let state = if device.connected { "Connected" } else { "" };
+            let state = if device.connected {
+                tr!("Connected")
+            } else {
+                String::new()
+            };
             let icon = match device.icon.as_str() {
                 icon if icon.contains("head") => UiIcon::Headphones,
                 "input-mouse" => UiIcon::Mouse,
@@ -399,7 +418,7 @@ impl QuickPanel {
                 &format!("device-{}", device.path),
                 icon,
                 &device.name,
-                state,
+                &state,
                 colors,
             );
             if item.clicked() && self.job.is_none() {
@@ -416,12 +435,12 @@ impl QuickPanel {
         }
         body = body.child(list);
         if self.job.is_some() {
-            body = body.child(caption("Working…", colors));
+            body = body.child(caption(&tr!("Working…"), colors));
         }
         let pair = menu_row(
             "quick-pair",
             Some(glyph(UiIcon::Plus, 16.0, colors.text)),
-            "Pair a device",
+            &tr!("Pair a device"),
             colors.text,
             colors,
         );
@@ -440,10 +459,10 @@ fn network_state(scan: &NetworkScan) -> (UiIcon, &'static str, String, bool, Opt
     match &scan.wifi {
         Ok(Some(wifi)) => {
             let state = match wifi.connected() {
-                _ if !wifi.powered => "Off".into(),
+                _ if !wifi.powered => tr!("Off"),
                 Some(network) => network.name.clone(),
-                None if wired => "Using the cable".into(),
-                None => "Not connected".into(),
+                None if wired => tr!("Using the cable"),
+                None => tr!("Not connected"),
             };
             let icon = if wifi.powered {
                 UiIcon::Wifi
@@ -453,32 +472,36 @@ fn network_state(scan: &NetworkScan) -> (UiIcon, &'static str, String, bool, Opt
             (icon, "Wi-Fi", state, wifi.powered, Some(wifi.powered))
         }
         _ => {
-            let state = if wired { "Wired" } else { "Not connected" };
-            (UiIcon::EthernetPort, "Network", state.into(), wired, None)
+            let state = if wired {
+                tr!("Wired")
+            } else {
+                tr!("Not connected")
+            };
+            (UiIcon::EthernetPort, "Network", state, wired, None)
         }
     }
 }
 
 fn bluetooth_state(adapter: &Bluetooth) -> String {
     if !adapter.powered {
-        return "Off".into();
+        return tr!("Off");
     }
     let connected: Vec<&Device> = adapter.devices.iter().filter(|d| d.connected).collect();
     match connected.as_slice() {
-        [] => "On".into(),
+        [] => tr!("On"),
         [device] => device.name.clone(),
-        several => format!("{} devices", several.len()),
+        several => trn!(several.len() as u64, "{n} device", "{n} devices"),
     }
 }
 
 fn dark_tile(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> Element {
     let dark = look.mode == Mode::Dark;
     let (icon, state) = if dark {
-        (UiIcon::Moon, "On")
+        (UiIcon::Moon, tr!("On"))
     } else {
-        (UiIcon::Sun, "Off")
+        (UiIcon::Sun, tr!("Off"))
     };
-    let (tile, pressed, _) = tile("dark", icon, "Dark mode", state, dark, false, colors);
+    let (tile, pressed, _) = tile("dark", icon, &tr!("Dark mode"), &state, dark, false, colors);
     if pressed {
         outcome.look = Some(Appearance {
             mode: if dark { Mode::Light } else { Mode::Dark },
@@ -502,9 +525,15 @@ fn themes(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> Elem
 fn palettes(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> Element {
     let mut list = scroll_y("quick-palettes").max_height(300.0).gap(1.0);
     for choice in look.palettes() {
-        let name = choice.palette_name();
-        let id = format!("palette-{name}");
-        list = list.child(look_row(&id, name, choice, look, colors, outcome));
+        let id = format!("palette-{}", choice.palette_name());
+        list = list.child(look_row(
+            &id,
+            &choice.translated_palette_name(),
+            choice,
+            look,
+            colors,
+            outcome,
+        ));
     }
     let mut accents = column().gap(6.0).padding_xy(10.0, 0.0);
     for group in look.accents().chunks(9) {
@@ -527,7 +556,10 @@ fn palettes(colors: &ThemeColors, look: Appearance, outcome: &mut Outcome) -> El
     column()
         .gap(8.0)
         .child(list)
-        .child(note(&format!("Accent · {}", look.accent_name()), colors))
+        .child(note(
+            &tr!("Accent · {name}", name = look.accent_name()),
+            colors,
+        ))
         .child(accents)
 }
 

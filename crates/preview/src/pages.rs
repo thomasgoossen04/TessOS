@@ -6,6 +6,7 @@ use std::process::Command;
 
 use g1::doc::{Document, Look, Resource, ResourceKind, markdown};
 use g1::llm::JsonValue;
+use g1::uic::{tr, trn};
 
 use crate::content::{Content, Preview, clock, size_text, text_of};
 use crate::kind::{Kind, Office};
@@ -65,7 +66,7 @@ pub(crate) fn drawing(path: &Path) -> Result<Preview, String> {
     if document.missing().is_empty() {
         Ok(shown(document, Look::Page))
     } else {
-        Err("It isn't a drawing that can be read.".into())
+        Err(tr!("It isn't a drawing that can be read."))
     }
 }
 
@@ -116,11 +117,11 @@ pub(crate) fn table_page(path: &Path, by: char) -> Result<Preview, String> {
     let is_semicolon = by == ',' && first.matches(';').count() > first.matches(',').count();
     let rows = split(source, if is_semicolon { ';' } else { by }, 1001);
     let about = if rows.len() > 1000 {
-        "The first 1000 rows"
+        tr!("The first 1000 rows")
     } else {
-        ""
+        String::new()
     };
-    Ok(sheet(&table(&rows, true), about))
+    Ok(sheet(&table(&rows, true), &about))
 }
 
 fn joined(value: Option<&JsonValue>) -> String {
@@ -205,7 +206,8 @@ pub fn decoded(url: &str) -> String {
 }
 
 pub(crate) fn office_page(path: &Path, kind: Office, page: usize) -> Result<Preview, String> {
-    let made = office::read(path, kind, page).ok_or("It isn't a document that can be read.")?;
+    let made = office::read(path, kind, page)
+        .ok_or_else(|| tr!("It isn't a document that can be read."))?;
     let source = if made.is_sheet {
         format!("{TABLES}{}", made.html)
     } else {
@@ -314,9 +316,12 @@ fn closed(source: &str) -> String {
 }
 
 pub(crate) fn chapter(path: &Path, page: usize) -> Result<Preview, String> {
-    let book = book(path).ok_or("It isn't a book that can be read.")?;
-    let name = book.chapters.get(page).ok_or("It has no such chapter.")?;
-    let bytes = unpack(path, name, 16 << 20).ok_or("This chapter can't be read.")?;
+    let book = book(path).ok_or_else(|| tr!("It isn't a book that can be read."))?;
+    let name = book
+        .chapters
+        .get(page)
+        .ok_or_else(|| tr!("It has no such chapter."))?;
+    let bytes = unpack(path, name, 16 << 20).ok_or_else(|| tr!("This chapter can't be read."))?;
     let folder = name.rsplit_once('/').map_or("", |(folder, _)| folder);
     let source = closed(&String::from_utf8_lossy(&bytes));
     let document = Document::html_with(&source, &mut from_archive(path, folder));
@@ -335,7 +340,7 @@ pub(crate) fn sound(path: &Path) -> Result<Preview, String> {
     };
     let wave = picture::wave(path, 1200, 260);
     if wave.is_none() && get("duration").is_none() {
-        return Err("It isn't a sound that can be read.".into());
+        return Err(tr!("It isn't a sound that can be read."));
     }
     let cover = picture::cover(path, 600);
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -385,11 +390,12 @@ fn listed(line: &str) -> Option<Vec<String>> {
 pub(crate) fn archive(path: &Path) -> Result<Preview, String> {
     let mut command = Command::new("bsdtar");
     command.args(["-tvf", "-"]).env("LC_ALL", "C.UTF-8");
-    let list = run(&mut command, Input::File(path), 32 << 20)
-        .ok_or("It can't be listed. It may need a password, or hold one file without a name.")?;
+    let list = run(&mut command, Input::File(path), 32 << 20).ok_or_else(|| {
+        tr!("It can't be listed. It may need a password, or hold one file without a name.")
+    })?;
     let list = String::from_utf8_lossy(&list);
     let count = list.lines().count();
-    let mut rows = vec![["Name", "Size", "Changed"].map(String::from).to_vec()];
+    let mut rows = vec![vec![tr!("Name"), tr!("Size"), tr!("Changed")]];
     let mut out = String::new();
     // A table shows a thousand rows.
     for lines in list.lines().take(LISTED).collect::<Vec<_>>().chunks(999) {
@@ -397,10 +403,14 @@ pub(crate) fn archive(path: &Path) -> Result<Preview, String> {
         rows.extend(lines.iter().filter_map(|line| listed(line)));
         out += &table(&rows, true);
     }
-    let about = match count {
-        1 => "1 file or folder".to_owned(),
-        n if n > LISTED => format!("The first {LISTED} of {n} files and folders"),
-        n => format!("{n} files and folders"),
+    let about = if count > LISTED {
+        tr!(
+            "The first {listed} of {total} files and folders",
+            listed = LISTED,
+            total = count
+        )
+    } else {
+        trn!(count as u64, "{n} file or folder", "{n} files and folders")
     };
     Ok(sheet(&out, &about))
 }

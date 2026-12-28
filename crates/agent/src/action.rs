@@ -1,6 +1,7 @@
 //! Each action owns the values shown for approval. Only fixed system operations use sudo.
 
-use crate::Error;
+use crate::{Error, translate};
+use g1::llm::{Cancel, Client};
 use g1::proc::{self, Access, Linux, Options};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -22,6 +23,11 @@ pub enum Action {
     Shell(String),
     Read(String),
     Write(String, String),
+    /// Creates or updates a TessOS translation catalog using the configured model.
+    Translate {
+        language: String,
+        activate: bool,
+    },
 }
 
 impl Action {
@@ -31,9 +37,12 @@ impl Action {
                 Some(vec!["/usr/bin/pacman", "-S", "--needed", "--", package])
             }
             Self::Remove(package) => Some(vec!["/usr/bin/pacman", "-Rs", "--", package]),
-            Self::Guide(_) | Self::Run(_) | Self::Shell(_) | Self::Read(_) | Self::Write(..) => {
-                None
-            }
+            Self::Guide(_)
+            | Self::Run(_)
+            | Self::Shell(_)
+            | Self::Read(_)
+            | Self::Write(..)
+            | Self::Translate { .. } => None,
         }
     }
 
@@ -56,12 +65,35 @@ impl Action {
                 "Create or replace entire file {path:?} with {} bytes:\n{text:?}",
                 text.len()
             ),
+            Self::Translate { language, activate } => {
+                if *activate {
+                    format!(
+                        "Translate TessOS into {language:?}, write ~/.config/tessos/translations/{language}.json and set language = {language}"
+                    )
+                } else {
+                    format!(
+                        "Translate TessOS into {language:?} and write ~/.config/tessos/translations/{language}.json"
+                    )
+                }
+            }
         }
     }
 
     /// Performs the action for the CLI, prompting for sudo on `/dev/tty`.
     pub fn perform(
         self,
+        base: &Path,
+        simulate: bool,
+        approve: impl FnOnce(&str) -> Result<(), Error>,
+    ) -> Result<String, Error> {
+        self.perform_with_client(None, None, base, simulate, approve)
+    }
+
+    /// Performs the action for the CLI with access to the active model client for translation.
+    pub fn perform_with_client(
+        self,
+        client: Option<&Client>,
+        cancel: Option<&Cancel>,
         base: &Path,
         simulate: bool,
         approve: impl FnOnce(&str) -> Result<(), Error>,
@@ -75,7 +107,7 @@ impl Action {
             return Ok("Simulated only. No changes made or data read.".into());
         }
         if matches!(self, Self::Guide(_)) {
-            return self.perform_user_action(base);
+            return self.perform_user_action(base, client, cancel);
         }
         if self.needs_sudo() {
             approve(&preview)?;
@@ -95,7 +127,7 @@ impl Action {
             }
             return Ok("Command succeeded.".into());
         }
-        self.perform_user_action(base)
+        self.perform_user_action(base, client, cancel)
     }
 
     /// Performs the action for a GUI interface, receiving an optional sudo password from a masked
@@ -106,12 +138,24 @@ impl Action {
         simulate: bool,
         approve: impl FnOnce(&str, bool) -> Result<Option<String>, Error>,
     ) -> Result<String, Error> {
+        self.perform_with_password_and_client(None, None, base, simulate, approve)
+    }
+
+    /// Performs the action for a GUI interface with access to the active model client.
+    pub fn perform_with_password_and_client(
+        self,
+        client: Option<&Client>,
+        cancel: Option<&Cancel>,
+        base: &Path,
+        simulate: bool,
+        approve: impl FnOnce(&str, bool) -> Result<Option<String>, Error>,
+    ) -> Result<String, Error> {
         let preview = self.preview();
         if simulate {
             return Ok(format!("Simulated only: {preview}"));
         }
         if matches!(self, Self::Guide(_)) {
-            return self.perform_user_action(base);
+            return self.perform_user_action(base, client, cancel);
         }
         let needs_sudo = self.needs_sudo();
         let shown = if needs_sudo {
@@ -127,20 +171,48 @@ impl Action {
             run_sudo_piped(&args, &password)?;
             return Ok("Command succeeded.".into());
         }
-        self.perform_user_action(base)
+        self.perform_user_action(base, client, cancel)
     }
 
-    fn perform_user_action(self, base: &Path) -> Result<String, Error> {
+    fn perform_user_action(
+        self,
+        base: &Path,
+        client: Option<&Client>,
+        cancel: Option<&Cancel>,
+    ) -> Result<String, Error> {
         let result = match self {
             Self::Guide(topic) => guide(Path::new(crate::session::DOCS), &topic),
             Self::Run(command) => run(base, &command),
             Self::Shell(command) => shell(base, &command),
             Self::Read(path) => read_file(base, &path),
             Self::Write(path, text) => write_file(base, &path, &text),
+            Self::Translate { language, activate } => {
+                run_translate(base, client, cancel, &language, activate)
+            }
             Self::Install(_) | Self::Remove(_) => unreachable!("handled as system actions"),
         };
         Ok(result.unwrap_or_else(|error| format!("Tool failed: {error}")))
     }
+}
+
+fn run_translate(
+    base: &Path,
+    client: Option<&Client>,
+    cancel: Option<&Cancel>,
+    language: &str,
+    activate: bool,
+) -> Result<String, Error> {
+    let client = client.ok_or(Error::Invalid)?;
+    let source = translate::default_english_catalog().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "English translation catalog not found in /usr/share/tessos/translations/en.json",
+        )
+    })?;
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| base.to_owned());
+    translate::translate_catalog(client, cancel, &home, &source, language, activate)
 }
 
 /// Feeds `password` to a single sudo prompt and closes stdin immediately so sudo never retries

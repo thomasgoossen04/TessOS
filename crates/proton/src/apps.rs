@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use g1::uic::tr;
+
 /// One app, as its `app.conf` says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct App {
@@ -122,7 +124,13 @@ pub(crate) struct Library {
 }
 
 fn failed(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
-    move |e| format!("can't change {}: {e}", path.display())
+    move |e| {
+        tr!(
+            "can't change {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    }
 }
 
 impl Library {
@@ -224,8 +232,13 @@ impl Library {
     /// Writes the app's settings, and its launcher or the lack of one.
     pub(crate) fn save(&self, app: &App) -> Result<(), String> {
         let write = |path: &Path, text: String| {
-            g1::fs::write_atomic(path, text.as_bytes())
-                .map_err(|e| format!("can't write {}: {e}", path.display()))
+            g1::fs::write_atomic(path, text.as_bytes()).map_err(|e| {
+                tr!(
+                    "can't write {path}: {error}",
+                    path = path.display(),
+                    error = e
+                )
+            })
         };
         write(&self.dir(app).join("app.conf"), app.text())?;
         let launcher = self.launcher(app);
@@ -239,7 +252,7 @@ impl Library {
     /// Deletes the app with its Windows. A folder the owner added stays.
     pub(crate) fn remove(&self, app: &App) -> Result<(), String> {
         if !valid_id(&app.id) {
-            return Err("There is no such app.".into());
+            return Err(tr!("There is no such app."));
         }
         remove_file(&self.launcher(app))?;
         let dir = self.dir(app);

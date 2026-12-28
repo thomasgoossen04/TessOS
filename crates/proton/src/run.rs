@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
+use g1::uic::tr;
+
 use crate::apps::{App, Library};
 
 /// What `umu-run` takes for the newest version, which it then downloads.
@@ -156,9 +158,12 @@ fn command(library: &Library, app: &App, task: &Task, beside: bool) -> Result<Co
     }
     let dir = match task {
         Task::Program => {
-            let exe = app.exe.as_ref().ok_or("Choose its program first.")?;
+            let exe = app
+                .exe
+                .as_ref()
+                .ok_or_else(|| tr!("Choose its program first."))?;
             if !exe.is_file() {
-                return Err(format!("{} is gone.", exe.display()));
+                return Err(tr!("{path} is gone.", path = exe.display()));
             }
             if app.overlay {
                 command.env("MANGOHUD", "1");
@@ -168,7 +173,7 @@ fn command(library: &Library, app: &App, task: &Task, beside: bool) -> Result<Co
         }
         Task::Install(file) => {
             if !file.is_file() {
-                return Err(format!("{} is gone.", file.display()));
+                return Err(tr!("{path} is gone.", path = file.display()));
             }
             if file
                 .extension()
@@ -224,11 +229,17 @@ pub(crate) fn run(library: &Library, app: &App, task: &Task) -> Result<ExitStatu
         File::create(&path)?;
         options.open(&path)
     };
-    let log = open().map_err(|e| format!("can't write {}: {e}", path.display()))?;
+    let log = open().map_err(|e| {
+        tr!(
+            "can't write {path}: {error}",
+            path = path.display(),
+            error = e
+        )
+    })?;
     let copy = log.try_clone().map_err(|e| e.to_string())?;
     command.stdout(log).stderr(copy).status().map_err(|e| {
         let program = command.get_program().to_string_lossy();
-        format!("can't run {program}: {e}")
+        tr!("can't run {program}: {error}", program = program, error = e)
     })
 }
 
@@ -314,7 +325,7 @@ pub(crate) fn stop(prefix: &Path) -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(200));
         }
     }
-    Err("It doesn't stop.".into())
+    Err(tr!("It doesn't stop."))
 }
 
 #[cfg(test)]

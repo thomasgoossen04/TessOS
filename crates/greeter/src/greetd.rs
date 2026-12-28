@@ -4,6 +4,7 @@
 use std::io::{Read, Write};
 
 use g1::app::{DeJson, SerJson};
+use g1::uic::tr;
 
 use crate::accounts::Session;
 
@@ -50,7 +51,7 @@ struct Reply {
 }
 
 fn exchange<S: Read + Write>(socket: &mut S, request: &str) -> Result<Reply, String> {
-    let fail = |e: std::io::Error| format!("can't talk to the login service: {e}");
+    let fail = |e: std::io::Error| tr!("can't talk to the login service: {error}", error = e);
     let length = u32::try_from(request.len()).map_err(|e| e.to_string())?;
     socket.write_all(&length.to_ne_bytes()).map_err(fail)?;
     socket.write_all(request.as_bytes()).map_err(fail)?;
@@ -60,7 +61,8 @@ fn exchange<S: Read + Write>(socket: &mut S, request: &str) -> Result<Reply, Str
     let mut reply = vec![0; length as usize];
     socket.read_exact(&mut reply).map_err(fail)?;
     let reply = String::from_utf8(reply).map_err(|e| e.to_string())?;
-    Reply::deserialize_json(&reply).map_err(|e| format!("bad answer from the login service: {e}"))
+    Reply::deserialize_json(&reply)
+        .map_err(|e| tr!("bad answer from the login service: {error}", error = e))
 }
 
 /// Logs `user` in and asks for `session` to start once the greeter has exited.
@@ -104,11 +106,11 @@ pub(crate) fn log_in<S: Read + Write>(
         return Ok(());
     }
     let why = if reply.error_type.as_deref() == Some("auth_error") {
-        "Wrong user name or password.".into()
+        tr!("Wrong user name or password.")
     } else {
         reply
             .description
-            .unwrap_or_else(|| "The login service asks for more than a password.".into())
+            .unwrap_or_else(|| tr!("The login service asks for more than a password."))
     };
     // The next attempt needs a fresh session.
     let cancel = Cancel {

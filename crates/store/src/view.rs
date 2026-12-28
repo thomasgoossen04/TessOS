@@ -12,8 +12,8 @@ use g1::ui::{
 use g1::uic::{
     Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, btn, current_theme,
     dialog_card, empty_state, heading, modal_backdrop, muted, ornate, panel_frame, search_input,
-    segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, text_field, toast_layer, ui_icon,
-    ui_icon_muted,
+    segmented, sidebar_item_ui_icon, sidebar_toggle, status_bar, text_field, toast_layer, tr, trn,
+    ui_icon, ui_icon_muted,
 };
 use tess_plugins::Plugin;
 use tess_store::catalog::{self, Category, FeaturedApp};
@@ -51,14 +51,14 @@ impl Page {
         Page::Snapshots,
     ];
 
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Page::Discover => "Discover",
-            Page::Plugins => "Plugins",
-            Page::Search => "Search",
-            Page::Installed => "Installed",
-            Page::Updates => "Updates",
-            Page::Snapshots => "Snapshots",
+            Page::Discover => tr!("Discover"),
+            Page::Plugins => tr!("Plugins"),
+            Page::Search => tr!("Search"),
+            Page::Installed => tr!("Installed"),
+            Page::Updates => tr!("Updates"),
+            Page::Snapshots => tr!("Snapshots"),
         }
     }
 
@@ -110,26 +110,28 @@ enum PendingAction {
 impl PendingAction {
     fn description(&self) -> String {
         match self {
-            PendingAction::Install { pkg, source } => {
-                format!("Install {pkg} ({})", source.label())
-            }
-            PendingAction::Remove { pkg } => format!("Remove {pkg}"),
+            PendingAction::Install { pkg, source } => tr!(
+                "Install {pkg} ({source})",
+                pkg = pkg,
+                source = source.translated_label()
+            ),
+            PendingAction::Remove { pkg } => tr!("Remove {pkg}", pkg = pkg),
             PendingAction::Snapshot(action) => action.description(),
             PendingAction::UpdateSystem { include_aur: true } => {
-                "Update all system and AUR packages".into()
+                tr!("Update all system and AUR packages")
             }
             PendingAction::UpdateSystem { include_aur: false } => {
-                "Update official and TessOS packages".into()
+                tr!("Update official and TessOS packages")
             }
         }
     }
 
     fn busy_label(&self) -> String {
         match self {
-            PendingAction::Install { pkg, .. } => format!("Installing {pkg}..."),
-            PendingAction::Remove { pkg } => format!("Removing {pkg}..."),
-            PendingAction::Snapshot(action) => action.busy_label().into(),
-            PendingAction::UpdateSystem { .. } => "Installing updates...".into(),
+            PendingAction::Install { pkg, .. } => tr!("Installing {pkg}...", pkg = pkg),
+            PendingAction::Remove { pkg } => tr!("Removing {pkg}...", pkg = pkg),
+            PendingAction::Snapshot(action) => action.translated_busy_label(),
+            PendingAction::UpdateSystem { .. } => tr!("Installing updates..."),
         }
     }
 }
@@ -209,8 +211,7 @@ impl AppStore {
             page,
             sidebar_collapsed: false,
             category: Category::All,
-            search_field: TextField::default()
-                .with_placeholder("Search Arch repos and AUR (press Enter or Search)"),
+            search_field: TextField::default(),
             search_include_aur: true,
             search_id: 0,
             searching: false,
@@ -220,7 +221,7 @@ impl AppStore {
             installed: Arc::new(Vec::new()),
             installed_map: Arc::new(HashMap::new()),
             installed_gen: 0,
-            installed_search: TextField::default().with_placeholder("Filter installed packages"),
+            installed_search: TextField::default(),
             installed_filter: 0,
             installed_cache_key: InstalledCacheKey::default(),
             installed_indices: Vec::new(),
@@ -236,9 +237,7 @@ impl AppStore {
             progress: None,
             pending_auth: None,
             auth_open: false,
-            secret: TextField::default()
-                .with_placeholder("Account password")
-                .with_secret(),
+            secret: TextField::default().with_secret(),
             auth_error: None,
             toasts,
         }
@@ -424,7 +423,7 @@ impl AppStore {
                 .align_center()
                 .padding_xy(6.0, 4.0)
                 .child(ui_icon(UiIcon::Box, 20.0))
-                .child(heading("App Store", 3).grow(1.0))
+                .child(heading(&tr!("App Store"), 3).grow(1.0))
                 .child(toggle)
         };
 
@@ -462,7 +461,7 @@ impl AppStore {
                 let item = sidebar_item_ui_icon(
                     page.slug(),
                     page.icon(),
-                    page.title(),
+                    &page.title(),
                     active,
                     &badge_text,
                 );
@@ -476,7 +475,7 @@ impl AppStore {
         let footer = if self.sidebar_collapsed {
             div()
         } else {
-            let refresh = btn("Check updates", Variant::Outline, Size::Sm);
+            let refresh = btn(&tr!("Check updates"), Variant::Outline, Size::Sm);
             if refresh.clicked() {
                 self.checking_updates = true;
                 self.worker.check_updates();
@@ -529,7 +528,7 @@ impl AppStore {
                 .hover(Visual::background(if active { sel_bg } else { p.field }))
                 .focusable()
                 .child(
-                    label(cat.label())
+                    label(cat.translated_label())
                         .text_size(12.0)
                         .text_color(if active { p.text } else { p.muted })
                         .nowrap(),
@@ -553,7 +552,11 @@ impl AppStore {
             grid = grid.child(r);
         }
 
-        let open_search = btn("Search all Arch & AUR packages", Variant::Outline, Size::Sm);
+        let open_search = btn(
+            &tr!("Search all Arch & AUR packages"),
+            Variant::Outline,
+            Size::Sm,
+        );
         if open_search.clicked() {
             self.page = Page::Search;
         }
@@ -567,13 +570,13 @@ impl AppStore {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Sparkles, 22.0))
-                    .child(heading("Discover", 1))
+                    .child(heading(&tr!("Discover"), 1))
                     .child(spacer())
                     .child(open_search),
             )
-            .child(muted(
-                "Curated apps ready to install from Arch repositories and the AUR.",
-            ))
+            .child(muted(&tr!(
+                "Curated apps ready to install from Arch repositories and the AUR."
+            )))
             .child(cats)
             .child(grid)
     }
@@ -586,7 +589,7 @@ impl AppStore {
         let busy = self.busy.is_some();
 
         let action_el = if is_installed {
-            let rm = btn("Remove", Variant::Outline, Size::Sm)
+            let rm = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("disc-rm-{}", app.package)));
             if rm.clicked() && !busy {
                 self.trigger_action(PendingAction::Remove {
@@ -596,10 +599,10 @@ impl AppStore {
             row()
                 .gap(6.0)
                 .align_center()
-                .child(badge("Installed", Tone::Success))
+                .child(badge(&tr!("Installed"), Tone::Success))
                 .child(rm)
         } else {
-            let inst = btn("Install", Variant::Primary, Size::Sm)
+            let inst = btn(&tr!("Install"), Variant::Primary, Size::Sm)
                 .id(ElementId::new(&format!("disc-inst-{}", app.package)));
             if inst.clicked() && !busy {
                 self.trigger_action(PendingAction::Install {
@@ -642,12 +645,15 @@ impl AppStore {
                                         .gap(8.0)
                                         .align_center()
                                         .child(
-                                            label(app.title)
+                                            label(app.translated_title())
                                                 .text_size(14.5)
                                                 .text_color(p.text)
                                                 .medium(),
                                         )
-                                        .child(badge(app.source.label(), source_tone(app.source))),
+                                        .child(badge(
+                                            &app.source.translated_label(),
+                                            source_tone(app.source),
+                                        )),
                                 )
                                 .child(
                                     label(app.package)
@@ -659,7 +665,7 @@ impl AppStore {
                         .child(action_el.shrink(0.0)),
                 )
                 .child(
-                    label(app.summary)
+                    label(app.translated_summary())
                         .text_size(12.5)
                         .text_color(p.muted)
                         .line_height(1.4),
@@ -687,7 +693,7 @@ impl AppStore {
                 });
             }
             Some(plugins_ui::Action::Switch(plugin, on)) => {
-                self.busy = Some(format!("Switching {}...", plugin.name));
+                self.busy = Some(tr!("Switching {name}...", name = plugin.name));
                 self.worker.switch_plugin(plugin, on);
             }
             Some(plugins_ui::Action::Open(plugin)) if !self.simulate => {
@@ -708,9 +714,9 @@ impl AppStore {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Puzzle, 22.0))
-                    .child(heading("Plugins", 1)),
+                    .child(heading(&tr!("Plugins"), 1)),
             )
-            .child(muted(plugins_ui::ABOUT))
+            .child(muted(&plugins_ui::about()))
             .child(list)
     }
 
@@ -719,12 +725,15 @@ impl AppStore {
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
 
+        self.search_field.placeholder = tr!("Search Arch repos and AUR (press Enter or Search)");
         let search = search_input("store-pkg-search", &mut self.search_field, "");
         let enter_pressed = cx.key_presses().iter().any(|press| press.key == Key::Enter);
-        let search_btn = btn("Search", Variant::Primary, Size::Sm);
+        let search_btn = btn(&tr!("Search"), Variant::Primary, Size::Sm);
+        let seg_all = tr!("Official + AUR");
+        let seg_official = tr!("Official only");
         let source_seg = segmented(
             "store-search-source",
-            &["Official + AUR", "Official only"],
+            &[seg_all.as_str(), seg_official.as_str()],
             usize::from(!self.search_include_aur),
         );
         let mut source_changed = false;
@@ -743,19 +752,21 @@ impl AppStore {
         let busy = self.busy.is_some();
         let body = if self.searching {
             empty_state(
-                "Searching packages",
-                "Querying official repositories and the AUR.",
+                &tr!("Searching packages"),
+                &tr!("Querying official repositories and the AUR."),
                 None,
             )
         } else if let Some(err) = &self.search_error {
-            empty_state("Search failed", err, None)
+            empty_state(&tr!("Search failed"), err, None)
         } else if self.search_results.is_empty() {
             let desc = if self.last_submitted_query.is_empty() {
-                "Type a package name or keyword (e.g. firefox, blender, ripgrep) and press Search."
+                tr!(
+                    "Type a package name or keyword (e.g. firefox, blender, ripgrep) and press Search."
+                )
             } else {
-                "No packages matched that query."
+                tr!("No packages matched that query.")
             };
-            empty_state("Search repositories", desc, None)
+            empty_state(&tr!("Search repositories"), &desc, None)
         } else {
             let mut list = column();
             let results = self.search_results.clone();
@@ -766,7 +777,7 @@ impl AppStore {
                     Color::TRANSPARENT
                 };
                 let action_btn = if item.installed {
-                    let b = btn("Remove", Variant::Outline, Size::Sm)
+                    let b = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
                         .id(ElementId::new("sr-rm").child(idx as u64));
                     if b.clicked() && !busy {
                         self.trigger_action(PendingAction::Remove {
@@ -776,10 +787,10 @@ impl AppStore {
                     row()
                         .gap(6.0)
                         .align_center()
-                        .child(badge("Installed", Tone::Success))
+                        .child(badge(&tr!("Installed"), Tone::Success))
                         .child(b)
                 } else {
-                    let b = btn("Install", Variant::Primary, Size::Sm)
+                    let b = btn(&tr!("Install"), Variant::Primary, Size::Sm)
                         .id(ElementId::new("sr-inst").child(idx as u64));
                     if b.clicked() && !busy {
                         self.trigger_action(PendingAction::Install {
@@ -860,16 +871,20 @@ impl AppStore {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Search, 22.0))
-                    .child(heading("Search", 1))
+                    .child(heading(&tr!("Search"), 1))
                     .child(spacer())
                     .child(badge(
-                        &format!("{} results", self.search_results.len()),
+                        &trn!(
+                            self.search_results.len() as u64,
+                            "{n} result",
+                            "{n} results"
+                        ),
                         Tone::Neutral,
                     )),
             )
-            .child(muted(
-                "Find and install any package from Arch repos or the AUR.",
-            ))
+            .child(muted(&tr!(
+                "Find and install any package from Arch repos or the AUR."
+            )))
             .child(
                 row()
                     .gap(8.0)
@@ -886,16 +901,24 @@ impl AppStore {
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
 
+        self.installed_search.placeholder = tr!("Filter installed packages");
         let search = search_input("store-inst-search", &mut self.installed_search, "");
+        let filter_explicit = tr!("Explicit");
+        let filter_all = tr!("All");
         let filter_seg = segmented(
             "store-inst-filter",
-            &["Explicit", "TessOS", "AUR", "All"],
+            &[
+                filter_explicit.as_str(),
+                "TessOS",
+                "AUR",
+                filter_all.as_str(),
+            ],
             self.installed_filter,
         );
         if let Some(i) = filter_seg.selected() {
             self.installed_filter = i;
         }
-        let reload = btn("Reload", Variant::Outline, Size::Sm);
+        let reload = btn(&tr!("Reload"), Variant::Outline, Size::Sm);
         if reload.clicked() {
             self.worker.load_installed();
         }
@@ -911,14 +934,14 @@ impl AppStore {
             .align_center()
             .background(p.field.with_alpha(0.65))
             .child(
-                label("Package")
+                label(tr!("Package"))
                     .grow(1.0)
                     .text_size(11.5)
                     .text_color(p.muted)
                     .medium(),
             )
             .child(
-                label("Version")
+                label(tr!("Version"))
                     .width(150.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -926,7 +949,7 @@ impl AppStore {
                     .medium(),
             )
             .child(
-                label("Tag")
+                label(tr!("Tag"))
                     .width(90.0)
                     .shrink(0.0)
                     .text_size(11.5)
@@ -942,8 +965,8 @@ impl AppStore {
 
         let body = if total == 0 {
             column().padding(24.0).child(empty_state(
-                "No matching packages",
-                "Try switching the filter or clearing your search.",
+                &tr!("No matching packages"),
+                &tr!("Try switching the filter or clearing your search."),
                 None,
             ))
         } else {
@@ -965,18 +988,18 @@ impl AppStore {
                     Color::TRANSPARENT
                 };
                 let (tag, tone) = if pkg.forked {
-                    ("Forked", Tone::Accent)
+                    (tr!("Forked"), Tone::Accent)
                 } else if pkg.is_tess {
-                    ("TessOS", Tone::Accent)
+                    ("TessOS".into(), Tone::Accent)
                 } else if pkg.foreign {
-                    ("AUR", Tone::Warning)
+                    ("AUR".into(), Tone::Warning)
                 } else if pkg.explicit {
-                    ("Explicit", Tone::Success)
+                    (tr!("Explicit"), Tone::Success)
                 } else {
-                    ("Dep", Tone::Neutral)
+                    (tr!("Dep"), Tone::Neutral)
                 };
 
-                let rm_btn = btn("Remove", Variant::Outline, Size::Sm)
+                let rm_btn = btn(&tr!("Remove"), Variant::Outline, Size::Sm)
                     .id(ElementId::new("inst-rm").child(pkg_idx as u64));
                 if rm_btn.clicked() && !busy {
                     self.trigger_action(PendingAction::Remove {
@@ -1007,7 +1030,7 @@ impl AppStore {
                             .text_color(p.muted)
                             .truncate(),
                     )
-                    .child(row().width(90.0).shrink(0.0).child(badge(tag, tone)))
+                    .child(row().width(90.0).shrink(0.0).child(badge(&tag, tone)))
                     .child(
                         row()
                             .width(82.0)
@@ -1056,12 +1079,15 @@ impl AppStore {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Layers, 22.0))
-                    .child(heading("Installed", 1))
+                    .child(heading(&tr!("Installed"), 1))
                     .child(spacer())
-                    .child(badge(&format!("{total} packages"), Tone::Neutral))
+                    .child(badge(
+                        &trn!(total as u64, "{n} package", "{n} packages"),
+                        Tone::Neutral,
+                    ))
                     .child(reload),
             )
-            .child(muted("Packages installed on this computer."))
+            .child(muted(&tr!("Packages installed on this computer.")))
             .child(
                 row()
                     .gap(10.0)
@@ -1074,7 +1100,7 @@ impl AppStore {
 
     fn render_updates(&mut self) -> Element {
         let busy = self.busy.is_some();
-        let check_btn = btn("Check for updates", Variant::Outline, Size::Sm);
+        let check_btn = btn(&tr!("Check for updates"), Variant::Outline, Size::Sm);
         if check_btn.clicked() && !self.checking_updates {
             self.checking_updates = true;
             self.worker.check_updates();
@@ -1082,11 +1108,11 @@ impl AppStore {
 
         let mut actions = row().gap(8.0).align_center().child(check_btn);
         if self.updates.count() > 0 {
-            let sys_btn = btn("Update system", Variant::Outline, Size::Sm);
+            let sys_btn = btn(&tr!("Update system"), Variant::Outline, Size::Sm);
             if sys_btn.clicked() && !busy {
                 self.trigger_action(PendingAction::UpdateSystem { include_aur: false });
             }
-            let all_btn = btn("Update all", Variant::Primary, Size::Sm);
+            let all_btn = btn(&tr!("Update all"), Variant::Primary, Size::Sm);
             if all_btn.clicked() && !busy {
                 self.trigger_action(PendingAction::UpdateSystem { include_aur: true });
             }
@@ -1106,13 +1132,13 @@ impl AppStore {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::Download, 22.0))
-                    .child(heading("Updates", 1))
+                    .child(heading(&tr!("Updates"), 1))
                     .child(spacer())
                     .child(actions),
             )
-            .child(muted(
-                "TessOS, Arch repository and AUR updates — shared with Settings -> Updates.",
-            ))
+            .child(muted(&tr!(
+                "TessOS, Arch repository and AUR updates — shared with Settings -> Updates."
+            )))
             .children(progress)
             .child(body)
     }
@@ -1135,11 +1161,11 @@ impl AppStore {
                     .gap(10.0)
                     .align_center()
                     .child(ui_icon(UiIcon::History, 22.0))
-                    .child(heading("Snapshots", 1)),
+                    .child(heading(&tr!("Snapshots"), 1)),
             )
-            .child(muted(
-                "The system as it was before each change of packages. Your home folder is not part of it.",
-            ))
+            .child(muted(&tr!(
+                "The system as it was before each change of packages. Your home folder is not part of it."
+            )))
             .child(list)
     }
 
@@ -1147,26 +1173,30 @@ impl AppStore {
         let t = current_theme();
         let p = &t.palette;
         let mut left = vec![
-            label(format!("Installed: {}", self.installed.len()))
+            label(tr!("Installed: {count}", count = self.installed.len()))
                 .text_size(11.5)
                 .text_color(p.muted),
         ];
         if self.updates.count() > 0 {
             left.push(badge(
-                &format!("{} updates available", self.updates.count()),
+                &trn!(
+                    self.updates.count() as u64,
+                    "{n} update available",
+                    "{n} updates available"
+                ),
                 Tone::Accent,
             ));
         }
         if self.simulate {
-            left.push(badge("Simulated", Tone::Warning));
+            left.push(badge(&tr!("Simulated"), Tone::Warning));
         }
         let mut right = Vec::new();
         if let Some(msg) = &self.busy {
             right.push(badge(msg, Tone::Accent));
         } else if self.checking_updates {
-            right.push(muted("Checking for updates..."));
+            right.push(muted(&tr!("Checking for updates...")));
         } else {
-            right.push(muted("Ready"));
+            right.push(muted(&tr!("Ready")));
         }
         status_bar(left, right)
     }
@@ -1177,8 +1207,9 @@ impl AppStore {
             && let Some(pending) = self.pending_auth.clone()
         {
             let submit_key = cx.key_presses().iter().any(|press| press.key == Key::Enter);
-            let cancel = btn("Cancel", Variant::Outline, Size::Md);
-            let confirm = btn("Authenticate", Variant::Primary, Size::Md);
+            let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md);
+            let confirm = btn(&tr!("Authenticate"), Variant::Primary, Size::Md);
+            self.secret.placeholder = tr!("Account password");
             let mut body = column().gap(8.0).child(text_field(&mut self.secret));
             if let Some(err) = &self.auth_error {
                 body = body.child(
@@ -1194,7 +1225,7 @@ impl AppStore {
             } else if confirm.clicked() || submit_key {
                 let pw = self.secret.text.clone();
                 if pw.is_empty() {
-                    self.auth_error = Some("Enter your account password.".into());
+                    self.auth_error = Some(tr!("Enter your account password."));
                 } else {
                     self.auth_open = false;
                     self.pending_auth = None;
@@ -1204,7 +1235,7 @@ impl AppStore {
             }
             let dlg = modal_backdrop(
                 dialog_card(
-                    "Administrator password",
+                    &tr!("Administrator password"),
                     &pending.description(),
                     body,
                     row().gap(8.0).child(cancel).child(confirm),

@@ -3,7 +3,7 @@
 use g1::ui::{Cx, Element, TextField, column, label, row};
 use g1::uic::{
     Size, Variant, btn, checkbox, current_theme, dialog_card, field, modal_backdrop, muted,
-    radio_group, select_scrolling, slider, text_field,
+    radio_group, select_scrolling, slider, text_field, tr,
 };
 use tess_disks::size_text;
 
@@ -48,10 +48,10 @@ impl SizeField {
     }
 
     fn render(&mut self, title: &str) -> Element {
-        let hint = format!(
-            "Between {} and {} GB.",
-            gigabytes(self.least),
-            gigabytes(self.most)
+        let hint = tr!(
+            "Between {min} and {max} GB.",
+            min = gigabytes(self.least),
+            max = gigabytes(self.most),
         );
         let span = (self.most - self.least) as f64;
         let at = self.bytes().unwrap_or(self.most) - self.least;
@@ -73,7 +73,7 @@ impl SizeField {
             .align_center()
             .child(bar.grow(1.0))
             .child(input)
-            .child(muted("GB"));
+            .child(muted(&tr!("GB")));
         field(title, &hint, line)
     }
 }
@@ -97,21 +97,21 @@ pub(super) struct Form {
     again: TextField,
 }
 
-fn secret(hint: &str) -> TextField {
+fn secret(hint: String) -> TextField {
     TextField::default().with_placeholder(hint).with_secret()
 }
 
 impl Form {
     fn new(fs: Fs, label: &str) -> Form {
-        let mut name = TextField::default().with_placeholder("Name");
+        let mut name = TextField::default().with_placeholder(tr!("Name"));
         name.set_text(label);
         Form {
             fs: Fs::ALL.iter().position(|f| *f == fs).unwrap_or(0),
             open: false,
             label: name,
             encrypt: false,
-            passphrase: secret("Passphrase"),
-            again: secret("Passphrase again"),
+            passphrase: secret(tr!("Passphrase")),
+            again: secret(tr!("Passphrase again")),
         }
     }
 
@@ -130,7 +130,11 @@ impl Form {
     fn problem(&self, room: u64) -> Option<String> {
         if room < self.fs().least() {
             let least = size_text(self.fs().least());
-            return Some(format!("{} needs at least {least}.", self.fs().name()));
+            return Some(tr!(
+                "{fs} needs at least {least}.",
+                fs = self.fs().name(),
+                least = least,
+            ));
         }
         let fs = self.fs().name().to_lowercase();
         let fs = if fs == "fat32" { "vfat" } else { &fs };
@@ -149,14 +153,17 @@ impl Form {
         let mut form = column()
             .full_width()
             .gap(12.0)
-            .child(field("Name", "", text_field(&mut self.label)))
-            .child(field("File system", self.fs().hint(), kinds))
-            .child(checkbox("Encrypt it with a passphrase", &mut self.encrypt));
+            .child(field(&tr!("Name"), "", text_field(&mut self.label)))
+            .child(field(&tr!("File system"), self.fs().hint(), kinds))
+            .child(checkbox(
+                &tr!("Encrypt it with a passphrase"),
+                &mut self.encrypt,
+            ));
         if self.encrypt {
             form = form
-                .child(muted(
-                    "Only Linux opens it. Without the passphrase the files are lost.",
-                ))
+                .child(muted(&tr!(
+                    "Only Linux opens it. Without the passphrase the files are lost."
+                )))
                 .child(text_field(&mut self.passphrase))
                 .child(text_field(&mut self.again));
         }
@@ -166,9 +173,9 @@ impl Form {
 
 fn new_passphrase(passphrase: &TextField, again: &TextField) -> Option<String> {
     if passphrase.text.chars().count() < 8 {
-        Some("Use at least 8 characters for the passphrase.".into())
+        Some(tr!("Use at least 8 characters for the passphrase."))
     } else if passphrase.text != again.text {
-        Some("The two passphrases are not the same.".into())
+        Some(tr!("The two passphrases are not the same."))
     } else {
         None
     }
@@ -271,25 +278,25 @@ impl Dialog {
             size: SizeField::new(least, most, volume.size),
             disk: Box::new(disk.clone()),
             volume: Box::new(volume.clone()),
-            passphrase: secret("Passphrase"),
+            passphrase: secret(tr!("Passphrase")),
         }
     }
 
     pub(super) fn unlock(volume: &Volume) -> Dialog {
-        Dialog::Unlock(Box::new(volume.clone()), secret("Passphrase"))
+        Dialog::Unlock(Box::new(volume.clone()), secret(tr!("Passphrase")))
     }
 
     pub(super) fn passphrase(volume: &Volume) -> Dialog {
         Dialog::Passphrase {
             volume: Box::new(volume.clone()),
-            old: secret("Passphrase now"),
-            new: secret("New passphrase"),
-            again: secret("New passphrase again"),
+            old: secret(tr!("Passphrase now")),
+            new: secret(tr!("New passphrase")),
+            again: secret(tr!("New passphrase again")),
         }
     }
 
     pub(super) fn rename(volume: &Volume) -> Dialog {
-        let mut name = TextField::default().with_placeholder("Name");
+        let mut name = TextField::default().with_placeholder(tr!("Name"));
         name.set_text(volume.content().label.clone());
         Dialog::Rename(Box::new(volume.clone()), name)
     }
@@ -305,7 +312,7 @@ struct Shown {
     title: String,
     text: String,
     body: Element,
-    word: &'static str,
+    word: String,
     danger: bool,
     /// Why it can't be done as it is filled in; empty while nothing was typed.
     problem: Option<String>,
@@ -313,7 +320,10 @@ struct Shown {
 }
 
 fn lost(what: &str, sure: &mut bool) -> Element {
-    checkbox(&format!("Everything on {what} may be lost for good"), sure)
+    checkbox(
+        &tr!("Everything on {what} may be lost for good", what = what),
+        sure,
+    )
 }
 
 fn show(dialog: &mut Dialog) -> Shown {
@@ -328,17 +338,17 @@ fn show(dialog: &mut Dialog) -> Shown {
             let body = column()
                 .full_width()
                 .gap(12.0)
-                .child(size.render("Size"))
+                .child(size.render(&tr!("Size")))
                 .child(form.render());
             let problem = match room {
-                None => Some("That size doesn't fit.".into()),
+                None => Some(tr!("That size doesn't fit.")),
                 Some(room) => form.problem(room),
             };
             Shown {
-                title: "New partition".into(),
-                text: format!("In the free space on {}.", disk.name),
+                title: tr!("New partition"),
+                text: tr!("In the free space on {disk}.", disk = disk.name),
                 body,
-                word: "Create",
+                word: tr!("Create"),
                 danger: false,
                 op: room.filter(|_| problem.is_none()).map(|size| Op::Create {
                     disk: (**disk).clone(),
@@ -363,10 +373,10 @@ fn show(dialog: &mut Dialog) -> Shown {
                 .child(lost(&name, sure));
             let problem = form.problem(volume.size);
             Shown {
-                title: format!("Format {name}?"),
+                title: tr!("Format {name}?", name = name),
                 text: about(disk, volume),
                 body,
-                word: "Format",
+                word: tr!("Format"),
                 danger: true,
                 op: (*sure && problem.is_none())
                     .then(|| Op::Format((**disk).clone(), (**volume).clone(), form.format())),
@@ -379,11 +389,10 @@ fn show(dialog: &mut Dialog) -> Shown {
             choice,
             sure,
         } => {
-            let choices = [
-                "One partition for everything",
-                "No partitions yet (GPT)",
-                "No partitions yet (MBR, for old devices)",
-            ];
+            let c0 = tr!("One partition for everything");
+            let c1 = tr!("No partitions yet (GPT)");
+            let c2 = tr!("No partitions yet (MBR, for old devices)");
+            let choices = [c0.as_str(), c1.as_str(), c2.as_str()];
             let mut body =
                 column()
                     .full_width()
@@ -406,17 +415,18 @@ fn show(dialog: &mut Dialog) -> Shown {
                 format!("{}, {}.", size_text(disk.size), disk.device)
             } else {
                 let names = names.join(", ");
-                format!(
-                    "{}, {}. On it now: {names}.",
-                    size_text(disk.size),
-                    disk.device
+                tr!(
+                    "{size}, {device}. On it now: {names}.",
+                    size = size_text(disk.size),
+                    device = disk.device,
+                    names = names,
                 )
             };
             Shown {
-                title: format!("Erase {}?", disk.name),
+                title: tr!("Erase {disk}?", disk = disk.name),
                 text,
                 body,
-                word: "Erase",
+                word: tr!("Erase"),
                 danger: true,
                 op: (*sure && problem.is_none())
                     .then(|| Op::Erase((**disk).clone(), table, format)),
@@ -426,10 +436,10 @@ fn show(dialog: &mut Dialog) -> Shown {
         Dialog::Delete { disk, volume, sure } => {
             let name = volume.name();
             Shown {
-                title: format!("Delete {name}?"),
+                title: tr!("Delete {name}?", name = name),
                 text: about(disk, volume),
                 body: lost(&name, sure),
-                word: "Delete",
+                word: tr!("Delete"),
                 danger: true,
                 problem: None,
                 op: sure.then(|| Op::Delete((**disk).clone(), (**volume).clone())),
@@ -444,35 +454,35 @@ fn show(dialog: &mut Dialog) -> Shown {
             let mut body = column()
                 .full_width()
                 .gap(12.0)
-                .child(size.render("New size"));
+                .child(size.render(&tr!("New size")));
             let bytes = size.bytes();
-            let mut problem = bytes
-                .is_none()
-                .then(|| "That size isn't possible.".to_owned());
+            let mut problem = bytes.is_none().then(|| tr!("That size isn't possible."));
             if volume.content().space.is_none() && ops::shrinkable(volume) {
-                body = body.child(muted(
-                    "Mount it first to see how small it can get. It is refused when the files don't fit.",
-                ));
+                body = body.child(muted(&tr!(
+                    "Mount it first to see how small it can get. It is refused when the files \
+                     don't fit."
+                )));
             }
             if volume.inner.is_some() {
-                body = body.child(field("Passphrase", "", text_field(passphrase)));
+                body = body.child(field(&tr!("Passphrase"), "", text_field(passphrase)));
                 if passphrase.text.is_empty() {
-                    problem.get_or_insert_with(|| "Enter its passphrase.".into());
+                    problem.get_or_insert_with(|| tr!("Enter its passphrase."));
                 }
             }
             let changed = bytes.filter(|b| b.abs_diff(volume.size) >= MIB);
             let shrinks = bytes.is_some_and(|b| b < volume.size);
             Shown {
-                title: format!("Resize {}", volume.name()),
+                title: tr!("Resize {name}", name = volume.name()),
                 text: if shrinks {
-                    "The files stay. Have a backup, keep the computer on, and expect it to take \
-                     long on a full drive."
+                    tr!(
+                        "The files stay. Have a backup, keep the computer on, and expect it to \
+                         take long on a full drive."
+                    )
                 } else {
-                    "The files stay. It can grow into the free space right behind it."
-                }
-                .into(),
+                    tr!("The files stay. It can grow into the free space right behind it.")
+                },
                 body,
-                word: "Resize",
+                word: tr!("Resize"),
                 danger: false,
                 op: changed
                     .filter(|_| problem.is_none())
@@ -486,10 +496,10 @@ fn show(dialog: &mut Dialog) -> Shown {
             }
         }
         Dialog::Unlock(volume, passphrase) => Shown {
-            title: format!("Unlock {}", volume.name()),
+            title: tr!("Unlock {name}", name = volume.name()),
             text: format!("{}, {}.", size_text(volume.size), volume.device),
             body: text_field(passphrase),
-            word: "Unlock",
+            word: tr!("Unlock"),
             danger: false,
             problem: None,
             op: (!passphrase.text.is_empty())
@@ -503,15 +513,15 @@ fn show(dialog: &mut Dialog) -> Shown {
         } => {
             let problem = new_passphrase(new, again);
             Shown {
-                title: format!("Change the passphrase of {}", volume.name()),
-                text: "What was encrypted stays as it is.".into(),
+                title: tr!("Change the passphrase of {name}", name = volume.name()),
+                text: tr!("What was encrypted stays as it is."),
                 body: column()
                     .full_width()
                     .gap(10.0)
                     .child(text_field(old))
                     .child(text_field(new))
                     .child(text_field(again)),
-                word: "Change",
+                word: tr!("Change"),
                 danger: false,
                 op: (problem.is_none() && !old.text.is_empty()).then(|| Op::Passphrase {
                     volume: (**volume).clone(),
@@ -524,10 +534,10 @@ fn show(dialog: &mut Dialog) -> Shown {
         Dialog::Rename(volume, name) => {
             let problem = label_problem(&volume.content().fs, name.text.trim());
             Shown {
-                title: format!("Rename {}", volume.name()),
-                text: "The name shows in the file browser, here and on other computers.".into(),
+                title: tr!("Rename {name}", name = volume.name()),
+                text: tr!("The name shows in the file browser, here and on other computers."),
                 body: text_field(name),
-                word: "Rename",
+                word: tr!("Rename"),
                 danger: false,
                 op: problem
                     .is_none()
@@ -536,12 +546,13 @@ fn show(dialog: &mut Dialog) -> Shown {
             }
         }
         Dialog::Repair(volume) => Shown {
-            title: format!("Repair {}?", volume.name()),
-            text: "Copy what you need from it first, if you can. Repairing a drive that is badly \
-                   damaged can lose files."
-                .into(),
+            title: tr!("Repair {name}?", name = volume.name()),
+            text: tr!(
+                "Copy what you need from it first, if you can. Repairing a drive that is badly \
+                 damaged can lose files."
+            ),
             body: column(),
-            word: "Repair",
+            word: tr!("Repair"),
             danger: false,
             problem: None,
             op: Some(Op::Repair((**volume).clone())),
@@ -550,12 +561,12 @@ fn show(dialog: &mut Dialog) -> Shown {
 }
 
 fn about(disk: &Disk, volume: &Volume) -> String {
-    format!(
-        "{} of {} ({}) on {}.",
-        volume.fs_name(),
-        size_text(volume.size),
-        volume.device,
-        disk.name
+    tr!(
+        "{fs} of {size} ({device}) on {disk}.",
+        fs = volume.fs_name(),
+        size = size_text(volume.size),
+        device = volume.device,
+        disk = disk.name,
     )
 }
 
@@ -564,13 +575,13 @@ impl Disks {
         let dialog = self.dialog.as_mut()?;
         let shown = show(dialog);
         let ready = shown.op.is_some();
-        let cancel = btn("Cancel", Variant::Outline, Size::Md).id("disks-no");
+        let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("disks-no");
         let variant = if shown.danger {
             Variant::Danger
         } else {
             Variant::Primary
         };
-        let confirm = btn(shown.word, variant, Size::Md)
+        let confirm = btn(&shown.word, variant, Size::Md)
             .id("disks-yes")
             .disabled(!ready);
         let entered = !shown.danger
