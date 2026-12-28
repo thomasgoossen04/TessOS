@@ -88,6 +88,9 @@ Invariants:
 - `Shared` outlives every native object (each holds an `Arc<Shared>`); objects free themselves in
   `Drop` by `retire`ing handles to the garbage list, destroyed once the timeline passes the
   submission counter recorded at drop time. Never call `vkDestroy*` on a resource directly.
+- Take command buffers from `Shared::begin_commands` and `retire` them as `Garbage::Commands`, which
+  resets the pool for reuse. NVIDIA's driver keeps about 6 KB for each destroyed pool whose buffer
+  had push descriptors, so a pool per frame leaks.
 - `submit` holds `queue_lock` for translation and submission, so resource state changes and queue
   order agree. Anything that submits (`one-shot` copies, `present`) takes the same lock.
 - A command that uses a resource goes through `Barriers` first, in `record.rs`. A new command or

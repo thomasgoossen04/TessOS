@@ -455,7 +455,7 @@ impl NativeSurface {
         });
         let submitted =
             end.and_then(|()| shared.submit_locked(&[cmd], &waits, &[swap.render_done]));
-        shared.retire(Garbage::CommandPool(pool));
+        shared.retire(Garbage::Commands(pool, cmd));
         submitted?;
 
         let state = self.state.lock();

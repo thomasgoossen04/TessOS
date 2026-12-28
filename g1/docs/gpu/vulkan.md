@@ -18,7 +18,8 @@ or Xlib surface) and, with `DeviceOptions::ray_tracing`, ray tracing (`VK_KHR_ac
 
 There is one queue, and every submission signals one timeline semaphore with the next number.
 `Submission::wait` waits for its number, and the backend frees a dropped resource only after the
-timeline passes the last submission that could have used it.
+timeline passes the last submission that could have used it. Command pools are reset then and
+used again.
 
 Each buffer and texture remembers how it was last used. When a command uses a resource differently
 (a shader writes it and a copy reads it, a texture is sampled after being rendered into), the

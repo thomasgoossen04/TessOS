@@ -47,8 +47,8 @@ pub(crate) fn submit(shared: &Arc<Shared>, lists: &[&CommandList]) -> Result<u64
         Some(error) => Err(error),
         None => shared.submit_locked(&buffers, &waits, &[]),
     };
-    for pool in pools {
-        shared.retire(Garbage::CommandPool(pool));
+    for (pool, cmd) in pools.into_iter().zip(buffers) {
+        shared.retire(Garbage::Commands(pool, cmd));
     }
     drop(keep_alive);
     result
@@ -90,7 +90,7 @@ fn translate(
         .run(&list.commands)
         .and_then(|()| recorder.finish());
     if let Err(error) = result {
-        shared.retire(Garbage::CommandPool(pool));
+        shared.retire(Garbage::Commands(pool, cmd));
         return Err(error);
     }
     Ok((pool, cmd))

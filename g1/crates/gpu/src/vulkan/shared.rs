@@ -45,7 +45,8 @@ pub(crate) enum Garbage {
     },
     Accel(VkAccelerationStructureKHR),
     Semaphore(VkSemaphore),
-    CommandPool(VkCommandPool),
+    /// Goes to `Shared::idle_commands` instead of being destroyed.
+    Commands(VkCommandPool, VkCommandBuffer),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -75,6 +76,9 @@ pub(crate) struct Shared {
     pub(crate) submitted: AtomicU64,
     pub(crate) queue_lock: Mutex<()>,
     garbage: Mutex<Vec<(u64, Garbage)>>,
+    /// Reset command pools with their one buffer, for the next submission. NVIDIA's driver never
+    /// frees what a buffer with push descriptors took, so a pool per submission would leak.
+    idle_commands: Mutex<Vec<(VkCommandPool, VkCommandBuffer)>>,
     pub(crate) caps: Capabilities,
     pub(crate) rt: RayTracingProps,
     pub(crate) has_swapchain: bool,
@@ -143,6 +147,7 @@ impl Shared {
             submitted: AtomicU64::new(0),
             queue_lock: Mutex::new(()),
             garbage: Mutex::new(Vec::new()),
+            idle_commands: Mutex::new(Vec::new()),
             caps: parts.caps,
             rt: parts.rt,
             has_swapchain: parts.has_swapchain,
@@ -263,8 +268,12 @@ impl Shared {
                 Garbage::Semaphore(semaphore) => {
                     self.dfns.destroy_semaphore(self.device, semaphore, null);
                 }
-                Garbage::CommandPool(pool) => {
-                    self.dfns.destroy_command_pool(self.device, pool, null)
+                Garbage::Commands(pool, cmd) => {
+                    if self.dfns.reset_command_pool(self.device, pool, 0) == VK_SUCCESS {
+                        self.idle_commands.lock().push((pool, cmd));
+                    } else {
+                        self.dfns.destroy_command_pool(self.device, pool, null);
+                    }
                 }
             }
         }
@@ -352,15 +361,15 @@ impl Shared {
             })
         });
         if let Err(error) = result {
-            self.retire(Garbage::CommandPool(pool));
+            self.retire(Garbage::Commands(pool, cmd));
             return Err(error);
         }
         let ticket = self.submit_buffers(&[cmd], waits, signals);
-        self.retire(Garbage::CommandPool(pool));
+        self.retire(Garbage::Commands(pool, cmd));
         ticket
     }
 
-    pub(crate) fn begin_commands(&self) -> Result<(VkCommandPool, VkCommandBuffer)> {
+    fn create_commands(&self) -> Result<(VkCommandPool, VkCommandBuffer)> {
         let mut pool_info = VkCommandPoolCreateInfo::new();
         pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
         pool_info.queue_family_index = self.queue_family;
@@ -382,15 +391,30 @@ impl Shared {
                 .allocate_command_buffers(self.device, &alloc, &mut cmd)
         };
         if let Err(error) = check("vkAllocateCommandBuffers", code) {
-            self.retire(Garbage::CommandPool(pool));
+            // SAFETY: the pool was just created and has no buffers.
+            unsafe {
+                self.dfns
+                    .destroy_command_pool(self.device, pool, std::ptr::null());
+            }
             return Err(error);
         }
+        Ok((pool, cmd))
+    }
+
+    /// A command buffer that is recording, alone in its pool.
+    pub(crate) fn begin_commands(&self) -> Result<(VkCommandPool, VkCommandBuffer)> {
+        self.collect();
+        let idle = self.idle_commands.lock().pop();
+        let (pool, cmd) = match idle {
+            Some(commands) => commands,
+            None => self.create_commands()?,
+        };
         let mut begin = VkCommandBufferBeginInfo::new();
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        // SAFETY: the buffer was just allocated.
+        // SAFETY: the buffer is new or was reset with its pool.
         let code = unsafe { self.dfns.begin_command_buffer(cmd, &begin) };
         if let Err(error) = check("vkBeginCommandBuffer", code) {
-            self.retire(Garbage::CommandPool(pool));
+            self.retire(Garbage::Commands(pool, cmd));
             return Err(error);
         }
         Ok((pool, cmd))
@@ -457,6 +481,13 @@ impl Drop for Shared {
         let items: Vec<(u64, Garbage)> = std::mem::take(&mut *self.garbage.lock());
         for (_, item) in items {
             self.destroy(item);
+        }
+        for (pool, _) in std::mem::take(&mut *self.idle_commands.lock()) {
+            // SAFETY: the GPU has finished with the pool's buffer.
+            unsafe {
+                self.dfns
+                    .destroy_command_pool(self.device, pool, std::ptr::null());
+            }
         }
         // SAFETY: nothing uses the device any more; handles are destroyed once, children first.
         unsafe {

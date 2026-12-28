@@ -2957,6 +2957,7 @@ pub(crate) type PFN_vkCreateCommandPool = unsafe extern "system" fn(
     p_allocator: *const VkAllocationCallbacks,
     p_command_pool: *mut u64,
 ) -> i32;
+pub(crate) type PFN_vkResetCommandPool = unsafe extern "system" fn(*mut c_void, u64, u32) -> i32;
 pub(crate) type PFN_vkDestroyCommandPool = unsafe extern "system" fn(
     device: *mut c_void,
     command_pool: u64,
@@ -3843,6 +3844,7 @@ pub(crate) struct DeviceFns {
     destroy_pipeline_fn: Option<PFN_vkDestroyPipeline>,
     create_command_pool_fn: Option<PFN_vkCreateCommandPool>,
     destroy_command_pool_fn: Option<PFN_vkDestroyCommandPool>,
+    reset_command_pool_fn: Option<PFN_vkResetCommandPool>,
     allocate_command_buffers_fn: Option<PFN_vkAllocateCommandBuffers>,
     begin_command_buffer_fn: Option<PFN_vkBeginCommandBuffer>,
     end_command_buffer_fn: Option<PFN_vkEndCommandBuffer>,
@@ -4120,6 +4122,12 @@ impl DeviceFns {
             destroy_command_pool_fn: unsafe {
                 std::mem::transmute::<*const c_void, Option<PFN_vkDestroyCommandPool>>(
                     get(handle, c"vkDestroyCommandPool".as_ptr())
+                        .map_or(std::ptr::null(), |f| f as *const c_void),
+                )
+            },
+            reset_command_pool_fn: unsafe {
+                std::mem::transmute::<*const c_void, Option<PFN_vkResetCommandPool>>(
+                    get(handle, c"vkResetCommandPool".as_ptr())
                         .map_or(std::ptr::null(), |f| f as *const c_void),
                 )
             },
@@ -5089,6 +5097,22 @@ impl DeviceFns {
     }
     pub(crate) fn has_destroy_command_pool(&self) -> bool {
         self.destroy_command_pool_fn.is_some()
+    }
+    pub(crate) unsafe fn reset_command_pool(
+        &self,
+        device: *mut c_void,
+        command_pool: u64,
+        flags: u32,
+    ) -> i32 {
+        // SAFETY: the caller upholds the contract of `vkResetCommandPool`.
+        unsafe {
+            (self
+                .reset_command_pool_fn
+                .expect("vkResetCommandPool is not loaded"))(device, command_pool, flags)
+        }
+    }
+    pub(crate) fn has_reset_command_pool(&self) -> bool {
+        self.reset_command_pool_fn.is_some()
     }
     pub(crate) unsafe fn allocate_command_buffers(
         &self,
