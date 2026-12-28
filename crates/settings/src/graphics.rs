@@ -1,6 +1,8 @@
 //! The Graphics page of a computer with two graphics cards: which card each app uses
 //! (`tess_gpu`), and what keeps the dedicated one from sleeping.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
@@ -104,7 +106,7 @@ fn sample() -> Snapshot {
                 "8086",
                 "i915",
                 Kind::Integrated,
-                "Intel Iris Xe Graphics",
+                &tr!("Intel Iris Xe Graphics"),
                 true,
             ),
             card(
@@ -112,15 +114,15 @@ fn sample() -> Snapshot {
                 "10de",
                 "nvidia",
                 Kind::Dedicated,
-                "NVIDIA GeForce RTX 4060",
+                &tr!("NVIDIA GeForce RTX 4060"),
                 false,
             ),
         ],
         users: Vec::new(),
         apps: vec![
-            app("blender", "Blender", false),
-            app("firefox", "Firefox", false),
-            app("steam", "Steam", true),
+            app("blender", &tr!("Blender"), false),
+            app("firefox", &tr!("Firefox"), false),
+            app("steam", &tr!("Steam"), true),
         ],
         config: Ok(Config::default()),
     }
@@ -140,7 +142,7 @@ impl GraphicsPage {
         GraphicsPage {
             snapshot: None,
             reading: None,
-            search: TextField::default().with_placeholder("Search apps"),
+            search: TextField::default(),
             open: [false; 2],
             error: String::new(),
         }
@@ -185,15 +187,15 @@ impl GraphicsPage {
     pub(crate) fn render(&mut self, work: &Work) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Graphics", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Graphics"), &self.error, Tone::Danger));
         }
         let Some(snapshot) = &self.snapshot else {
-            return page.child(muted("Looking for graphics cards…"));
+            return page.child(muted(&tr!("Looking for graphics cards…")));
         };
         let config = match &snapshot.config {
             Ok(config) => config.clone(),
             // Saving would replace what couldn't be read.
-            Err(e) => return page.child(callout("Your choices", e, Tone::Danger)),
+            Err(e) => return page.child(callout(&tr!("Your choices"), e, Tone::Danger)),
         };
         let pair = pair_of(&snapshot.cards, &config);
         let cards: Vec<CardInfo> = snapshot.cards.clone();
@@ -207,18 +209,18 @@ impl GraphicsPage {
                 .child(mode(&mut new))
                 .child(self.apps(&apps, &mut new))
                 .child(settings_section(
-                    "One game in Steam",
-                    "Steam gives its games the card it runs on. For one game, set its launch options.",
+                    &tr!("One game in Steam"),
+                    &tr!("Steam gives its games the card it runs on. For one game, set its launch options."),
                     vec![
                         settings_row(
-                            "Dedicated card",
+                            &tr!("Dedicated card"),
                             "",
-                            muted("tess-gpu run -- %command%"),
+                            muted(&tr!("tess-gpu run -- %command%")),
                         ),
                         settings_row(
-                            "Integrated card",
+                            &tr!("Integrated card"),
                             "",
-                            muted("tess-gpu run --integrated -- %command%"),
+                            muted(&tr!("tess-gpu run --integrated -- %command%")),
                         ),
                     ],
                 ));
@@ -227,9 +229,9 @@ impl GraphicsPage {
                 .any(|info| info.card == pair.dedicated && info.awake == Some(true));
             if awake && !users.is_empty() {
                 page = page.child(settings_section(
-                    "Awake",
-                    "A dedicated card that nothing has open can sleep and save power.",
-                    vec![settings_row("Open in", &users, muted(""))],
+                    &tr!("Awake"),
+                    &tr!("A dedicated card that nothing has open can sleep and save power."),
+                    vec![settings_row(&tr!("Open in"), &users, muted(""))],
                 ));
             }
         }
@@ -249,41 +251,46 @@ impl GraphicsPage {
         let mut rows: Vec<Element> = cards
             .iter()
             .map(|info| {
-                let role = match pair {
-                    Some(pair) if pair.integrated == info.card => "Integrated, ",
-                    Some(pair) if pair.dedicated == info.card => "Dedicated, ",
-                    _ => "",
-                };
                 let power = match info.awake {
-                    Some(true) => "Awake",
-                    Some(false) => "Asleep",
-                    None => "",
+                    Some(true) => tr!("Awake"),
+                    Some(false) => tr!("Asleep"),
+                    None => String::new(),
                 };
-                let hint = format!("{role}driver {}", info.card.driver);
-                settings_row(&info.name, &hint, muted(power))
+                let driver = &info.card.driver;
+                let hint = match pair {
+                    Some(pair) if pair.integrated == info.card => {
+                        tr!("Integrated, driver {driver}", driver = driver)
+                    }
+                    Some(pair) if pair.dedicated == info.card => {
+                        tr!("Dedicated, driver {driver}", driver = driver)
+                    }
+                    _ => tr!("driver {driver}", driver = driver),
+                };
+                settings_row(&info.name, &hint, muted(&power))
             })
             .collect();
         if cards.len() < 2 {
             rows.push(settings_row(
-                "One graphics card",
-                "Every app uses it, so there is nothing to choose.",
+                &tr!("One graphics card"),
+                &tr!("Every app uses it, so there is nothing to choose."),
                 muted(""),
             ));
         } else {
-            let names: Vec<&str> = std::iter::once("Automatic")
+            let automatic = tr!("Automatic");
+            let names: Vec<&str> = std::iter::once(automatic.as_str())
                 .chain(cards.iter().map(|info| info.name.as_str()))
                 .collect();
             let [first, second] = &mut self.open;
             for (id, title, slot, open) in [
                 (
                     "gpu-integrated",
-                    "Integrated card",
+                    tr!("Integrated card"),
                     &mut config.integrated,
                     first,
                 ),
                 (
                     "gpu-dedicated",
-                    "Dedicated card",
+                    tr!("Dedicated card"),
                     &mut config.dedicated,
                     second,
                 ),
@@ -296,20 +303,21 @@ impl GraphicsPage {
                 if menu.changed() {
                     *slot = index.checked_sub(1).map(|at| cards[at].card.slot.clone());
                 }
-                rows.push(settings_row(title, "", menu));
+                rows.push(settings_row(&title, "", menu));
             }
         }
-        let again = btn_outline("Look again");
+        let again = btn_outline(&tr!("Look again"));
         if again.clicked() {
             self.refresh(work);
         }
         column()
             .gap(10.0)
-            .child(settings_section("Cards", "", rows))
+            .child(settings_section(&tr!("Cards"), "", rows))
             .child(row().child(again))
     }
 
     fn apps(&mut self, apps: &[AppInfo], config: &mut Config) -> Element {
+        self.search.placeholder = tr!("Search apps");
         let field = text_field(&mut self.search).width(240.0);
         let query = self.search.text.trim().to_lowercase();
         let mut found: Vec<&AppInfo> = apps
@@ -319,31 +327,35 @@ impl GraphicsPage {
         // Those with a choice first, then those that ask for the dedicated card.
         found.sort_by_key(|app| (config.of(&app.id) == Choice::Auto, !app.demanding));
         let left = found.len().saturating_sub(LISTED);
-        let mut rows = vec![settings_row("Find an app", "", field)];
+        let mut rows = vec![settings_row(&tr!("Find an app"), "", field)];
         for app in found.into_iter().take(LISTED) {
             let own = config.of(&app.id);
             let active = Choice::ALL.iter().position(|c| *c == own).unwrap_or(0);
-            let control = segmented(&format!("gpu-app-{}", app.id), &CHOICES, active);
+            let control = segmented(
+                &format!("gpu-app-{}", app.id),
+                &CHOICES.map(in_language).each_ref().map(String::as_str),
+                active,
+            );
             if let Some(picked) = control.selected() {
                 config.set(&app.id, Choice::ALL[picked]);
             }
             let hint = match config.choice(&app.id, app.demanding) {
                 Choice::Auto => "",
-                Choice::Integrated => "Starts on the integrated card",
-                Choice::Dedicated => "Starts on the dedicated card",
+                Choice::Integrated => &tr!("Starts on the integrated card"),
+                Choice::Dedicated => &tr!("Starts on the dedicated card"),
             };
             rows.push(settings_row(&app.name, hint, control));
         }
         if left > 0 {
             rows.push(settings_row(
-                &format!("{left} more"),
-                "Search to find them.",
+                &tr!("{left} more", left = left),
+                &tr!("Search to find them."),
                 muted(""),
             ));
         }
         settings_section(
-            "Apps",
-            "Used when an app starts; one that is open already stays where it is.",
+            &tr!("Apps"),
+            &tr!("Used when an app starts; one that is open already stays where it is."),
             rows,
         )
     }
@@ -354,22 +366,26 @@ fn mode(config: &mut Config) -> Element {
         .iter()
         .position(|c| *c == config.mode)
         .unwrap_or(0);
-    let control = segmented("gpu-mode", &MODES, active);
+    let control = segmented(
+        "gpu-mode",
+        &MODES.map(in_language).each_ref().map(String::as_str),
+        active,
+    );
     if let Some(picked) = control.selected() {
         config.mode = Choice::ALL[picked];
     }
     let hint = match config.mode {
-        Choice::Auto => "Each app goes by its choice below.",
-        Choice::Integrated => "Everything starts on the integrated card.",
-        Choice::Dedicated => "Everything starts on the dedicated card.",
+        Choice::Auto => tr!("Each app goes by its choice below."),
+        Choice::Integrated => tr!("Everything starts on the integrated card."),
+        Choice::Dedicated => tr!("Everything starts on the dedicated card."),
     };
-    let mut rows = vec![settings_row("Mode", hint, control)];
+    let mut rows = vec![settings_row(&tr!("Mode"), &hint, control)];
     if config.mode == Choice::Auto {
         rows.push(settings_row(
-            "Games on the dedicated card",
-            "Games, Steam and apps that ask for it, unless you choose otherwise.",
+            &tr!("Games on the dedicated card"),
+            &tr!("Games, Steam and apps that ask for it, unless you choose otherwise."),
             switch("gpu-games", &mut config.games),
         ));
     }
-    settings_section("Which card", "", rows)
+    settings_section(&tr!("Which card"), "", rows)
 }

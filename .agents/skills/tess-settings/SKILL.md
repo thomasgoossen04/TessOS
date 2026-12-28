@@ -10,6 +10,10 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
 ## Modules
 
 - `src/main.rs`: the command line (`--simulate`, `--page <name>`) and the window.
+- `src/words.rs`: `in_language`, the translation of the tables the pages are made from (page names,
+  shortcuts, fan modes). A new entry in such a table needs its line there. Elsewhere text is wrapped
+  in `tr!` where it is made. What is compared, stored, written to a config or passed to a program
+  stays English: a translated name never builds a key.
 - `src/view.rs`: `Settings`, the `g1::ui::View`: the sidebar (`GROUPS`, folded per group, and the
   search, which filters with `Page::matches`), `Page` with its title, icon, summary, search
   `keywords` and `--page` name.

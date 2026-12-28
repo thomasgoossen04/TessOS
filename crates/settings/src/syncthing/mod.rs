@@ -10,6 +10,8 @@ mod info;
 mod options;
 pub(crate) mod state;
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -80,8 +82,8 @@ impl Step {
 struct Question {
     title: String,
     about: String,
-    yes: &'static str,
-    doing: &'static str,
+    yes: String,
+    doing: String,
     steps: Vec<Step>,
 }
 
@@ -143,8 +145,8 @@ fn footer(
     let mut asked = None;
     let mut bar = row().gap(8.0).align_center();
     if *removing {
-        let yes = btn("Remove", Variant::Danger, Size::Md).id("st-remove-yes");
-        let no = btn("Keep", Variant::Outline, Size::Md).id("st-remove-no");
+        let yes = btn(&tr!("Remove"), Variant::Danger, Size::Md).id("st-remove-yes");
+        let no = btn(&tr!("Keep"), Variant::Outline, Size::Md).id("st-remove-no");
         if yes.clicked() {
             asked = Some(Asked::Remove);
         }
@@ -153,10 +155,10 @@ fn footer(
         }
         return (bar.child(yes).child(no), asked);
     }
-    let save = btn("Save", Variant::Primary, Size::Md)
+    let save = btn(&tr!("Save"), Variant::Primary, Size::Md)
         .id("st-save")
         .disabled(problem.is_some());
-    let cancel = btn("Cancel", Variant::Outline, Size::Md).id("st-cancel");
+    let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("st-cancel");
     if save.clicked() && problem.is_none() {
         asked = Some(Asked::Save);
     }
@@ -168,7 +170,7 @@ fn footer(
         bar = bar.child(muted(&problem).shrink(1.0));
     }
     if removable {
-        let remove = btn("Remove", Variant::Ghost, Size::Md).id("st-remove");
+        let remove = btn(&tr!("Remove"), Variant::Ghost, Size::Md).id("st-remove");
         if remove.clicked() {
             *removing = true;
         }
@@ -198,7 +200,7 @@ fn service(arguments: &[&str]) -> Result<(), String> {
         .arg(SERVICE)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run systemctl: {e}"))?;
+        .map_err(|e| tr!("can't run systemctl: {e}", e = e))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -239,14 +241,14 @@ impl Step {
                 if !failed.is_empty() {
                     return Err(Error::Refused(failed.join("\n")));
                 }
-                return Ok("The versions are back in the folder.".into());
+                return Ok(tr!("The versions are back in the folder."));
             }
             Step::Bundle => {
                 let bundle = api.send(Method::Get, "/rest/debug/support", None)?;
                 let file = save_bundle(home, &bundle).map_err(Error::Refused)?;
-                return Ok(format!(
-                    "Saved as {}. It has the names of your devices and folders, so look at who you send it to.",
-                    file.display()
+                return Ok(tr!(
+                    "Saved as {file}. It has the names of your devices and folders, so look at who you send it to.",
+                    file = file.display()
                 ));
             }
             Step::Service(_) => {}
@@ -267,7 +269,7 @@ fn save_bundle(home: &Path, bundle: &[u8]) -> Result<PathBuf, String> {
                 return Ok(file);
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("can't write {}: {e}", file.display())),
+            Err(e) => return Err(tr!("can't write {file}: {e}", file = file.display(), e = e)),
         }
     }
     unreachable!("one of the names is free")
@@ -528,17 +530,17 @@ impl SyncthingPage {
             page = page.child(muted(&self.doing));
         } else if let Some((tone, said)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, said, *tone));
+            page = page.child(callout(&title, said, *tone));
         }
         if let Some(trouble) = self.trouble.clone() {
             return page.child(self.stopped(work, trouble));
         }
         let Some(state) = self.state.clone() else {
-            return page.child(muted("Reading Syncthing…"));
+            return page.child(muted(&tr!("Reading Syncthing…")));
         };
         self.load(work, &state);
         if matches!(self.screen, Screen::Home) {
@@ -556,23 +558,29 @@ impl SyncthingPage {
     fn stopped(&mut self, work: &Work, trouble: Error) -> Element {
         let error = match trouble {
             Error::Refused(said) => {
-                return callout("Syncthing can't be used", &said, Tone::Danger);
+                return callout(&tr!("Syncthing can't be used"), &said, Tone::Danger);
             }
             Error::Down => {
-                "It keeps your folders the same on all your devices while it runs, and starts with the computer from then on."
+                tr!(
+                    "It keeps your folders the same on all your devices while it runs, and starts with the computer from then on."
+                )
             }
         };
         if self.started.is_some_and(|at| at.elapsed() < STARTING) {
-            return muted("Starting Syncthing…");
+            return muted(&tr!("Starting Syncthing…"));
         }
-        let start = btn("Start Syncthing", Variant::Primary, Size::Md).id("st-start");
+        let start = btn(&tr!("Start Syncthing"), Variant::Primary, Size::Md).id("st-start");
         if start.clicked() {
             let steps = vec![Step::Service(&["enable", "--now"])];
             self.act(work, Go::run("Starting Syncthing…", steps));
         }
         column()
             .gap(16.0)
-            .child(callout("Syncthing isn't running", error, Tone::Neutral))
+            .child(callout(
+                &tr!("Syncthing isn't running"),
+                &error,
+                Tone::Neutral,
+            ))
             .child(row().child(start))
     }
 
@@ -594,12 +602,12 @@ impl SyncthingPage {
             Screen::Options(editor) => {
                 let (body, wants) = editor.render(state);
                 asked = wants;
-                ("Syncthing settings".into(), body)
+                (tr!("Syncthing settings"), body)
             }
             Screen::Advanced(editor) => {
                 let (body, wants) = editor.render();
                 asked = wants;
-                ("All settings".into(), body)
+                (tr!("All settings"), body)
             }
             Screen::Info(info) => {
                 let (body, go) = info.render(cx, state);
@@ -607,11 +615,11 @@ impl SyncthingPage {
                 (info.title(state), body)
             }
             Screen::Ask(question) => {
-                let yes = btn(question.yes, Variant::Danger, Size::Md).id("st-yes");
-                let no = btn("Cancel", Variant::Outline, Size::Md).id("st-no");
+                let yes = btn(&question.yes, Variant::Danger, Size::Md).id("st-yes");
+                let no = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("st-no");
                 if yes.clicked() {
                     let steps = std::mem::take(&mut question.steps);
-                    asked = Some(Asked::Go(Go::run(question.doing, steps)));
+                    asked = Some(Asked::Go(Go::run(&question.doing, steps)));
                 }
                 if no.clicked() {
                     asked = Some(Asked::Close);
@@ -659,7 +667,7 @@ impl SyncthingPage {
                     Screen::Advanced(editor) => editor.steps(),
                     Screen::Home | Screen::Info(_) | Screen::Ask(_) => return,
                 };
-                ("Saving…", steps)
+                (tr!("Saving…"), steps)
             }
             Asked::Remove => {
                 let step = match &self.screen {
@@ -680,10 +688,10 @@ impl SyncthingPage {
                     }
                     _ => return,
                 };
-                ("Removing…", vec![step])
+                (tr!("Removing…"), vec![step])
             }
         };
-        self.start(work, doing.into(), steps, true);
+        self.start(work, doing, steps, true);
     }
 
     fn home(&mut self, state: &State, go: &mut Option<Go>) -> Element {
@@ -750,8 +758,8 @@ impl SyncthingPage {
         }
         if rows.is_empty() {
             rows.push(settings_row(
-                "No folders",
-                "Add the first one to sync.",
+                &tr!("No folders"),
+                &tr!("Add the first one to sync."),
                 muted(""),
             ));
         }
@@ -767,19 +775,28 @@ impl SyncthingPage {
             bar = std::mem::take(&mut bar).child(button);
         };
         let paused = |on: bool| folders.iter().any(|folder| flag(folder, "paused") == on);
-        button("st-add-folder", "Add folder", true, || Go::NewFolder);
-        button("st-rescan-all", "Rescan all", paused(false), || {
+        button("st-add-folder", &tr!("Add folder"), true, || Go::NewFolder);
+        button("st-rescan-all", &tr!("Rescan all"), paused(false), || {
             Go::run("Scanning…", vec![Step::post("/rest/db/scan")])
         });
-        button("st-pause-folders", "Pause all", paused(false), || {
-            Go::edit("Pausing…", |config| pause_all(config, "folders", true))
+        button("st-pause-folders", &tr!("Pause all"), paused(false), || {
+            Go::edit(&tr!("Pausing…"), |config| {
+                pause_all(config, "folders", true)
+            })
         });
-        button("st-resume-folders", "Resume all", paused(true), || {
-            Go::edit("Resuming…", |config| pause_all(config, "folders", false))
-        });
+        button(
+            "st-resume-folders",
+            &tr!("Resume all"),
+            paused(true),
+            || {
+                Go::edit(&tr!("Resuming…"), |config| {
+                    pause_all(config, "folders", false)
+                })
+            },
+        );
         column()
             .gap(12.0)
-            .child(settings_section("Folders", "", rows))
+            .child(settings_section(&tr!("Folders"), "", rows))
             .child(bar)
     }
 
@@ -795,15 +812,15 @@ impl SyncthingPage {
             }
             let (word, tone) = state.device_status(device);
             let mut said = word.to_owned();
-            if word == "Syncing" {
+            if word == tr!("Syncing") {
                 said = format!("{word} {:.0}%", state.completed(own).percent);
             }
             let hint = if state.connected(own) {
                 rate_text(state, own)
             } else {
                 match state.last_seen(own) {
-                    Some(seen) => format!("Last seen {}", when(seen, state.now())),
-                    None => "Never seen".into(),
+                    Some(seen) => tr!("Last seen {now}", now = when(seen, state.now())),
+                    None => tr!("Never seen"),
                 }
             };
             let key = format!("device {own}");
@@ -814,24 +831,24 @@ impl SyncthingPage {
             }
         }
         if rows.is_empty() {
-            let hint = "Add the computer or phone to sync with.";
-            rows.push(settings_row("No other devices", hint, muted("")));
+            let hint = tr!("Add the computer or phone to sync with.");
+            rows.push(settings_row(&tr!("No other devices"), &hint, muted("")));
         }
-        let add = btn("Add device", Variant::Outline, Size::Sm).id("st-add-device");
+        let add = btn(&tr!("Add device"), Variant::Outline, Size::Sm).id("st-add-device");
         if add.clicked() {
             *go = Some(Go::NewDevice(String::new(), String::new()));
         }
         let mut bar = row().gap(8.0).child(add);
         for (pause, name, title) in [
-            (true, "st-pause-devices", "Pause all"),
-            (false, "st-resume-devices", "Resume all"),
+            (true, "st-pause-devices", tr!("Pause all")),
+            (false, "st-resume-devices", tr!("Resume all")),
         ] {
             if !devices.iter().any(|device| flag(device, "paused") != pause) {
                 continue;
             }
-            let button = btn(title, Variant::Outline, Size::Sm).id(name);
+            let button = btn(&title, Variant::Outline, Size::Sm).id(name);
             if button.clicked() {
-                *go = Some(Go::edit("Changing the devices…", move |config| {
+                *go = Some(Go::edit(&tr!("Changing the devices…"), move |config| {
                     pause_all(config, "devices", pause);
                 }));
             }
@@ -839,7 +856,7 @@ impl SyncthingPage {
         }
         column()
             .gap(12.0)
-            .child(settings_section("Other devices", "", rows))
+            .child(settings_section(&tr!("Other devices"), "", rows))
             .child(bar)
     }
 
@@ -991,7 +1008,11 @@ fn change(
 fn pause(what: &'static str, key: &'static str, id: &str, paused: bool) -> Go {
     let id = id.to_owned();
     Go::edit(
-        if paused { "Pausing…" } else { "Resuming…" },
+        &if paused {
+            tr!("Pausing…")
+        } else {
+            tr!("Resuming…")
+        },
         move |config| {
             change(config, what, key, &id, |item| {
                 put(item, "paused", paused.into())
@@ -1002,7 +1023,11 @@ fn pause(what: &'static str, key: &'static str, id: &str, paused: bool) -> Go {
 
 fn rate_text(state: &State, device: &str) -> String {
     let (down, up) = state.rates.get(device).copied().unwrap_or_default();
-    format!("{}/s down, {}/s up", bytes(down), bytes(up))
+    tr!(
+        "{down}/s down, {up}/s up",
+        down = bytes(down),
+        up = bytes(up)
+    )
 }
 
 /// A name and value among details.
@@ -1015,7 +1040,7 @@ fn fact(name: &str, value: &str) -> Element {
 
 /// A fact with a button that shows more of it.
 fn fact_more(name: &str, value: &str, button: &str, goes: Go, go: &mut Option<Go>) -> Element {
-    let show = btn("Show", Variant::Ghost, Size::Sm).id(button);
+    let show = btn(&tr!("Show"), Variant::Ghost, Size::Sm).id(button);
     if show.clicked() {
         *go = Some(goes);
     }
@@ -1031,8 +1056,8 @@ fn details(facts: Vec<Element>, buttons: Vec<Element>) -> Element {
         .child(row().gap(8.0).children(buttons))
 }
 
-fn yes(on: bool) -> &'static str {
-    if on { "Yes" } else { "No" }
+fn yes(on: bool) -> String {
+    if on { tr!("Yes") } else { tr!("No") }
 }
 
 fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Element {
@@ -1040,42 +1065,49 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
     let key = |what: &str| id(what, own);
     let button_id = |what: &str| format!("st-{what} {own}");
     let kind = text(folder, "type");
-    let mut facts = vec![fact("Folder ID", own)];
+    let mut facts = vec![fact(&tr!("Folder ID"), own)];
     let empty = JsonValue::Null;
     let model = state.folders.get(own).unwrap_or(&empty);
     let count = |name: &str| number(model, name);
     for error in ["invalid", "error"] {
         if !text(model, error).is_empty() {
-            facts.push(fact("Error", text(model, error)));
+            facts.push(fact(&tr!("Error"), text(model, error)));
         }
     }
     let watch_error = text(model, "watchError");
     if !flag(folder, "paused") && !model.is_null() {
-        for (name, part) in [("On all devices", "global"), ("On this device", "local")] {
+        for (name, part) in [
+            (tr!("On all devices"), "global"),
+            (tr!("On this device"), "local"),
+        ] {
             let count = |what: &str| number(model, &format!("{part}{what}"));
-            let mut value = format!(
-                "{:.0} files, {:.0} folders, {}",
-                count("Files"),
-                count("Directories"),
-                bytes(count("Bytes"))
+            let mut value = tr!(
+                "{count} files, {count2} folders, {count3}",
+                count = format!("{:.0}", count("Files")),
+                count2 = format!("{:.0}", count("Directories")),
+                count3 = bytes(count("Bytes"))
             );
             if part == "local" && flag(model, "ignorePatterns") {
                 value.push_str(", fewer by ignore patterns");
             }
-            facts.push(fact(name, &value));
+            facts.push(fact(&name, &value));
         }
         if let Some(scan) = state.scans.get(own).filter(|scan| scan.rate > 0.0) {
             let left = duration((scan.total - scan.current) / scan.rate);
             facts.push(fact(
-                "Scan",
-                &format!("{left} left, {}/s", bytes(scan.rate)),
+                &tr!("Scan"),
+                &tr!(
+                    "{left} left, {rate}/s",
+                    left = left,
+                    rate = bytes(scan.rate)
+                ),
             ));
         }
         if count("needTotalItems") > 0.0 {
             let value = amount(count("needTotalItems"), count("needBytes"));
             let goes = Go::Info(About::Need(own.into()));
             facts.push(fact_more(
-                "Still to get",
+                &tr!("Still to get"),
                 &value,
                 &button_id("need"),
                 goes,
@@ -1086,7 +1118,7 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
             let value = format!("{:.0}", count("errors"));
             let goes = Go::Info(About::Failed(own.into()));
             facts.push(fact_more(
-                "Failed items",
+                &tr!("Failed items"),
                 &value,
                 &button_id("failed"),
                 goes,
@@ -1100,7 +1132,7 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
             );
             let goes = Go::Info(About::Changed(own.into()));
             facts.push(fact_more(
-                "Changed here",
+                &tr!("Changed here"),
                 &value,
                 &button_id("changed"),
                 goes,
@@ -1109,29 +1141,29 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
         }
     }
     let types = [
-        ("sendonly", "Send only"),
-        ("receiveonly", "Receive only"),
-        ("receiveencrypted", "Receive encrypted"),
+        ("sendonly", tr!("Send only")),
+        ("receiveonly", tr!("Receive only")),
+        ("receiveencrypted", tr!("Receive encrypted")),
     ];
     let found = types.iter().find(|(name, _)| *name == kind);
     facts.push(fact(
-        "Type",
-        found.map_or("Send & receive", |(_, name)| name),
+        &tr!("Type"),
+        found.map_or(&tr!("Send & receive"), |(_, name)| name),
     ));
     let every = number(folder, "rescanIntervalS");
     let scans = if every > 0.0 {
-        format!("Every {}", duration(every))
+        tr!("Every {every}", every = duration(every))
     } else {
-        "Never".into()
+        tr!("Never")
     };
     let watching = match (flag(folder, "fsWatcherEnabled"), watch_error) {
-        (false, _) => ", not watched".to_owned(),
-        (true, "") => ", and watched for changes".into(),
-        (true, error) => format!(", watching failed: {error}"),
+        (false, _) => tr!(", not watched"),
+        (true, "") => tr!(", and watched for changes"),
+        (true, error) => tr!(", watching failed: {error}", error = error),
     };
-    facts.push(fact("Scans", &format!("{scans}{watching}")));
+    facts.push(fact(&tr!("Scans"), &format!("{scans}{watching}")));
     if flag(folder, "ignorePerms") {
-        facts.push(fact("Permissions", "Ignored"));
+        facts.push(fact(&tr!("Permissions"), &tr!("Ignored")));
     }
     let versioning = text(folder, "versioning.type");
     if !versioning.is_empty() {
@@ -1140,19 +1172,26 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
             value.parse::<f64>().unwrap_or(0.0)
         };
         let clean = match param("cleanoutDays") {
-            0.0 => "kept forever".to_owned(),
-            days => format!("kept {days:.0} days"),
+            0.0 => tr!("kept forever"),
+            days => tr!("kept {days} days", days = format!("{days:.0}")),
         };
         facts.push(fact(
-            "Old versions",
+            &tr!("Old versions"),
             &match versioning {
-                "trashcan" => format!("Trash can, {clean}"),
-                "simple" => format!("Simple, {:.0} per file, {clean}", param("keep")),
+                "trashcan" => tr!("Trash can, {clean}", clean = clean),
+                "simple" => tr!(
+                    "Simple, {param} per file, {clean}",
+                    param = format!("{:.0}", param("keep")),
+                    clean = clean
+                ),
                 "staggered" if param("maxAge") > 0.0 => {
-                    format!("Staggered, kept {}", duration(param("maxAge")))
+                    tr!("Staggered, kept {param}", param = duration(param("maxAge")))
                 }
-                "staggered" => "Staggered, kept forever".into(),
-                _ => format!("External, {}", text(folder, "versioning.params.command")),
+                "staggered" => tr!("Staggered, kept forever"),
+                _ => tr!(
+                    "External, {folder}",
+                    folder = text(folder, "versioning.params.command")
+                ),
             },
         ));
     }
@@ -1163,9 +1202,11 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
         .map(|device| {
             let mut notes = Vec::new();
             if state.encrypted_for(folder, device) {
-                notes.push("encrypted");
+                notes.push(tr!("encrypted"));
             }
-            notes.extend(Some(state.remote_hint(device, own)).filter(|hint| !hint.is_empty()));
+            notes.extend(
+                Some(in_language(state.remote_hint(device, own))).filter(|hint| !hint.is_empty()),
+            );
             let name = state.device_name(device);
             if notes.is_empty() {
                 name
@@ -1175,9 +1216,9 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
         })
         .collect();
     facts.push(fact(
-        "Shared with",
+        &tr!("Shared with"),
         &if shared.is_empty() {
-            "Nobody yet".into()
+            tr!("Nobody yet")
         } else {
             shared.join(", ")
         },
@@ -1185,17 +1226,17 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
     if let Some(stats) = state.folder_stats.get(own) {
         let scan = text(stats, "lastScan");
         if !scan.is_empty() && !scan.starts_with("0001") && !scan.starts_with("1970") {
-            facts.push(fact("Last scan", &when(scan, state.now())));
+            facts.push(fact(&tr!("Last scan"), &when(scan, state.now())));
         }
         let file = text(stats, "lastFile.filename");
         if !file.is_empty() && !matches!(kind, "sendonly" | "receiveencrypted") {
             let what = if flag(stats, "lastFile.deleted") {
-                "Deleted"
+                tr!("Deleted")
             } else {
-                "Updated"
+                tr!("Updated")
             };
             let time = when(text(stats, "lastFile.at"), state.now());
-            facts.push(fact("Last change", &format!("{what} {file}, {time}")));
+            facts.push(fact(&tr!("Last change"), &format!("{what} {file}, {time}")));
         }
     }
 
@@ -1208,21 +1249,21 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
         buttons.push(button);
     };
     let paused = flag(folder, "paused");
-    button("edit-folder", "Edit", Go::Folder(own.into(), 0));
-    let title = if paused { "Resume" } else { "Pause" };
-    button("pause-folder", title, pause("folders", "id", own, !paused));
+    button("edit-folder", &tr!("Edit"), Go::Folder(own.into(), 0));
+    let title = if paused { tr!("Resume") } else { tr!("Pause") };
+    button("pause-folder", &title, pause("folders", "id", own, !paused));
     if !paused {
         let path = format!("/rest/db/scan?folder={}", encode(own));
         button(
             "rescan",
-            "Rescan",
+            &tr!("Rescan"),
             Go::run("Scanning…", vec![Step::post(path)]),
         );
     }
     if !versioning.is_empty() && versioning != "external" {
         button(
             "versions",
-            "Versions",
+            &tr!("Versions"),
             Go::Info(About::Versions(own.into())),
         );
     }
@@ -1233,32 +1274,50 @@ fn folder_details(state: &State, folder: &JsonValue, go: &mut Option<Go>) -> Ele
             encode(own)
         ))]
     };
-    if kind == "sendonly" && word == "Out of sync" {
-        button("override", "Override", Go::Ask(Question {
-            title: "Override the changes?".into(),
-            about: "The other devices have changed this folder. Overriding puts the files of this device on all of them, and deletes the ones that aren't here.".into(),
-            yes: "Override",
-            doing: "Overriding…",
-            steps: call("override"),
-        }));
+    if kind == "sendonly" && word == tr!("Out of sync") {
+        button(
+            "override",
+            &tr!("Override"),
+            Go::Ask(Question {
+                title: tr!("Override the changes?"),
+                about: tr!(
+                    "The other devices have changed this folder. Overriding puts the files of this device on all of them, and deletes the ones that aren't here."
+                ),
+                yes: tr!("Override"),
+                doing: tr!("Overriding…"),
+                steps: call("override"),
+            }),
+        );
     }
     if count("receiveOnlyTotalItems") > 0.0 && !paused {
         if kind == "receiveonly" {
-            button("revert", "Revert", Go::Ask(Question {
-                title: "Undo the changes made here?".into(),
-                about: "The folder becomes what the other devices have. Files that were changed here are replaced, and the ones that were added here are deleted.".into(),
-                yes: "Undo them",
-                doing: "Reverting…",
-                steps: call("revert"),
-            }));
+            button(
+                "revert",
+                &tr!("Revert"),
+                Go::Ask(Question {
+                    title: tr!("Undo the changes made here?"),
+                    about: tr!(
+                        "The folder becomes what the other devices have. Files that were changed here are replaced, and the ones that were added here are deleted."
+                    ),
+                    yes: tr!("Undo them"),
+                    doing: tr!("Reverting…"),
+                    steps: call("revert"),
+                }),
+            );
         } else if kind == "receiveencrypted" {
-            button("revert", "Delete unexpected", Go::Ask(Question {
-                title: "Delete the unexpected files?".into(),
-                about: "Files that no other device sent are in this encrypted folder. They are deleted for good.".into(),
-                yes: "Delete them",
-                doing: "Deleting…",
-                steps: call("revert"),
-            }));
+            button(
+                "revert",
+                &tr!("Delete unexpected"),
+                Go::Ask(Question {
+                    title: tr!("Delete the unexpected files?"),
+                    about: tr!(
+                        "Files that no other device sent are in this encrypted folder. They are deleted for good."
+                    ),
+                    yes: tr!("Delete them"),
+                    doing: tr!("Deleting…"),
+                    steps: call("revert"),
+                }),
+            );
         }
     }
     details(facts, buttons)
@@ -1278,7 +1337,7 @@ fn device_details(state: &State, device: &JsonValue, go: &mut Option<Go>) -> Ele
         let value = amount(done.items, done.bytes);
         let goes = Go::Info(About::RemoteNeed(own.into()));
         facts.push(fact_more(
-            "Still to send",
+            &tr!("Still to send"),
             &value,
             &format!("st-remote {own}"),
             goes,
@@ -1287,39 +1346,47 @@ fn device_details(state: &State, device: &JsonValue, go: &mut Option<Go>) -> Ele
     }
     let limit = |name: &str| match number(device, name) {
         0.0 => String::new(),
-        limit => format!(", at most {}/s", bytes(limit * 1024.0)),
+        limit => tr!(", at most {rate}/s", rate = bytes(limit * 1024.0)),
     };
     let connection = state.connection(own).filter(|c| flag(c, "connected"));
     if let Some(connection) = connection {
         let (down, up) = state.rates.get(own).copied().unwrap_or_default();
         for (name, rate, total, limited) in [
-            ("Download", down, "inBytesTotal", "maxRecvKbps"),
-            ("Upload", up, "outBytesTotal", "maxSendKbps"),
+            (tr!("Download"), down, "inBytesTotal", "maxRecvKbps"),
+            (tr!("Upload"), up, "outBytesTotal", "maxSendKbps"),
         ] {
             let total = bytes(number(connection, total));
-            let value = format!("{}/s, {total} in all{}", bytes(rate), limit(limited));
-            facts.push(fact(name, &value));
+            let value = tr!(
+                "{rate}/s, {total} in all{limited}",
+                rate = bytes(rate),
+                total = total,
+                limited = limit(limited)
+            );
+            facts.push(fact(&name, &value));
         }
         let how = text(connection, "type");
         let how = match how.split('-').next().unwrap_or(how) {
-            "relay" => "Through a relay, which may be slow",
-            "quic" => "Directly with QUIC",
-            _ => "Directly with TCP",
+            "relay" => tr!("Through a relay, which may be slow"),
+            "quic" => tr!("Directly with QUIC"),
+            _ => tr!("Directly with TCP"),
         };
         let place = if flag(connection, "isLocal") {
-            "local network"
+            tr!("local network")
         } else {
-            "internet"
+            tr!("internet")
         };
         let more = list(connection, "secondary").len();
         let several = if more > 0 {
-            format!(", {} connections", more + 1)
+            tr!(", {n} connections", n = more + 1)
         } else {
             String::new()
         };
-        facts.push(fact("Connection", &format!("{how}, {place}{several}")));
-        facts.push(fact("Address", text(connection, "address")));
-        facts.push(fact("Version", text(connection, "clientVersion")));
+        facts.push(fact(
+            &tr!("Connection"),
+            &format!("{how}, {place}{several}"),
+        ));
+        facts.push(fact(&tr!("Address"), text(connection, "address")));
+        facts.push(fact(&tr!("Version"), text(connection, "clientVersion")));
         let port = number(device, "remoteGUIPort");
         if port > 0.0
             && !text(connection, "type").starts_with("relay")
@@ -1333,7 +1400,7 @@ fn device_details(state: &State, device: &JsonValue, go: &mut Option<Go>) -> Ele
             let page = format!("http://{host}:{port:.0}");
             let goes = Go::Web(Some(page.clone()));
             facts.push(fact_more(
-                "Its web page",
+                &tr!("Its web page"),
                 &page,
                 &format!("st-gui {own}"),
                 goes,
@@ -1359,31 +1426,31 @@ fn device_details(state: &State, device: &JsonValue, go: &mut Option<Go>) -> Ele
             } else {
                 format!("{address}: {error}")
             };
-            facts.push(fact("Address", &value));
+            facts.push(fact(&tr!("Address"), &value));
         }
     }
     let networks = strings(device, "allowedNetworks");
     if !networks.is_empty() {
-        facts.push(fact("Allowed networks", &networks.join(", ")));
+        facts.push(fact(&tr!("Allowed networks"), &networks.join(", ")));
     }
     let compression = match text(device, "compression") {
-        "always" => "Everything",
-        "never" => "Nothing",
-        _ => "Only metadata",
+        "always" => tr!("Everything"),
+        "never" => tr!("Nothing"),
+        _ => tr!("Only metadata"),
     };
-    facts.push(fact("Compression", compression));
+    facts.push(fact(&tr!("Compression"), &compression));
     for (name, key) in [
-        ("Introducer", "introducer"),
-        ("Accepts folders", "autoAcceptFolders"),
-        ("Untrusted", "untrusted"),
+        (tr!("Introducer"), "introducer"),
+        (tr!("Accepts folders"), "autoAcceptFolders"),
+        (tr!("Untrusted"), "untrusted"),
     ] {
         if flag(device, key) {
-            facts.push(fact(name, yes(true)));
+            facts.push(fact(&name, &yes(true)));
         }
     }
     let by = text(device, "introducedBy");
     if !by.is_empty() {
-        facts.push(fact("Introduced by", &state.device_name(by)));
+        facts.push(fact(&tr!("Introduced by"), &state.device_name(by)));
     }
     let folders: Vec<String> = state
         .folders_of(own)
@@ -1391,27 +1458,27 @@ fn device_details(state: &State, device: &JsonValue, go: &mut Option<Go>) -> Ele
         .map(|folder| {
             let name = folder_label(folder);
             match state.remote_hint(own, text(folder, "id")) {
-                "" if state.encrypted_for(folder, own) => format!("{name} (encrypted)"),
+                "" if state.encrypted_for(folder, own) => tr!("{name} (encrypted)", name = name),
                 "" => name,
-                hint => format!("{name} ({hint})"),
+                hint => format!("{name} ({})", in_language(hint)),
             }
         })
         .collect();
     facts.push(fact(
-        "Folders",
+        &tr!("Folders"),
         &if folders.is_empty() {
-            "None shared yet".into()
+            tr!("None shared yet")
         } else {
             folders.join(", ")
         },
     ));
     let paused = flag(device, "paused");
-    let edit = btn("Edit", Variant::Outline, Size::Sm).id(id("edit-device", own));
+    let edit = btn(&tr!("Edit"), Variant::Outline, Size::Sm).id(id("edit-device", own));
     if edit.clicked() {
         *go = Some(Go::Device(own.into()));
     }
-    let title = if paused { "Resume" } else { "Pause" };
-    let toggle = btn(title, Variant::Outline, Size::Sm).id(id("pause-device", own));
+    let title = if paused { tr!("Resume") } else { tr!("Pause") };
+    let toggle = btn(&title, Variant::Outline, Size::Sm).id(id("pause-device", own));
     if toggle.clicked() {
         *go = Some(pause("devices", "deviceID", own, !paused));
     }
@@ -1424,7 +1491,7 @@ fn this_device(state: &State, go: &mut Option<Go>) -> Element {
     let total = |name: &str| bytes(number(&state.connections, &format!("total.{name}")));
     let limit = |name: &str| match number(&state.config, &format!("options.{name}")) {
         0.0 => String::new(),
-        limit => format!(", at most {}/s", bytes(limit * 1024.0)),
+        limit => tr!(", at most {rate}/s", rate = bytes(limit * 1024.0)),
     };
     let local = |name: &str| -> f64 { state.folders.values().map(|f| number(f, name)).sum() };
     let works = |path: &str| {
@@ -1443,49 +1510,56 @@ fn this_device(state: &State, go: &mut Option<Go>) -> Element {
             go,
         ),
         fact(
-            "Download",
-            &format!(
-                "{}/s, {} in all{}",
-                bytes(down),
-                total("inBytesTotal"),
-                limit("maxRecvKbps")
+            &tr!("Download"),
+            &tr!(
+                "{down}/s, {total} in all{limit}",
+                down = bytes(down),
+                total = total("inBytesTotal"),
+                limit = limit("maxRecvKbps")
             ),
         ),
         fact(
-            "Upload",
-            &format!(
-                "{}/s, {} in all{}",
-                bytes(up),
-                total("outBytesTotal"),
-                limit("maxSendKbps")
+            &tr!("Upload"),
+            &tr!(
+                "{up}/s, {total} in all{limit}",
+                up = bytes(up),
+                total = total("outBytesTotal"),
+                limit = limit("maxSendKbps")
             ),
         ),
         fact(
-            "All folders",
-            &format!(
-                "{:.0} files, {:.0} folders, {}",
-                local("localFiles"),
-                local("localDirectories"),
-                bytes(local("localBytes"))
+            &tr!("All folders"),
+            &tr!(
+                "{local} files, {local2} folders, {local3}",
+                local = format!("{:.0}", local("localFiles")),
+                local2 = format!("{:.0}", local("localDirectories")),
+                local3 = bytes(local("localBytes"))
             ),
         ),
         fact_more(
-            "Connections",
-            &format!(
-                "{listens} of {listeners} listeners and {finds} of {finders} ways to find devices work"
+            &tr!("Connections"),
+            &tr!(
+                "{listens} of {listeners} listeners and {finds} of {finders} ways to find devices work",
+                listens = listens,
+                listeners = listeners,
+                finds = finds,
+                finders = finders
             ),
             "st-listeners",
             Go::Info(About::Listeners),
             go,
         ),
-        fact("Running for", &duration(number(&state.status, "uptime"))),
-        fact("Version", text(&state.version, "version")),
+        fact(
+            &tr!("Running for"),
+            &duration(number(&state.status, "uptime")),
+        ),
+        fact(&tr!("Version"), text(&state.version, "version")),
     ];
-    let edit = btn("Edit", Variant::Outline, Size::Sm).id("st-edit-own");
+    let edit = btn(&tr!("Edit"), Variant::Outline, Size::Sm).id("st-edit-own");
     if edit.clicked() {
         *go = Some(Go::Device(own.into()));
     }
-    let title = format!("This device: {}", state.device_name(own));
+    let title = tr!("This device: {own}", own = state.device_name(own));
     settings_section(&title, "", vec![details(facts, vec![edit])])
 }
 
@@ -1501,74 +1575,74 @@ fn more(go: &mut Option<Go>) -> Element {
     let rows = vec![
         entry(
             "st-options",
-            "Settings",
-            "The name of this device, limits, connections, the web page and what you ignore.",
-            "Open",
+            &tr!("Settings"),
+            &tr!("The name of this device, limits, connections, the web page and what you ignore."),
+            &tr!("Open"),
             Go::Options(0),
         ),
         entry(
             "st-all-options",
-            "All settings",
-            "Every setting Syncthing has, by its own name.",
-            "Open",
+            &tr!("All settings"),
+            &tr!("Every setting Syncthing has, by its own name."),
+            &tr!("Open"),
             Go::Advanced,
         ),
         entry(
             "st-recent",
-            "Recent changes",
-            "The files that changed.",
-            "Open",
+            &tr!("Recent changes"),
+            &tr!("The files that changed."),
+            &tr!("Open"),
             Go::Info(About::Recent),
         ),
         entry(
             "st-open-log",
-            "Log",
-            "What Syncthing has done.",
-            "Open",
+            &tr!("Log"),
+            &tr!("What Syncthing has done."),
+            &tr!("Open"),
             Go::Info(About::Log),
         ),
         entry(
             "st-web",
-            "Web page",
-            "Syncthing's own interface.",
-            "Open",
+            &tr!("Web page"),
+            &tr!("Syncthing's own interface."),
+            &tr!("Open"),
             Go::Web(None),
         ),
         entry(
             "st-bundle",
-            "Support bundle",
-            "A file for the makers of Syncthing, when you ask them for help.",
-            "Save",
+            &tr!("Support bundle"),
+            &tr!("A file for the makers of Syncthing, when you ask them for help."),
+            &tr!("Save"),
             Go::run("Making the bundle…", vec![Step::Bundle]),
         ),
         entry(
             "st-restart",
-            "Restart",
-            "Starts Syncthing again.",
-            "Restart",
+            &tr!("Restart"),
+            &tr!("Starts Syncthing again."),
+            &tr!("Restart"),
             Go::Ask(Question {
-                title: "Restart Syncthing?".into(),
-                about: "Syncing goes on after a few seconds.".into(),
-                yes: "Restart",
-                doing: "Restarting…",
+                title: tr!("Restart Syncthing?"),
+                about: tr!("Syncing goes on after a few seconds."),
+                yes: tr!("Restart"),
+                doing: tr!("Restarting…"),
                 steps: vec![Step::post("/rest/system/restart")],
             }),
         ),
         entry(
             "st-stop",
-            "Shut down",
-            "Until the next login, or until you start it here.",
-            "Shut down",
+            &tr!("Shut down"),
+            &tr!("Until the next login, or until you start it here."),
+            &tr!("Shut down"),
             Go::Ask(Question {
-                title: "Shut Syncthing down?".into(),
-                about: "Your folders are not synced until it runs again.".into(),
-                yes: "Shut down",
-                doing: "Shutting down…",
+                title: tr!("Shut Syncthing down?"),
+                about: tr!("Your folders are not synced until it runs again."),
+                yes: tr!("Shut down"),
+                doing: tr!("Shutting down…"),
                 steps: vec![Step::post("/rest/system/shutdown")],
             }),
         ),
     ];
-    settings_section("More", "", rows)
+    settings_section(&tr!("More"), "", rows)
 }
 
 /// The way from nothing to a folder that syncs.
@@ -1584,46 +1658,53 @@ fn guide(state: &State, go: &mut Option<Go>) -> Element {
     let page = "https://syncthing.net/downloads/".to_owned();
     let get = button(
         "st-guide-get",
-        "Downloads",
+        &tr!("Downloads"),
         Variant::Outline,
         Go::Web(Some(page)),
     );
     let own = Go::Info(About::Identity(state.me().into()));
-    let show = button("st-guide-id", "Show ID", Variant::Outline, own);
+    let show = button("st-guide-id", &tr!("Show ID"), Variant::Outline, own);
     let variant = if device {
         Variant::Outline
     } else {
         Variant::Primary
     };
     let new = Go::NewDevice(String::new(), String::new());
-    let add = button("st-guide-device", "Add device", variant, new);
+    let add = button("st-guide-device", &tr!("Add device"), variant, new);
     let variant = if device {
         Variant::Primary
     } else {
         Variant::Outline
     };
-    let folder = button("st-guide-folder", "Add folder", variant, Go::NewFolder);
+    let folder = button(
+        "st-guide-folder",
+        &tr!("Add folder"),
+        variant,
+        Go::NewFolder,
+    );
     let mut connect = row().gap(8.0).align_center();
     if device {
-        connect = connect.child(badge("Done", Tone::Success));
+        connect = connect.child(badge(&tr!("Done"), Tone::Success));
     }
     settings_section(
-        "Set up Syncthing",
-        "It keeps folders the same on your devices, without a cloud in between.",
+        &tr!("Set up Syncthing"),
+        &tr!("It keeps folders the same on your devices, without a cloud in between."),
         vec![
             settings_row(
-                "1. Get Syncthing on the other device",
-                "Your other computers, or a phone. On TessOS it is this plugin.",
+                &tr!("1. Get Syncthing on the other device"),
+                &tr!("Your other computers, or a phone. On TessOS it is this plugin."),
                 get,
             ),
             settings_row(
-                "2. Connect the two",
-                "Enter this device's ID there and its ID here. When it asks first, you only have to accept it on this page.",
+                &tr!("2. Connect the two"),
+                &tr!(
+                    "Enter this device's ID there and its ID here. When it asks first, you only have to accept it on this page."
+                ),
                 connect.child(show).child(add),
             ),
             settings_row(
-                "3. Choose a folder",
-                "And share it with the other device, which is asked whether it wants it.",
+                &tr!("3. Choose a folder"),
+                &tr!("And share it with the other device, which is asked whether it wants it."),
                 folder,
             ),
         ],
@@ -1656,21 +1737,27 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
     };
     if state.open_to_all() {
         notice(
-            "Everyone on the network can change Syncthing",
-            "Its web page can be reached from other computers and has no password, so they can read and change your files.",
+            &tr!("Everyone on the network can change Syncthing"),
+            &tr!(
+                "Its web page can be reached from other computers and has no password, so they can read and change your files."
+            ),
             Tone::Danger,
-            vec![("st-set-password".into(), "Set a password", Go::Options(1))],
+            vec![(
+                "st-set-password".into(),
+                &tr!("Set a password"),
+                Go::Options(1),
+            )],
         );
     }
     if state.restart_needed {
         let steps = vec![Step::post("/rest/system/restart")];
         notice(
-            "Restart needed",
-            "Some of the changes count once Syncthing starts again.",
+            &tr!("Restart needed"),
+            &tr!("Some of the changes count once Syncthing starts again."),
             Tone::Warning,
             vec![(
                 "st-restart-now".into(),
-                "Restart",
+                &tr!("Restart"),
                 Go::run("Restarting…", steps),
             )],
         );
@@ -1680,34 +1767,35 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
             "" => short(device),
             name => name,
         };
-        let about = format!(
-            "{device}, at {}, {}. Accept it only if it is yours or you know whose it is.",
-            text(offer, "address"),
-            when(text(offer, "time"), state.now())
+        let about = tr!(
+            "{device}, at {offer}, {now}. Accept it only if it is yours or you know whose it is.",
+            device = device,
+            offer = text(offer, "address"),
+            now = when(text(offer, "time"), state.now())
         );
         let mut ignored = offer.clone();
         put(&mut ignored, "deviceID", device.as_str().into());
         put(&mut ignored, "time", state.now().into());
         let dismiss = format!("/rest/cluster/pending/devices?device={}", encode(device));
         notice(
-            &format!("{name} wants to connect"),
+            &tr!("{name} wants to connect", name = name),
             &about,
             Tone::Accent,
             vec![
                 (
                     format!("st-accept {device}"),
-                    "Add device",
+                    &tr!("Add device"),
                     Go::NewDevice(device.clone(), text(offer, "name").into()),
                 ),
                 (
                     format!("st-later {device}"),
-                    "Not now",
+                    &tr!("Not now"),
                     Go::run("Dismissing…", vec![Step::Delete(dismiss)]),
                 ),
                 (
                     format!("st-ignore {device}"),
-                    "Always ignore",
-                    Go::edit("Ignoring it…", move |config| {
+                    &tr!("Always ignore"),
+                    Go::edit(&tr!("Ignoring it…"), move |config| {
                         items_mut(config, "remoteIgnoredDevices").push(ignored);
                     }),
                 ),
@@ -1729,7 +1817,7 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
                         || !flag(offer, "remoteEncrypted") =>
                 {
                     let (folder, device) = (folder.clone(), device.clone());
-                    Go::edit("Sharing…", move |config| {
+                    Go::edit(&tr!("Sharing…"), move |config| {
                         change(config, "folders", "id", &folder, |f| {
                             share(f, &device, true, "")
                         });
@@ -1750,32 +1838,32 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
             );
             let key = format!("{folder} {device}");
             notice(
-                &format!("{from} wants to share {label}"),
-                if known.is_some() {
-                    "You have this folder. Sharing it with that device syncs the two."
+                &tr!("{from} wants to share {label}", from = from, label = label),
+                &if known.is_some() {
+                    tr!("You have this folder. Sharing it with that device syncs the two.")
                 } else {
-                    "Adding it gets its files here, in a folder you choose."
+                    tr!("Adding it gets its files here, in a folder you choose.")
                 },
                 Tone::Accent,
                 vec![
                     (
                         format!("st-accept {key}"),
-                        if known.is_some() {
-                            "Share"
+                        &if known.is_some() {
+                            tr!("Share")
                         } else {
-                            "Add folder"
+                            tr!("Add folder")
                         },
                         accept,
                     ),
                     (
                         format!("st-later {key}"),
-                        "Not now",
+                        &tr!("Not now"),
                         Go::run("Dismissing…", vec![Step::Delete(dismiss)]),
                     ),
                     (
                         format!("st-ignore {key}"),
-                        "Always ignore",
-                        Go::edit("Ignoring it…", move |config| {
+                        &tr!("Always ignore"),
+                        Go::edit(&tr!("Ignoring it…"), move |config| {
                             change(config, "devices", "deviceID", &by, |device| {
                                 items_mut(device, "ignoredFolders").push(ignored);
                             });
@@ -1805,7 +1893,7 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
         }
         let steps = vec![Step::post("/rest/system/error/clear")];
         notice(
-            "Syncthing has a problem",
+            &tr!("Syncthing has a problem"),
             &said.join("\n"),
             Tone::Danger,
             vec![("st-clear-errors".into(), "OK", Go::run("Clearing…", steps))],
@@ -1821,7 +1909,7 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
         .collect();
     if !unwatched.is_empty() {
         notice(
-            "Some folders can't be watched for changes",
+            &tr!("Some folders can't be watched for changes"),
             &format!(
                 "{}\nSyncthing tries again every minute.",
                 unwatched.join("\n")
@@ -1834,7 +1922,7 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
     for own in strings(&state.config, "options.unackedNotificationIDs") {
         let seen = |also: Option<bool>| {
             let own = own.clone();
-            Go::edit("Saving…", move |config| {
+            Go::edit(&tr!("Saving…"), move |config| {
                 items_mut(config, "options.unackedNotificationIDs")
                     .retain(|id| id.as_str() != Some(&own));
                 if let Some(report) = also {
@@ -1846,38 +1934,40 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
         match own.as_str() {
             "authenticationUserAndPassword" if has_login => {}
             "authenticationUserAndPassword" => notice(
-                "The web page has no password",
-                "Other people who use this computer can open it and reach your files through it.",
+                &tr!("The web page has no password"),
+                &tr!(
+                    "Other people who use this computer can open it and reach your files through it."
+                ),
                 Tone::Neutral,
                 vec![
-                    (key("act"), "Set a password", Go::Options(1)),
-                    (key("seen"), "Leave it", seen(None)),
+                    (key("act"), &tr!("Set a password"), Go::Options(1)),
+                    (key("seen"), &tr!("Leave it"), seen(None)),
                 ],
             ),
             "crashAutoEnabled" => notice(
-                "Syncthing reports crashes to its makers",
-                "Without your files or their names.",
+                &tr!("Syncthing reports crashes to its makers"),
+                &tr!("Without your files or their names."),
                 Tone::Neutral,
                 vec![
                     (key("seen"), "OK", seen(None)),
-                    (key("act"), "Turn it off", seen(Some(false))),
+                    (key("act"), &tr!("Turn it off"), seen(Some(false))),
                 ],
             ),
             "crashAutoDisabled" => notice(
-                "Syncthing can report crashes to its makers",
-                "It is off, because usage reporting is.",
+                &tr!("Syncthing can report crashes to its makers"),
+                &tr!("It is off, because usage reporting is."),
                 Tone::Neutral,
                 vec![
                     (key("seen"), "OK", seen(None)),
-                    (key("act"), "Turn it on", seen(Some(true))),
+                    (key("act"), &tr!("Turn it on"), seen(Some(true))),
                 ],
             ),
             _ => notice(
-                "Syncthing has a message",
-                "Its web page shows it.",
+                &tr!("Syncthing has a message"),
+                &tr!("Its web page shows it."),
                 Tone::Neutral,
                 vec![
-                    (key("act"), "Open the web page", Go::Web(None)),
+                    (key("act"), &tr!("Open the web page"), Go::Web(None)),
                     (key("seen"), "OK", seen(None)),
                 ],
             ),
@@ -1891,7 +1981,7 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
         accepted > 0.0 && accepted < latest && number(&state.config, "options.urSeen") < latest;
     if undecided || grown {
         let answer = |on: bool| {
-            Go::edit("Saving…", move |config| {
+            Go::edit(&tr!("Saving…"), move |config| {
                 if on {
                     put(config, "options.urAccepted", latest.into());
                 } else if number(config, "options.urAccepted") == 0.0 {
@@ -1901,15 +1991,15 @@ fn notices(state: &State, go: &mut Option<Go>) -> Vec<Element> {
             })
         };
         notice(
-            "Tell the makers of Syncthing how you use it?",
-            "Once a day, without names. It shows them which systems and features matter.",
+            &tr!("Tell the makers of Syncthing how you use it?"),
+            &tr!("Once a day, without names. It shows them which systems and features matter."),
             Tone::Neutral,
             vec![
-                ("st-usage-no".into(), "No", answer(false)),
-                ("st-usage-yes".into(), "Yes", answer(true)),
+                ("st-usage-no".into(), &tr!("No"), answer(false)),
+                ("st-usage-yes".into(), &tr!("Yes"), answer(true)),
                 (
                     "st-usage-show".into(),
-                    "Show the report",
+                    &tr!("Show the report"),
                     Go::Info(About::Report),
                 ),
             ],

@@ -1,6 +1,8 @@
 //! The Default apps page: which app opens links, folders and each kind of file. The choices are the
 //! ones `xdg-mime` keeps in the owner's `mimeapps.list`.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::sync::mpsc::Receiver;
 
 use g1::ui::{Element, TextField, column};
@@ -167,7 +169,7 @@ impl DefaultAppsPage {
             unsaved: Vec::new(),
             saving: None,
             open: [false; KINDS.len()],
-            ending: TextField::default().with_placeholder("Such as docx"),
+            ending: TextField::default(),
             ending_open: false,
             error: String::new(),
         }
@@ -237,16 +239,16 @@ impl DefaultAppsPage {
     pub(crate) fn render(&mut self) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Default apps", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Default apps"), &self.error, Tone::Danger));
         }
         let Some(programs) = &self.programs else {
-            return page.child(muted("Reading the installed apps…"));
+            return page.child(muted(&tr!("Reading the installed apps…")));
         };
         let mut chosen: Option<(Vec<&str>, App)> = None;
         let mut rows = Vec::new();
         for ((kind, able), open) in KINDS.iter().zip(&self.able).zip(&mut self.open) {
             let control = if able.is_empty() {
-                muted("No app for this is installed")
+                muted(&tr!("No app for this is installed"))
             } else {
                 let id = format!("app-{}", kind.id);
                 let known = programs.is_chosen(kind.types[0]);
@@ -262,18 +264,23 @@ impl DefaultAppsPage {
                 }
                 control
             };
-            rows.push(settings_row(kind.title, kind.hint, control));
+            rows.push(settings_row(
+                &in_language(kind.title),
+                &in_language(kind.hint),
+                control,
+            ));
         }
         page = page.child(settings_section(
-            "Apps",
-            "What opens when you click a link or a file.",
+            &tr!("Apps"),
+            &tr!("What opens when you click a link or a file."),
             rows,
         ));
+        self.ending.placeholder = tr!("Such as docx");
 
         let field = text_field(&mut self.ending).width(240.0);
         let mut rows = vec![settings_row(
-            "File ending",
-            "The letters after the last dot of the file's name.",
+            &tr!("File ending"),
+            &tr!("The letters after the last dot of the file's name."),
             field,
         )];
         let ending = self.ending.text.trim();
@@ -293,18 +300,18 @@ impl DefaultAppsPage {
                     if let Some(app) = app {
                         chosen = Some((vec![mime], app));
                     }
-                    rows.push(settings_row("Opens with", mime, control));
+                    rows.push(settings_row(&tr!("Opens with"), mime, control));
                 }
                 None => rows.push(settings_row(
-                    "Opens with",
+                    &tr!("Opens with"),
                     "",
-                    muted("No file type has this ending"),
+                    muted(&tr!("No file type has this ending")),
                 )),
             }
         }
         page = page.child(settings_section(
-            "One file type",
-            "An app for files with one ending, whichever apps are made for it.",
+            &tr!("One file type"),
+            &tr!("An app for files with one ending, whichever apps are made for it."),
             rows,
         ));
         if let Some((types, app)) = chosen {
@@ -318,9 +325,10 @@ impl DefaultAppsPage {
 
 /// A dropdown of `apps`, and the one just picked. The first is the default when it is `known`.
 fn pick_app(id: &str, apps: &[App], known: bool, open: &mut bool) -> (Element, Option<App>) {
+    let not_chosen = tr!("Not chosen");
     let mut names: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
     if !known {
-        names.insert(0, "Not chosen");
+        names.insert(0, &not_chosen);
     }
     let mut index = 0;
     let menu = select_scrolling(id, &names, &mut index, open, MENU_ROWS).width(240.0);

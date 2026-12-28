@@ -1,5 +1,6 @@
 //! Settings rows that edit a JSON value in place, each by the path of what it changes.
 
+use g1::uic::tr;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use g1::llm::JsonValue;
@@ -55,11 +56,11 @@ fn parsed(text: &str, kind: Kind, old: Option<&JsonValue>) -> Result<JsonValue, 
             Ok(number) if number >= 0.0 && number.is_finite() => Ok(number.into()),
             // Some settings of Syncthing use -1.
             Ok(number) if old.and_then(JsonValue::as_f64) == Some(number) => Ok(number.into()),
-            _ => Err("needs a number that is not negative".into()),
+            _ => Err(tr!("needs a number that is not negative")),
         },
         Kind::Signed => match text.trim().parse::<f64>() {
             Ok(number) if number.is_finite() => Ok(number.into()),
-            _ => Err("needs a number".into()),
+            _ => Err(tr!("needs a number")),
         },
         Kind::List => {
             let numbers = matches!(old, Some(JsonValue::Array(items))
@@ -71,7 +72,7 @@ fn parsed(text: &str, kind: Kind, old: Option<&JsonValue>) -> Result<JsonValue, 
             items
                 .map(|item| match item.parse::<f64>() {
                     Ok(number) if numbers => Ok(number.into()),
-                    Err(_) if numbers => Err("needs numbers between commas".to_owned()),
+                    Err(_) if numbers => Err(tr!("needs numbers between commas")),
                     _ => Ok(item.into()),
                 })
                 .collect::<Result<Vec<JsonValue>, String>>()
@@ -156,11 +157,11 @@ impl Form {
     }
 
     /// A dropdown of `(name, value)`. A value that isn't among them is the last option.
-    pub(super) fn menu(&mut self, path: &str, options: &[(&str, &str)], width: f32) -> Element {
+    pub(super) fn menu(&mut self, path: &str, options: &[(String, &str)], width: f32) -> Element {
         let old = at(&self.value, path);
         let current = shown(old);
         let number = matches!(old, Some(JsonValue::Number(_)));
-        let mut names: Vec<&str> = options.iter().map(|(name, _)| *name).collect();
+        let mut names: Vec<&str> = options.iter().map(|(name, _)| name.as_str()).collect();
         let found = options.iter().position(|(_, value)| *value == current);
         if found.is_none() {
             names.push(&current);
@@ -191,7 +192,7 @@ impl Form {
         path: &str,
         title: &str,
         hint: &str,
-        options: &[(&str, &str)],
+        options: &[(String, &str)],
     ) -> Element {
         settings_row(title, hint, self.menu(path, options, WIDTH))
     }
@@ -205,10 +206,11 @@ impl Form {
             ("GB", "GB"),
             ("TB", "TB"),
         ];
+        let units = UNITS.map(|(name, value)| (name.to_owned(), value));
         let value = self
             .input(&format!("{path}.value"), title, Kind::Number)
             .width(112.0);
-        let unit = self.menu(&format!("{path}.unit"), &UNITS, 100.0);
+        let unit = self.menu(&format!("{path}.unit"), &units, 100.0);
         let hint = match self.wrong.get(&format!("{path}.value")) {
             Some(wrong) => wrong.clone(),
             None => hint.to_owned(),
@@ -258,7 +260,7 @@ pub(super) fn lines_of(text: &str) -> JsonValue {
 
 /// A row that says why a setting can't be used.
 pub(super) fn unavailable(title: &str, why: &str) -> Element {
-    settings_row(title, why, muted("Not available"))
+    settings_row(title, why, muted(&tr!("Not available")))
 }
 
 /// An id for a button of a list, which follows `key` when the list changes.

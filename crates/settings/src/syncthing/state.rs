@@ -1,6 +1,7 @@
 //! What Syncthing is doing, read over its API: the configuration, folders, devices and offers of
 //! other devices. After the first time only what its events say has changed is read again.
 
+use g1::uic::tr;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -258,35 +259,35 @@ impl State {
     }
 
     /// What the web interface calls the folder's status, and its color.
-    pub(super) fn folder_status(&self, folder: &JsonValue) -> (&'static str, Tone) {
+    pub(super) fn folder_status(&self, folder: &JsonValue) -> (String, Tone) {
         if flag(folder, "paused") {
-            return ("Paused", Tone::Neutral);
+            return (tr!("Paused"), Tone::Neutral);
         }
         let Some(model) = self.folders.get(text(folder, "id")) else {
-            return ("Unknown", Tone::Neutral);
+            return (tr!("Unknown"), Tone::Neutral);
         };
         let kind = text(folder, "type");
         match text(model, "state") {
-            "" => ("Unknown", Tone::Neutral),
-            "error" => ("Stopped", Tone::Danger),
-            "syncing" => ("Syncing", Tone::Accent),
-            "sync-preparing" => ("Preparing to sync", Tone::Accent),
-            "sync-waiting" => ("Waiting to sync", Tone::Warning),
-            "scanning" => ("Scanning", Tone::Accent),
-            "scan-waiting" => ("Waiting to scan", Tone::Warning),
-            "cleaning" => ("Cleaning versions", Tone::Accent),
-            "clean-waiting" => ("Waiting to clean", Tone::Warning),
-            "starting" => ("Starting", Tone::Accent),
-            _ if number(model, "needTotalItems") > 0.0 => ("Out of sync", Tone::Danger),
-            _ if number(model, "errors") > 0.0 => ("Failed items", Tone::Danger),
+            "" => (tr!("Unknown"), Tone::Neutral),
+            "error" => (tr!("Stopped"), Tone::Danger),
+            "syncing" => (tr!("Syncing"), Tone::Accent),
+            "sync-preparing" => (tr!("Preparing to sync"), Tone::Accent),
+            "sync-waiting" => (tr!("Waiting to sync"), Tone::Warning),
+            "scanning" => (tr!("Scanning"), Tone::Accent),
+            "scan-waiting" => (tr!("Waiting to scan"), Tone::Warning),
+            "cleaning" => (tr!("Cleaning versions"), Tone::Accent),
+            "clean-waiting" => (tr!("Waiting to clean"), Tone::Warning),
+            "starting" => (tr!("Starting"), Tone::Accent),
+            _ if number(model, "needTotalItems") > 0.0 => (tr!("Out of sync"), Tone::Danger),
+            _ if number(model, "errors") > 0.0 => (tr!("Failed items"), Tone::Danger),
             _ if number(model, "receiveOnlyTotalItems") > 0.0 && kind == "receiveonly" => {
-                ("Local additions", Tone::Success)
+                (tr!("Local additions"), Tone::Success)
             }
             _ if number(model, "receiveOnlyTotalItems") > 0.0 && kind == "receiveencrypted" => {
-                ("Unexpected items", Tone::Danger)
+                (tr!("Unexpected items"), Tone::Danger)
             }
-            _ if list(folder, "devices").len() <= 1 => ("Unshared", Tone::Warning),
-            _ => ("Up to date", Tone::Success),
+            _ if list(folder, "devices").len() <= 1 => (tr!("Unshared"), Tone::Warning),
+            _ => (tr!("Up to date"), Tone::Success),
         }
     }
 
@@ -331,31 +332,35 @@ impl State {
         }
     }
 
-    pub(super) fn device_status(&self, device: &JsonValue) -> (&'static str, Tone) {
+    pub(super) fn device_status(&self, device: &JsonValue) -> (String, Tone) {
         let id = text(device, "deviceID");
         let unused = self.folders_of(id).is_empty();
         if flag(device, "paused") {
             return (
-                if unused { "Paused, unused" } else { "Paused" },
+                if unused {
+                    tr!("Paused, unused")
+                } else {
+                    tr!("Paused")
+                },
                 Tone::Neutral,
             );
         }
         if self.connection(id).is_none() {
-            return ("Unknown", Tone::Neutral);
+            return (tr!("Unknown"), Tone::Neutral);
         }
         if self.connected(id) {
             return if self.completed(id).percent < 100.0 {
-                ("Syncing", Tone::Accent)
+                (tr!("Syncing"), Tone::Accent)
             } else if unused {
-                ("Connected, unused", Tone::Success)
+                (tr!("Connected, unused"), Tone::Success)
             } else {
-                ("Up to date", Tone::Success)
+                (tr!("Up to date"), Tone::Success)
             };
         }
         match self.days_away(id) {
-            _ if unused => ("Disconnected, unused", Tone::Neutral),
-            Some(days) if days < 7 => ("Disconnected", Tone::Neutral),
-            _ => ("Disconnected, inactive", Tone::Warning),
+            _ if unused => (tr!("Disconnected, unused"), Tone::Neutral),
+            Some(days) if days < 7 => (tr!("Disconnected"), Tone::Neutral),
+            _ => (tr!("Disconnected, inactive"), Tone::Warning),
         }
     }
 
@@ -557,7 +562,7 @@ pub(crate) fn bytes(count: f64) -> String {
         }
         count /= 1024.0;
     }
-    format!("{count:.1} TiB")
+    tr!("{count} TiB", count = format!("{:.1}", count))
 }
 
 /// A length of time in its two largest units.

@@ -1,5 +1,7 @@
 //! The settings window: a sidebar of pages and the chosen page beside it.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::str::FromStr;
 
 use g1::ui::{Cx, Element, ElementId, TextField, View, Visual, column, div, row, scroll_y};
@@ -366,8 +368,15 @@ impl Page {
 
     /// Whether every word of `query` is in the page's title, summary or keywords.
     pub(crate) fn matches(self, query: &str) -> bool {
-        let text =
-            format!("{} {} {}", self.title(), self.summary(), self.keywords()).to_lowercase();
+        let text = [
+            self.title(),
+            self.summary(),
+            self.keywords(),
+            &in_language(self.title()),
+            &in_language(self.summary()),
+        ]
+        .join(" ")
+        .to_lowercase();
         query
             .to_lowercase()
             .split_whitespace()
@@ -467,7 +476,7 @@ impl Settings {
             ai: AiPage::new(),
             about: AboutPage::new(),
             admin: Admin::new(),
-            search: TextField::default().with_placeholder("Search settings"),
+            search: TextField::default(),
             folded: [false; GROUPS.len()],
         }
     }
@@ -479,6 +488,7 @@ impl Settings {
 
     fn sidebar(&mut self) -> Element {
         let theme = current_theme();
+        self.search.placeholder = tr!("Search settings");
         let search = search_input("settings-search", &mut self.search, "");
         let query = self.search.text.trim().to_owned();
         let mut groups = column().gap(2.0);
@@ -513,7 +523,7 @@ impl Settings {
                 .rounded(theme.style.radius.min(8.0))
                 .hover(Visual::background(theme.palette.field))
                 .focusable()
-                .child(overline(group).grow(1.0))
+                .child(overline(&in_language(group)).grow(1.0))
                 .child(ui_icon_muted(
                     if open {
                         UiIcon::ChevronDown
@@ -533,7 +543,7 @@ impl Settings {
                 let item = sidebar_item_ui_icon(
                     page.slug(),
                     page.glyph(),
-                    page.title(),
+                    &in_language(page.title()),
                     self.page == page,
                     "",
                 );
@@ -544,7 +554,11 @@ impl Settings {
             }
         }
         if !found && account.is_none() {
-            groups = groups.child(column().padding(10.0).child(muted("No settings match.")));
+            groups = groups.child(
+                column()
+                    .padding(10.0)
+                    .child(muted(&tr!("No settings match."))),
+            );
         }
         let mut sidebar = column()
             .width(SIDEBAR)
@@ -559,7 +573,7 @@ impl Settings {
                     .align_center()
                     .padding_xy(8.0, 6.0)
                     .child(ui_icon(UiIcon::Settings, 20.0))
-                    .child(heading("Settings", 3)),
+                    .child(heading(&tr!("Settings"), 3)),
             )
             .child(search);
         if let Some(account) = account {
@@ -620,9 +634,9 @@ impl Settings {
                     .gap(12.0)
                     .align_center()
                     .child(ui_icon(page.glyph(), 26.0))
-                    .child(heading(page.title(), 1)),
+                    .child(heading(&in_language(page.title()), 1)),
             )
-            .child(muted(page.summary()))
+            .child(muted(&in_language(page.summary())))
             .child(body)
     }
 

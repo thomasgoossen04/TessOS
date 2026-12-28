@@ -1,5 +1,6 @@
 //! The builds of TessOS that updates come from. `files/tess-channel` changes them.
 
+use g1::uic::tr;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -49,8 +50,8 @@ impl Channel {
         sudo.run(PROGRAM, &[self.name()])?;
         forget_checked();
         Ok(match self {
-            Channel::Release => "Updates now come from releases.".into(),
-            Channel::Nightly => "Updates now come from nightly builds.".into(),
+            Channel::Release => tr!("Updates now come from releases."),
+            Channel::Nightly => tr!("Updates now come from nightly builds."),
         })
     }
 }

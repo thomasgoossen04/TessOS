@@ -4,6 +4,7 @@
 //! Bash prompt when it uses the theme's colors. The disk unlock screen is the whole computer's and
 //! takes the theme only when asked, with the password.
 
+use g1::uic::tr;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
@@ -158,11 +159,11 @@ impl AppearancePage {
     pub(crate) fn render(&mut self, admin: &mut Admin) -> Element {
         let mut page = column().gap(24.0);
         if self.busy() {
-            page = page.child(g1::uic::muted("Applying changes…"));
+            page = page.child(g1::uic::muted(&tr!("Applying changes…")));
         } else {
             if !self.error.is_empty() {
                 page = page.child(callout(
-                    "The change was only partly applied",
+                    &tr!("The change was only partly applied"),
                     &self.error,
                     Tone::Danger,
                 ));
@@ -181,55 +182,55 @@ impl AppearancePage {
         let look = self.look;
         let same = self.boot.is_some_and(|boot| boot.same_theme(look));
         let hint = match self.boot {
-            Some(boot) => format!(
-                "Asks for the disk's passphrase at start, with the boot splash. It uses {} {}.",
-                boot.preset.name(),
-                if boot.mode == Mode::Dark {
+            Some(boot) => {
+                tr!("Asks for the disk's passphrase at start, with the boot splash. It uses {preset} {else}.", preset = boot.preset.name(), else = if boot.mode == Mode::Dark {
                     "dark"
                 } else {
                     "light"
-                }
-            ),
-            None => "Asks for the disk's passphrase at start, with the boot splash.".into(),
+                })
+            }
+            None => tr!("Asks for the disk's passphrase at start, with the boot splash."),
         };
         let control = if self.boot_job.is_some() && !admin.asking() {
-            g1::uic::muted("Rebuilding the boot image…")
+            g1::uic::muted(&tr!("Rebuilding the boot image…"))
         } else if same {
-            g1::uic::muted("Matches the desktop")
+            g1::uic::muted(&tr!("Matches the desktop"))
         } else {
-            let button = btn("Use this theme", Variant::Secondary, Size::Sm);
+            let button = btn(&tr!("Use this theme"), Variant::Secondary, Size::Sm);
             if button.clicked() && self.boot_job.is_none() {
                 self.boot_notice = None;
                 let file = look.file();
                 self.boot_job = Some(admin.ask(
-                    format!(
-                        "Give the disk unlock screen and the boot splash the theme {}. \
+                    tr!(
+                        "Give the disk unlock screen and the boot splash the theme {preset}. \
                          Rebuilding the boot image takes a minute or two.",
-                        look.preset.name()
+                        preset = look.preset.name()
                     ),
                     move |sudo| {
                         sudo.run("/usr/bin/tess-boot-theme", &[&file])?;
-                        Ok("The disk unlock screen has the new theme from the next start.".into())
+                        Ok(tr!(
+                            "The disk unlock screen has the new theme from the next start."
+                        ))
                     },
                 ));
             }
             button
         };
-        let mut rows = vec![settings_row("Disk unlock screen", &hint, control)];
+        let mut rows = vec![settings_row(&tr!("Disk unlock screen"), &hint, control)];
         if let Some((tone, text)) = &self.boot_notice {
             rows.push(callout(
-                if *tone == Tone::Danger {
-                    "Could not change the unlock screen"
+                &if *tone == Tone::Danger {
+                    tr!("Could not change the unlock screen")
                 } else {
-                    "Done"
+                    tr!("Done")
                 },
                 text,
                 *tone,
             ));
         }
         settings_section(
-            "Start of the computer",
-            "These belong to the whole computer, so they ask for your password.",
+            &tr!("Start of the computer"),
+            &tr!("These belong to the whole computer, so they ask for your password."),
             rows,
         )
     }
@@ -237,7 +238,7 @@ impl AppearancePage {
     fn style(&mut self) -> Element {
         let mode = segmented(
             "appearance-mode",
-            &["Light", "Dark"],
+            &[&tr!("Light"), &tr!("Dark")],
             usize::from(self.look.mode == Mode::Dark),
         );
         match mode.selected() {
@@ -246,10 +247,16 @@ impl AppearancePage {
             _ => {}
         }
         settings_section(
-            "Style",
-            "TessOS apps, GTK and Qt apps, the terminal and window borders follow these choices.",
+            &tr!("Style"),
+            &tr!(
+                "TessOS apps, GTK and Qt apps, the terminal and window borders follow these choices."
+            ),
             vec![
-                settings_row("Mode", "Light or dark colors for every theme.", mode),
+                settings_row(
+                    &tr!("Mode"),
+                    &tr!("Light or dark colors for every theme."),
+                    mode,
+                ),
                 self.icons(),
             ],
         )
@@ -274,8 +281,8 @@ impl AppearancePage {
             .text_color(current_theme().palette.muted)
             .width(44.0);
         settings_row(
-            "Window opacity",
-            "Lower lets more of the blurred desktop through.",
+            &tr!("Window opacity"),
+            &tr!("Lower lets more of the blurred desktop through."),
             row().gap(10.0).align_center().child(bar).child(value),
         )
     }
@@ -288,8 +295,8 @@ impl AppearancePage {
             self.look = self.look.with_see_through(on);
         }
         settings_row(
-            "See-through windows",
-            "Lets the desktop through TessOS windows, title bars and panels, in any theme.",
+            &tr!("See-through windows"),
+            &tr!("Lets the desktop through TessOS windows, title bars and panels, in any theme."),
             control,
         )
     }
@@ -304,9 +311,11 @@ impl AppearancePage {
             self.blur = Blur::ALL[index];
         }
         settings_row(
-            "Blur",
-            "What shows through see-through windows and bars. Fast blurs only the wallpaper. High \
-             quality blurs other windows too and asks more of the graphics card.",
+            &tr!("Blur"),
+            &tr!(
+                "What shows through see-through windows and bars. Fast blurs only the wallpaper. High \
+             quality blurs other windows too and asks more of the graphics card."
+            ),
             control,
         )
     }
@@ -324,12 +333,11 @@ impl AppearancePage {
             .iter()
             .find(|(set, _)| *set == own)
             .map_or("", |(_, name)| *name);
-        let mut names = vec![format!("As theme ({})", icon_set_title(own_name))];
-        names.extend(
-            ICON_SETS
-                .iter()
-                .map(|(_, name)| icon_set_title(name).to_owned()),
-        );
+        let mut names = vec![tr!(
+            "As theme ({own_name})",
+            own_name = icon_set_title(own_name)
+        )];
+        names.extend(ICON_SETS.iter().map(|(_, name)| icon_set_title(name)));
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut index = self
             .look
@@ -361,8 +369,8 @@ impl AppearancePage {
             samples = samples.child(ui_icon(sample, 18.0));
         }
         settings_row(
-            "Icons",
-            "The icons of the TessOS apps.",
+            &tr!("Icons"),
+            &tr!("The icons of the TessOS apps."),
             row().gap(16.0).align_center().child(samples).child(list),
         )
     }
@@ -401,8 +409,8 @@ impl AppearancePage {
             grid = grid.child(line);
         }
         settings_section(
-            "Theme",
-            "Each theme has its own shapes, type and colors.",
+            &tr!("Theme"),
+            &tr!("Each theme has its own shapes, type and colors."),
             vec![grid],
         )
     }
@@ -442,8 +450,11 @@ impl AppearancePage {
             grid = grid.child(line);
         }
         settings_section(
-            &format!("Colors · {}", self.look.palette_name()),
-            "Well-known palettes that every theme can wear, light and dark.",
+            &tr!(
+                "Colors · {palette_name}",
+                palette_name = self.look.palette_name()
+            ),
+            &tr!("Well-known palettes that every theme can wear, light and dark."),
             vec![grid],
         )
     }
@@ -475,25 +486,30 @@ impl AppearancePage {
                 self.look.seed = seed;
             }
             rows.push(settings_row(
-                "Custom color",
-                "A hex color such as #607ccb.",
+                &tr!("Custom color"),
+                &tr!("A hex color such as #607ccb."),
                 custom,
             ));
         }
         settings_section(
-            &format!("Accent · {}", self.look.accent_name()),
-            "The color of selections, switches and highlights.",
+            &tr!(
+                "Accent · {accent_name}",
+                accent_name = self.look.accent_name()
+            ),
+            &tr!("The color of selections, switches and highlights."),
             rows,
         )
     }
 
     fn titlebars(&mut self) -> Element {
-        let choices: Vec<(&str, Titlebar)> =
-            [("As theme", Titlebar::Theme), ("Off", Titlebar::Off)]
-                .into_iter()
-                .chain(ThemePreset::ALL.map(|preset| (preset.name(), Titlebar::Preset(preset))))
-                .collect();
-        let names: Vec<&str> = choices.iter().map(|(name, _)| *name).collect();
+        let choices: Vec<(String, Titlebar)> = [
+            (tr!("As theme"), Titlebar::Theme),
+            (tr!("Off"), Titlebar::Off),
+        ]
+        .into_iter()
+        .chain(ThemePreset::ALL.map(|preset| (preset.name().into(), Titlebar::Preset(preset))))
+        .collect();
+        let names: Vec<&str> = choices.iter().map(|(name, _)| name.as_str()).collect();
         let mut index = choices
             .iter()
             .position(|(_, titlebar)| *titlebar == self.look.titlebar)
@@ -515,8 +531,8 @@ impl AppearancePage {
         }
         rows.push(self.blur());
         rows.push(settings_row(
-            "Title bars",
-            "Shown on floating windows.",
+            &tr!("Title bars"),
+            &tr!("Shown on floating windows."),
             list,
         ));
         if self.look.titlebar != Titlebar::Off {
@@ -524,39 +540,44 @@ impl AppearancePage {
             let active = sides.iter().position(|side| *side == self.look.buttons);
             let control = segmented(
                 "titlebar-buttons",
-                &sides.map(|side| side.map_or("As theme", ButtonSide::label)),
+                &sides
+                    .map(|side| side.map_or_else(|| tr!("As theme"), ButtonSide::translated_label))
+                    .each_ref()
+                    .map(String::as_str),
                 active.unwrap_or(0),
             );
             if let Some(index) = control.selected() {
                 self.look.buttons = sides[index];
             }
             rows.push(settings_row(
-                "Window buttons",
-                "The side of the close, minimize and maximize buttons.",
+                &tr!("Window buttons"),
+                &tr!("The side of the close, minimize and maximize buttons."),
                 control,
             ));
         }
         settings_section(
-            "Windows",
-            "What shows through windows, and the title bars of floating ones, in the style of any theme.",
+            &tr!("Windows"),
+            &tr!(
+                "What shows through windows, and the title bars of floating ones, in the style of any theme."
+            ),
             rows,
         )
     }
 }
 
 /// The name the page shows for an icon set of [`ICON_SETS`].
-fn icon_set_title(name: &str) -> &str {
+fn icon_set_title(name: &str) -> String {
     match name {
-        "lucide" => "Outlines",
-        "thin" => "Thin outlines",
-        "bold" => "Bold outlines",
-        "filled" => "Filled",
-        "pixel" => "Pixel",
-        "phosphor" => "Phosphor",
-        "heroicons" => "Heroicons",
-        "bootstrap" => "Bootstrap",
-        "octicons" => "Octicons",
-        other => other,
+        "lucide" => tr!("Outlines"),
+        "thin" => tr!("Thin outlines"),
+        "bold" => tr!("Bold outlines"),
+        "filled" => tr!("Filled"),
+        "pixel" => tr!("Pixel"),
+        "phosphor" => tr!("Phosphor"),
+        "heroicons" => tr!("Heroicons"),
+        "bootstrap" => tr!("Bootstrap"),
+        "octicons" => tr!("Octicons"),
+        other => other.to_owned(),
     }
 }
 
@@ -583,7 +604,7 @@ pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     g1::fs::write_atomic(path, text.as_bytes())
-        .map_err(|e| format!("can't write {}: {e}", path.display()))
+        .map_err(|e| tr!("can't write {path}: {e}", path = path.display(), e = e))
 }
 
 pub(crate) fn json_escape(value: &str) -> String {

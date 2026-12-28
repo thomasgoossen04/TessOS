@@ -1,6 +1,7 @@
 //! The fans and temperatures of this computer: the kernel's `hwmon` devices, and NVIDIA's cards
 //! through their driver. Reading needs no rights, setting a fan needs root.
 
+use g1::uic::tr;
 use std::collections::{BTreeMap, HashSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -372,7 +373,7 @@ fn write(path: &Path, value: &str) -> Result<(), String> {
     std::fs::write(path, value).map_err(|e| match e.raw_os_error() {
         // EINVAL and EOPNOTSUPP.
         Some(22 | 95) => "its driver doesn't let it be set".into(),
-        _ => format!("can't write {}: {e}", path.display()),
+        _ => tr!("can't write {path}: {e}", path = path.display(), e = e),
     })
 }
 

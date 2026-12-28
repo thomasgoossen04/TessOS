@@ -1,5 +1,7 @@
 //! The Updates settings page, sharing package update logic and UI with `tess-store`.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -104,13 +106,13 @@ impl UpdatesPage {
         let checking = self.checking.is_some();
         let busy = self.applying.is_some();
 
-        let check_btn = btn("Check for updates", Variant::Outline, Size::Sm);
+        let check_btn = btn(&tr!("Check for updates"), Variant::Outline, Size::Sm);
         if check_btn.clicked() && !checking && !busy {
             self.status = None;
             self.refresh(work);
         }
 
-        let store_btn = btn("Open App Store", Variant::Ghost, Size::Sm);
+        let store_btn = btn(&tr!("Open App Store"), Variant::Ghost, Size::Sm);
         if store_btn.clicked() && !work.simulated() {
             drop(
                 Command::new("tess-store")
@@ -125,11 +127,11 @@ impl UpdatesPage {
 
         let mut actions = row().gap(8.0).align_center().child(check_btn);
         if self.report.count() > 0 {
-            let sys_btn = btn("Update system", Variant::Outline, Size::Sm);
+            let sys_btn = btn(&tr!("Update system"), Variant::Outline, Size::Sm);
             if sys_btn.clicked() && !busy {
                 self.start_update(work, admin, false);
             }
-            let all_btn = btn("Update all", Variant::Primary, Size::Sm);
+            let all_btn = btn(&tr!("Update all"), Variant::Primary, Size::Sm);
             if all_btn.clicked() && !busy {
                 self.start_update(work, admin, true);
             }
@@ -144,7 +146,7 @@ impl UpdatesPage {
                     .gap(8.0)
                     .align_center()
                     .child(badge(
-                        if *ok { "Done" } else { "Failed" },
+                        &if *ok { tr!("Done") } else { tr!("Failed") },
                         if *ok { Tone::Success } else { Tone::Danger },
                     ))
                     .child(muted(msg)),
@@ -162,7 +164,14 @@ impl UpdatesPage {
             .iter()
             .position(|channel| Some(*channel) == self.channel)
             .unwrap_or(Channel::ALL.len());
-        let control = segmented("update-channel", &Channel::NAMES, active);
+        let control = segmented(
+            "update-channel",
+            &Channel::NAMES
+                .map(in_language)
+                .each_ref()
+                .map(String::as_str),
+            active,
+        );
         if let Some(picked) = control.selected()
             && picked != active
             && !busy
@@ -171,22 +180,27 @@ impl UpdatesPage {
             self.status = None;
             self.switching = Some(channel);
             self.applying = Some(admin.ask(
-                format!("Get TessOS updates from the {} channel.", channel.name()),
+                tr!(
+                    "Get TessOS updates from the {channel} channel.",
+                    channel = channel.name()
+                ),
                 move |sudo| channel.switch(sudo),
             ));
         }
         let hint = match self.channel {
-            Some(Channel::Release) => "Tested versions, published now and then.",
+            Some(Channel::Release) => tr!("Tested versions, published now and then."),
             Some(Channel::Nightly) => {
-                "The latest changes, less tested. After going back to Release, newer packages stay \
+                tr!(
+                    "The latest changes, less tested. After going back to Release, newer packages stay \
                  until a release catches up."
+                )
             }
-            None => "TessOS packages come from a server of your own.",
+            None => tr!("TessOS packages come from a server of your own."),
         };
         settings_section(
-            "TessOS version",
+            &tr!("TessOS version"),
             "",
-            vec![settings_row("Channel", hint, control)],
+            vec![settings_row(&tr!("Channel"), &hint, control)],
         )
     }
 
@@ -204,14 +218,14 @@ impl UpdatesPage {
             self.applying = Some(work.spawn(move || {
                 let pace = Duration::from_millis(if cfg!(test) { 1 } else { 400 });
                 progress::simulate(&report, include_aur, pace);
-                Ok("Simulated updates applied.".into())
+                Ok(tr!("Simulated updates applied."))
             }));
             return;
         }
         let what = if include_aur {
-            "Update all system, TessOS and AUR packages."
+            tr!("Update all system, TessOS and AUR packages.")
         } else {
-            "Update official and TessOS packages."
+            tr!("Update official and TessOS packages.")
         };
         self.applying = Some(admin.ask(what, move |sudo| {
             progress::update(&report, include_aur, |program, args, on_line| {

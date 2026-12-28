@@ -1,6 +1,7 @@
 //! The Bar & dock page: the bar modes of desktop setup, and each panel's edge and style.
 //! A choice applies at once: the bar and `tess-shell` follow their files.
 
+use g1::uic::tr;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
@@ -82,12 +83,12 @@ impl BarPage {
 
     pub(crate) fn render(&mut self) -> Element {
         if self.applied.is_none() {
-            return muted("Reading the bar's settings…");
+            return muted(&tr!("Reading the bar's settings…"));
         }
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
             page = page.child(callout(
-                "Could not change the bar",
+                &tr!("Could not change the bar"),
                 &self.error,
                 Tone::Danger,
             ));
@@ -95,10 +96,10 @@ impl BarPage {
         page.child(self.modes())
             .child(self.bar())
             .child(self.taskbar())
-            .child(muted(
+            .child(muted(&tr!(
                 "The modules in the bar and scripts of your own are in ~/.config/tessos/bar.conf. \
-                 What you changed there stays when you choose another mode.",
-            ))
+                 What you changed there stays when you choose another mode."
+            )))
     }
 
     fn modes(&mut self) -> Element {
@@ -128,8 +129,8 @@ impl BarPage {
             }
         }
         settings_section(
-            "Mode",
-            "Where the bar and the open windows are.",
+            &tr!("Mode"),
+            &tr!("Where the bar and the open windows are."),
             vec![tiles],
         )
     }
@@ -137,45 +138,45 @@ impl BarPage {
     fn bar(&mut self) -> Element {
         let panels = &mut self.panels;
         let mut rows = vec![settings_row(
-            "Show the bar",
-            "The start menu, workspaces, clock and status.",
+            &tr!("Show the bar"),
+            &tr!("The start menu, workspaces, clock and status."),
             switch("bar-enabled", &mut panels.bar_enabled),
         )];
         if panels.bar_enabled {
             rows.push(settings_row(
-                "Position",
-                "The edge of the screen it sits at.",
+                &tr!("Position"),
+                &tr!("The edge of the screen it sits at."),
                 edges("bar-edge", &mut panels.bar_edge),
             ));
             rows.push(settings_row(
-                "Open windows in the bar",
-                "Shows the open windows and pinned apps beside the workspaces.",
+                &tr!("Open windows in the bar"),
+                &tr!("Shows the open windows and pinned apps beside the workspaces."),
                 switch("bar-windows", &mut panels.windows_in_bar),
             ));
         }
-        settings_section("Bar", "", rows)
+        settings_section(&tr!("Bar"), "", rows)
     }
 
     fn taskbar(&mut self) -> Element {
         let panels = &mut self.panels;
         let mut rows = vec![settings_row(
-            "Show the taskbar",
-            "The open windows and pinned apps in a panel of their own.",
+            &tr!("Show the taskbar"),
+            &tr!("The open windows and pinned apps in a panel of their own."),
             switch("taskbar-enabled", &mut panels.taskbar_enabled),
         )];
         if panels.taskbar_enabled {
             rows.push(settings_row(
-                "Position",
-                "The edge of the screen it sits at.",
+                &tr!("Position"),
+                &tr!("The edge of the screen it sits at."),
                 edges("taskbar-edge", &mut panels.taskbar_edge),
             ));
             rows.push(settings_row(
-                "Floating dock",
-                "A centered panel as long as its apps, instead of one along the whole edge.",
+                &tr!("Floating dock"),
+                &tr!("A centered panel as long as its apps, instead of one along the whole edge."),
                 switch("taskbar-dock", &mut panels.taskbar_dock),
             ));
         }
-        settings_section("Taskbar and dock", "", rows)
+        settings_section(&tr!("Taskbar and dock"), "", rows)
     }
 }
 
@@ -196,7 +197,7 @@ pub(crate) fn files(home: &Path) -> Result<[String; 2], String> {
         let path = home.join(".config/tessos").join(name);
         match std::fs::read_to_string(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("can't read {}: {e}", path.display()))
+                Err(tr!("can't read {path}: {e}", path = path.display(), e = e))
             }
             text => Ok(text.unwrap_or_default()),
         }

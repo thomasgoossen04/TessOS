@@ -1,6 +1,7 @@
 //! The fans and temperatures of NVIDIA cards, through the driver's library NVML. It is loaded when
 //! the driver is, so computers without such a card don't need it.
 
+use g1::uic::tr;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -196,7 +197,7 @@ impl Nvml {
             .collect();
         Card {
             slot,
-            name: name.unwrap_or_else(|| "NVIDIA graphics card".into()),
+            name: name.unwrap_or_else(|| tr!("NVIDIA graphics card")),
             temperature,
             fans,
         }
@@ -235,12 +236,15 @@ pub(super) fn set(slot: &str, fan: u32, percent: Option<u32>) -> Result<(), Stri
             }
         }
     })
-    .ok_or("NVIDIA's driver isn't loaded")?;
+    .ok_or(tr!("NVIDIA's driver isn't loaded"))?;
     match code {
         Some(0) => Ok(()),
         Some(NO_PERMISSION) => Err("the driver refuses it without root".into()),
         Some(NOT_SUPPORTED) => Err("this graphics card doesn't let its fans be set".into()),
-        Some(code) => Err(format!("NVIDIA's driver answered with error {code}")),
+        Some(code) => Err(tr!(
+            "NVIDIA's driver answered with error {code}",
+            code = code
+        )),
         None => Err("this NVIDIA driver can't set fans".into()),
     }
 }

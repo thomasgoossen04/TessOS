@@ -1,6 +1,7 @@
 //! The Memory page: how full the memory is, the protection against running out of it, and the swap.
 //! `tess-memory` reads the state, without a password, and makes the changes.
 
+use g1::uic::tr;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -18,12 +19,7 @@ const HELPER: &str = "/usr/bin/tess-memory";
 const EVERY: Duration = Duration::from_secs(2);
 const GIB: u64 = 1 << 30;
 /// The compressed memory as `tess-memory` names it, and on the page.
-const COMPRESSED: [(&str, &str); 4] = [
-    ("off", "Off"),
-    ("auto", "Automatic"),
-    ("half", "Half the memory"),
-    ("full", "All of the memory"),
-];
+const COMPRESSED: [&str; 4] = ["off", "auto", "half", "full"];
 /// The page files offered, in GB; 0 is none.
 const PAGE_FILES: [u64; 7] = [0, 4, 8, 16, 32, 64, 128];
 
@@ -103,7 +99,7 @@ fn read() -> Result<State, String> {
         .arg("report")
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run {HELPER}: {e}"))?;
+        .map_err(|e| tr!("can't run {HELPER}: {e}", HELPER = HELPER, e = e))?;
     if out.status.success() {
         Ok(State::parse(&String::from_utf8_lossy(&out.stdout)))
     } else {
@@ -122,7 +118,11 @@ fn used_row(title: &str, used: u64, size: u64) -> Element {
     };
     settings_row(
         title,
-        &format!("{:.1} of {:.1} GB in use", gb(used), gb(size)),
+        &tr!(
+            "{used} of {size} GB in use",
+            used = format!("{:.1}", gb(used)),
+            size = format!("{:.1}", gb(size))
+        ),
         column().width(200.0).child(progress_bar(fraction, tone)),
     )
 }
@@ -173,11 +173,12 @@ impl MemoryPage {
         }
     }
 
-    fn change(&mut self, admin: &mut Admin, what: &str, args: [String; 2], done: &'static str) {
+    fn change(&mut self, admin: &mut Admin, what: &str, args: [String; 2], done: &str) {
+        let done = done.to_owned();
         self.outcome = None;
         self.applying = Some(admin.ask(what, move |sudo| {
             sudo.run(HELPER, &[&args[0], &args[1]])?;
-            Ok(done.into())
+            Ok(done)
         }));
     }
 
@@ -188,34 +189,38 @@ impl MemoryPage {
         cx.request_redraw_after(EVERY);
         let mut page = column().gap(24.0);
         if self.applying.is_some() && !admin.asking() {
-            page = page.child(muted("Changing the memory settings…"));
+            page = page.child(muted(&tr!("Changing the memory settings…")));
         }
         match &self.outcome {
-            Some(Ok(done)) => page = page.child(callout("Memory", done, Tone::Success)),
-            Some(Err(e)) => page = page.child(callout("Memory", e, Tone::Danger)),
+            Some(Ok(done)) => page = page.child(callout(&tr!("Memory"), done, Tone::Success)),
+            Some(Err(e)) => page = page.child(callout(&tr!("Memory"), e, Tone::Danger)),
             None => {}
         }
         let state = match &self.state {
-            None => return page.child(muted("Reading the memory…")),
-            Some(Err(e)) => return page.child(callout("Memory", e, Tone::Danger)),
+            None => return page.child(muted(&tr!("Reading the memory…"))),
+            Some(Err(e)) => return page.child(callout(&tr!("Memory"), e, Tone::Danger)),
             Some(Ok(state)) => state.clone(),
         };
         let mut rows = vec![used_row(
-            "Memory",
+            &tr!("Memory"),
             state.total.saturating_sub(state.available),
             state.total,
         )];
         if state.compressed_size > 0 {
             rows.push(used_row(
-                "Compressed memory",
+                &tr!("Compressed memory"),
                 state.compressed_used,
                 state.compressed_size,
             ));
         }
         if state.page_file > 0 {
-            rows.push(used_row("Page file", state.page_file_used, state.page_file));
+            rows.push(used_row(
+                &tr!("Page file"),
+                state.page_file_used,
+                state.page_file,
+            ));
         }
-        page.child(settings_section("In use", "", rows))
+        page.child(settings_section(&tr!("In use"), "", rows))
             .child(self.swap(admin, &state))
             .child(self.protection(admin, &state))
     }
@@ -226,26 +231,28 @@ impl MemoryPage {
         if on != state.protection && self.applying.is_none() {
             let (what, word, done) = if on {
                 (
-                    "Close the largest program when the memory runs out.",
+                    tr!("Close the largest program when the memory runs out."),
                     "on",
-                    "The protection is on.",
+                    tr!("The protection is on."),
                 )
             } else {
                 (
-                    "Turn off the protection against running out of memory.",
+                    tr!("Turn off the protection against running out of memory."),
                     "off",
-                    "The protection is off.",
+                    tr!("The protection is off."),
                 )
             };
-            self.change(admin, what, ["protection".into(), word.into()], done);
+            self.change(admin, &what, ["protection".into(), word.into()], &done);
         }
         settings_section(
-            "When the memory runs out",
+            &tr!("When the memory runs out"),
             "",
             vec![settings_row(
-                "Close the largest program",
-                "Before the computer freezes. What wasn't saved in that program is lost, and a \
-                 notification names it. The desktop itself is spared.",
+                &tr!("Close the largest program"),
+                &tr!(
+                    "Before the computer freezes. What wasn't saved in that program is lost, and a \
+                 notification names it. The desktop itself is spared."
+                ),
                 toggle,
             )],
         )
@@ -253,9 +260,20 @@ impl MemoryPage {
 
     fn swap(&mut self, admin: &mut Admin, state: &State) -> Element {
         let busy = self.applying.is_some();
-        let mut kinds = COMPRESSED.to_vec();
+        let titles = [
+            tr!("Off"),
+            tr!("Automatic"),
+            tr!("Half the memory"),
+            tr!("All of the memory"),
+        ];
+        let mut kinds: Vec<(&str, &str)> = COMPRESSED
+            .iter()
+            .zip(&titles)
+            .map(|(name, title)| (*name, title.as_str()))
+            .collect();
+        let own = tr!("Your own size");
         if !kinds.iter().any(|(name, _)| *name == state.compressed) {
-            kinds.push((&state.compressed, "Your own size"));
+            kinds.push((&state.compressed, &own));
         }
         let names: Vec<&str> = kinds.iter().map(|(_, title)| *title).collect();
         let now = kinds.iter().position(|(name, _)| *name == state.compressed);
@@ -274,8 +292,8 @@ impl MemoryPage {
         let names: Vec<String> = sizes
             .iter()
             .map(|gb| match gb {
-                0 => "Off".into(),
-                gb => format!("{gb} GB"),
+                0 => tr!("Off"),
+                gb => tr!("{gb} GB", gb = gb),
             })
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -294,39 +312,43 @@ impl MemoryPage {
         if !busy && Some(kind) != now {
             self.change(
                 admin,
-                "Change the size of the compressed memory.",
+                &tr!("Change the size of the compressed memory."),
                 ["compressed".into(), kinds[kind].0.into()],
-                "The compressed memory is changed.",
+                &tr!("The compressed memory is changed."),
             );
         } else if !busy && sizes[size] != current {
             let gb = sizes[size];
             let (what, done) = if gb == 0 {
                 (
-                    "Delete the page file.".to_owned(),
-                    "The page file is deleted.",
+                    tr!("Delete the page file."),
+                    tr!("The page file is deleted."),
                 )
             } else {
                 (
-                    format!("Make a page file of {gb} GB on the system drive."),
-                    "The page file is in use.",
+                    tr!("Make a page file of {gb} GB on the system drive.", gb = gb),
+                    tr!("The page file is in use."),
                 )
             };
-            self.change(admin, &what, ["page-file".into(), gb.to_string()], done);
+            self.change(admin, &what, ["page-file".into(), gb.to_string()], &done);
         }
         settings_section(
-            "More room than the memory",
-            "Where parts of programs that aren't in use go when the memory fills up.",
+            &tr!("More room than the memory"),
+            &tr!("Where parts of programs that aren't in use go when the memory fills up."),
             vec![
                 settings_row(
-                    "Compressed memory",
-                    "Fast, and takes about a third of the space. Automatic is half the memory, 8 GB \
-                     at most.",
+                    &tr!("Compressed memory"),
+                    &tr!(
+                        "Fast, and takes about a third of the space. Automatic is half the memory, 8 GB \
+                     at most."
+                    ),
                     compressed,
                 ),
                 settings_row(
-                    "Page file",
-                    "On the system drive, used once the compressed memory is full. Slow, but it \
-                     holds what programs keep without using.",
+                    &tr!("Page file"),
+                    &tr!(
+                        "On the system drive, used once the compressed memory is full. Slow, but it \
+                     holds what programs keep without using."
+                    ),
                     page_file,
                 ),
             ],

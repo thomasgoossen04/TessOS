@@ -40,6 +40,7 @@ mod view;
 mod vpn;
 mod wallpaper;
 mod widgets;
+mod words;
 mod work;
 
 use g1::cli::Args;

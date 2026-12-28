@@ -2,6 +2,7 @@
 //! that is left out has its default.
 
 use g1::app::nanoserde::{self, DeJson, SerJson};
+use g1::uic::tr;
 
 /// The hottest temperature a curve or condition can name, in °C.
 pub const HOTTEST: u32 = 110;
@@ -207,22 +208,25 @@ impl Config {
     pub fn check(&mut self) -> Result<(), String> {
         self.limit = self.limit.clamp(LIMITS.0, LIMITS.1);
         if self.fans.len() > MOST_FANS {
-            return Err(format!("There can be {MOST_FANS} fans at most."));
+            return Err(tr!(
+                "There can be {MOST_FANS} fans at most.",
+                MOST_FANS = MOST_FANS
+            ));
         }
         for i in 0..self.fans.len() {
             let fan = &self.fans[i];
             if fan.id.is_empty() || fan.id.contains(['\n', '\t']) {
-                return Err("A fan has no usable id.".into());
+                return Err(tr!("A fan has no usable id."));
             }
             if self.fans[..i].iter().any(|other| other.id == fan.id) {
-                return Err(format!("The fan {} is there twice.", fan.id));
+                return Err(tr!("The fan {id} is there twice.", id = fan.id));
             }
             if fan.mode == Mode::Same {
                 let other = self.fan(&fan.same_as);
                 if other.is_none_or(|other| other.mode == Mode::Same) {
-                    return Err(format!(
-                        "The fan {} is the same as a fan without a speed of its own.",
-                        fan.id
+                    return Err(tr!(
+                        "The fan {id} is the same as a fan without a speed of its own.",
+                        id = fan.id
                     ));
                 }
             }
@@ -234,17 +238,26 @@ impl Config {
             fan.up = fan.up.min(SLOWEST_CHANGE);
             fan.down = fan.down.min(SLOWEST_CHANGE);
             if fan.mode == Mode::Curves && fan.curves.is_empty() {
-                return Err(format!("The fan {} follows no temperature.", fan.id));
+                return Err(tr!("The fan {id} follows no temperature.", id = fan.id));
             }
             if fan.curves.len() > MOST_CURVES {
-                return Err(format!("A fan has {MOST_CURVES} curves at most."));
+                return Err(tr!(
+                    "A fan has {MOST_CURVES} curves at most.",
+                    MOST_CURVES = MOST_CURVES
+                ));
             }
             for curve in &mut fan.curves {
                 if curve.points.is_empty() || curve.points.len() > MOST_POINTS {
-                    return Err(format!("A curve has 1 to {MOST_POINTS} points."));
+                    return Err(tr!(
+                        "A curve has 1 to {MOST_POINTS} points.",
+                        MOST_POINTS = MOST_POINTS
+                    ));
                 }
                 if curve.conditions.len() > MOST_CONDITIONS {
-                    return Err(format!("A curve has {MOST_CONDITIONS} conditions at most."));
+                    return Err(tr!(
+                        "A curve has {MOST_CONDITIONS} conditions at most.",
+                        MOST_CONDITIONS = MOST_CONDITIONS
+                    ));
                 }
                 for point in &mut curve.points {
                     point.at = point.at.min(HOTTEST);

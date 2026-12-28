@@ -2,6 +2,7 @@
 //! Strata's catalog. Models are grouped by family, one family open at a time, and only those that
 //! suit this computer show unless the owner asks for all.
 
+use g1::uic::tr;
 use std::sync::mpsc::Receiver;
 
 use g1::ui::{Element, ElementId, TextField, Visual, column, div, row};
@@ -70,7 +71,7 @@ impl Picker {
             catalog: None,
             job: None,
             error: None,
-            search: TextField::default().with_placeholder("Search models, such as Qwen 4"),
+            search: TextField::default(),
             everything: false,
             open: None,
             whole: false,
@@ -131,28 +132,32 @@ impl Picker {
         }
         if shown.is_empty() {
             let hint = if hidden > 0 {
-                format!("{hidden} that need a stronger computer are under All.")
+                tr!(
+                    "{hidden} that need a stronger computer are under All.",
+                    hidden = hidden
+                )
             } else if self.catalog.is_none() {
-                "Strata's models can be searched once its list is loaded.".into()
+                tr!("Strata's models can be searched once its list is loaded.")
             } else {
-                "Try a shorter name.".into()
+                tr!("Try a shorter name.")
             };
-            rows.push(settings_row("No model matches", &hint, div()));
+            rows.push(settings_row(&tr!("No model matches"), &hint, div()));
         }
         rows.extend(self.strata_row(work, computer));
         let list = settings_section(
-            "Choose a model",
-            "The model is downloaded once you choose it, and replaces the one in use.",
+            &tr!("Choose a model"),
+            &tr!("The model is downloaded once you choose it, and replaces the one in use."),
             rows,
         );
         (list, picked)
     }
 
     fn filters(&mut self) -> Element {
+        self.search.placeholder = tr!("Search models, such as Qwen 4");
         let search = search_input("ai-model-search", &mut self.search, "").grow(1.0);
         let which = segmented(
             "ai-model-filter",
-            &["Fits this computer", "All"],
+            &[&tr!("Fits this computer"), &tr!("All")],
             usize::from(self.everything),
         );
         if let Some(index) = which.selected() {
@@ -180,7 +185,7 @@ impl Picker {
         let open = searching || self.open.as_ref() == Some(&group.title);
         let mut end = row().gap(8.0).align_center();
         if group.models.iter().any(|m| computer.runs(m)) {
-            end = end.child(badge("In use", Tone::Success));
+            end = end.child(badge(&tr!("In use"), Tone::Success));
         }
         let glyph = if open {
             UiIcon::ChevronDown
@@ -220,7 +225,7 @@ impl Picker {
         }
         if !whole {
             let all = btn(
-                &format!("Show all {}", group.models.len()),
+                &tr!("Show all {n}", n = group.models.len()),
                 Variant::Ghost,
                 Size::Sm,
             )
@@ -237,40 +242,42 @@ impl Picker {
     fn strata_row(&mut self, work: &Work, computer: Computer) -> Option<Element> {
         if self.job.is_some() || (computer.installing && self.catalog.is_none()) {
             let hint = if computer.strata {
-                "Reading its list of models…"
+                tr!("Reading its list of models…")
             } else {
-                "Installing Strata, about 90 MB…"
+                tr!("Installing Strata, about 90 MB…")
             };
             return Some(settings_row(
-                "Strata",
-                hint,
-                badge("Loading", Tone::Warning),
+                &tr!("Strata"),
+                &hint,
+                badge(&tr!("Loading"), Tone::Warning),
             ));
         }
         if let Some(catalog) = &self.catalog {
             return (!catalog.gpu).then(|| {
                 settings_row(
-                    "Strata found no graphics card it can use",
-                    "Its models need a supported NVIDIA, AMD or Intel card.",
-                    badge("Not supported", Tone::Warning),
+                    &tr!("Strata found no graphics card it can use"),
+                    &tr!("Its models need a supported NVIDIA, AMD or Intel card."),
+                    badge(&tr!("Not supported"), Tone::Warning),
                 )
             });
         }
         let (title, hint, text) = match &self.error {
             Some(e) => (
-                "Strata's models could not be loaded",
-                e.as_str(),
-                "Try again",
+                tr!("Strata's models could not be loaded"),
+                e.clone(),
+                tr!("Try again"),
             ),
             None => (
-                "More models with Strata",
-                "Larger models that make full use of the graphics card, such as Qwen 4. This \
-                 installs Strata in your home folder, a download of about 90 MB.",
-                "Show them",
+                tr!("More models with Strata"),
+                tr!(
+                    "Larger models that make full use of the graphics card, such as Qwen 4. This \
+                 installs Strata in your home folder, a download of about 90 MB."
+                ),
+                tr!("Show them"),
             ),
         };
-        let load = btn(text, Variant::Secondary, Size::Sm).id("ai-strata-load");
-        let line = settings_row(title, hint, load.clone());
+        let load = btn(&text, Variant::Secondary, Size::Sm).id("ai-strata-load");
+        let line = settings_row(&title, &hint, load.clone());
         if load.clicked() {
             self.load(work);
         }
@@ -281,15 +288,15 @@ impl Picker {
 fn model_row(model: &Model, computer: Computer, picked: &mut Option<Model>) -> Element {
     let mut end = row().gap(8.0).align_center();
     if model.recommended {
-        end = end.child(badge("Recommended", Tone::Accent));
+        end = end.child(badge(&tr!("Recommended"), Tone::Accent));
     }
     if !computer.suits(model) {
-        end = end.child(badge("Slow here", Tone::Warning));
+        end = end.child(badge(&tr!("Slow here"), Tone::Warning));
     }
     if computer.runs(model) {
-        end = end.child(badge("In use", Tone::Success));
+        end = end.child(badge(&tr!("In use"), Tone::Success));
     } else {
-        let choose = btn("Use", Variant::Secondary, Size::Sm).id(ElementId::new(&format!(
+        let choose = btn(&tr!("Use"), Variant::Secondary, Size::Sm).id(ElementId::new(&format!(
             "ai-use {} {}",
             model.family, model.model
         )));
@@ -304,14 +311,18 @@ fn model_row(model: &Model, computer: Computer, picked: &mut Option<Model>) -> E
 /// What a model costs, then what it is: `28 GB download, 19 GB of memory. The smallest build.`
 fn detail(model: &Model) -> String {
     let memory = if model.ram_gb >= 1.0 {
-        format!(", {:.0} GB of memory", model.ram_gb)
+        tr!(
+            ", {size} GB of memory",
+            size = format!("{:.0}", model.ram_gb)
+        )
     } else {
         String::new()
     };
-    format!(
-        "{} GB download{memory}. {}",
-        gb(model.download_gb),
-        sentence(&model.about)
+    tr!(
+        "{download_gb} GB download{memory}. {about}",
+        download_gb = gb(model.download_gb),
+        memory = memory,
+        about = sentence(&model.about)
     )
 }
 
@@ -352,13 +363,18 @@ fn summary(models: &[&Model]) -> String {
     let least = gb(sizes.clone().fold(f64::INFINITY, f64::min));
     let most = gb(sizes.fold(0.0, f64::max));
     let count = match models.len() {
-        1 => "1 model".to_owned(),
-        n => format!("{n} models"),
+        1 => tr!("1 model"),
+        n => tr!("{n} models", n = n),
     };
     if least == most {
-        format!("{count}, {least} GB")
+        tr!("{count}, {least} GB", count = count, least = least)
     } else {
-        format!("{count}, {least} to {most} GB")
+        tr!(
+            "{count}, {least} to {most} GB",
+            count = count,
+            least = least,
+            most = most
+        )
     }
 }
 
@@ -415,7 +431,7 @@ fn sample() -> Catalog {
     let qwen = |name, about, size, fits| {
         model(
             "qwen4-35b-a3b",
-            "Qwen Qwen4-35B-A3B",
+            &tr!("Qwen Qwen4-35B-A3B"),
             name,
             about,
             size,
@@ -427,58 +443,58 @@ fn sample() -> Catalog {
         models: vec![
             model(
                 "swift",
-                "Swift 1.5",
+                &tr!("Swift 1.5"),
                 "IQ2_XS",
                 "2-bit i-quant, a little better quality, close in speed",
                 68.0,
                 true,
             ),
             qwen(
-                "Compact",
+                &tr!("Compact"),
                 "the smallest build: for a 12 to 16 GB graphics card, or a Mac or PC with limited \
                  memory",
                 28.1,
                 true,
             ),
             qwen(
-                "Balanced",
+                &tr!("Balanced"),
                 "the middle build: for a 24 GB graphics card",
                 37.7,
                 true,
             ),
             qwen(
-                "Ultra",
+                &tr!("Ultra"),
                 "the best quality: for a card of 32 GB or more",
                 40.5,
                 true,
             ),
             qwen(
                 "UD-Q4_K_XL",
-                "Unsloth's UD-Q4_K_XL GGUF of the model",
+                &tr!("Unsloth's UD-Q4_K_XL GGUF of the model"),
                 38.9,
                 true,
             ),
             qwen(
                 "UD-IQ4_XS",
-                "Unsloth's UD-IQ4_XS GGUF of the model",
+                &tr!("Unsloth's UD-IQ4_XS GGUF of the model"),
                 34.7,
                 true,
             ),
             qwen(
                 "UD-IQ3_XXS",
-                "Unsloth's UD-IQ3_XXS GGUF of the model",
+                &tr!("Unsloth's UD-IQ3_XXS GGUF of the model"),
                 31.4,
                 true,
             ),
             qwen(
                 "UD-Q5_K_XL",
-                "Unsloth's UD-Q5_K_XL GGUF of the model",
+                &tr!("Unsloth's UD-Q5_K_XL GGUF of the model"),
                 45.8,
                 true,
             ),
             qwen(
                 "UD-Q8_K_XL",
-                "Unsloth's UD-Q8_K_XL GGUF of the model",
+                &tr!("Unsloth's UD-Q8_K_XL GGUF of the model"),
                 64.9,
                 false,
             ),

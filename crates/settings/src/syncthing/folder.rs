@@ -1,5 +1,7 @@
 //! Adding a folder and editing one, or the settings new ones start with.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::collections::BTreeMap;
 
 use g1::llm::JsonValue;
@@ -57,9 +59,13 @@ const TABS: [&str; 5] = [
 /// Settings of the versions in units people use, under a name that is not saved.
 const DRAFT: &str = "_versions";
 
-const PATTERNS: &str = "One pattern per line. * stands for anything within a folder and ** across \
+fn patterns() -> String {
+    tr!(
+        "One pattern per line. * stands for anything within a folder and ** across \
     folders, ! keeps what a later pattern leaves out, (?i) ignores case, (?d) lets the file go \
-    when its folder is deleted, and // starts a comment.";
+    when its folder is deleted, and // starts a comment."
+    )
+}
 
 fn draft(versioning: &JsonValue) -> JsonValue {
     let kind = text(versioning, "type");
@@ -132,9 +138,7 @@ impl FolderEditor {
                 let device = text(device, "deviceID");
                 let share = find(list(&folder, "devices"), "deviceID", device);
                 let password = share.map_or("", |share| text(share, "encryptionPassword"));
-                let field = TextField::new(password)
-                    .with_placeholder("Encryption password")
-                    .with_secret();
+                let field = TextField::new(password).with_secret();
                 (device.to_owned(), (share.is_some(), field))
             })
             .collect();
@@ -233,13 +237,13 @@ impl FolderEditor {
         }
         if self.editing != Editing::Defaults {
             if self.id().trim().is_empty() {
-                return Some("The folder needs an ID.".into());
+                return Some(tr!("The folder needs an ID."));
             }
             if self.editing == Editing::New && state.folder(self.id()).is_some() {
-                return Some("There is a folder with that ID already.".into());
+                return Some(tr!("There is a folder with that ID already."));
             }
             if text(&self.form.value, "path").trim().is_empty() {
-                return Some("Choose where the folder is on this computer.".into());
+                return Some(tr!("Choose where the folder is on this computer."));
             }
         }
         if text(&self.form.value, "type") != "receiveencrypted" {
@@ -250,19 +254,20 @@ impl FolderEditor {
                     .is_some_and(|(on, key)| *on && key.text.is_empty())
                 {
                     let name = state.device_name(device);
-                    return Some(format!(
-                        "{name} is untrusted, so the folder needs an encryption password for it."
+                    return Some(tr!(
+                        "{name} is untrusted, so the folder needs an encryption password for it.",
+                        name = name
                     ));
                 }
             }
         }
         let versions = |name: &str| at(&self.form.value, DRAFT).map_or("", |v| text(v, name));
         if versions("kind") == "external" && versions("command").trim().is_empty() {
-            return Some("The external versioning needs a command.".into());
+            return Some(tr!("The external versioning needs a command."));
         }
         if versions("kind") == "simple" && number(&self.form.value, &format!("{DRAFT}.keep")) < 1.0
         {
-            return Some("Keep at least one version.".into());
+            return Some(tr!("Keep at least one version."));
         }
         None
     }
@@ -281,12 +286,14 @@ impl FolderEditor {
                 let other = full(text(folder, "path"), home);
                 let name = folder_label(folder);
                 if own == other || own.starts_with(&format!("{other}/")) {
-                    Some(format!(
-                        "This path is inside the folder {name}, which Syncthing has already."
+                    Some(tr!(
+                        "This path is inside the folder {name}, which Syncthing has already.",
+                        name = name
                     ))
                 } else if other.starts_with(&format!("{own}/")) {
-                    Some(format!(
-                        "The folder {name}, which Syncthing has already, is inside this path."
+                    Some(tr!(
+                        "The folder {name}, which Syncthing has already, is inside this path.",
+                        name = name
                     ))
                 } else {
                     None
@@ -356,9 +363,9 @@ impl FolderEditor {
 
     pub(super) fn title(&self) -> String {
         match self.editing {
-            Editing::New => "Add folder".into(),
+            Editing::New => tr!("Add folder"),
             Editing::Existing => folder_label(&self.form.value),
-            Editing::Defaults => "Defaults for new folders".into(),
+            Editing::Defaults => tr!("Defaults for new folders"),
         }
     }
 
@@ -369,7 +376,11 @@ impl FolderEditor {
         simulated: bool,
     ) -> (Element, Option<Asked>) {
         self.poll_dialog();
-        let bar = tabs("st-folder-tabs", &TABS, self.tab);
+        let bar = tabs(
+            "st-folder-tabs",
+            &TABS.map(in_language).each_ref().map(String::as_str),
+            self.tab,
+        );
         if let Some(tab) = bar.selected() {
             self.tab = tab;
         }
@@ -384,8 +395,8 @@ impl FolderEditor {
         let existing = self.editing == Editing::Existing;
         if self.removing {
             page = page.child(callout(
-                "Remove this folder?",
-                "Syncthing stops syncing it on this computer. Its files stay here and on the other devices.",
+                &tr!("Remove this folder?"),
+                &tr!("Syncthing stops syncing it on this computer. Its files stay here and on the other devices."),
                 Tone::Warning,
             ));
         }
@@ -417,25 +428,25 @@ impl FolderEditor {
         let mut rows = vec![
             self.form.text(
                 "label",
-                "Name",
-                "What you call it. It can differ on each device.",
+                &tr!("Name"),
+                &tr!("What you call it. It can differ on each device."),
             ),
             self.form.text(
                 "group",
-                "Group",
-                "Optional. Folders of a group are listed together.",
+                &tr!("Group"),
+                &tr!("Optional. Folders of a group are listed together."),
             ),
         ];
         match self.editing {
             Editing::New => rows.push(self.form.text(
                 "id",
-                "Folder ID",
-                "Ties the folder together: it must be exactly the same on every device.",
+                &tr!("Folder ID"),
+                &tr!("Ties the folder together: it must be exactly the same on every device."),
             )),
             Editing::Existing => {
                 rows.push(settings_row(
-                    "Folder ID",
-                    "The same on every device.",
+                    &tr!("Folder ID"),
+                    &tr!("The same on every device."),
                     muted(self.id()),
                 ));
             }
@@ -443,42 +454,44 @@ impl FolderEditor {
         }
         if self.editing == Editing::Existing {
             let path = text(&self.form.value, "path").to_owned();
-            rows.push(settings_row("Path", &path, muted("")));
+            rows.push(settings_row(&tr!("Path"), &path, muted("")));
         } else {
-            let choose = btn("Choose", Variant::Outline, Size::Sm).id("st-folder-choose");
+            let choose = btn(&tr!("Choose"), Variant::Outline, Size::Sm).id("st-folder-choose");
             if choose.clicked() && self.picking.is_none() && !simulated {
                 self.picking = Some(cx.open_dialog(FileDialog {
                     kind: FileDialogKind::OpenFolder,
-                    title: "Choose a folder to sync".into(),
-                    accept_label: "Choose".into(),
+                    title: tr!("Choose a folder to sync"),
+                    accept_label: tr!("Choose"),
                     ..Default::default()
                 }));
             }
             let hint = if self.editing == Editing::Defaults {
-                "New folders start with this path. ~ is your home folder."
+                tr!("New folders start with this path. ~ is your home folder.")
             } else {
-                "It is made if it doesn't exist. ~ is your home folder."
+                tr!("It is made if it doesn't exist. ~ is your home folder.")
             };
-            let input = self.form.input("path", "The path", Kind::Text);
+            let input = self.form.input("path", &tr!("The path"), Kind::Text);
             let control = row().gap(8.0).align_center().child(input).child(choose);
-            rows.push(settings_row("Path", hint, control));
+            rows.push(settings_row(&tr!("Path"), &hint, control));
         }
         let mut page = column()
             .gap(20.0)
-            .child(settings_section("Folder", "", rows));
+            .child(settings_section(&tr!("Folder"), "", rows));
         if let Some(overlap) = self.overlap(state) {
-            page = page.child(callout("Folders overlap", &overlap, Tone::Warning));
+            page = page.child(callout(&tr!("Folders overlap"), &overlap, Tone::Warning));
         }
         page
     }
 
     fn sharing(&mut self, state: &State) -> Element {
         if self.shares.is_empty() {
-            return muted("There are no other devices to share with. Add one first.");
+            return muted(&tr!(
+                "There are no other devices to share with. Add one first."
+            ));
         }
         let encrypts = text(&self.form.value, "type") != "receiveencrypted";
-        let all = btn("Select all", Variant::Ghost, Size::Sm);
-        let none = btn("Select none", Variant::Ghost, Size::Sm);
+        let all = btn(&tr!("Select all"), Variant::Ghost, Size::Sm);
+        let none = btn(&tr!("Select none"), Variant::Ghost, Size::Sm);
         if all.clicked() || none.clicked() {
             let on = all.clicked();
             self.shares.values_mut().for_each(|share| share.0 = on);
@@ -489,136 +502,155 @@ impl FolderEditor {
             let name = state
                 .device(device)
                 .map_or_else(|| device.clone(), device_label);
-            let mut hint = state.remote_hint(device, &own).to_owned();
+            let mut hint = in_language(state.remote_hint(device, &own));
             if self.needs_password.contains(device) {
-                hint = "Untrusted: it gets only encrypted data.".into();
+                hint = tr!("Untrusted: it gets only encrypted data.");
             }
             let mut control = row().gap(8.0).align_center();
             if *on && encrypts {
+                password.placeholder = tr!("Encryption password");
                 control = control.child(text_field(password).width(180.0));
             }
             let toggle = switch(&format!("st-share {device}"), on);
             rows.push(settings_row(&name, &hint, control.child(toggle)));
         }
         let about = if encrypts {
-            "With an encryption password, the device stores the files without being able to read them."
+            tr!(
+                "With an encryption password, the device stores the files without being able to read them."
+            )
         } else {
-            "The files are encrypted already, with the password of the devices that sent them."
+            tr!("The files are encrypted already, with the password of the devices that sent them.")
         };
         column()
             .gap(12.0)
-            .child(settings_section("Share with", about, rows))
+            .child(settings_section(&tr!("Share with"), &about, rows))
             .child(row().gap(8.0).child(all).child(none))
     }
 
     fn versions(&mut self) -> Element {
         if text(&self.form.value, "type") == "receiveencrypted" {
-            return muted("A folder that stores encrypted files keeps no versions.");
+            return muted(&tr!(
+                "A folder that stores encrypted files keeps no versions."
+            ));
         }
         let path = |name: &str| format!("{DRAFT}.{name}");
         let kind = text(&self.form.value, &path("kind")).to_owned();
         let about = match kind.as_str() {
             "trashcan" => {
-                "Files that another device replaces or deletes go to the .stversions folder."
+                tr!("Files that another device replaces or deletes go to the .stversions folder.")
             }
             "simple" => {
-                "Old files go to the .stversions folder with their date, a number of them per file."
+                tr!(
+                    "Old files go to the .stversions folder with their date, a number of them per file."
+                )
             }
             "staggered" => {
-                "Old files go to the .stversions folder with their date: one per 30 seconds for an hour, one per hour for a day, one per day for 30 days and then one per week."
+                tr!(
+                    "Old files go to the .stversions folder with their date: one per 30 seconds for an hour, one per hour for a day, one per day for 30 days and then one per week."
+                )
             }
             "external" => {
-                "A command of your own takes the old file. It has to remove it from the folder."
+                tr!(
+                    "A command of your own takes the old file. It has to remove it from the folder."
+                )
             }
-            _ => "Files that another device replaces or deletes are gone.",
+            _ => tr!("Files that another device replaces or deletes are gone."),
         };
         let options = [
-            ("None", "none"),
-            ("Trash can", "trashcan"),
-            ("Simple", "simple"),
-            ("Staggered", "staggered"),
-            ("External command", "external"),
+            (tr!("None"), "none"),
+            (tr!("Trash can"), "trashcan"),
+            (tr!("Simple"), "simple"),
+            (tr!("Staggered"), "staggered"),
+            (tr!("External command"), "external"),
         ];
-        let mut rows = vec![
-            self.form
-                .choice(&path("kind"), "Keep old versions", about, &options),
-        ];
-        if kind == "simple" {
-            rows.push(
+        let mut rows =
+            vec![
                 self.form
-                    .number(&path("keep"), "Versions", "How many to keep per file."),
-            );
+                    .choice(&path("kind"), &tr!("Keep old versions"), &about, &options),
+            ];
+        if kind == "simple" {
+            rows.push(self.form.number(
+                &path("keep"),
+                &tr!("Versions"),
+                &tr!("How many to keep per file."),
+            ));
         }
         if matches!(kind.as_str(), "trashcan" | "simple") {
             rows.push(self.form.number(
                 &path("days"),
-                "Days",
-                "When they are deleted. 0 keeps them.",
+                &tr!("Days"),
+                &tr!("When they are deleted. 0 keeps them."),
             ));
             rows.push(self.form.number(
                 &path("size"),
-                "Total size (MiB)",
-                "The oldest go when they take more. 0 has no limit.",
+                &tr!("Total size (MiB)"),
+                &tr!("The oldest go when they take more. 0 has no limit."),
             ));
         }
         if kind == "staggered" {
             rows.push(self.form.number(
                 &path("age"),
-                "Longest time (days)",
-                "When a version is deleted. 0 keeps them.",
+                &tr!("Longest time (days)"),
+                &tr!("When a version is deleted. 0 keeps them."),
             ));
         }
         if kind == "external" {
             rows.push(self.form.text(
                 &path("command"),
-                "Command",
+                &tr!("Command"),
                 "%FOLDER_PATH% and %FILE_PATH% stand for the folder and the file in it.",
             ));
         } else if kind != "none" {
             rows.push(self.form.text(
                 "versioning.fsPath",
-                "Versions folder",
-                "Empty for .stversions in the folder.",
+                &tr!("Versions folder"),
+                &tr!("Empty for .stversions in the folder."),
             ));
             rows.push(self.form.number(
                 "versioning.cleanupIntervalS",
-                "Clean up every (seconds)",
-                "0 never does.",
+                &tr!("Clean up every (seconds)"),
+                &tr!("0 never does."),
             ));
         }
         settings_section(
-            "Versions",
-            "Copies of what other devices change on this one.",
+            &tr!("Versions"),
+            &tr!("Copies of what other devices change on this one."),
             rows,
         )
     }
 
     fn ignore(&mut self) -> Element {
         if text(&self.form.value, "type") == "receiveencrypted" {
-            return muted("A folder that stores encrypted files has no ignore patterns.");
+            return muted(&tr!(
+                "A folder that stores encrypted files has no ignore patterns."
+            ));
         }
         let mut page = column().gap(12.0);
         if self.editing == Editing::New {
             let toggle = switch("st-add-ignores", &mut self.add_ignores);
             let row = settings_row(
-                "Leave files out from the start",
-                "The folder waits until its patterns are in place.",
+                &tr!("Leave files out from the start"),
+                &tr!("The folder waits until its patterns are in place."),
                 toggle,
             );
-            page = page.child(settings_section("Ignore patterns", "", vec![row]));
+            page = page.child(settings_section(&tr!("Ignore patterns"), "", vec![row]));
             if !self.add_ignores {
                 return page;
             }
         }
         match &self.ignores {
-            Ignores::Wanted => return page.child(muted("Reading the patterns…")),
+            Ignores::Wanted => return page.child(muted(&tr!("Reading the patterns…"))),
             Ignores::Failed(error) => {
-                page = page.child(callout("The patterns can't be used", error, Tone::Danger));
+                page = page.child(callout(
+                    &tr!("The patterns can't be used"),
+                    error,
+                    Tone::Danger,
+                ));
             }
             Ignores::Read(_) => {}
         }
         page.child(text_area(&mut self.patterns, 240.0))
-            .child(muted(PATTERNS))
+            .child(muted(&patterns()))
     }
 
     fn advanced(&mut self) -> Element {
@@ -626,25 +658,25 @@ impl FolderEditor {
         let existing = self.editing == Editing::Existing;
         let encrypted = kind == "receiveencrypted";
         let mut types = vec![
-            ("Send & receive", "sendreceive"),
-            ("Send only", "sendonly"),
-            ("Receive only", "receiveonly"),
+            (tr!("Send & receive"), "sendreceive"),
+            (tr!("Send only"), "sendonly"),
+            (tr!("Receive only"), "receiveonly"),
         ];
         if !existing {
-            types.push(("Receive encrypted", "receiveencrypted"));
+            types.push((tr!("Receive encrypted"), "receiveencrypted"));
         }
         let about = match kind.as_str() {
-            "sendonly" => "Changes made here go to the others. Theirs are not taken over.",
-            "receiveonly" => "Changes of the others come here. The ones made here stay here.",
+            "sendonly" => tr!("Changes made here go to the others. Theirs are not taken over."),
+            "receiveonly" => tr!("Changes of the others come here. The ones made here stay here."),
             "receiveencrypted" => {
-                "Stores only encrypted files, for devices that have the password."
+                tr!("Stores only encrypted files, for devices that have the password.")
             }
-            _ => "Changes go both ways.",
+            _ => tr!("Changes go both ways."),
         };
         let mut rows = vec![if existing && encrypted {
-            settings_row("Type", about, muted("Receive encrypted"))
+            settings_row(&tr!("Type"), &about, muted(&tr!("Receive encrypted")))
         } else {
-            self.form.choice("type", "Type", about, &types)
+            self.form.choice("type", &tr!("Type"), &about, &types)
         }];
         let chosen = text(&self.form.value, "type").to_owned();
         if chosen != kind {
@@ -652,103 +684,112 @@ impl FolderEditor {
         }
         if kind != "sendonly" {
             let orders = [
-                ("Random", "random"),
-                ("Alphabetic", "alphabetic"),
-                ("Smallest first", "smallestFirst"),
-                ("Largest first", "largestFirst"),
-                ("Oldest first", "oldestFirst"),
-                ("Newest first", "newestFirst"),
+                (tr!("Random"), "random"),
+                (tr!("Alphabetic"), "alphabetic"),
+                (tr!("Smallest first"), "smallestFirst"),
+                (tr!("Largest first"), "largestFirst"),
+                (tr!("Oldest first"), "oldestFirst"),
+                (tr!("Newest first"), "newestFirst"),
             ];
-            rows.push(
-                self.form
-                    .choice("order", "Order", "Which files come first.", &orders),
-            );
+            rows.push(self.form.choice(
+                "order",
+                &tr!("Order"),
+                &tr!("Which files come first."),
+                &orders,
+            ));
         }
         rows.push(self.form.space(
             "minDiskFree",
-            "Keep free",
-            "The folder stops when the disk has less space.",
+            &tr!("Keep free"),
+            &tr!("The folder stops when the disk has less space."),
         ));
         let mut page = column()
             .gap(24.0)
-            .child(settings_section("Syncing", "", rows));
+            .child(settings_section(&tr!("Syncing"), "", rows));
 
         let watched = flag(&self.form.value, "fsWatcherEnabled");
         let watch = self.form.switch(
             "fsWatcherEnabled",
-            "Watch for changes",
-            "Finds most changes at once, without a scan.",
+            &tr!("Watch for changes"),
+            &tr!("Finds most changes at once, without a scan."),
         );
         if watched != flag(&self.form.value, "fsWatcherEnabled") {
             self.suit_interval();
         }
         let interval = self.form.number(
             "rescanIntervalS",
-            "Scan everything every (seconds)",
-            "0 never does.",
+            &tr!("Scan everything every (seconds)"),
+            &tr!("0 never does."),
         );
         page = page.child(settings_section(
-            "Finding changes",
+            &tr!("Finding changes"),
             "",
             vec![watch, interval],
         ));
 
         let mut rows = vec![if encrypted {
-            unavailable("Ignore permissions", "Always on for encrypted files.")
+            unavailable(
+                &tr!("Ignore permissions"),
+                &tr!("Always on for encrypted files."),
+            )
         } else {
             self.form.switch(
                 "ignorePerms",
-                "Ignore permissions",
-                "For file systems without them, such as FAT and Android's.",
+                &tr!("Ignore permissions"),
+                &tr!("For file systems without them, such as FAT and Android's."),
             )
         }];
         for (name, what, needs) in [
             (
                 "Ownership",
-                "the owner and group of files",
-                " Needs more rights than Syncthing has here.",
+                tr!("the owner and group of files"),
+                tr!(" Needs more rights than Syncthing has here."),
             ),
-            ("Xattrs", "extended attributes", ""),
+            ("Xattrs", tr!("extended attributes"), String::new()),
         ] {
             let (sync, send) = (format!("sync{name}"), format!("send{name}"));
             let title = if name == "Xattrs" {
-                "extended attributes"
+                tr!("extended attributes")
             } else {
-                "ownership"
+                tr!("ownership")
             };
-            let both = format!("Sync {title}");
+            let both = tr!("Sync {title}", title = title);
             rows.push(
                 if matches!(kind.as_str(), "sendonly" | "receiveencrypted") {
-                    unavailable(&both, "This type of folder doesn't take them over.")
+                    unavailable(&both, &tr!("This type of folder doesn't take them over."))
                 } else {
                     self.form.switch(
                         &sync,
                         &both,
-                        &format!("Sends and takes over {what}.{needs}"),
+                        &tr!(
+                            "Sends and takes over {what}.{needs}",
+                            what = what,
+                            needs = needs
+                        ),
                     )
                 },
             );
-            let only = format!("Send {title}");
+            let only = tr!("Send {title}", title = title);
             rows.push(
                 if matches!(kind.as_str(), "receiveonly" | "receiveencrypted") {
-                    unavailable(&only, "This type of folder sends nothing.")
+                    unavailable(&only, &tr!("This type of folder sends nothing."))
                 } else if flag(&self.form.value, &sync) {
-                    unavailable(&only, "Part of syncing them.")
+                    unavailable(&only, &tr!("Part of syncing them."))
                 } else {
                     self.form.switch(
                         &send,
                         &only,
-                        &format!("Sends {what} without taking over theirs."),
+                        &tr!("Sends {what} without taking over theirs.", what = what),
                     )
                 },
             );
         }
         rows.push(self.form.switch(
             "blockIndexing",
-            "Index blocks",
-            "Reuses parts of other files instead of downloading them, for a larger database.",
+            &tr!("Index blocks"),
+            &tr!("Reuses parts of other files instead of downloading them, for a larger database."),
         ));
-        page = page.child(settings_section("Files", "", rows));
+        page = page.child(settings_section(&tr!("Files"), "", rows));
         if flag(&self.form.value, "syncXattrs") || flag(&self.form.value, "sendXattrs") {
             page = page.child(self.xattrs());
         }
@@ -763,7 +804,7 @@ impl FolderEditor {
             let path = format!("{ENTRIES}.{i}");
             let input = self
                 .form
-                .input(&format!("{path}.match"), "The rule", Kind::Text);
+                .input(&format!("{path}.match"), &tr!("The rule"), Kind::Text);
             let mut permit = flag(&self.form.value, &format!("{path}.permit"));
             let toggle = switch(&format!("st-xattr {i}"), &mut permit);
             put(
@@ -771,7 +812,8 @@ impl FolderEditor {
                 &format!("{path}.permit"),
                 permit.into(),
             );
-            let remove = btn("Remove", Variant::Ghost, Size::Sm).id(id("xattr-remove", &path));
+            let remove =
+                btn(&tr!("Remove"), Variant::Ghost, Size::Sm).id(id("xattr-remove", &path));
             if remove.clicked() {
                 gone = Some(i);
             }
@@ -781,10 +823,14 @@ impl FolderEditor {
                 .child(input)
                 .child(toggle)
                 .child(remove);
-            let title = if permit { "Take" } else { "Leave out" };
-            rows.push(settings_row(title, "", control));
+            let title = if permit {
+                tr!("Take")
+            } else {
+                tr!("Leave out")
+            };
+            rows.push(settings_row(&title, "", control));
         }
-        let add = btn("Add rule", Variant::Outline, Size::Sm).id("st-xattr-add");
+        let add = btn(&tr!("Add rule"), Variant::Outline, Size::Sm).id("st-xattr-add");
         if add.clicked() {
             items_mut(&mut self.form.value, ENTRIES).push(JsonValue::object([
                 ("match", "".into()),
@@ -797,27 +843,28 @@ impl FolderEditor {
         }
         let entries = list(&self.form.value, ENTRIES);
         let rest = if entries.iter().any(|e| text(e, "match") == "*") {
-            "The rules are tried in order."
+            tr!("The rules are tried in order.")
         } else if entries.iter().all(|e| !flag(e, "permit")) {
-            "The rules are tried in order. Anything else is taken."
+            tr!("The rules are tried in order. Anything else is taken.")
         } else {
-            "The rules are tried in order. Anything else is left out."
+            tr!("The rules are tried in order. Anything else is left out.")
         };
         rows.push(settings_row(
-            "Another rule",
-            "A name, in which * stands for anything.",
+            &tr!("Another rule"),
+            &tr!("A name, in which * stands for anything."),
             add,
         ));
         rows.push(self.form.number(
             "xattrFilter.maxSingleEntrySize",
-            "Largest attribute (bytes)",
+            &tr!("Largest attribute (bytes)"),
             "",
         ));
-        rows.push(
-            self.form
-                .number("xattrFilter.maxTotalSize", "Largest total (bytes)", ""),
-        );
-        settings_section("Which extended attributes", rest, rows)
+        rows.push(self.form.number(
+            "xattrFilter.maxTotalSize",
+            &tr!("Largest total (bytes)"),
+            "",
+        ));
+        settings_section(&tr!("Which extended attributes"), &rest, rows)
     }
 }
 

@@ -2,6 +2,7 @@
 //! change reaches the running session at once and is kept in the input block of `desktop.lua`. The
 //! layout of the login screen, the console and the disk unlock screen is changed when asked.
 
+use g1::uic::tr;
 use std::sync::mpsc::Receiver;
 
 use g1::ui::{Cx, Element, column, label, row};
@@ -196,8 +197,9 @@ fn console(text: &str, keyboard: &Keyboard, at_start: bool) -> String {
 
 /// Gives the whole computer the layout.
 fn set_computer(sudo: &Sudo, keyboard: &Keyboard) -> Outcome {
-    let read =
-        |path: &str| std::fs::read_to_string(path).map_err(|e| format!("can't read {path}: {e}"));
+    let read = |path: &str| {
+        std::fs::read_to_string(path).map_err(|e| tr!("can't read {path}: {e}", path = path, e = e))
+    };
     let (vconsole, greeter, session) = (read(CONSOLE)?, read(GREETER)?, read(SESSION)?);
     let at_start = uses_keymap(&read(HOOKS)?);
     sudo.write_file(GREETER, &keyboard.set_in(&greeter))?;
@@ -206,9 +208,9 @@ fn set_computer(sudo: &Sudo, keyboard: &Keyboard) -> Outcome {
     if at_start {
         sudo.run("/usr/bin/mkinitcpio", &["-P"])?;
     }
-    Ok(format!(
-        "The whole computer types with {} from the next start.",
-        keyboard.name
+    Ok(tr!(
+        "The whole computer types with {name} from the next start.",
+        name = keyboard.name
     ))
 }
 
@@ -325,10 +327,10 @@ impl InputPage {
     pub(crate) fn render(&mut self, cx: &mut Cx, admin: &mut Admin) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Keyboard & mouse", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Keyboard & mouse"), &self.error, Tone::Danger));
         }
         let Some(mut input) = self.input.clone() else {
-            return page.child(muted("Reading the settings…"));
+            return page.child(muted(&tr!("Reading the settings…")));
         };
         page = page
             .child(self.keyboard(&mut input))
@@ -372,7 +374,7 @@ impl InputPage {
         let mut delay = input.repeat_delay as f32;
         let mut rate = input.repeat_rate as f32;
         let delays = slide("input-delay", &mut delay, (150.0, 1000.0), |v| {
-            format!("{v:.0} ms")
+            tr!("{v} ms", v = format!("{:.0}", v))
         });
         let rates = slide("input-rate", &mut rate, (5.0, 60.0), |v| {
             format!("{v:.0} / s")
@@ -384,58 +386,71 @@ impl InputPage {
             input.repeat_rate = rate.round() as u32;
         }
         settings_section(
-            "Keyboard",
+            &tr!("Keyboard"),
             "",
             vec![
-                settings_row("Layout", "What the keys type in your session.", layouts),
-                settings_row("Repeat delay", "How long a key is held first.", delays),
-                settings_row("Repeat speed", "", rates),
+                settings_row(
+                    &tr!("Layout"),
+                    &tr!("What the keys type in your session."),
+                    layouts,
+                ),
+                settings_row(
+                    &tr!("Repeat delay"),
+                    &tr!("How long a key is held first."),
+                    delays,
+                ),
+                settings_row(&tr!("Repeat speed"), "", rates),
             ],
         )
     }
 
     fn computer(&mut self, input: &Input, admin: &mut Admin) -> Element {
         let hint = if self.computer.at_start {
-            "The login screen, the text console and the disk unlock screen."
+            tr!("The login screen, the text console and the disk unlock screen.")
         } else {
-            "The login screen and the text console. The disk's passphrase is typed in the US layout."
+            tr!(
+                "The login screen and the text console. The disk's passphrase is typed in the US layout."
+            )
         };
         let control = match input.keyboard() {
-            _ if self.admin_job.is_some() && !admin.asking() => muted("Changing the layout…"),
+            _ if self.admin_job.is_some() && !admin.asking() => muted(&tr!("Changing the layout…")),
             Some(keyboard) if !self.computer.has(keyboard) => {
                 let button =
-                    btn("Use this layout", Variant::Secondary, Size::Sm).id("input-computer");
+                    btn(&tr!("Use this layout"), Variant::Secondary, Size::Sm).id("input-computer");
                 if button.clicked() && self.admin_job.is_none() {
                     self.notice = None;
                     let what = if self.computer.at_start {
-                        format!(
-                            "Use {} on the login screen, the console and the disk unlock screen. \
+                        tr!(
+                            "Use {name} on the login screen, the console and the disk unlock screen. \
                              A disk passphrase is then typed with that layout. Rebuilding the \
                              boot image takes a minute or two.",
-                            keyboard.name
+                            name = keyboard.name
                         )
                     } else {
-                        format!("Use {} on the login screen and the console.", keyboard.name)
+                        tr!(
+                            "Use {name} on the login screen and the console.",
+                            name = keyboard.name
+                        )
                     };
                     self.admin_job = Some(admin.ask(what, |sudo| set_computer(sudo, keyboard)));
                 }
                 button
             }
-            Some(_) => muted("Matches your session"),
-            None => muted("Not for this layout"),
+            Some(_) => muted(&tr!("Matches your session")),
+            None => muted(&tr!("Not for this layout")),
         };
-        let mut rows = vec![settings_row("Before you log in", hint, control)];
+        let mut rows = vec![settings_row(&tr!("Before you log in"), &hint, control)];
         if let Some((tone, text)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "Could not change the layout"
+                tr!("Could not change the layout")
             } else {
-                "Done"
+                tr!("Done")
             };
-            rows.push(callout(title, text, *tone));
+            rows.push(callout(&title, text, *tone));
         }
         settings_section(
-            "The whole computer",
-            "This belongs to the whole computer, so it asks for your password.",
+            &tr!("The whole computer"),
+            &tr!("This belongs to the whole computer, so it asks for your password."),
             rows,
         )
     }
@@ -467,23 +482,23 @@ fn mouse(input: &mut Input) -> Element {
         input.speed = (speed * 20.0).round() / 20.0;
     }
     settings_section(
-        "Mouse and pointer",
-        "The speed and acceleration are the touchpad's too.",
+        &tr!("Mouse and pointer"),
+        &tr!("The speed and acceleration are the touchpad's too."),
         vec![
-            settings_row("Pointer speed", "", speeds),
+            settings_row(&tr!("Pointer speed"), "", speeds),
             settings_row(
-                "Acceleration",
-                "Quick movements take the pointer further.",
+                &tr!("Acceleration"),
+                &tr!("Quick movements take the pointer further."),
                 switch("input-acceleration", &mut input.acceleration),
             ),
             settings_row(
-                "Natural scrolling",
-                "The page follows the wheel's direction.",
+                &tr!("Natural scrolling"),
+                &tr!("The page follows the wheel's direction."),
                 switch("input-natural", &mut input.natural_scroll),
             ),
             settings_row(
-                "Left-handed",
-                "Swaps the left and right button.",
+                &tr!("Left-handed"),
+                &tr!("Swaps the left and right button."),
                 switch("input-left", &mut input.left_handed),
             ),
         ],
@@ -499,21 +514,25 @@ fn touchpad(input: &mut Input) -> Element {
         input.pad_scroll = (scroll * 20.0).round() / 20.0;
     }
     settings_section(
-        "Touchpad",
+        &tr!("Touchpad"),
         "",
         vec![
-            settings_row("Tap to click", "", switch("input-tap", &mut input.tap)),
             settings_row(
-                "Natural scrolling",
-                "The page follows your fingers.",
+                &tr!("Tap to click"),
+                "",
+                switch("input-tap", &mut input.tap),
+            ),
+            settings_row(
+                &tr!("Natural scrolling"),
+                &tr!("The page follows your fingers."),
                 switch("input-pad-natural", &mut input.pad_natural_scroll),
             ),
             settings_row(
-                "Off while typing",
-                "Ignores a palm on the touchpad.",
+                &tr!("Off while typing"),
+                &tr!("Ignores a palm on the touchpad."),
                 switch("input-pad-typing", &mut input.pad_off_while_typing),
             ),
-            settings_row("Scrolling speed", "", scrolls),
+            settings_row(&tr!("Scrolling speed"), "", scrolls),
         ],
     )
 }

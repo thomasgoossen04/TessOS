@@ -9,6 +9,7 @@ pub mod hardware;
 mod nvidia;
 
 use g1::ipc::{Conn, Message};
+use g1::uic::tr;
 
 pub use config::{Combine, Condition, Config, Curve, Fan, Mode, Point};
 pub use hardware::{FanReading, Kind, Readings, Sensor};
@@ -38,6 +39,9 @@ pub fn ask(request: &Request) -> Result<(), String> {
     Conn::connect(SOCKET)
         .and_then(|conn| conn.request::<_, Result<(), String>>(request))
         .map_err(|e| {
-            format!("Fan control can't be reached: {e}. Only administrators can change the fans.")
+            tr!(
+                "Fan control can't be reached: {e}. Only administrators can change the fans.",
+                e = e
+            )
         })?
 }

@@ -2,6 +2,8 @@
 //! fans; the page reads the hardware itself, and works out what the curves ask for with the same
 //! code (`tess_settings::fans`).
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -104,8 +106,9 @@ fn see() -> Seen {
 fn load() -> Result<Config, String> {
     match std::fs::read_to_string(fans::FILE) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-        Err(e) => Err(format!("Can't read {}: {e}.", fans::FILE)),
-        Ok(text) => Config::parse(&text).map_err(|e| format!("Can't read {}: {e}", fans::FILE)),
+        Err(e) => Err(tr!("Can't read {file}: {e}.", file = fans::FILE, e = e)),
+        Ok(text) => Config::parse(&text)
+            .map_err(|e| tr!("Can't read {file}: {e}", file = fans::FILE, e = e)),
     }
 }
 
@@ -126,21 +129,33 @@ fn sample() -> (Seen, Config) {
     };
     let readings = Readings {
         sensors: vec![
-            sensor("cpu", "Processor", Kind::Cpu, true, 58.0),
-            sensor("gpu/temp1", "GeForce RTX 5070 Ti", Kind::Gpu, true, 66.0),
-            sensor("drive", "Samsung SSD 980 1TB", Kind::Drive, false, 41.0),
-            sensor("board", "Chipset", Kind::Board, false, 52.0),
+            sensor("cpu", &tr!("Processor"), Kind::Cpu, true, 58.0),
+            sensor(
+                "gpu/temp1",
+                &tr!("GeForce RTX 5070 Ti"),
+                Kind::Gpu,
+                true,
+                66.0,
+            ),
+            sensor(
+                "drive",
+                &tr!("Samsung SSD 980 1TB"),
+                Kind::Drive,
+                false,
+                41.0,
+            ),
+            sensor("board", &tr!("Chipset"), Kind::Board, false, 52.0),
         ],
         fans: vec![
-            fan("board/fan1", "Fan 1", 1120, 48, 0),
-            fan("board/fan2", "Fan 2", 780, 45, 0),
-            fan("board/fan3", "Fan 3", 0, 0, 0),
-            fan("gpu/fan0", "Graphics card", 1340, 38, 30),
+            fan("board/fan1", &tr!("Fan 1"), 1120, 48, 0),
+            fan("board/fan2", &tr!("Fan 2"), 780, 45, 0),
+            fan("board/fan3", &tr!("Fan 3"), 0, 0, 0),
+            fan("gpu/fan0", &tr!("Graphics card"), 1340, 38, 30),
         ],
     };
     let mut config = Config::default();
     *config.fan_mut("board/fan2") = Fan {
-        name: "Front".into(),
+        name: tr!("Front"),
         mode: Mode::Curves,
         curves: vec![
             Curve {
@@ -187,7 +202,7 @@ impl Known<'_> {
     fn sensor(&self, id: &str) -> String {
         let sensors = &self.readings.sensors;
         let found = sensors.iter().find(|s| s.id == id);
-        found.map_or_else(|| format!("{id} (missing)"), |s| s.name.clone())
+        found.map_or_else(|| tr!("{id} (missing)", id = id), |s| s.name.clone())
     }
 
     fn fan(&self, id: &str) -> String {
@@ -210,12 +225,12 @@ impl Known<'_> {
     /// What decides the speed of a fan, in a few words.
     fn why(&self, id: &str) -> String {
         let Some(fan) = self.config.fan(id) else {
-            return "Automatic".into();
+            return tr!("Automatic");
         };
         match fan.mode {
-            Mode::Automatic => "Automatic".into(),
-            Mode::Fixed => format!("Fixed at {}%", fan.fixed),
-            Mode::Same => format!("Same as {}", self.fan(&fan.same_as)),
+            Mode::Automatic => tr!("Automatic"),
+            Mode::Fixed => tr!("Fixed at {fixed}%", fixed = fan.fixed),
+            Mode::Same => tr!("Same as {same_as}", same_as = self.fan(&fan.same_as)),
             Mode::Curves => {
                 let asked = |curve: &Curve| {
                     engine::asked(curve, |id| self.temperature(id))
@@ -225,7 +240,7 @@ impl Known<'_> {
                 let asking = fan.curves.iter().filter_map(|c| Some((c, asked(c)?)));
                 let decides = match fan.combine {
                     Combine::Average if fan.curves.len() > 1 => {
-                        return format!("Average of {} curves", fan.curves.len());
+                        return tr!("Average of {n} curves", n = fan.curves.len());
                     }
                     Combine::Highest | Combine::Average => {
                         asking.max_by(|a, b| a.1.total_cmp(&b.1))
@@ -233,8 +248,8 @@ impl Known<'_> {
                     Combine::Lowest => asking.min_by(|a, b| a.1.total_cmp(&b.1)),
                 };
                 match decides {
-                    Some((curve, _)) => format!("By {}", self.sensor(&curve.sensor)),
-                    None => "No curve counts now".into(),
+                    Some((curve, _)) => tr!("By {sensor}", sensor = self.sensor(&curve.sensor)),
+                    None => tr!("No curve counts now"),
                 }
             }
         }
@@ -313,9 +328,9 @@ fn amount(id: &str, value: &mut u32, (low, high): (u32, u32), text: String) -> E
 
 fn seconds(seconds: u32) -> String {
     match seconds {
-        0 => "At once".into(),
-        1 => "1 second".into(),
-        s => format!("{s} seconds"),
+        0 => tr!("At once"),
+        1 => tr!("1 second"),
+        s => tr!("{s} seconds", s = s),
     }
 }
 
@@ -465,18 +480,18 @@ impl FansPage {
         cx.request_redraw_after(EVERY);
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Fans", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Fans"), &self.error, Tone::Danger));
         }
         match &self.outcome {
-            Some(Ok(done)) => page = page.child(callout("Fans", done, Tone::Success)),
-            Some(Err(e)) => page = page.child(callout("Fans", e, Tone::Warning)),
+            Some(Ok(done)) => page = page.child(callout(&tr!("Fans"), done, Tone::Success)),
+            Some(Err(e)) => page = page.child(callout(&tr!("Fans"), e, Tone::Warning)),
             None => {}
         }
         if self.applying.is_some() && !admin.asking() {
-            page = page.child(muted("One moment…"));
+            page = page.child(muted(&tr!("One moment…")));
         }
         let Some(seen) = self.seen.take() else {
-            return page.child(muted("Looking for fans…"));
+            return page.child(muted(&tr!("Looking for fans…")));
         };
         page = self.body(cx, work, admin, &seen, page);
         self.seen = Some(seen);
@@ -495,16 +510,16 @@ impl FansPage {
         page = page.child(self.control(admin, seen));
         if seen.hot {
             page = page.child(callout(
-                "Too hot",
-                "The processor or graphics card reached the limit below, so the fans run at full \
-                 speed.",
+                &tr!("Too hot"),
+                &tr!("The processor or graphics card reached the limit below, so the fans run at full \
+                 speed."),
                 Tone::Danger,
             ));
         }
         let before = match &self.config {
-            None => return page.child(muted("Reading your choices…")),
+            None => return page.child(muted(&tr!("Reading your choices…"))),
             // Saving would replace what couldn't be read.
-            Some(Err(e)) => return page.child(callout("Your choices", e, Tone::Danger)),
+            Some(Err(e)) => return page.child(callout(&tr!("Your choices"), e, Tone::Danger)),
             Some(Ok(config)) => config.clone(),
         };
         if seen.readings.fans.is_empty() {
@@ -517,12 +532,14 @@ impl FansPage {
                 page = page.child(section);
             }
             page = page.child(settings_section(
-                "Protection",
+                &tr!("Protection"),
                 "",
                 vec![settings_row(
-                    "Full speed when too hot",
-                    "When the processor or a graphics card gets this hot, every fan that isn't \
-                     automatic runs at full speed.",
+                    &tr!("Full speed when too hot"),
+                    &tr!(
+                        "When the processor or a graphics card gets this hot, every fan that isn't \
+                     automatic runs at full speed."
+                    ),
                     {
                         let text = format!("{} °C", config.limit);
                         amount("fan-limit", &mut config.limit, LIMITS, text)
@@ -545,44 +562,46 @@ impl FansPage {
         if on != seen.running && !busy {
             let (what, verb, done) = if on {
                 (
-                    "Let TessOS control the fans, now and when the computer starts.",
+                    tr!("Let TessOS control the fans, now and when the computer starts."),
                     "on",
-                    "Fan control is on. Every fan stays automatic until you choose otherwise.",
+                    tr!("Fan control is on. Every fan stays automatic until you choose otherwise."),
                 )
             } else {
                 (
-                    "Leave the fans to the motherboard and the graphics card.",
+                    tr!("Leave the fans to the motherboard and the graphics card."),
                     "off",
-                    "The hardware controls the fans again. Your choices are kept.",
+                    tr!("The hardware controls the fans again. Your choices are kept."),
                 )
             };
             self.outcome = None;
             self.applying = Some(admin.ask(what, move |sudo| {
                 sudo.run(HELPER, &[verb])?;
-                Ok(done.into())
+                Ok(done)
             }));
         }
         let hint = if seen.running {
-            "Off gives every fan back to the motherboard and the graphics card."
+            tr!("Off gives every fan back to the motherboard and the graphics card.")
         } else {
-            "The motherboard and the graphics card control the fans. Turn this on to choose their \
+            tr!(
+                "The motherboard and the graphics card control the fans. Turn this on to choose their \
              speeds."
+            )
         };
         settings_section(
-            "Fan control",
+            &tr!("Fan control"),
             "",
-            vec![settings_row("Control the fans", hint, toggle)],
+            vec![settings_row(&tr!("Control the fans"), &hint, toggle)],
         )
     }
 
     fn find_more(&mut self, admin: &mut Admin, none: bool) -> Element {
-        let look = btn("Look for fans", Variant::Outline, Size::Md)
+        let look = btn(&tr!("Look for fans"), Variant::Outline, Size::Md)
             .id("fan-look")
             .disabled(self.applying.is_some());
         if look.clicked() && self.applying.is_none() {
             self.outcome = None;
             self.applying = Some(admin.ask(
-                "Look for the motherboard's fan chip and load its driver.",
+                tr!("Look for the motherboard's fan chip and load its driver."),
                 |sudo| {
                     let mut said = String::new();
                     sudo.follow(HELPER, &["detect"], |line| said = line.to_owned())?;
@@ -591,17 +610,19 @@ impl FansPage {
             ));
         }
         let title = if none {
-            "No fans that can be set"
+            tr!("No fans that can be set")
         } else {
-            "A fan is missing"
+            tr!("A fan is missing")
         };
         settings_section(
-            "More fans",
+            &tr!("More fans"),
             "",
             vec![settings_row(
-                title,
-                "Fans on the motherboard need the driver of its fan chip, which doesn't load by \
-                 itself.",
+                &title,
+                &tr!(
+                    "Fans on the motherboard need the driver of its fan chip, which doesn't load by \
+                 itself."
+                ),
                 look,
             )],
         )
@@ -631,16 +652,16 @@ impl FansPage {
             let mut line = row().gap(10.0);
             for fan in pair {
                 let speed = match (fan.rpm, fan.percent) {
-                    (Some(0), _) => "Stopped".into(),
-                    (Some(rpm), _) => format!("{rpm} rpm"),
+                    (Some(0), _) => tr!("Stopped"),
+                    (Some(rpm), _) => tr!("{rpm} rpm", rpm = rpm),
                     (None, Some(percent)) => format!("{percent}%"),
-                    (None, None) => "Unknown".into(),
+                    (None, None) => tr!("Unknown"),
                 };
                 let percent = fan.percent.filter(|_| fan.rpm.is_some_and(|rpm| rpm > 0));
                 let why = if seen.running {
                     known.why(&fan.id)
                 } else {
-                    "Automatic".into()
+                    tr!("Automatic")
                 };
                 let mut body = column()
                     .full_width()
@@ -716,7 +737,7 @@ impl FansPage {
             }
             if fan.curves.is_empty() {
                 fan.mode = old.mode;
-                self.error = "No temperature of this computer can be read.".into();
+                self.error = tr!("No temperature of this computer can be read.");
             } else {
                 sections.push(self.curves(cx, &known, &mut fan));
                 sections.push(self.curve(&known, &mut fan));
@@ -748,18 +769,18 @@ impl FansPage {
             let name: String = self.name.text.chars().take(40).collect();
             fan.name = name.trim().to_owned();
         }
-        let find = btn("Run at full speed", Variant::Outline, Size::Md).id("fan-find");
+        let find = btn(&tr!("Run at full speed"), Variant::Outline, Size::Md).id("fan-find");
         if find.clicked() && !work.simulated() && self.sending.is_none() {
             let id = fan.id.clone();
             self.sending = Some(work.spawn(move || fans::ask(&Request::Find(id))));
         }
         let mut rows = vec![
-            settings_row("Name", "", name),
+            settings_row(&tr!("Name"), "", name),
             settings_row(
-                "Which fan is this?",
-                &format!(
-                    "Runs it at full speed for {} seconds, so you can hear or see it.",
-                    fans::FIND_SECONDS
+                &tr!("Which fan is this?"),
+                &tr!(
+                    "Runs it at full speed for {find_seconds} seconds, so you can hear or see it.",
+                    find_seconds = fans::FIND_SECONDS
                 ),
                 find,
             ),
@@ -785,7 +806,8 @@ impl FansPage {
         } else {
             3
         };
-        let names = MODES.map(|(_, name)| name);
+        let names = MODES.map(|(_, name)| in_language(name));
+        let names = names.each_ref().map(String::as_str);
         let active = MODES.iter().position(|(mode, _)| *mode == fan.mode);
         let modes = segmented("fan-mode", &names[..offered], active.unwrap_or(0));
         if let Some(picked) = modes.selected() {
@@ -798,20 +820,23 @@ impl FansPage {
             }
         }
         let mut hint = match fan.mode {
-            Mode::Automatic => "The motherboard or the graphics card decides.",
-            Mode::Fixed => "Always the same speed.",
-            Mode::Curves => "Follows one or more temperatures, each with a curve of its own.",
-            Mode::Same => "Does what another fan does.",
+            Mode::Automatic => tr!("The motherboard or the graphics card decides."),
+            Mode::Fixed => tr!("Always the same speed."),
+            Mode::Curves => tr!("Follows one or more temperatures, each with a curve of its own."),
+            Mode::Same => tr!("Does what another fan does."),
         }
         .to_owned();
         if !followers.is_empty() {
-            hint += &format!(" Also decides for {}.", followers.join(", "));
+            hint += &format!(
+                " {}",
+                tr!("Also decides for {fans}.", fans = followers.join(", "))
+            );
         }
-        rows.push(wide("Speed", &hint, row().child(modes)));
+        rows.push(wide(&tr!("Speed"), &hint, row().child(modes)));
         if fan.mode == Mode::Fixed {
             let text = format!("{}%", fan.fixed);
             rows.push(settings_row(
-                "Fixed speed",
+                &tr!("Fixed speed"),
                 "",
                 amount("fan-fixed", &mut fan.fixed, (0, 100), text),
             ));
@@ -830,7 +855,7 @@ impl FansPage {
             if menu.changed() {
                 fan.same_as = ids[index].to_owned();
             }
-            rows.push(settings_row("Same as", "", menu));
+            rows.push(settings_row(&tr!("Same as"), "", menu));
         }
         settings_section(&known.fan(&fan.id), "", rows)
     }
@@ -865,11 +890,11 @@ impl FansPage {
                 .child(chart)
                 .child(
                     column().padding_xy(theme.dense(16.0), 0.0).child(
-                        label(
+                        label(tr!(
                             "Drag a point to change it. Click to add one, right-click one to \
                              remove it. The dots with a line below them are the temperatures now, \
-                             the dashed line is the speed they give.",
-                        )
+                             the dashed line is the speed they give."
+                        ))
                         .text_size(12.0)
                         .text_color(p.muted),
                     ),
@@ -884,9 +909,9 @@ impl FansPage {
                 .sensor(&format!("fan-sensor-{i}"), known, &mut curve.sensor)
                 .width(230.0);
             let asks = match engine::asked(curve, |id| known.temperature(id)) {
-                Ok(Some(speed)) => format!("asks for {speed:.0}%"),
-                Ok(None) => "doesn't count now".into(),
-                Err(_) => "missing".into(),
+                Ok(Some(speed)) => tr!("asks for {speed}%", speed = format!("{speed:.0}")),
+                Ok(None) => tr!("doesn't count now"),
+                Err(_) => tr!("missing"),
             };
             let mut line = row()
                 .id(ElementId::new(&format!("fan-curve-{i}")))
@@ -920,7 +945,7 @@ impl FansPage {
             self.point = 0;
             self.menus = Menus::default();
         }
-        let add = btn("Add a temperature", Variant::Outline, Size::Md)
+        let add = btn(&tr!("Add a temperature"), Variant::Outline, Size::Md)
             .id("fan-curve-add")
             .disabled(fan.curves.len() >= MOST_CURVES);
         if add.clicked() && fan.curves.len() < MOST_CURVES {
@@ -935,21 +960,26 @@ impl FansPage {
             }
         }
         rows.push(settings_row(
-            "Another temperature",
-            "With a curve of its own, for the same fan.",
+            &tr!("Another temperature"),
+            &tr!("With a curve of its own, for the same fan."),
             add,
         ));
         if several {
-            let names = COMBINES.map(|(_, name, _)| name);
+            let names = COMBINES.map(|(_, name, _)| in_language(name));
+            let names = names.each_ref().map(String::as_str);
             let active = COMBINES.iter().position(|(by, ..)| *by == fan.combine);
             let active = active.unwrap_or(0);
             let choice = segmented("fan-combine", &names, active);
             if let Some(picked) = choice.selected() {
                 fan.combine = COMBINES[picked].0;
             }
-            rows.push(wide("Together", COMBINES[active].2, row().child(choice)));
+            rows.push(wide(
+                &tr!("Together"),
+                &in_language(COMBINES[active].2),
+                row().child(choice),
+            ));
         }
-        settings_section("Curves", "", rows)
+        settings_section(&tr!("Curves"), "", rows)
     }
 
     /// The selected curve in numbers, and when it counts.
@@ -960,7 +990,7 @@ impl FansPage {
 
         let mut shapes = row().gap(8.0);
         for (name, steps, all) in SHAPES {
-            let button = btn(name, Variant::Outline, Size::Sm)
+            let button = btn(&in_language(name), Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("fan-shape {name}")));
             if button.clicked() {
                 curve.points = points(all);
@@ -969,21 +999,29 @@ impl FansPage {
             }
             shapes = shapes.child(button);
         }
-        let between = segmented("fan-steps", &["Slope", "Steps"], usize::from(curve.steps));
+        let between = segmented(
+            "fan-steps",
+            &[&tr!("Slope"), &tr!("Steps")],
+            usize::from(curve.steps),
+        );
         if let Some(picked) = between.selected() {
             curve.steps = picked == 1;
         }
         let mut rows = vec![
-            wide("Start from", "", shapes),
+            wide(&tr!("Start from"), "", shapes),
             settings_row(
-                "Between two points",
-                "A slope changes the speed little by little, steps change it at each point.",
+                &tr!("Between two points"),
+                &tr!("A slope changes the speed little by little, steps change it at each point."),
                 between,
             ),
         ];
 
         let (low, high) = fan_chart::room(&curve.points, self.point);
-        let number = format!("Point {} of {}", self.point + 1, curve.points.len());
+        let number = tr!(
+            "Point {point} of {n}",
+            point = self.point + 1,
+            n = curve.points.len()
+        );
         let point = &mut curve.points[self.point];
         let mut at = i64::from(point.at);
         let mut speed = i64::from(point.speed);
@@ -996,18 +1034,18 @@ impl FansPage {
             point.speed = speed as u32;
         }
         rows.push(settings_row(
-            &format!("{number}: temperature"),
-            "In °C. Click a point in the chart to choose it.",
+            &tr!("{number}: temperature", number = number),
+            &tr!("In °C. Click a point in the chart to choose it."),
             temperature,
         ));
         rows.push(settings_row(
-            &format!("{number}: speed"),
-            "In percent. At 0 the fan stops.",
+            &tr!("{number}: speed", number = number),
+            &tr!("In percent. At 0 the fan stops."),
             percent,
         ));
         let mut buttons = row().gap(8.0);
         let next = middle(&curve.points, self.point).filter(|_| curve.points.len() < MOST_POINTS);
-        let add = btn("Add a point", Variant::Outline, Size::Sm)
+        let add = btn(&tr!("Add a point"), Variant::Outline, Size::Sm)
             .id("fan-point-add")
             .disabled(next.is_none());
         if add.clicked()
@@ -1016,7 +1054,7 @@ impl FansPage {
             let speed = curve.speed(at as f32).round() as u32;
             self.point = fan_chart::put(&mut curve.points, Point { at, speed });
         }
-        let remove = btn("Remove this point", Variant::Outline, Size::Sm)
+        let remove = btn(&tr!("Remove this point"), Variant::Outline, Size::Sm)
             .id("fan-point-remove")
             .disabled(curve.points.len() < 2);
         if remove.clicked() && curve.points.len() > 1 {
@@ -1024,10 +1062,10 @@ impl FansPage {
             self.point = self.point.saturating_sub(1);
         }
         buttons = buttons.child(add).child(remove);
-        rows.push(settings_row("Points", "", buttons));
+        rows.push(settings_row(&tr!("Points"), "", buttons));
         self.conditions(known, curve, &mut rows);
         settings_section(
-            &format!("Curve of {}", known.sensor(&curve.sensor)),
+            &tr!("Curve of {sensor}", sensor = known.sensor(&curve.sensor)),
             "",
             rows,
         )
@@ -1047,7 +1085,7 @@ impl FansPage {
             }
             let side = segmented(
                 &format!("fan-if-side-{i}"),
-                &["At or above", "Below"],
+                &[&tr!("At or above"), &tr!("Below")],
                 usize::from(!condition.above),
             );
             if let Some(picked) = side.selected() {
@@ -1064,13 +1102,17 @@ impl FansPage {
                 .temperature(&condition.sensor)
                 .map(|now| (now >= condition.at as f32) == condition.above);
             let hint = match holds {
-                Some(true) => "This is so now.",
-                Some(false) => "This isn't so now, so the curve doesn't count.",
-                None => "This temperature is missing.",
+                Some(true) => tr!("This is so now."),
+                Some(false) => tr!("This isn't so now, so the curve doesn't count."),
+                None => tr!("This temperature is missing."),
             };
             rows.push(wide(
-                if i == 0 { "Only while" } else { "And while" },
-                hint,
+                &if i == 0 {
+                    tr!("Only while")
+                } else {
+                    tr!("And while")
+                },
+                &hint,
                 column()
                     .gap(10.0)
                     .child(
@@ -1088,7 +1130,7 @@ impl FansPage {
             curve.conditions.remove(i);
             self.menus = Menus::default();
         }
-        let add = btn("Add a condition", Variant::Outline, Size::Md)
+        let add = btn(&tr!("Add a condition"), Variant::Outline, Size::Md)
             .id("fan-if-add")
             .disabled(curve.conditions.len() >= MOST_CONDITIONS);
         if add.clicked() && curve.conditions.len() < MOST_CONDITIONS {
@@ -1103,11 +1145,11 @@ impl FansPage {
             }
         }
         let hint = if curve.conditions.is_empty() {
-            "Have this curve count only while another temperature is high or low."
+            tr!("Have this curve count only while another temperature is high or low.")
         } else {
-            "The curve counts while all of its conditions are so."
+            tr!("The curve counts while all of its conditions are so.")
         };
-        rows.push(settings_row("Condition", hint, add));
+        rows.push(settings_row(&tr!("Condition"), &hint, add));
     }
 }
 
@@ -1130,41 +1172,41 @@ fn middle(points: &[Point], index: usize) -> Option<u32> {
 /// How a fan gets from one speed to another.
 fn changes(reading: &FanReading, fan: &mut Fan) -> Element {
     let slowest = if reading.slowest > 0 {
-        format!(
-            "Below some speed a fan stalls. This one can't be set below {}%; at 0% its card \
+        tr!(
+            "Below some speed a fan stalls. This one can't be set below {slowest}%; at 0% its card \
              decides, which can stop it.",
-            reading.slowest
+            slowest = reading.slowest
         )
     } else {
-        "Below some speed a fan stalls. It runs at least this fast, or stops at 0%.".into()
+        tr!("Below some speed a fan stalls. It runs at least this fast, or stops at 0%.")
     };
     let text = format!("{}%", fan.slowest);
     let mut rows = vec![settings_row(
-        "Slowest speed",
+        &tr!("Slowest speed"),
         &slowest,
         amount("fan-slowest", &mut fan.slowest, (0, 100), text),
     )];
     let text = seconds(fan.up);
     rows.push(settings_row(
-        "Speed up in",
-        "From stopped to full speed.",
+        &tr!("Speed up in"),
+        &tr!("From stopped to full speed."),
         amount("fan-up", &mut fan.up, (0, SLOWEST_CHANGE), text),
     ));
     let text = seconds(fan.down);
     rows.push(settings_row(
-        "Slow down in",
-        "From full speed to stopped. Longer is calmer.",
+        &tr!("Slow down in"),
+        &tr!("From full speed to stopped. Longer is calmer."),
         amount("fan-down", &mut fan.down, (0, SLOWEST_CHANGE), text),
     ));
     if fan.mode == Mode::Curves {
         let text = format!("{} °C", fan.margin);
         rows.push(settings_row(
-            "Slow down after a drop of",
-            "Keeps the fan from going up and down when a temperature hovers.",
+            &tr!("Slow down after a drop of"),
+            &tr!("Keeps the fan from going up and down when a temperature hovers."),
             amount("fan-margin", &mut fan.margin, (0, LARGEST_MARGIN), text),
         ));
     }
-    settings_section("How it changes", "", rows)
+    settings_section(&tr!("How it changes"), "", rows)
 }
 
 #[cfg(test)]

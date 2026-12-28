@@ -6,6 +6,7 @@
 
 mod import;
 
+use g1::uic::tr;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -67,7 +68,7 @@ impl Vpn {
         };
         let mut home = vpn(
             "home",
-            "Home",
+            &tr!("Home"),
             Kind::WireGuard,
             "home.example.com:51820",
             Reach::Networks("10.0.0.0/24".into()),
@@ -77,7 +78,7 @@ impl Vpn {
         home.traffic = Some((48_200_000.0, 3_100_000.0));
         let work = vpn(
             "work",
-            "Work",
+            &tr!("Work"),
             Kind::OpenVpn,
             "vpn.example.org",
             Reach::ServerDecides,
@@ -210,13 +211,13 @@ fn control(verb: &str, unit: &str) -> Result<(), String> {
         .args(["--no-ask-password", verb, unit])
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run systemctl: {e}"))?;
+        .map_err(|e| tr!("can't run systemctl: {e}", e = e))?;
     if out.status.success() {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&out.stderr);
     if said.contains("uthentication") || said.contains("ccess denied") {
-        return Err("Only administrators can connect a VPN.".into());
+        return Err(tr!("Only administrators can connect a VPN."));
     }
     let log = Command::new("journalctl")
         .args(["-u", unit, "-n", "12", "-o", "cat", "--no-pager"])
@@ -229,7 +230,7 @@ fn control(verb: &str, unit: &str) -> Result<(), String> {
 /// Why a VPN didn't connect, from its log.
 fn reason(log: &str) -> Option<String> {
     if log.contains("AUTH_FAILED") {
-        return Some("The server refused the user name or password.".into());
+        return Some(tr!("The server refused the user name or password."));
     }
     let lines: Vec<&str> = log
         .lines()
@@ -281,7 +282,7 @@ fn add(
     }
     secret(&config_file(import.kind, id), &import.config)?;
     sudo.write_file(&format!("{DIR}/{id}.conf"), &describe(name, &import))?;
-    Ok(format!("Added {name}."))
+    Ok(tr!("Added {name}.", name = name))
 }
 
 fn delete(sudo: &Sudo, vpn: &Vpn) -> Outcome {
@@ -294,7 +295,7 @@ fn delete(sudo: &Sudo, vpn: &Vpn) -> Outcome {
         files.push(&auth);
     }
     sudo.run("/usr/bin/rm", &files)?;
-    Ok(format!("Removed {}.", vpn.name))
+    Ok(tr!("Removed {name}.", name = vpn.name))
 }
 
 /// The VPN being added.
@@ -313,7 +314,7 @@ struct Adding {
 impl Adding {
     fn new() -> Adding {
         Adding {
-            name: TextField::default().with_placeholder("Work"),
+            name: TextField::default(),
             text: TextArea::default(),
             folder: None,
             read: (String::new(), Err(String::new())),
@@ -325,7 +326,7 @@ impl Adding {
 
     fn take_file(&mut self, path: PathBuf) -> Result<(), String> {
         let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("can't read {}: {e}", path.display()))?;
+            .map_err(|e| tr!("can't read {path}: {e}", path = path.display(), e = e))?;
         if self.name.text.is_empty()
             && let Some(name) = path.file_stem()
         {
@@ -346,7 +347,7 @@ impl Adding {
     /// Why it can't be added.
     fn problem(&self) -> Option<String> {
         if self.name.text.trim().is_empty() {
-            return Some("Give it a name.".into());
+            return Some(tr!("Give it a name."));
         }
         let import = match &self.read.1 {
             Ok(import) => import,
@@ -354,7 +355,7 @@ impl Adding {
             Err(_) => return Some(String::new()),
         };
         (import.login && (self.user.text.is_empty() || self.password.text.is_empty()))
-            .then(|| "Enter the user name and password.".into())
+            .then(|| tr!("Enter the user name and password."))
     }
 }
 
@@ -437,7 +438,7 @@ impl VpnPage {
         if self.action.is_some() {
             let mut bar = row().gap(12.0).align_center().child(muted(&self.doing));
             if let Some(unit) = self.connecting.clone() {
-                let cancel = btn("Cancel", Variant::Outline, Size::Sm).id("vpn-stop");
+                let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Sm).id("vpn-stop");
                 if cancel.clicked() {
                     self.connecting = None;
                     self.doing.clear();
@@ -448,17 +449,17 @@ impl VpnPage {
             page = page.child(bar);
         } else if let Some((tone, said)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, said, *tone));
+            page = page.child(callout(&title, said, *tone));
         }
         if self.adding.is_some() {
             return page.child(self.add_form(cx, work, admin));
         }
         let Some(vpns) = self.vpns.clone() else {
-            return page.child(muted("Reading the VPNs…"));
+            return page.child(muted(&tr!("Reading the VPNs…")));
         };
         let mut rows = Vec::new();
         for vpn in &vpns {
@@ -467,31 +468,31 @@ impl VpnPage {
         }
         if rows.is_empty() {
             rows.push(settings_row(
-                "No VPNs",
-                "Add the configuration that your work, school, provider or router gave you.",
+                &tr!("No VPNs"),
+                &tr!("Add the configuration that your work, school, provider or router gave you."),
                 muted(""),
             ));
         }
-        let add = btn("Add a VPN", Variant::Primary, Size::Sm).id("vpn-add");
+        let add = btn(&tr!("Add a VPN"), Variant::Primary, Size::Sm).id("vpn-add");
         if add.clicked() {
             self.adding = Some(Adding::new());
             self.notice = None;
         }
-        page.child(settings_section("Your VPNs", "", rows))
+        page.child(settings_section(&tr!("Your VPNs"), "", rows))
             .child(row().child(add))
             .child(muted(
-                "To reach your own devices from anywhere without a server, add the Tailscale plugin.",
+                &tr!("To reach your own devices from anywhere without a server, add the Tailscale plugin."),
             ))
     }
 
     fn row(&mut self, work: &Work, vpn: &Vpn, all: &[Vpn]) -> Element {
         let (word, tone) = match (vpn.state, vpn.traffic) {
             // WireGuard has no connection of its own: only a lack of answers shows a problem.
-            (State::On, Some((0.0, sent))) if sent > 0.0 => ("No answer yet", Tone::Warning),
-            (State::On, _) => ("Connected", Tone::Success),
-            (State::Connecting, _) => ("Connecting", Tone::Accent),
-            (State::Failed, _) => ("Failed", Tone::Danger),
-            (State::Off, _) => ("Off", Tone::Neutral),
+            (State::On, Some((0.0, sent))) if sent > 0.0 => (tr!("No answer yet"), Tone::Warning),
+            (State::On, _) => (tr!("Connected"), Tone::Success),
+            (State::Connecting, _) => (tr!("Connecting"), Tone::Accent),
+            (State::Failed, _) => (tr!("Failed"), Tone::Danger),
+            (State::Off, _) => (tr!("Off"), Tone::Neutral),
         };
         let mut hint = format!("{} · {}", vpn.kind.name(), vpn.server);
         if let Some((received, sent)) = vpn.traffic {
@@ -509,19 +510,19 @@ impl VpnPage {
                 });
             } else if on {
                 let (vpn, all) = (vpn.clone(), all.to_vec());
-                self.doing = format!("Connecting {}…", vpn.name);
+                self.doing = tr!("Connecting {name}…", name = vpn.name);
                 self.connecting = Some(vpn.unit());
                 self.action = Some(work.spawn(move || connect(&vpn, &all)));
             } else {
                 let unit = vpn.unit();
-                self.doing = format!("Disconnecting {}…", vpn.name);
+                self.doing = tr!("Disconnecting {name}…", name = vpn.name);
                 self.action = Some(work.spawn(move || control("stop", &unit)));
             }
         }
         let control = row()
             .gap(12.0)
             .align_center()
-            .child(badge(word, tone))
+            .child(badge(&word, tone))
             .child(toggle);
         settings_row(&vpn.name, &hint, control)
     }
@@ -531,38 +532,39 @@ impl VpnPage {
         let mut on = vpn.at_startup;
         let toggle = switch(&format!("vpn-startup {}", vpn.id), &mut on);
         let remove =
-            btn("Remove", Variant::Ghost, Size::Sm).id(format!("vpn-remove {}", vpn.id).as_str());
+            btn(&tr!("Remove"), Variant::Ghost, Size::Sm)
+                .id(format!("vpn-remove {}", vpn.id).as_str());
         let free = self.applying.is_none();
         if on != vpn.at_startup && free {
             let (verb, what) = if on {
                 (
                     "enable",
-                    format!("Connect {} when the computer starts.", vpn.name),
+                    tr!("Connect {name} when the computer starts.", name = vpn.name),
                 )
             } else {
                 (
                     "disable",
-                    format!("Stop connecting {} at startup.", vpn.name),
+                    tr!("Stop connecting {name} at startup.", name = vpn.name),
                 )
             };
             let unit = vpn.unit();
             self.applying = Some(admin.ask(what, move |sudo| {
                 sudo.run("/usr/bin/systemctl", &[verb, &unit])?;
-                Ok("Saved.".into())
+                Ok(tr!("Saved."))
             }));
             if work.simulated() {
                 self.change(&vpn.id, |vpn| vpn.at_startup = on);
             }
         }
         if remove.clicked() && free {
-            let what = format!("Remove {} with its keys.", vpn.name);
+            let what = tr!("Remove {name} with its keys.", name = vpn.name);
             let gone = vpn.clone();
             self.applying = Some(admin.ask(what, move |sudo| delete(sudo, &gone)));
         }
         let reach = match &vpn.reach {
-            Reach::All => "All traffic goes through it.".to_owned(),
-            Reach::Networks(networks) => format!("Only for {networks}."),
-            Reach::ServerDecides => "The server decides what goes through it.".into(),
+            Reach::All => tr!("All traffic goes through it."),
+            Reach::Networks(networks) => tr!("Only for {networks}.", networks = networks),
+            Reach::ServerDecides => tr!("The server decides what goes through it."),
         };
         row()
             .padding_xy(16.0, 10.0)
@@ -570,7 +572,7 @@ impl VpnPage {
             .align_center()
             .child(muted(&reach).shrink(1.0))
             .child(spacer())
-            .child(muted("At startup"))
+            .child(muted(&tr!("At startup")))
             .child(toggle)
             .child(remove)
     }
@@ -595,15 +597,16 @@ impl VpnPage {
                 self.notice = Some((Tone::Danger, error));
             }
         }
-        let choose = btn("Choose a file", Variant::Outline, Size::Sm).id("vpn-file");
+        let choose = btn(&tr!("Choose a file"), Variant::Outline, Size::Sm).id("vpn-file");
         if choose.clicked() && adding.picking.is_none() && !work.simulated() {
             adding.picking = Some(cx.open_dialog(FileDialog {
                 kind: FileDialogKind::OpenFile,
-                title: "Choose a VPN configuration".into(),
-                accept_label: "Choose".into(),
+                title: tr!("Choose a VPN configuration"),
+                accept_label: tr!("Choose"),
                 ..Default::default()
             }));
         }
+        adding.name.placeholder = tr!("Work");
         let name = text_field(&mut adding.name).width(220.0);
         let text = text_area(&mut adding.text, 200.0);
         if adding.text.text != adding.read.0 {
@@ -612,13 +615,13 @@ impl VpnPage {
         let mut page = column()
             .gap(20.0)
             .child(settings_section(
-                "Add a VPN",
-                "For WireGuard (.conf) and OpenVPN (.ovpn).",
+                &tr!("Add a VPN"),
+                &tr!("For WireGuard (.conf) and OpenVPN (.ovpn)."),
                 vec![
-                    settings_row("Name", "What you call it.", name),
+                    settings_row(&tr!("Name"), &tr!("What you call it."), name),
                     settings_row(
-                        "Configuration",
-                        "Choose the file, or paste its text below.",
+                        &tr!("Configuration"),
+                        &tr!("Choose the file, or paste its text below."),
                         choose,
                     ),
                 ],
@@ -626,41 +629,56 @@ impl VpnPage {
             .child(text);
         match &adding.read.1 {
             Err(_) if adding.text.text.trim().is_empty() => {}
-            Err(error) => page = page.child(callout("It can't be used", error, Tone::Warning)),
+            Err(error) => {
+                page = page.child(callout(&tr!("It can't be used"), error, Tone::Warning))
+            }
             Ok(import) => {
                 let reach = match &import.reach {
-                    Reach::All => "all traffic goes through it".to_owned(),
-                    Reach::Networks(networks) => format!("only for {networks}"),
-                    Reach::ServerDecides => "the server decides what goes through it".into(),
+                    Reach::All => tr!("all traffic goes through it"),
+                    Reach::Networks(networks) => tr!("only for {networks}", networks = networks),
+                    Reach::ServerDecides => tr!("the server decides what goes through it"),
                 };
-                let about = format!("{} to {}, {reach}.", import.kind.name(), import.server);
-                page = page.child(callout("Ready to add", &about, Tone::Success));
+                let about = tr!(
+                    "{kind} to {server}, {reach}.",
+                    kind = import.kind.name(),
+                    server = import.server,
+                    reach = reach
+                );
+                page = page.child(callout(&tr!("Ready to add"), &about, Tone::Success));
                 if !import.dropped.is_empty() {
-                    let about = format!(
-                        "Only settings that are known to be safe are kept, as a VPN runs as the administrator:\n{}",
-                        import.dropped.join("\n")
+                    let about = tr!(
+                        "Only settings that are known to be safe are kept, as a VPN runs as the administrator:\n{lines}",
+                        lines = import.dropped.join("\n")
                     );
-                    page = page.child(callout("Some lines are left out", &about, Tone::Warning));
+                    page = page.child(callout(
+                        &tr!("Some lines are left out"),
+                        &about,
+                        Tone::Warning,
+                    ));
                 }
                 if import.login {
                     let rows = vec![
-                        settings_row("User name", "", text_field(&mut adding.user).width(220.0)),
                         settings_row(
-                            "Password",
+                            &tr!("User name"),
+                            "",
+                            text_field(&mut adding.user).width(220.0),
+                        ),
+                        settings_row(
+                            &tr!("Password"),
                             "",
                             text_field(&mut adding.password).width(220.0),
                         ),
                     ];
-                    let about = "Kept in a file that only the administrator can read.";
-                    page = page.child(settings_section("Login", about, rows));
+                    let about = tr!("Kept in a file that only the administrator can read.");
+                    page = page.child(settings_section(&tr!("Login"), &about, rows));
                 }
             }
         }
         let problem = adding.problem();
-        let save = btn("Add", Variant::Primary, Size::Md)
+        let save = btn(&tr!("Add"), Variant::Primary, Size::Md)
             .id("vpn-save")
             .disabled(problem.is_some());
-        let cancel = btn("Cancel", Variant::Outline, Size::Md).id("vpn-cancel");
+        let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("vpn-cancel");
         if save.clicked()
             && problem.is_none()
             && self.applying.is_none()
@@ -676,7 +694,7 @@ impl VpnPage {
                 .login
                 .then(|| (adding.user.text.clone(), adding.password.text.clone()));
             let import = import.clone();
-            let what = format!("Add the VPN {name}.");
+            let what = tr!("Add the VPN {name}.", name = name);
             self.applying = Some(admin.ask(what, move |sudo| add(sudo, &id, &name, import, login)));
         }
         let cancelled = cancel.clicked();

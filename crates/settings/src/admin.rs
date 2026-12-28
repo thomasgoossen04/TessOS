@@ -2,6 +2,7 @@
 //! does; the dialog floats over the window, checks the password with `sudo` and runs the job off
 //! the UI thread with it. A wrong password keeps the dialog open.
 
+use g1::uic::tr;
 use std::io::Write;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -36,7 +37,7 @@ impl Sudo {
         let mut command = command(&self.password, program, args)?;
         let input = format!("{}\n", self.password);
         let (status, said) = tess_store::pacman::follow(&mut command, Some(&input), on_line)
-            .map_err(|e| format!("can't run sudo: {e}"))?;
+            .map_err(|e| tr!("can't run sudo: {e}", e = e))?;
         outcome(program, status, &said)
     }
 
@@ -55,7 +56,8 @@ impl Sudo {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos())
         ));
-        std::fs::write(&tmp, content).map_err(|e| format!("can't prepare {dest}: {e}"))?;
+        std::fs::write(&tmp, content)
+            .map_err(|e| tr!("can't prepare {dest}: {e}", dest = dest, e = e))?;
         let from = tmp.to_string_lossy().into_owned();
         let result = self.run("/usr/bin/install", &["-D", "-m", "644", &from, dest]);
         drop(std::fs::remove_file(&tmp));
@@ -77,7 +79,7 @@ fn sudo(password: &str, program: &str, args: &[&str], input: Option<&str>) -> Re
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("can't run sudo: {e}"))?;
+        .map_err(|e| tr!("can't run sudo: {e}", e = e))?;
     if let Some(mut stdin) = child.stdin.take() {
         let input = input.map_or_else(String::new, |input| format!("{MARK}\n{input}"));
         drop(write!(stdin, "{password}\n{input}"));
@@ -94,7 +96,7 @@ fn sudo(password: &str, program: &str, args: &[&str], input: Option<&str>) -> Re
 
 fn command(password: &str, program: &str, args: &[&str]) -> Result<Command, String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
-        return Err("Enter your account password.".into());
+        return Err(tr!("Enter your account password."));
     }
     let mut command = Command::new("/usr/bin/sudo");
     command.args(["-k", "-S", "-p", ""]);
@@ -112,9 +114,9 @@ fn outcome(program: &str, status: ExitStatus, said: &str) -> Result<(), String> 
     }
     let lower = said.to_lowercase();
     if lower.contains("incorrect password") || lower.contains("try again") {
-        Err("That password is wrong.".into())
+        Err(tr!("That password is wrong."))
     } else if said.is_empty() {
-        Err(format!("{program} failed."))
+        Err(tr!("{program} failed.", program = program))
     } else {
         Err(said.to_owned())
     }
@@ -142,9 +144,7 @@ impl Admin {
     pub(crate) fn new() -> Admin {
         Admin {
             request: None,
-            secret: TextField::default()
-                .with_placeholder("Account password")
-                .with_secret(),
+            secret: TextField::default().with_secret(),
             shown: false,
             open: false,
             checking: None,
@@ -203,7 +203,7 @@ impl Admin {
                         let simulated = work.simulated();
                         drop(work.spawn(move || {
                             let outcome = if simulated {
-                                Ok(format!("Simulated: {}", request.what))
+                                Ok(tr!("Simulated: {what}", what = request.what))
                             } else {
                                 (request.job)(&sudo)
                             };
@@ -227,16 +227,20 @@ impl Admin {
         let checking = self.checking.is_some();
         let mut submit = cx.key_presses().iter().any(|press| press.key == Key::Enter);
         let toggle = btn(
-            if self.shown { "Hide" } else { "Show" },
+            &if self.shown { tr!("Hide") } else { tr!("Show") },
             Variant::Ghost,
             Size::Sm,
         );
         if toggle.clicked() {
             self.shown = !self.shown;
         }
-        let cancel = btn("Cancel", Variant::Outline, Size::Md);
+        let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md);
         let confirm = btn(
-            if checking { "Checking…" } else { "Confirm" },
+            &if checking {
+                tr!("Checking…")
+            } else {
+                tr!("Confirm")
+            },
             Variant::Primary,
             Size::Md,
         );
@@ -245,6 +249,7 @@ impl Admin {
             self.open = false;
         }
         self.secret.secret = !self.shown;
+        self.secret.placeholder = tr!("Account password");
         let input = text_field(&mut self.secret).grow(1.0);
         let mut body = column()
             .gap(8.0)
@@ -256,10 +261,10 @@ impl Admin {
                     .text_color(current_theme().palette.danger),
             );
         } else {
-            body = body.child(muted("Your account's password, for sudo."));
+            body = body.child(muted(&tr!("Your account's password, for sudo.")));
         }
         let card = dialog_card(
-            "Administrator password",
+            &tr!("Administrator password"),
             &request.what,
             body,
             row().gap(8.0).child(cancel).child(confirm),

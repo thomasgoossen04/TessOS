@@ -1,6 +1,7 @@
 //! The Startup page: Secure Boot and what unlocks the disk. `tess-boot` of `tess-setup` reads the
 //! state, without a password, and makes the changes.
 
+use g1::uic::tr;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -71,7 +72,7 @@ fn read() -> Result<State, String> {
         .arg("report")
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run {HELPER}: {e}"))?;
+        .map_err(|e| tr!("can't run {HELPER}: {e}", HELPER = HELPER, e = e))?;
     if out.status.success() {
         Ok(State::parse(&String::from_utf8_lossy(&out.stdout)))
     } else {
@@ -100,9 +101,9 @@ impl StartupPage {
             applying: None,
             outcome: None,
             wanted: None,
-            passphrase: secret("Disk passphrase"),
+            passphrase: secret(&tr!("Disk passphrase")),
             pin: secret("PIN"),
-            pin_again: secret("PIN again"),
+            pin_again: secret(&tr!("PIN again")),
         }
     }
 
@@ -143,20 +144,22 @@ impl StartupPage {
     pub(crate) fn render(&mut self, admin: &mut Admin) -> Element {
         let mut page = column().gap(24.0);
         match &self.outcome {
-            Some(Ok(done)) => page = page.child(callout("Startup", done, Tone::Success)),
-            Some(Err(e)) => page = page.child(callout("Startup", e, Tone::Danger)),
+            Some(Ok(done)) => page = page.child(callout(&tr!("Startup"), done, Tone::Success)),
+            Some(Err(e)) => page = page.child(callout(&tr!("Startup"), e, Tone::Danger)),
             None => {}
         }
         let state = match &self.state {
-            None => return page.child(muted("Reading how this computer starts…")),
-            Some(Err(e)) => return page.child(callout("Startup", e, Tone::Danger)),
+            None => return page.child(muted(&tr!("Reading how this computer starts…"))),
+            Some(Err(e)) => return page.child(callout(&tr!("Startup"), e, Tone::Danger)),
             Some(Ok(state)) => state.clone(),
         };
         if !state.signed {
             return page.child(callout(
-                "This TessOS starts with GRUB",
-                "Secure Boot and unlocking the disk with the TPM need systemd-boot, which is \
-                 chosen when TessOS is installed.",
+                &tr!("This TessOS starts with GRUB"),
+                &tr!(
+                    "Secure Boot and unlocking the disk with the TPM need systemd-boot, which is \
+                 chosen when TessOS is installed."
+                ),
                 Tone::Accent,
             ));
         }
@@ -170,39 +173,41 @@ impl StartupPage {
     fn secure_boot(&mut self, admin: &mut Admin, state: &State) -> Element {
         let (hint, control) = if state.secure_boot {
             (
-                "The firmware only starts files signed by this computer or Microsoft.",
-                muted("On"),
+                tr!("The firmware only starts files signed by this computer or Microsoft."),
+                muted(&tr!("On")),
             )
         } else if state.setup_mode {
-            let enroll = btn_primary("Add keys").disabled(self.applying.is_some());
+            let enroll = btn_primary(&tr!("Add keys")).disabled(self.applying.is_some());
             if enroll.clicked() {
                 self.outcome = None;
-                self.applying =
-                    Some(admin.ask(
-                        "Add the Secure Boot keys of this computer and Microsoft to the firmware.",
-                        |sudo| {
-                            sudo.run(HELPER, &["enroll"])?;
-                            Ok("The keys are in the firmware. Restart, and turn Secure Boot on in \
+                self.applying = Some(admin.ask(
+                    tr!("Add the Secure Boot keys of this computer and Microsoft to the firmware."),
+                    |sudo| {
+                        sudo.run(HELPER, &["enroll"])?;
+                        Ok(tr!(
+                            "The keys are in the firmware. Restart, and turn Secure Boot on in \
                             the firmware settings if it is still off."
-                            .into())
-                        },
-                    ));
+                        ))
+                    },
+                ));
             }
             (
-                "The firmware is ready for the keys of this computer.",
+                tr!("The firmware is ready for the keys of this computer."),
                 enroll,
             )
         } else {
             (
-                "Restart into the firmware settings and clear the Secure Boot keys, also called \
-                 Setup Mode. Then come back here.",
-                muted("Off"),
+                tr!(
+                    "Restart into the firmware settings and clear the Secure Boot keys, also called \
+                 Setup Mode. Then come back here."
+                ),
+                muted(&tr!("Off")),
             )
         };
         settings_section(
-            "Secure Boot",
+            &tr!("Secure Boot"),
             "",
-            vec![settings_row("Secure Boot", hint, control)],
+            vec![settings_row(&tr!("Secure Boot"), &hint, control)],
         )
     }
 
@@ -211,7 +216,7 @@ impl StartupPage {
         let shown = self.wanted.unwrap_or(state.unlock);
         let choice = segmented(
             "startup-unlock",
-            &["Passphrase", "TPM", "TPM and PIN"],
+            &[&tr!("Passphrase"), "TPM", &tr!("TPM and PIN")],
             shown,
         )
         .disabled(busy);
@@ -223,10 +228,10 @@ impl StartupPage {
             self.close();
             if picked == 0 && state.unlock != 0 {
                 self.applying = Some(admin.ask(
-                    "Take the key of the disk out of the TPM. Every start asks for the passphrase.",
+                    tr!("Take the key of the disk out of the TPM. Every start asks for the passphrase."),
                     |sudo| {
                         sudo.run(HELPER, &["tpm", "off"])?;
-                        Ok("The passphrase unlocks the disk from now on.".into())
+                        Ok(tr!("The passphrase unlocks the disk from now on."))
                     },
                 ));
             } else if picked != state.unlock {
@@ -234,29 +239,31 @@ impl StartupPage {
             }
         }
         let hint = match shown {
-            0 => "You type the disk passphrase at every start.",
-            1 => "The disk unlocks by itself, only in this computer and only for signed files.",
-            _ => "The TPM unlocks the disk when you type the PIN.",
+            0 => tr!("You type the disk passphrase at every start."),
+            1 => {
+                tr!("The disk unlocks by itself, only in this computer and only for signed files.")
+            }
+            _ => tr!("The TPM unlocks the disk when you type the PIN."),
         };
         let mut section = column().gap(12.0).child(settings_section(
-            "Unlocking the disk",
-            "The passphrase always works too. Keep it: a firmware update can make the TPM hold back.",
-            vec![settings_row("Unlock with", hint, choice)],
+            &tr!("Unlocking the disk"),
+            &tr!("The passphrase always works too. Keep it: a firmware update can make the TPM hold back."),
+            vec![settings_row(&tr!("Unlock with"), &hint, choice)],
         ));
         if let Some(wanted) = self.wanted {
             if state.problem.is_empty() {
                 section = section.child(self.form(admin, wanted));
             } else {
-                let why = format!("Not possible now: {}.", state.problem);
-                section = section.child(callout("TPM", &why, Tone::Warning));
+                let why = tr!("Not possible now: {problem}.", problem = state.problem);
+                section = section.child(callout(&tr!("TPM"), &why, Tone::Warning));
             }
         } else if state.unlock != 0 && !state.sealed {
             let why = if state.problem.is_empty() {
-                "The TPM gets the key the next time you type the passphrase at startup.".to_owned()
+                tr!("The TPM gets the key the next time you type the passphrase at startup.")
             } else {
-                format!("The TPM has no key: {}.", state.problem)
+                tr!("The TPM has no key: {problem}.", problem = state.problem)
             };
-            section = section.child(callout("TPM", &why, Tone::Warning));
+            section = section.child(callout(&tr!("TPM"), &why, Tone::Warning));
         }
         section
     }
@@ -264,30 +271,35 @@ impl StartupPage {
     fn form(&mut self, admin: &mut Admin, wanted: usize) -> Element {
         let with_pin = MODES[wanted] == "pin";
         let problem = if self.passphrase.text.is_empty() {
-            Some("Enter the disk passphrase.")
+            Some(tr!("Enter the disk passphrase."))
         } else if with_pin && self.pin.text.chars().count() < 6 {
-            Some("Use at least 6 characters for the PIN.")
+            Some(tr!("Use at least 6 characters for the PIN."))
         } else if with_pin && self.pin.text != self.pin_again.text {
-            Some("The two PINs do not match.")
+            Some(tr!("The two PINs do not match."))
         } else {
             None
         };
         let mut form = column().gap(12.0).child(field(
-            "Disk passphrase",
+            &tr!("Disk passphrase"),
             "",
             text_field(&mut self.passphrase),
         ));
         if with_pin {
             form = form
                 .child(field(
-                    "PIN",
-                    "Letters work too. It is typed with the keyboard layout of the computer.",
+                    &tr!("PIN"),
+                    &tr!("Letters work too. It is typed with the keyboard layout of the computer."),
                     text_field(&mut self.pin),
                 ))
-                .child(field("PIN again", "", text_field(&mut self.pin_again)));
+                .child(field(
+                    &tr!("PIN again"),
+                    "",
+                    text_field(&mut self.pin_again),
+                ));
         }
-        let cancel = btn_outline("Cancel");
-        let apply = btn_primary("Set up").disabled(problem.is_some() || self.applying.is_some());
+        let cancel = btn_outline(&tr!("Cancel"));
+        let apply =
+            btn_primary(&tr!("Set up")).disabled(problem.is_some() || self.applying.is_some());
         if cancel.clicked() {
             self.close();
         } else if apply.clicked() {
@@ -297,10 +309,10 @@ impl StartupPage {
             }
             self.outcome = None;
             self.applying = Some(admin.ask(
-                "Give the TPM a key of the disk and rebuild the boot files.",
+                tr!("Give the TPM a key of the disk and rebuild the boot files."),
                 move |sudo| {
                     sudo.feed(HELPER, &["tpm", MODES[wanted]], &input)?;
-                    Ok("The TPM unlocks the disk from the next start on.".into())
+                    Ok(tr!("The TPM unlocks the disk from the next start on."))
                 },
             ));
         }
@@ -310,7 +322,7 @@ impl StartupPage {
                 .align_center()
                 .child(cancel)
                 .child(apply)
-                .children(problem.map(muted)),
+                .children(problem.map(|problem| muted(&problem))),
         )
     }
 }

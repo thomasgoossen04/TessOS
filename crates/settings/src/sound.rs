@@ -1,5 +1,6 @@
 //! The Sound page: the output and input device, their volume and mute, through `tess_bar::audio`.
 
+use g1::uic::tr;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use g1::ui::{Element, label, row};
@@ -78,16 +79,16 @@ impl SoundPage {
     pub(crate) fn render(&mut self) -> Element {
         let mut page = g1::ui::column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Sound", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Sound"), &self.error, Tone::Danger));
         }
         let Some(mut audio) = self.audio.clone() else {
-            return page.child(g1::uic::muted("Reading the sound devices…"));
+            return page.child(g1::uic::muted(&tr!("Reading the sound devices…")));
         };
         let mut sent = Vec::new();
         page = page
             .child(channel_section(
-                "Output",
-                "Speakers and headphones.",
+                &tr!("Output"),
+                &tr!("Speakers and headphones."),
                 "output",
                 &mut audio.output,
                 &mut self.output_open,
@@ -95,8 +96,8 @@ impl SoundPage {
                 &mut sent,
             ))
             .child(channel_section(
-                "Input",
-                "Microphones.",
+                &tr!("Input"),
+                &tr!("Microphones."),
                 "input",
                 &mut audio.input,
                 &mut self.input_open,
@@ -125,8 +126,8 @@ fn channel_section(
             title,
             description,
             vec![settings_row(
-                "No devices",
-                "PipeWire lists none of this kind.",
+                &tr!("No devices"),
+                &tr!("PipeWire lists none of this kind."),
                 label(""),
             )],
         );
@@ -167,9 +168,13 @@ fn channel_section(
         title,
         description,
         vec![
-            settings_row("Device", "", device),
-            settings_row("Volume", "", row().gap(10.0).child(bar).child(percent)),
-            settings_row("Muted", "", mute),
+            settings_row(&tr!("Device"), "", device),
+            settings_row(
+                &tr!("Volume"),
+                "",
+                row().gap(10.0).child(bar).child(percent),
+            ),
+            settings_row(&tr!("Muted"), "", mute),
         ],
     )
 }

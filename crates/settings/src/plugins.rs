@@ -1,6 +1,7 @@
 //! The Plugins page, which shares its list and changes with `tess-store`. It also knows which pages
 //! of the settings belong to a plugin that is installed.
 
+use g1::uic::tr;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use g1::ui::{Element, column};
@@ -120,23 +121,23 @@ impl PluginsPage {
     pub(crate) fn render(&mut self, work: &Work, admin: &mut Admin) -> (Element, Option<String>) {
         let mut page = column().gap(14.0);
         let Some(listing) = &self.listing else {
-            return (page.child(muted("Reading the plugins…")), None);
+            return (page.child(muted(&tr!("Reading the plugins…"))), None);
         };
         if let Some((action, _)) = self.applying.as_ref().filter(|_| !admin.asking()) {
             page = page.child(muted(&match action {
-                Action::Install(plugin) => format!("Installing {}…", plugin.name),
-                Action::Remove(plugin) => format!("Removing {}…", plugin.name),
+                Action::Install(plugin) => tr!("Installing {name}…", name = plugin.name),
+                Action::Remove(plugin) => tr!("Removing {name}…", name = plugin.name),
                 Action::Switch(plugin, _) | Action::Open(plugin) => {
-                    format!("Switching {}…", plugin.name)
+                    tr!("Switching {name}…", name = plugin.name)
                 }
             }));
         } else if let Some((tone, said)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, said, *tone));
+            page = page.child(callout(&title, said, *tone));
         }
         let (list, asked) = plugins_ui::render(
             &listing.all,
@@ -155,18 +156,21 @@ impl PluginsPage {
                 let simulated = work.simulated();
                 work.spawn(move || {
                     if simulated {
-                        Ok(format!("Simulated: switched {}.", plugin.name))
+                        Ok(tr!("Simulated: switched {name}.", name = plugin.name))
                     } else {
                         plugins::switch(&plugin, on)
                     }
                 })
             }
             Action::Install(plugin) => admin
-                .ask(format!("Install {}.", plugin.name), move |sudo| {
+                .ask(tr!("Install {name}.", name = plugin.name), move |sudo| {
                     plugins::install(&plugin, &|program, args| sudo.run(program, args))
                 }),
             Action::Remove(plugin) => admin.ask(
-                format!("Remove {}. What you made with it stays.", plugin.name),
+                tr!(
+                    "Remove {name}. What you made with it stays.",
+                    name = plugin.name
+                ),
                 move |sudo| plugins::remove(&plugin, &|program, args| sudo.run(program, args)),
             ),
         };

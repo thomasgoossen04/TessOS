@@ -6,6 +6,7 @@
 //! WirePlumber reads its rules only when it starts, and the headset's sound ends with it, so `set`
 //! restarts it and connects the headset again.
 
+use g1::uic::tr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -61,7 +62,10 @@ pub(crate) fn read(home: &Path) -> Vec<String> {
 
 fn save(home: &Path, address: &str, on: bool) -> Result<(), String> {
     if !is_address(address) {
-        return Err(format!("{address} is not a Bluetooth address."));
+        return Err(tr!(
+            "{address} is not a Bluetooth address.",
+            address = address
+        ));
     }
     let mut off = read(home);
     off.retain(|other| other != address);
@@ -73,9 +77,11 @@ fn save(home: &Path, address: &str, on: bool) -> Result<(), String> {
         return crate::appearance::write(&path, &rules(&off));
     }
     match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(format!("can't remove {}: {e}", path.display()))
-        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(tr!(
+            "can't remove {path}: {e}",
+            path = path.display(),
+            e = e
+        )),
         _ => Ok(()),
     }
 }
@@ -84,12 +90,15 @@ fn restart_wireplumber() -> Result<(), String> {
     let output = Command::new("systemctl")
         .args(["--user", "restart", "wireplumber.service"])
         .output()
-        .map_err(|e| format!("can't run systemctl: {e}"))?;
+        .map_err(|e| tr!("can't run systemctl: {e}", e = e))?;
     if output.status.success() {
         return Ok(());
     }
     let error = String::from_utf8_lossy(&output.stderr);
-    Err(format!("The sound didn't restart: {}", error.trim()))
+    Err(tr!(
+        "The sound didn't restart: {error}",
+        error = error.trim()
+    ))
 }
 
 /// Turns the microphone of `headset` on or off and applies it.
@@ -110,7 +119,10 @@ pub(crate) fn set(home: &Path, headset: &bluetooth::Device, on: bool) -> Result<
             Err(_) if start.elapsed() < RETURN => {}
             result => {
                 return result.map_err(|e| {
-                    format!("The choice is saved, but the headset didn't connect again: {e}")
+                    tr!(
+                        "The choice is saved, but the headset didn't connect again: {e}",
+                        e = e
+                    )
                 });
             }
         }

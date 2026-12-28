@@ -3,6 +3,7 @@
 //! graphics card to games, and the shared model store (`tess-models`). Changes that need root go
 //! through the shared password dialog (`Admin`).
 
+use g1::uic::tr;
 use std::net::SocketAddr;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -54,7 +55,7 @@ impl AiSnapshot {
                 model: "Qwen3.6-35B-A3B".into(),
                 download_gb: 23,
             }),
-            store_location: "Models are on the system drive at /var/lib/tessos/models.".into(),
+            store_location: tr!("Models are on the system drive at /var/lib/tessos/models."),
             store_models: vec![StoreEntry {
                 name: "llama.cpp".into(),
                 size: "9.1 GB".into(),
@@ -106,31 +107,31 @@ enum Change {
 impl Change {
     fn summary(&self) -> String {
         match self {
-            Change::SaveProvider(strata) => format!(
-                "Save the provider {} with the model {} to /etc/tessos/ai.conf.",
-                strata.server, strata.model
+            Change::SaveProvider(strata) => tr!(
+                "Save the provider {server} with the model {model} to /etc/tessos/ai.conf.",
+                server = strata.server,
+                model = strata.model
             ),
-            Change::UseLocal { choice, .. } => format!(
-                "Run {} on this computer: {}write /etc/tessos/strata.conf and start its service, which \
-                 downloads the model (about {} GB) if it is missing.",
-                choice.model,
-                if choice.small() {
-                    "install llama.cpp if it is missing, "
-                } else {
-                    ""
-                },
-                choice.download_gb
+            Change::UseLocal { choice, .. } if choice.small() => tr!(
+                "Run {model} on this computer: install llama.cpp if it is missing, write \
+                 /etc/tessos/strata.conf and start its service, which downloads the model (about \
+                 {size} GB) if it is missing.",
+                model = choice.model,
+                size = choice.download_gb
             ),
-            Change::Service(verb) => format!(
-                "{} the local model's service.",
-                match *verb {
-                    "start" => "Start",
-                    "stop" => "Stop",
-                    _ => "Restart",
-                }
+            Change::UseLocal { choice, .. } => tr!(
+                "Run {model} on this computer: write /etc/tessos/strata.conf and start its service, \
+                 which downloads the model (about {size} GB) if it is missing.",
+                model = choice.model,
+                size = choice.download_gb
             ),
-            Change::Startup(true) => "Start the local model with the computer.".into(),
-            Change::Startup(false) => "Don't start the local model with the computer.".into(),
+            Change::Service(verb) => match *verb {
+                "start" => tr!("Start the local model's service."),
+                "stop" => tr!("Stop the local model's service."),
+                _ => tr!("Restart the local model's service."),
+            },
+            Change::Startup(true) => tr!("Start the local model with the computer."),
+            Change::Startup(false) => tr!("Don't start the local model with the computer."),
         }
     }
 
@@ -139,7 +140,7 @@ impl Change {
         match self {
             Change::SaveProvider(strata) => {
                 sudo.write_file(tess_agent::CONFIG, &strata.file())?;
-                Ok("Saved the provider to /etc/tessos/ai.conf.".into())
+                Ok(tr!("Saved the provider to /etc/tessos/ai.conf."))
             }
             Change::UseLocal {
                 choice,
@@ -159,9 +160,9 @@ impl Change {
                     sudo.run("/usr/bin/systemctl", &["enable", &unit])?;
                 }
                 sudo.run("/usr/bin/systemctl", &["restart", &unit])?;
-                Ok(format!(
-                    "{} is set up. The status above follows its download.",
-                    choice.model
+                Ok(tr!(
+                    "{model} is set up. The status above follows its download.",
+                    model = choice.model
                 ))
             }
             Change::Service(verb) => {
@@ -172,17 +173,17 @@ impl Change {
                 }
                 sudo.run("/usr/bin/systemctl", &[verb, &unit])?;
                 Ok(match *verb {
-                    "stop" => "Stopped the local model.".into(),
-                    _ => "Started the local model.".into(),
+                    "stop" => tr!("Stopped the local model."),
+                    _ => tr!("Started the local model."),
                 })
             }
             Change::Startup(on) => {
                 let verb = if *on { "enable" } else { "disable" };
                 sudo.run("/usr/bin/systemctl", &[verb, &unit])?;
                 Ok(if *on {
-                    "The local model starts with the computer.".into()
+                    tr!("The local model starts with the computer.")
                 } else {
-                    "The local model no longer starts with the computer.".into()
+                    tr!("The local model no longer starts with the computer.")
                 })
             }
         }
@@ -288,7 +289,7 @@ impl AiPage {
         }
         if let Some(result) = self.test_job.poll() {
             self.notice = Some(match result {
-                Ok(()) => (Tone::Success, "Connected to the AI server.".into()),
+                Ok(()) => (Tone::Success, tr!("Connected to the AI server.")),
                 Err(e) => (Tone::Danger, e),
             });
         }
@@ -377,16 +378,16 @@ impl AiPage {
 
         let mut page = column().gap(24.0);
         if self.test_job.is_some() {
-            page = page.child(muted("Testing the connection to the AI server…"));
+            page = page.child(muted(&tr!("Testing the connection to the AI server…")));
         } else if self.change_job.is_some() && !admin.asking() {
-            page = page.child(muted("Applying…"));
+            page = page.child(muted(&tr!("Applying…")));
         } else if let Some((tone, text)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, text, *tone));
+            page = page.child(callout(&title, text, *tone));
         }
         page.child(self.local_section(work, admin))
             .child(self.models_section(work, admin))
@@ -397,8 +398,8 @@ impl AiPage {
     fn provider_section(&mut self, work: &Work, admin: &mut Admin) -> Element {
         let server_field = text_field(&mut self.server).width(220.0);
         let model_field = text_field(&mut self.model).width(220.0);
-        let test_btn = btn("Test connection", Variant::Secondary, Size::Sm);
-        let save_btn = btn("Save", Variant::Primary, Size::Sm);
+        let test_btn = btn(&tr!("Test connection"), Variant::Secondary, Size::Sm);
+        let save_btn = btn(&tr!("Save"), Variant::Primary, Size::Sm);
 
         if test_btn.clicked() && !self.busy() {
             match self.parsed_provider() {
@@ -407,9 +408,10 @@ impl AiPage {
                     if work.simulated() {
                         self.notice = Some((
                             Tone::Success,
-                            format!(
-                                "Simulated connection to {} ({}) succeeded.",
-                                strata.server, strata.model
+                            tr!(
+                                "Simulated connection to {server} ({model}) succeeded.",
+                                server = strata.server,
+                                model = strata.model
                             ),
                         ));
                     } else {
@@ -429,18 +431,22 @@ impl AiPage {
         }
 
         settings_section(
-            "Provider",
-            "The server and model used by Tess and tess-agent (/etc/tessos/ai.conf).",
+            &tr!("Provider"),
+            &tr!("The server and model used by Tess and tess-agent (/etc/tessos/ai.conf)."),
             vec![
                 settings_row(
-                    "Server",
-                    "Local Strata (127.0.0.1:8080) or another OpenAI-compatible host.",
+                    &tr!("Server"),
+                    &tr!("Local Strata (127.0.0.1:8080) or another OpenAI-compatible host."),
                     server_field,
                 ),
-                settings_row("Model", "The model name the server expects.", model_field),
                 settings_row(
-                    "Connection",
-                    "Check that the server answers or save these settings.",
+                    &tr!("Model"),
+                    &tr!("The model name the server expects."),
+                    model_field,
+                ),
+                settings_row(
+                    &tr!("Connection"),
+                    &tr!("Check that the server answers or save these settings."),
                     row()
                         .gap(8.0)
                         .align_center()
@@ -465,8 +471,10 @@ impl AiPage {
         rows.extend(self.startup_row(admin));
         rows.push(self.games_row(work, llama));
         settings_section(
-            "Local model",
-            "A model this computer runs itself, which Tess and tess-agent use without the internet.",
+            &tr!("Local model"),
+            &tr!(
+                "A model this computer runs itself, which Tess and tess-agent use without the internet."
+            ),
             rows,
         )
     }
@@ -497,80 +505,82 @@ impl AiPage {
     /// What the service is doing, with the buttons that start and stop it.
     fn status_row(&mut self, admin: &mut Admin) -> Element {
         let Some(live) = self.live.clone() else {
-            return settings_row("Local model", "Reading…", muted(""));
+            return settings_row(&tr!("Local model"), &tr!("Reading…"), muted(""));
         };
         let playing = live.status.playing;
         let (text, tone, hint) = match &live.status.phase {
             Phase::Unset => (
-                "Not set up",
+                tr!("Not set up"),
                 Tone::Neutral,
-                "Choose a model below to run one on this computer.".to_string(),
+                tr!("Choose a model below to run one on this computer."),
             ),
             Phase::Stopped => (
-                "Stopped",
+                tr!("Stopped"),
                 Tone::Neutral,
-                "The model isn't running.".to_string(),
+                tr!("The model isn't running."),
             ),
             Phase::Failed(why) => (
-                "Failed",
+                tr!("Failed"),
                 Tone::Danger,
-                format!("{why} It tries again each minute."),
+                tr!("{why} It tries again each minute.", why = why),
             ),
             Phase::Installing => (
-                "Installing",
+                tr!("Installing"),
                 Tone::Warning,
-                "Installing Strata before its first start.".to_string(),
+                tr!("Installing Strata before its first start."),
             ),
             Phase::Downloading { .. } => (
-                "Downloading",
+                tr!("Downloading"),
                 Tone::Warning,
-                "Downloading the model. It is ready once the download has been loaded.".to_string(),
+                tr!("Downloading the model. It is ready once the download has been loaded."),
             ),
             Phase::Loading => (
-                "Loading",
+                tr!("Loading"),
                 Tone::Warning,
-                "Loading the model into memory.".to_string(),
+                tr!("Loading the model into memory."),
             ),
             Phase::Ready if live.flag => (
-                "Ready",
+                tr!("Ready"),
                 Tone::Success,
-                "You freed the graphics card, so the model runs on the processor alone and answers \
+                tr!(
+                    "You freed the graphics card, so the model runs on the processor alone and answers \
                  more slowly."
-                    .to_string(),
+                ),
             ),
             Phase::Ready if playing => (
-                "Ready",
+                tr!("Ready"),
                 Tone::Success,
-                "A game runs, so the model runs on the processor alone and answers more slowly."
-                    .to_string(),
+                tr!(
+                    "A game runs, so the model runs on the processor alone and answers more slowly."
+                ),
             ),
             Phase::Ready => (
-                "Ready",
+                tr!("Ready"),
                 Tone::Success,
-                format!("Answering on 127.0.0.1:{PORT}."),
+                tr!("Answering on 127.0.0.1:{port}.", port = PORT),
             ),
             Phase::Paused if live.flag => (
-                "Paused",
+                tr!("Paused"),
                 Tone::Neutral,
-                "You freed the graphics card. Turn the switch below off to start the model again."
-                    .to_string(),
+                tr!(
+                    "You freed the graphics card. Turn the switch below off to start the model again."
+                ),
             ),
             Phase::Paused => (
-                "Paused",
+                tr!("Paused"),
                 Tone::Neutral,
-                "Strata gave the graphics card to a game and starts again when it has ended."
-                    .to_string(),
+                tr!("Strata gave the graphics card to a game and starts again when it has ended."),
             ),
         };
-        let mut controls = row().gap(8.0).align_center().child(badge(text, tone));
+        let mut controls = row().gap(8.0).align_center().child(badge(&text, tone));
         let stopped = matches!(live.status.phase, Phase::Stopped | Phase::Failed(_));
         if !matches!(live.status.phase, Phase::Unset) {
             let power = btn(
-                if stopped { "Start" } else { "Stop" },
+                &if stopped { tr!("Start") } else { tr!("Stop") },
                 Variant::Secondary,
                 Size::Sm,
             );
-            let restart = btn("Restart", Variant::Ghost, Size::Sm);
+            let restart = btn(&tr!("Restart"), Variant::Ghost, Size::Sm);
             if power.clicked() && !self.busy() {
                 let verb = if stopped { "start" } else { "stop" };
                 self.request(Change::Service(verb), admin);
@@ -584,7 +594,7 @@ impl AiPage {
             .snapshot
             .as_ref()
             .and_then(|s| s.local_choice.as_ref())
-            .map_or_else(|| "No model".into(), |c| self.picker.name_of(c));
+            .map_or_else(|| tr!("No model"), |c| self.picker.name_of(c));
         settings_row(&title, &hint, controls)
     }
 
@@ -594,17 +604,32 @@ impl AiPage {
             return None;
         };
         let gb = |bytes: u64| bytes as f64 / 1e9;
-        let mut text = format!("{:.1} of {:.1} GB", gb(done), gb(total));
+        let mut text = tr!(
+            "{done} of {total} GB",
+            done = format!("{:.1}", gb(done)),
+            total = format!("{:.1}", gb(total))
+        );
         if let Some(rate) = self.rate.filter(|r| *r > 1.0) {
             let left = total.saturating_sub(done) as f64 / rate;
             let when = if left < 60.0 {
-                "less than a minute left".to_string()
+                tr!("less than a minute left")
             } else if left < 3600.0 {
-                format!("about {:.0} min left", left / 60.0)
+                tr!(
+                    "about {time} min left",
+                    time = format!("{:.0}", left / 60.0)
+                )
             } else {
-                format!("about {:.1} h left", left / 3600.0)
+                tr!(
+                    "about {time} h left",
+                    time = format!("{:.1}", left / 3600.0)
+                )
             };
-            text = format!("{text} · {:.1} MB/s · {when}", rate / 1e6);
+            text = tr!(
+                "{text} · {speed} MB/s · {when}",
+                text = text,
+                speed = format!("{:.1}", rate / 1e6),
+                when = when
+            );
         }
         let fraction = if total > 0 {
             done as f32 / total as f32
@@ -612,7 +637,7 @@ impl AiPage {
             0.0
         };
         Some(settings_row(
-            "Download",
+            &tr!("Download"),
             &text,
             column()
                 .width(300.0)
@@ -627,13 +652,13 @@ impl AiPage {
             return None;
         }
         let mut on = status.enabled;
-        let switch = switch_toggle("Start with the computer", &mut on);
+        let switch = switch_toggle(&tr!("Start with the computer"), &mut on);
         if switch.changed() && !self.busy() {
             self.request(Change::Startup(on), admin);
         }
         Some(settings_row(
-            "Startup",
-            "When off, the model runs only after you start it.",
+            &tr!("Startup"),
+            &tr!("When off, the model runs only after you start it."),
             switch,
         ))
     }
@@ -642,7 +667,7 @@ impl AiPage {
     /// themselves.
     fn games_row(&mut self, work: &Work, llama: bool) -> Element {
         let mut on = self.live.as_ref().is_some_and(|l| l.flag);
-        let switch = switch_toggle("Free the graphics card now", &mut on);
+        let switch = switch_toggle(&tr!("Free the graphics card now"), &mut on);
         if switch.changed() {
             if let Some(live) = &mut self.live {
                 live.flag = on;
@@ -653,42 +678,44 @@ impl AiPage {
             }
         }
         let what = if llama {
-            "moves the model to the processor"
+            tr!("moves the model to the processor")
         } else {
-            "stops the model"
+            tr!("stops the model")
         };
         settings_row(
-            "Graphics card",
-            &format!(
+            &tr!("Graphics card"),
+            &tr!(
                 "This {what} until you turn it off again. Games from Steam or gamemoderun do it \
-                 by themselves; use the switch for other games."
+                 by themselves; use the switch for other games.",
+                what = what
             ),
             switch,
         )
     }
 
     fn store_section(&mut self, work: &Work) -> Element {
-        let refresh = btn("Refresh", Variant::Ghost, Size::Sm);
+        let refresh = btn(&tr!("Refresh"), Variant::Ghost, Size::Sm);
         if refresh.clicked() && !self.busy() {
             self.refresh(work);
         }
+        let reading = tr!("Reading the model store…");
         let (location, entries) = match &self.snapshot {
             Some(s) => (s.store_location.as_str(), s.store_models.as_slice()),
-            None => ("Reading the model store…", &[][..]),
+            None => (&*reading, &[][..]),
         };
-        let mut rows = vec![settings_row("Location", location, refresh)];
+        let mut rows = vec![settings_row(&tr!("Location"), location, refresh)];
         if entries.is_empty() {
             rows.push(settings_row(
-                "Downloaded models",
-                "No models in /var/lib/tessos/models yet.",
-                muted("Empty"),
+                &tr!("Downloaded models"),
+                &tr!("No models in /var/lib/tessos/models yet."),
+                muted(&tr!("Empty")),
             ));
         } else {
             let muted_color = current_theme().palette.muted;
             for entry in entries {
                 rows.push(settings_row(
                     &entry.name,
-                    "Stored in the shared model store.",
+                    &tr!("Stored in the shared model store."),
                     label(entry.size.clone())
                         .text_size(13.0)
                         .text_color(muted_color),
@@ -696,8 +723,10 @@ impl AiPage {
             }
         }
         settings_section(
-            "Model store",
-            "Shared across apps at /var/lib/tessos/models. Use `tess-models move` to relocate it to another drive.",
+            &tr!("Model store"),
+            &tr!(
+                "Shared across apps at /var/lib/tessos/models. Use `tess-models move` to relocate it to another drive."
+            ),
             rows,
         )
     }
@@ -736,9 +765,10 @@ fn install_llama(sudo: &crate::admin::Sudo, choice: &Choice) -> Result<(), Strin
     }
     let args = [&["-S", "--needed", "--noconfirm", "--"], missing.as_slice()].concat();
     sudo.run("/usr/bin/pacman", &args).map_err(|e| {
-        format!(
+        tr!(
             "Could not install llama.cpp, which runs the model. Install the updates on the \
-             Updates page and try again. {e}"
+             Updates page and try again. {error}",
+            error = e
         )
     })
 }
@@ -798,7 +828,7 @@ fn parse_models_list(output: &str) -> (String, Vec<StoreEntry>) {
     let mut lines = output.lines().map(str::trim).filter(|l| !l.is_empty());
     let location = lines
         .next()
-        .unwrap_or("Shared model store at /var/lib/tessos/models.")
+        .unwrap_or(&tr!("Shared model store at /var/lib/tessos/models."))
         .to_owned();
     let mut entries = Vec::new();
     for line in lines {
@@ -807,7 +837,7 @@ fn parse_models_list(output: &str) -> (String, Vec<StoreEntry>) {
             if !name.is_empty() {
                 entries.push(StoreEntry {
                     name: name.to_owned(),
-                    size: format!("{} GB", size.trim()),
+                    size: tr!("{size} GB", size = size.trim()),
                 });
             }
         }
@@ -821,12 +851,12 @@ fn read_model_store() -> (String, Vec<StoreEntry>) {
         _ => {
             if Path::new("/var/lib/tessos/models").is_dir() {
                 (
-                    "Shared model store at /var/lib/tessos/models.".into(),
+                    tr!("Shared model store at /var/lib/tessos/models."),
                     Vec::new(),
                 )
             } else {
                 (
-                    "No model store found at /var/lib/tessos/models.".into(),
+                    tr!("No model store found at /var/lib/tessos/models."),
                     Vec::new(),
                 )
             }

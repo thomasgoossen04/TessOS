@@ -3,6 +3,7 @@
 //! a gap and Hyprland reports an overlap as an error.
 
 use g1::ui::{Cursor, Cx, Element, column, div, label};
+use g1::uic::tr;
 use g1::uic::{current_theme, settings_section};
 
 use crate::view::CONTENT_MIN;
@@ -278,8 +279,8 @@ pub(crate) fn map(
         canvas = canvas.child(tile(i, &at, true));
     }
     settings_section(
-        "Arrangement",
-        "Drag the displays to where they stand on your desk.",
+        &tr!("Arrangement"),
+        &tr!("Drag the displays to where they stand on your desk."),
         vec![canvas],
     )
 }

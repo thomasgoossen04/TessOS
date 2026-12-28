@@ -1,6 +1,7 @@
 //! The computer's hardware for the About page, in words. Everything is read from `/sys`, `/proc`,
 //! udev's data and `lsblk`, which need no root.
 
+use g1::uic::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -13,7 +14,7 @@ const GIB: f64 = (1u64 << 30) as f64;
 /// A titled part of the computer with its `(name, value)` rows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Part {
-    pub(crate) title: &'static str,
+    pub(crate) title: String,
     pub(crate) rows: Vec<(String, String)>,
 }
 
@@ -23,20 +24,23 @@ pub(crate) fn read() -> Vec<Part> {
     let names = fs::read(PCI_IDS).unwrap_or_default();
     let names = PciNames::parse(&String::from_utf8_lossy(&names), &pci);
     [
-        ("Motherboard", board(Path::new("/sys/class/dmi/id"))),
-        ("Processor", processor()),
+        (tr!("Motherboard"), board(Path::new("/sys/class/dmi/id"))),
+        (tr!("Processor"), processor()),
         (
-            "Memory",
+            tr!("Memory"),
             memory(
                 &text(Path::new("/proc/meminfo")),
                 &text(Path::new("/run/udev/data/+dmi:id")),
             ),
         ),
-        ("Graphics", graphics(&pci, &names)),
-        ("Storage", lsblk()),
-        ("Displays", displays(Path::new("/sys/class/drm"))),
-        ("Network", network(Path::new("/sys/class/net"), &names)),
-        ("Battery", batteries(Path::new("/sys/class/power_supply"))),
+        (tr!("Graphics"), graphics(&pci, &names)),
+        (tr!("Storage"), lsblk()),
+        (tr!("Displays"), displays(Path::new("/sys/class/drm"))),
+        (tr!("Network"), network(Path::new("/sys/class/net"), &names)),
+        (
+            tr!("Battery"),
+            batteries(Path::new("/sys/class/power_supply")),
+        ),
     ]
     .into_iter()
     .filter(|(_, rows)| !rows.is_empty())
@@ -51,7 +55,7 @@ pub(crate) fn sample() -> Vec<Part> {
     };
     vec![
         part(
-            "Motherboard",
+            tr!("Motherboard"),
             &[
                 ("Board", "Gigabyte B850M EAGLE WIFI6E"),
                 ("Version", "1.0"),
@@ -59,7 +63,7 @@ pub(crate) fn sample() -> Vec<Part> {
             ],
         ),
         part(
-            "Processor",
+            tr!("Processor"),
             &[
                 ("Model", "AMD Ryzen 7 9700X 8-Core Processor"),
                 ("Cores", "8 cores, 16 threads"),
@@ -68,7 +72,7 @@ pub(crate) fn sample() -> Vec<Part> {
             ],
         ),
         part(
-            "Memory",
+            tr!("Memory"),
             &[
                 ("Installed", "32 GB, 30.6 GiB usable"),
                 ("Slots", "2 of 4 used, up to 128 GB"),
@@ -77,7 +81,7 @@ pub(crate) fn sample() -> Vec<Part> {
             ],
         ),
         part(
-            "Graphics",
+            tr!("Graphics"),
             &[
                 ("Card 1", "NVIDIA GeForce RTX 5070 Ti"),
                 ("Memory", "16 GB"),
@@ -88,12 +92,15 @@ pub(crate) fn sample() -> Vec<Part> {
             ],
         ),
         part(
-            "Storage",
+            tr!("Storage"),
             &[("nvme0n1", "Samsung SSD 980 1TB · 1 TB NVMe SSD")],
         ),
-        part("Displays", &[("DP-1", "MO27Q2A · 2560x1440 · 27 inch")]),
         part(
-            "Network",
+            tr!("Displays"),
+            &[("DP-1", "MO27Q2A · 2560x1440 · 27 inch")],
+        ),
+        part(
+            tr!("Network"),
             &[(
                 "Wi-Fi",
                 "Realtek RTL8852CE PCIe 802.11ax Wireless Network Controller",
@@ -224,13 +231,13 @@ fn board(dmi: &Path) -> Vec<(String, String)> {
     if let Some(model) = model
         && Some(&model) != board.as_ref()
     {
-        rows.push(row("Computer model", model));
+        rows.push(row(&tr!("Computer model"), model));
     }
     if let Some(board) = board {
-        rows.push(row("Board", board));
+        rows.push(row(&tr!("Board"), board));
     }
     if let Some(version) = get("board_version") {
-        rows.push(row("Version", version));
+        rows.push(row(&tr!("Version"), version));
     }
     if let Some(version) = with_maker("bios_vendor", "bios_version") {
         rows.push(row(
@@ -263,11 +270,14 @@ fn processor() -> Vec<(String, String)> {
         }
     }
     if khz > 0 {
-        rows.push(row("Highest speed", format!("{:.2} GHz", khz as f64 / 1e6)));
+        rows.push(row(
+            &tr!("Highest speed"),
+            tr!("{e6} GHz", e6 = format!("{:.2}", khz as f64 / 1e6)),
+        ));
     }
     let kib: u64 = caches.iter().map(|(_, kib)| kib).sum();
     if kib > 0 {
-        rows.push(row("L3 cache", format!("{} MB", kib / 1024)));
+        rows.push(row(&tr!("L3 cache"), tr!("{kib} MB", kib = kib / 1024)));
     }
     rows
 }
@@ -293,13 +303,20 @@ fn cpu(info: &str) -> Vec<(String, String)> {
     }
     let mut rows = Vec::new();
     if let Some(model) = model {
-        rows.push(row("Model", model));
+        rows.push(row(&tr!("Model"), model));
     }
     let cores: u32 = cores.values().sum();
     if cores > 0 {
-        rows.push(row("Cores", format!("{cores} cores, {threads} threads")));
+        rows.push(row(
+            &tr!("Cores"),
+            tr!(
+                "{cores} cores, {threads} threads",
+                cores = cores,
+                threads = threads
+            ),
+        ));
     } else if threads > 0 {
-        rows.push(row("Threads", threads.to_string()));
+        rows.push(row(&tr!("Threads"), threads.to_string()));
     }
     rows
 }
@@ -335,22 +352,34 @@ fn memory(meminfo: &str, udev: &str) -> Vec<(String, String)> {
     let installed: f64 = modules.iter().map(|(_, size)| size / GIB).sum();
     match usable {
         Some(usable) if installed > 0.0 => rows.push(row(
-            "Installed",
-            format!("{installed:.0} GB, {usable:.1} GiB usable"),
+            &tr!("Installed"),
+            tr!(
+                "{installed} GB, {usable} GiB usable",
+                installed = format!("{:.0}", installed),
+                usable = format!("{:.1}", usable)
+            ),
         )),
-        Some(usable) => rows.push(row("Usable", format!("{usable:.1} GiB"))),
+        Some(usable) => rows.push(row(
+            &tr!("Usable"),
+            tr!("{usable} GiB", usable = format!("{:.1}", usable)),
+        )),
         None => {}
     }
     if !modules.is_empty() {
         let limit = limit.map_or_else(String::new, |max| format!(", up to {:.0} GB", max / GIB));
         rows.push(row(
-            "Slots",
-            format!("{} of {} used{limit}", modules.len(), slots.len()),
+            &tr!("Slots"),
+            tr!(
+                "{n} of {n2} used{limit}",
+                n = modules.len(),
+                n2 = slots.len(),
+                limit = limit
+            ),
         ));
     }
     for (i, (slot, size)) in modules.iter().enumerate() {
         let get = |key: &str| slot.get(key).and_then(|value| filled(value));
-        let mut value = format!("{:.0} GB", size / GIB);
+        let mut value = tr!("{gib} GB", gib = format!("{:.0}", size / GIB));
         if let Some(kind) = get("TYPE") {
             value += &format!(" {kind}");
         }
@@ -364,7 +393,7 @@ fn memory(meminfo: &str, udev: &str) -> Vec<(String, String)> {
         if !model.is_empty() {
             value += &format!(" · {}", model.join(" "));
         }
-        rows.push(row(&format!("Module {}", i + 1), value));
+        rows.push(row(&tr!("Module {i}", i = i + 1), value));
     }
     rows
 }
@@ -479,9 +508,9 @@ fn graphics(pci: &[Pci], names: &PciNames) -> Vec<(String, String)> {
             .or_else(|| names.of(&card.slot).map(str::to_owned))
             .unwrap_or_else(|| format!("{}:{}", card.vendor, card.device));
         let title = if cards.len() > 1 {
-            format!("Card {}", i + 1)
+            tr!("Card {i}", i = i + 1)
         } else {
-            "Card".into()
+            tr!("Card")
         };
         rows.push(row(&title, name));
         if let Some(bytes) = told.map(|(_, bytes)| bytes).or(card.vram)
@@ -489,18 +518,21 @@ fn graphics(pci: &[Pci], names: &PciNames) -> Vec<(String, String)> {
         {
             let gib = bytes as f64 / GIB;
             rows.push(row(
-                "Memory",
+                &tr!("Memory"),
                 if gib < 1.0 {
-                    format!("{} MB", bytes >> 20)
+                    tr!("{bytes} MB", bytes = bytes >> 20)
                 } else {
-                    format!("{gib:.0} GB")
+                    tr!("{gib} GB", gib = format!("{:.0}", gib))
                 },
             ));
         }
         if !card.driver.is_empty() {
             // Only drivers from outside the kernel have a version of their own.
             let version = text(&Path::new("/sys/module").join(&card.driver).join("version"));
-            rows.push(row("Driver", format!("{} {version}", card.driver).trim()));
+            rows.push(row(
+                &tr!("Driver"),
+                format!("{} {version}", card.driver).trim(),
+            ));
         }
     }
     rows
@@ -547,17 +579,17 @@ fn drives(list: &str) -> Vec<(String, String)> {
             continue;
         }
         let kind = match (field("TRAN").as_str(), field("ROTA").as_str()) {
-            ("usb", _) => "USB drive",
-            ("nvme", _) => "NVMe SSD",
-            (_, "1") => "hard disk",
-            ("sata", _) => "SATA SSD",
-            _ => "drive",
+            ("usb", _) => tr!("USB drive"),
+            ("nvme", _) => tr!("NVMe SSD"),
+            (_, "1") => tr!("hard disk"),
+            ("sata", _) => tr!("SATA SSD"),
+            _ => tr!("drive"),
         };
         let size = if bytes >= 1e12 {
             // One digit, unless it is a zero.
-            format!("{} TB", (bytes / 1e11).round() / 10.0)
+            tr!("{round} TB", round = (bytes / 1e11).round() / 10.0)
         } else {
-            format!("{:.0} GB", bytes / 1e9)
+            tr!("{size} GB", size = format!("{:.0}", bytes / 1e9))
         };
         let model = field("MODEL");
         rows.push(row(
@@ -586,14 +618,14 @@ fn displays(drm: &Path) -> Vec<(String, String)> {
         let (model, inches) = monitor(&edid);
         let mut parts = vec![model.unwrap_or_else(|| {
             if connector.starts_with("eDP") {
-                "Built-in display".into()
+                tr!("Built-in display")
             } else {
-                "Display".into()
+                tr!("Display")
             }
         })];
         // The first is the monitor's own.
         parts.extend(text(&path.join("modes")).lines().next().map(str::to_owned));
-        parts.extend(inches.map(|inches| format!("{inches:.0} inch")));
+        parts.extend(inches.map(|inches| tr!("{inches} inch", inches = format!("{:.0}", inches))));
         rows.push(row(connector, parts.join(" · ")));
     }
     rows
@@ -643,7 +675,7 @@ fn network(net: &Path, names: &PciNames) -> Vec<(String, String)> {
         let kind = if path.join("wireless").exists() || path.join("phy80211").exists() {
             "Wi-Fi"
         } else {
-            "Ethernet"
+            &tr!("Ethernet")
         };
         rows.push(row(kind, adapter));
     }
@@ -673,12 +705,15 @@ fn batteries(supplies: &Path) -> Vec<(String, String)> {
         };
         if let Some((full, new)) = capacity("energy").or_else(|| capacity("charge")) {
             rows.push(row(
-                "Health",
-                format!("Holds {:.0}% of what it did when new", full / new * 100.0),
+                &tr!("Health"),
+                tr!(
+                    "Holds {new}% of what it did when new",
+                    new = format!("{:.0}", full / new * 100.0)
+                ),
             ));
         }
         if let Some(cycles) = number(&path.join("cycle_count")).filter(|cycles| *cycles > 0) {
-            rows.push(row("Charge cycles", cycles.to_string()));
+            rows.push(row(&tr!("Charge cycles"), cycles.to_string()));
         }
     }
     rows

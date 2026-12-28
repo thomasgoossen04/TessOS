@@ -3,6 +3,8 @@
 //! play and when they pause, what can be changed of a scene, the space downloads take, and the icons on
 //! the desktop. `tess-wallpaper` shows what the page writes.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -131,7 +133,7 @@ impl WallpaperPage {
             kind: 0,
             items: Vec::new(),
             downloads: Vec::new(),
-            search: TextField::default().with_placeholder("Search videos"),
+            search: TextField::default(),
             group: 0,
             group_open: false,
             picking: None,
@@ -148,7 +150,7 @@ impl WallpaperPage {
             properties_job: None,
             colors: HashMap::new(),
             engine: None,
-            engine_search: TextField::default().with_placeholder("Search your wallpapers"),
+            engine_search: TextField::default(),
             trying: None,
         }
     }
@@ -259,7 +261,7 @@ impl WallpaperPage {
             Ok(None) => return,
             Ok(Some(file)) => file
                 .to_str()
-                .ok_or_else(|| "The name of the file can't be read.".to_owned())
+                .ok_or_else(|| tr!("The name of the file can't be read."))
                 .and_then(check_path),
             Err(e) => Err(e),
         };
@@ -418,7 +420,7 @@ impl WallpaperPage {
 
     pub(crate) fn render(&mut self, cx: &mut Cx, work: &Work, look: Appearance) -> Element {
         if self.applied.is_none() {
-            return muted("Reading the wallpaper's settings…");
+            return muted(&tr!("Reading the wallpaper's settings…"));
         }
         self.animate(cx);
         let inner = (cx.viewport().width - SIDEBAR).clamp(CONTENT_MIN, 780.0) - 56.0;
@@ -426,7 +428,7 @@ impl WallpaperPage {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
             page = page.child(callout(
-                "Could not change the wallpaper",
+                &tr!("Could not change the wallpaper"),
                 &self.error,
                 Tone::Danger,
             ));
@@ -436,7 +438,17 @@ impl WallpaperPage {
         } else {
             &KINDS[..ENGINE]
         };
-        let kind = segmented("wallpaper-kind", kinds, self.kind);
+        let kind = segmented(
+            "wallpaper-kind",
+            &kinds
+                .iter()
+                .map(|kind| in_language(kind))
+                .collect::<Vec<_>>()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            self.kind,
+        );
         if let Some(picked) = kind.selected() {
             self.kind = picked;
         }
@@ -455,11 +467,13 @@ impl WallpaperPage {
             .child(self.pausing())
             .child(self.storage(work))
             .child(settings_section(
-                "Desktop icons",
+                &tr!("Desktop icons"),
                 "",
                 vec![settings_row(
-                    "Show icons on the desktop",
-                    "The files and folders of ~/Desktop. They need a graphics card with Vulkan.",
+                    &tr!("Show icons on the desktop"),
+                    &tr!(
+                        "The files and folders of ~/Desktop. They need a graphics card with Vulkan."
+                    ),
                     switch("desktop-icons", &mut self.icons),
                 )],
             ))
@@ -482,11 +496,11 @@ impl WallpaperPage {
                     .into_iter()
                     .find(|p| slug(*p) == *name)
                     .map_or(name.clone(), |p| p.name().to_owned()),
-                "A picture that ships with TessOS.".into(),
+                tr!("A picture that ships with TessOS."),
             ),
             (Source::Live(scene), _) => (
                 scene.title().to_owned(),
-                "A live scene in the colors of your theme.".into(),
+                tr!("A live scene in the colors of your theme."),
             ),
             (Source::Engine(id), _) => (
                 self.engine
@@ -494,7 +508,7 @@ impl WallpaperPage {
                     .flat_map(|e| &e.wallpapers)
                     .find(|w| w.id == *id)
                     .map_or(id.clone(), |w| w.title.clone()),
-                "From Wallpaper Engine.".into(),
+                tr!("From Wallpaper Engine."),
             ),
             (Source::File(path), _) => (
                 path.file_name()
@@ -506,7 +520,7 @@ impl WallpaperPage {
         };
         let mut control = row().gap(8.0);
         if let Some(item) = item {
-            let open = btn("Source", Variant::Secondary, Size::Sm);
+            let open = btn(&tr!("Source"), Variant::Secondary, Size::Sm);
             if open.clicked() {
                 open_page(&item.page);
             }
@@ -516,7 +530,7 @@ impl WallpaperPage {
         if let Source::Engine(id) = &shown
             && id.bytes().all(|b| b.is_ascii_digit())
         {
-            let open = btn("Workshop page", Variant::Secondary, Size::Sm);
+            let open = btn(&tr!("Workshop page"), Variant::Secondary, Size::Sm);
             if open.clicked() {
                 open_page(&format!("steam://url/CommunityFilePage/{id}"));
             }
@@ -526,14 +540,14 @@ impl WallpaperPage {
         if self.monitors.len() > 1 || !self.config.monitors.is_empty() {
             rows.insert(0, self.targets());
         }
-        settings_section("On the desktop", "", rows)
+        settings_section(&tr!("On the desktop"), "", rows)
     }
 
     fn targets(&mut self) -> Element {
-        let mut names = vec!["Every monitor".to_owned()];
+        let mut names = vec![tr!("Every monitor")];
         names.extend(self.monitors.iter().map(|name| {
             if self.config.monitors.contains_key(name) {
-                format!("{name} (its own)")
+                tr!("{name} (its own)", name = name)
             } else {
                 name.clone()
             }
@@ -559,15 +573,15 @@ impl WallpaperPage {
         if let Some(monitor) = &self.target
             && self.config.monitors.contains_key(monitor)
         {
-            let same = btn("Same as the others", Variant::Ghost, Size::Sm);
+            let same = btn(&tr!("Same as the others"), Variant::Ghost, Size::Sm);
             if same.clicked() {
                 self.config.monitors.remove(monitor);
             }
             control = control.child(same);
         }
         settings_row(
-            "Monitor",
-            "A choice for every monitor replaces those of single ones.",
+            &tr!("Monitor"),
+            &tr!("A choice for every monitor replaces those of single ones."),
             control.child(list),
         )
     }
@@ -628,9 +642,12 @@ impl WallpaperPage {
 
     fn videos(&mut self, grid: &Grid, work: &Work) -> Element {
         if self.items.is_empty() {
-            return muted("The list of videos is missing. Reinstall the package tess-wallpaper.");
+            return muted(&tr!(
+                "The list of videos is missing. Reinstall the package tess-wallpaper."
+            ));
         }
-        let mut groups: Vec<&str> = vec!["Everything"];
+        let everything = tr!("Everything");
+        let mut groups: Vec<&str> = vec![&everything];
         for item in &self.items {
             if !groups.contains(&item.group.as_str()) {
                 groups.push(&item.group);
@@ -653,10 +670,11 @@ impl WallpaperPage {
             .filter(|item| group.as_ref().is_none_or(|g| *g == item.group) && item.matches(&query))
             .cloned()
             .collect();
+        self.search.placeholder = tr!("Search videos");
         let search = search_input("wallpaper-search", &mut self.search, "").grow(1.0);
         let bar = row().gap(8.0).align_center().child(search).child(list);
         let body = if found.is_empty() {
-            muted("No videos match.")
+            muted(&tr!("No videos match."))
         } else {
             let tiles = found
                 .iter()
@@ -664,10 +682,10 @@ impl WallpaperPage {
                 .collect();
             grid.lay_out(tiles)
         };
-        column().gap(12.0).child(bar).child(body).child(muted(
+        column().gap(12.0).child(bar).child(body).child(muted(&tr!(
             "A video is downloaded from its publisher when you pick it, then plays from this \
-                 computer.",
-        ))
+                 computer."
+        )))
     }
 
     fn video(&mut self, grid: &Grid, item: &Item, work: &Work) -> Element {
@@ -678,7 +696,7 @@ impl WallpaperPage {
             .iter()
             .any(|(file, _)| file.file_stem().is_some_and(|s| *s == *item.id));
         let line = if here {
-            "Downloaded".to_owned()
+            tr!("Downloaded")
         } else {
             format!("{} · {}", quality(item.width), megabytes(item.bytes))
         };
@@ -726,24 +744,24 @@ impl WallpaperPage {
         let Some(library) = self.engine.clone() else {
             return column();
         };
-        let again = btn("Refresh", Variant::Ghost, Size::Sm);
+        let again = btn(&tr!("Refresh"), Variant::Ghost, Size::Sm);
         if again.clicked() {
             self.refresh(work);
         }
         if !library.installed {
-            let steam = btn("Open in Steam", Variant::Primary, Size::Sm);
+            let steam = btn(&tr!("Open in Steam"), Variant::Primary, Size::Sm);
             if steam.clicked() {
                 open_page(&format!("steam://store/{}", engine::APP));
             }
             return column()
                 .gap(12.0)
-                .child(muted(
+                .child(muted(&tr!(
                     "Wallpaper Engine is not installed. Get it on Steam and install it there; it \
-                     doesn't have to run.",
-                ))
+                     doesn't have to run."
+                )))
                 .child(row().gap(8.0).child(steam).child(again));
         }
-        let workshop = btn("Workshop", Variant::Secondary, Size::Sm);
+        let workshop = btn(&tr!("Workshop"), Variant::Secondary, Size::Sm);
         if workshop.clicked() {
             open_page(&format!("steam://url/SteamWorkshopPage/{}", engine::APP));
         }
@@ -758,11 +776,11 @@ impl WallpaperPage {
         for wallpaper in found {
             let picture = wallpaper.preview.as_ref();
             let line = if self.trying.as_ref().is_some_and(|t| t.id == wallpaper.id) {
-                "Trying it…"
+                tr!("Trying it…")
             } else if wallpaper.kind == Kind::Video {
-                "Video"
+                tr!("Video")
             } else {
-                "Scene"
+                tr!("Scene")
             };
             let content = column()
                 .gap(4.0)
@@ -804,6 +822,7 @@ impl WallpaperPage {
                 }),
             });
         }
+        self.engine_search.placeholder = tr!("Search your wallpapers");
         let search = search_input("wallpaper-engine-search", &mut self.engine_search, "").grow(1.0);
         let bar = row()
             .gap(8.0)
@@ -815,22 +834,25 @@ impl WallpaperPage {
         page = page.child(if !tiles.is_empty() {
             grid.lay_out(tiles)
         } else if library.wallpapers.is_empty() {
-            muted("Nothing here yet. Subscribe to wallpapers in the Workshop.")
+            muted(&tr!(
+                "Nothing here yet. Subscribe to wallpapers in the Workshop."
+            ))
         } else {
-            muted("No wallpapers match.")
+            muted(&tr!("No wallpapers match."))
         });
         let left_out = match library.left_out {
             0 => String::new(),
             1 => " One is left out, since web pages and programs can't be shown.".into(),
             n => format!(" {n} are left out, since web pages and programs can't be shown."),
         };
-        page.child(muted(&format!(
-            "What you subscribe to in the Workshop is here once Steam has downloaded it.{left_out}"
+        page.child(muted(&tr!(
+            "What you subscribe to in the Workshop is here once Steam has downloaded it.{left_out}",
+            left_out = left_out
         )))
     }
 
     fn own_file(&mut self, work: &Work) -> Element {
-        let choose = btn("Choose file…", Variant::Secondary, Size::Sm).id("wallpaper-file");
+        let choose = btn(&tr!("Choose file…"), Variant::Secondary, Size::Sm).id("wallpaper-file");
         if choose.clicked() && self.picking.is_none() && !work.simulated() {
             self.error.clear();
             let job = work.spawn(|| {
@@ -841,12 +863,15 @@ impl WallpaperPage {
                     mimes: Vec::new(),
                 };
                 picker::pick_file(&Request {
-                    title: "Choose a wallpaper".into(),
-                    accept: "Use".into(),
+                    title: tr!("Choose a wallpaper"),
+                    accept: tr!("Use"),
                     filters: vec![
-                        filter("Pictures and videos", &[&IMAGES[..], &VIDEOS[..]].concat()),
-                        filter("Pictures", &IMAGES),
-                        filter("Videos", &VIDEOS),
+                        filter(
+                            &tr!("Pictures and videos"),
+                            &[&IMAGES[..], &VIDEOS[..]].concat(),
+                        ),
+                        filter(&tr!("Pictures"), &IMAGES),
+                        filter(&tr!("Videos"), &VIDEOS),
                     ],
                     ..Request::default()
                 })
@@ -854,11 +879,11 @@ impl WallpaperPage {
             self.picking = Some((self.target.clone(), Some(job)));
         }
         settings_section(
-            "Your own",
+            &tr!("Your own"),
             "",
             vec![settings_row(
-                "A file",
-                "A picture (PNG, JPEG, WebP) or a video (MP4, WebM, MKV, MOV, GIF).",
+                &tr!("A file"),
+                &tr!("A picture (PNG, JPEG, WebP) or a video (MP4, WebM, MKV, MOV, GIF)."),
                 choose,
             )],
         )
@@ -885,22 +910,22 @@ impl WallpaperPage {
             }
             rows.push(settings_row(&property.label, "", control));
         }
-        let reset = btn("Reset", Variant::Ghost, Size::Sm).id("wallpaper-property-reset");
+        let reset = btn(&tr!("Reset"), Variant::Ghost, Size::Sm).id("wallpaper-property-reset");
         if reset.clicked() {
             self.config.properties.remove(&id);
             self.colors.clear();
         }
         rows.push(settings_row(
-            "As the author made it",
-            "Undoes the changes above.",
+            &tr!("As the author made it"),
+            &tr!("Undoes the changes above."),
             reset,
         ));
         self.config
             .properties
             .retain(|_, changes| !changes.is_empty());
         Some(settings_section(
-            "This wallpaper",
-            "What its author lets you change.",
+            &tr!("This wallpaper"),
+            &tr!("What its author lets you change."),
             rows,
         ))
     }
@@ -967,37 +992,48 @@ impl WallpaperPage {
         let open = &mut self.menu;
         let percent = |n: u32| format!("{n}%");
         let rate = number_menu(open, "wallpaper-fps", &RATES, &mut play.fps, |n| {
-            format!("{n} a second")
+            tr!("{n} a second", n = n)
         });
         let speed = number_menu(open, "wallpaper-speed", &SPEEDS, &mut play.speed, percent);
         let volume = number_menu(open, "wallpaper-volume", &VOLUMES, &mut play.volume, |n| {
-            if n == 0 { "Off".into() } else { percent(n) }
+            if n == 0 { tr!("Off") } else { percent(n) }
         });
         let mut index = Scaling::ALL
             .iter()
             .position(|s| *s == play.scaling)
             .unwrap_or(0);
-        let names = ["Fill", "Fit", "Stretch"];
-        let scaling = menu(open, "wallpaper-scaling", &names, &mut index);
+        let names = [tr!("Fill"), tr!("Fit"), tr!("Stretch")];
+        let scaling = menu(
+            open,
+            "wallpaper-scaling",
+            &names.each_ref().map(String::as_str),
+            &mut index,
+        );
         play.scaling = Scaling::ALL[index];
         settings_section(
-            "Live wallpapers and videos",
-            "How everything that moves is played.",
+            &tr!("Live wallpapers and videos"),
+            &tr!("How everything that moves is played."),
             vec![
                 settings_row(
-                    "Frame rate",
-                    "Of live scenes and those of Wallpaper Engine. More is smoother and takes more power. Videos have their own.",
+                    &tr!("Frame rate"),
+                    &tr!(
+                        "Of live scenes and those of Wallpaper Engine. More is smoother and takes more power. Videos have their own."
+                    ),
                     rate,
                 ),
-                settings_row("Speed", "How fast they move.", speed),
+                settings_row(&tr!("Speed"), &tr!("How fast they move."), speed),
                 settings_row(
-                    "Size",
-                    "Fill covers the monitor and cuts off the edges, Fit shows everything with bars beside it.",
+                    &tr!("Size"),
+                    &tr!(
+                        "Fill covers the monitor and cuts off the edges, Fit shows everything with bars beside it."
+                    ),
                     scaling,
                 ),
                 settings_row(
-                    "Sound",
-                    "Of videos and Wallpaper Engine. The same wallpaper on several monitors sounds once.",
+                    &tr!("Sound"),
+                    &tr!(
+                        "Of videos and Wallpaper Engine. The same wallpaper on several monitors sounds once."
+                    ),
                     volume,
                 ),
             ],
@@ -1015,58 +1051,58 @@ impl WallpaperPage {
         );
         let mut rows = vec![
             settings_row(
-                "Resolution",
-                "Of the size its author gave a scene. Less takes less of the graphics card.",
+                &tr!("Resolution"),
+                &tr!("Of the size its author gave a scene. Less takes less of the graphics card."),
                 resolution,
             ),
             settings_row(
-                "Particles",
-                "Such as snow, sparks and dust.",
+                &tr!("Particles"),
+                &tr!("Such as snow, sparks and dust."),
                 switch("wallpaper-particles", &mut play.particles),
             ),
             settings_row(
-                "React to the mouse",
-                "In scenes that follow it.",
+                &tr!("React to the mouse"),
+                &tr!("In scenes that follow it."),
                 switch("wallpaper-mouse", &mut play.mouse),
             ),
             settings_row(
-                "Depth",
-                "Moves the layers of a scene against each other with the mouse.",
+                &tr!("Depth"),
+                &tr!("Moves the layers of a scene against each other with the mouse."),
                 switch("wallpaper-parallax", &mut play.parallax),
             ),
         ];
         if *play != Playback::default() {
-            let reset = btn("Reset", Variant::Ghost, Size::Sm).id("wallpaper-playback-reset");
+            let reset = btn(&tr!("Reset"), Variant::Ghost, Size::Sm).id("wallpaper-playback-reset");
             if reset.clicked() {
                 *play = Playback::default();
             }
             rows.push(settings_row(
-                "Defaults",
-                "Of these settings and those of live wallpapers and videos.",
+                &tr!("Defaults"),
+                &tr!("Of these settings and those of live wallpapers and videos."),
                 reset,
             ));
         }
-        settings_section("Scenes of Wallpaper Engine", "", rows)
+        settings_section(&tr!("Scenes of Wallpaper Engine"), "", rows)
     }
 
     fn pausing(&mut self) -> Element {
         settings_section(
-            "Pausing",
-            "What moves always pauses while the screen is locked or off.",
+            &tr!("Pausing"),
+            &tr!("What moves always pauses while the screen is locked or off."),
             vec![
                 settings_row(
-                    "Pause behind windows",
-                    "While a window covers the monitor, so nobody can see them.",
+                    &tr!("Pause behind windows"),
+                    &tr!("While a window covers the monitor, so nobody can see them."),
                     switch("wallpaper-covered", &mut self.config.pause_covered),
                 ),
                 settings_row(
-                    "Pause during games",
-                    "Leaves the whole graphics card to a full-screen game, on every monitor.",
+                    &tr!("Pause during games"),
+                    &tr!("Leaves the whole graphics card to a full-screen game, on every monitor."),
                     switch("wallpaper-games", &mut self.config.pause_games),
                 ),
                 settings_row(
-                    "Pause on battery",
-                    "Saves power while the charger is out.",
+                    &tr!("Pause on battery"),
+                    &tr!("Saves power while the charger is out."),
                     switch("wallpaper-battery", &mut self.config.pause_battery),
                 ),
             ],
@@ -1079,14 +1115,14 @@ impl WallpaperPage {
             "wallpaper-limit",
             &LIMITS,
             &mut self.config.keep_gb,
-            |gb| format!("{gb} GB"),
+            |gb| tr!("{gb} GB", gb = gb),
         );
         let used: u64 = self.downloads.iter().map(|(_, bytes)| bytes).sum();
         let mut rows = vec![settings_row(
-            "Space for downloads",
-            &format!(
-                "{} in use. Over the limit the oldest go, never one that is on a monitor.",
-                megabytes(used)
+            &tr!("Space for downloads"),
+            &tr!(
+                "{used} in use. Over the limit the oldest go, never one that is on a monitor.",
+                used = megabytes(used)
             ),
             limit,
         )];
@@ -1102,9 +1138,9 @@ impl WallpaperPage {
                 |item| item.title.clone(),
             );
             let control = if self.config.shows(file) {
-                muted("In use")
+                muted(&tr!("In use"))
             } else {
-                let remove = btn("Remove", Variant::Ghost, Size::Sm);
+                let remove = btn(&tr!("Remove"), Variant::Ghost, Size::Sm);
                 if remove.clicked() {
                     gone = Some(i);
                 }
@@ -1117,10 +1153,10 @@ impl WallpaperPage {
             if !work.simulated()
                 && let Err(e) = std::fs::remove_file(&file)
             {
-                self.error = format!("can't remove {}: {e}", file.display());
+                self.error = tr!("can't remove {file}: {e}", file = file.display(), e = e);
             }
         }
-        settings_section("Downloaded videos", "", rows)
+        settings_section(&tr!("Downloaded videos"), "", rows)
     }
 }
 
@@ -1243,9 +1279,9 @@ fn quality(width: u32) -> &'static str {
 
 fn megabytes(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
-        format!("{:.1} GB", bytes as f64 / 1e9)
+        tr!("{e9} GB", e9 = format!("{:.1}", bytes as f64 / 1e9))
     } else {
-        format!("{} MB", bytes.div_ceil(1_000_000))
+        tr!("{_000_000} MB", _000_000 = bytes.div_ceil(1_000_000))
     }
 }
 
@@ -1336,17 +1372,17 @@ fn sample_properties() -> Vec<Property> {
         max: 5.0,
         step: 0.1,
     };
-    let sizes = [("Large", "0"), ("Small", "1")].map(|(a, b)| (a.into(), b.into()));
+    let sizes = [(tr!("Large"), "0"), (tr!("Small"), "1")].map(|(a, b)| (a, b.into()));
     vec![
         property(
             "schemecolor",
-            "Scheme color",
+            &tr!("Scheme color"),
             Control::Color,
             "0.8000 0.4000 0.0000",
         ),
-        property("glow", "Glow", glow, "2"),
-        property("style", "Style", Control::Choice(sizes.into()), "0"),
-        property("rays", "Rays of light", Control::Switch, "true"),
+        property("glow", &tr!("Glow"), glow, "2"),
+        property("style", &tr!("Style"), Control::Choice(sizes.into()), "0"),
+        property("rays", &tr!("Rays of light"), Control::Switch, "true"),
     ]
 }
 
@@ -1367,12 +1403,12 @@ fn sample() -> Loaded {
         engine: Some(Library {
             installed: true,
             wallpapers: [
-                ("beach", "Beach", Kind::Scene),
-                ("1155502386", "Night Sea", Kind::Video),
+                ("beach", tr!("Beach"), Kind::Scene),
+                ("1155502386", tr!("Night Sea"), Kind::Video),
             ]
             .map(|(id, title, kind)| engine::Wallpaper {
                 id: id.into(),
-                title: title.into(),
+                title,
                 kind,
                 folder: PathBuf::new(),
                 file: PathBuf::new(),
@@ -1409,7 +1445,7 @@ fn set_icons(home: &Path, on: bool) -> Result<(), String> {
     let path = shell_conf(home);
     let text = match std::fs::read_to_string(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("can't read {}: {e}", path.display()));
+            return Err(tr!("can't read {path}: {e}", path = path.display(), e = e));
         }
         text => text.unwrap_or_default(),
     };

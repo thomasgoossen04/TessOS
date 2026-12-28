@@ -1,6 +1,7 @@
 //! The OLED protection of each monitor on the Displays page (`tess_ui::oled`). A change is saved at
 //! once, and the bars follow the file.
 
+use g1::uic::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -20,9 +21,9 @@ const LEVELS: [u8; 6] = [15, 25, 40, 50, 60, 75];
 
 fn delay_name(ms: u32) -> String {
     match ms {
-        0 => "At once".into(),
-        1000 => "1 second".into(),
-        ms => format!("{} seconds", f64::from(ms) / 1000.0),
+        0 => tr!("At once"),
+        1000 => tr!("1 second"),
+        ms => tr!("{ms} seconds", ms = f64::from(ms) / 1000.0),
     }
 }
 
@@ -40,18 +41,19 @@ fn with<T: Copy + PartialOrd>(values: &[T], value: T) -> Vec<T> {
 fn saver_hint(protection: &Protection, displays_off: u32) -> String {
     let Protection { saver, standby, .. } = *protection;
     let off = [
-        (standby, "this monitor turns"),
-        (displays_off, "the Power page turns it"),
+        (standby, tr!("this monitor turns")),
+        (displays_off, tr!("the Power page turns it")),
     ]
     .into_iter()
     .filter(|(seconds, _)| *seconds > 0)
     .min_by_key(|(seconds, _)| *seconds);
     match off {
-        Some((seconds, what)) if saver >= seconds => format!(
-            "Never shows: {what} off after {}. Choose a shorter time here.",
-            wait_name(seconds).to_lowercase()
+        Some((seconds, what)) if saver >= seconds => tr!(
+            "Never shows: {what} off after {to_lowercase}. Choose a shorter time here.",
+            what = what,
+            to_lowercase = wait_name(seconds).to_lowercase()
         ),
-        _ => "Lines in your theme's colors that keep moving over black.".into(),
+        _ => tr!("Lines in your theme's colors that keep moving over black."),
     }
 }
 
@@ -122,25 +124,26 @@ impl OledRows {
         let before = self.oled.of(monitor);
         let mut new = before;
         let id = |name: &str| format!("oled-{i}-{name}");
-        let mode = |mode: PanelMode| mode.label().to_owned();
-        let presets = Preset::ALL.map(Preset::label);
+        let mode = |mode: PanelMode| mode.translated_label();
+        let presets = Preset::ALL.map(Preset::translated_label);
         let active = Preset::of(&new);
         // Settings of the owner's own are no preset, so none is lit.
         let at = active.map_or(presets.len(), |preset| preset as usize);
-        let picker = segmented(&id("preset"), &presets, at);
+        let picker = segmented(&id("preset"), &presets.each_ref().map(String::as_str), at);
         if let Some(preset) = picker.selected().and_then(|i| Preset::ALL.get(i)) {
             new = preset.protection();
         }
-        let summary = active.map_or("Settings of your own.", Preset::summary);
+        let summary =
+            active.map_or_else(|| tr!("Settings of your own."), Preset::translated_summary);
         let mut rows = vec![
-            settings_row("Preset", summary, picker),
+            settings_row(&tr!("Preset"), &summary, picker),
             settings_row(
-                "Bar",
-                "Windows use the place of a bar that hides.",
+                &tr!("Bar"),
+                &tr!("Windows use the place of a bar that hides."),
                 self.choice(id("bar"), &PanelMode::ALL, mode, &mut new.bar),
             ),
             settings_row(
-                "Taskbar or dock",
+                &tr!("Taskbar or dock"),
                 "",
                 self.choice(id("dock"), &PanelMode::ALL, mode, &mut new.dock),
             ),
@@ -149,16 +152,16 @@ impl OledRows {
         if modes.iter().any(|mode| mode.hides()) {
             let delays = with(&REVEAL, new.reveal_delay);
             rows.push(settings_row(
-                "Show after",
-                "With the mouse at the edge of the screen.",
+                &tr!("Show after"),
+                &tr!("With the mouse at the edge of the screen."),
                 self.choice(id("reveal"), &delays, delay_name, &mut new.reveal_delay),
             ));
         }
         if modes.iter().any(|mode| *mode != PanelMode::Always) {
             let delays = with(&HIDE, new.hide_delay);
             rows.push(settings_row(
-                "Hide or dim after",
-                "With the mouse away. An open menu holds it off.",
+                &tr!("Hide or dim after"),
+                &tr!("With the mouse away. An open menu holds it off."),
                 self.choice(id("hide"), &delays, delay_name, &mut new.hide_delay),
             ));
         }
@@ -166,54 +169,54 @@ impl OledRows {
             let levels = with(&LEVELS, new.dim_level);
             let percent = |level: u8| format!("{level}%");
             rows.push(settings_row(
-                "Dimmed brightness",
+                &tr!("Dimmed brightness"),
                 "",
                 self.choice(id("level"), &levels, percent, &mut new.dim_level),
             ));
         }
         rows.push(settings_row(
-            "Move icons and text",
-            "By a few pixels every three minutes, within the bar.",
+            &tr!("Move icons and text"),
+            &tr!("By a few pixels every three minutes, within the bar."),
             switch(&id("shift"), &mut new.shift),
         ));
-        let backdrop = |backdrop: Backdrop| backdrop.label().to_owned();
+        let backdrop = |backdrop: Backdrop| backdrop.translated_label();
         let wait = |seconds: u32| wait_name(seconds);
         let [dim, saver, standby] =
             [new.idle_dim, new.saver, new.standby].map(|value| with(&IDLE, value));
         rows.extend([
             settings_row(
-                "Black panels",
-                "With light text, in a light theme too.",
+                &tr!("Black panels"),
+                &tr!("With light text, in a light theme too."),
                 switch(&id("dark"), &mut new.dark_panels),
             ),
             settings_row(
-                "Softer text and highlights",
-                "In the bar and dock.",
+                &tr!("Softer text and highlights"),
+                &tr!("In the bar and dock."),
                 switch(&id("soft"), &mut new.soft_text),
             ),
             settings_row(
-                "Darker inactive windows",
-                "Borders and title bars of windows without focus.",
+                &tr!("Darker inactive windows"),
+                &tr!("Borders and title bars of windows without focus."),
                 switch(&id("windows"), &mut new.dim_windows),
             ),
             settings_row(
-                "Wallpaper",
+                &tr!("Wallpaper"),
                 "",
                 self.choice(id("wallpaper"), &Backdrop::ALL, backdrop, &mut new.backdrop),
             ),
             settings_row(
-                "Darken when idle",
-                "Playing video holds it off.",
+                &tr!("Darken when idle"),
+                &tr!("Playing video holds it off."),
                 self.choice(id("idle"), &dim, wait, &mut new.idle_dim),
             ),
             settings_row(
-                "Screen saver when idle",
+                &tr!("Screen saver when idle"),
                 &saver_hint(&new, self.displays_off),
                 self.choice(id("saver"), &saver, wait, &mut new.saver),
             ),
             settings_row(
-                "Turn off when idle",
-                "The time on the Power page also counts.",
+                &tr!("Turn off when idle"),
+                &tr!("The time on the Power page also counts."),
                 self.choice(id("standby"), &standby, wait, &mut new.standby),
             ),
         ]);
@@ -221,8 +224,8 @@ impl OledRows {
             self.set(monitor, new);
         }
         settings_section(
-            &format!("OLED protection · {monitor}"),
-            "Bright things that never move can burn into an OLED display.",
+            &tr!("OLED protection · {monitor}", monitor = monitor),
+            &tr!("Bright things that never move can burn into an OLED display."),
             rows,
         )
     }

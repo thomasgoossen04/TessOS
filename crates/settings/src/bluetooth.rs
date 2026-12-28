@@ -4,6 +4,8 @@
 //! connection that asked for it closes. With more than one adapter, **Advanced** chooses the one to
 //! use. A headset has a switch for its microphone (`headset`).
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -40,7 +42,7 @@ pub(crate) struct BluetoothPage {
 /// An adapter in a list: its name, and what tells it from the others.
 fn adapter_name(adapter: &Adapter) -> String {
     if adapter.with_wifi {
-        format!("{} (on the Wi-Fi card)", adapter.product)
+        tr!("{product} (on the Wi-Fi card)", product = adapter.product)
     } else {
         adapter.product.clone()
     }
@@ -120,7 +122,7 @@ impl BluetoothPage {
         }
         self.notice = None;
         if work.simulated() {
-            self.notice = Some((Tone::Success, format!("Simulated: {doing}")));
+            self.notice = Some((Tone::Success, tr!("Simulated: {doing}", doing = doing)));
             return;
         }
         self.doing = doing;
@@ -137,18 +139,18 @@ impl BluetoothPage {
             page = page.child(muted(&self.doing));
         } else if let Some((tone, text)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, text, *tone));
+            page = page.child(callout(&title, text, *tone));
         }
         match self.snapshot.clone() {
-            None => page.child(muted("Reading Bluetooth…")),
-            Some(Err(e)) => page.child(callout("Bluetooth", &e, Tone::Warning)),
+            None => page.child(muted(&tr!("Reading Bluetooth…"))),
+            Some(Err(e)) => page.child(callout(&tr!("Bluetooth"), &e, Tone::Warning)),
             Some(Ok(None)) => page.child(settings_section(
-                "Bluetooth",
-                "This computer has no Bluetooth adapter.",
+                &tr!("Bluetooth"),
+                &tr!("This computer has no Bluetooth adapter."),
                 Vec::new(),
             )),
             Some(Ok(Some(bt))) => {
@@ -164,11 +166,11 @@ impl BluetoothPage {
     /// Which of several adapters is used.
     fn adapters(&mut self, work: &Work, bt: &Bluetooth) -> Element {
         let only = bt.only().map(|a| a.address.as_str());
-        let mut names = vec!["All adapters".to_owned()];
+        let mut names = vec![tr!("All adapters")];
         names.extend(
             bt.adapters
                 .iter()
-                .map(|a| format!("Only {}", adapter_name(a))),
+                .map(|a| tr!("Only {a}", a = adapter_name(a))),
         );
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut selected = bt
@@ -190,16 +192,16 @@ impl BluetoothPage {
         }
         let body = column()
             .gap(12.0)
-            .child(muted(
+            .child(muted(&tr!(
                 "This computer has more than one Bluetooth adapter. One on the Wi-Fi card shares \
                  its antennas, which can slow the internet down. The adapters you don't use are \
-                 switched off, also after a restart.",
-            ))
+                 switched off, also after a restart."
+            )))
             .child(choice)
-            .child(muted(
-                "Devices are paired with one adapter. After switching, pair them again.",
-            ));
-        accordion("bt-advanced", "Advanced", &mut self.advanced, body)
+            .child(muted(&tr!(
+                "Devices are paired with one adapter. After switching, pair them again."
+            )));
+        accordion("bt-advanced", &tr!("Advanced"), &mut self.advanced, body)
     }
 
     fn adapter(&mut self, work: &Work, bt: &Bluetooth) -> Element {
@@ -208,50 +210,53 @@ impl BluetoothPage {
         if power.changed() {
             let adapter = bt.path.clone();
             let what = if on {
-                "Turning Bluetooth on…"
+                tr!("Turning Bluetooth on…")
             } else {
-                "Turning Bluetooth off…"
+                tr!("Turning Bluetooth off…")
             };
-            self.run(work, what.into(), move || {
-                bluetooth::set_powered(&adapter, on)
-            });
+            self.run(work, what, move || bluetooth::set_powered(&adapter, on));
         }
         let searching = bt.discovering || self.search.is_some();
         let search = btn(
-            if searching { "Searching…" } else { "Search" },
+            &if searching {
+                tr!("Searching…")
+            } else {
+                tr!("Search")
+            },
             Variant::Ghost,
             Size::Sm,
         );
         if search.clicked() && bt.powered && !searching {
             self.notice = None;
             if work.simulated() {
-                self.notice = Some((Tone::Success, "Simulated: Searching…".into()));
+                self.notice = Some((Tone::Success, tr!("Simulated: Searching…")));
             } else {
                 let adapter = bt.path.clone();
                 self.search = Some(work.spawn(move || bluetooth::search(&adapter, SEARCH)));
             }
         }
         let state = if bt.blocked() {
-            "Switched off, because another adapter was chosen under Advanced. Turn this one on to \
+            tr!(
+                "Switched off, because another adapter was chosen under Advanced. Turn this one on to \
              use it instead."
-                .to_string()
+            )
         } else if !bt.powered {
-            "Off.".to_string()
+            tr!("Off.")
         } else if searching {
-            "Looking for devices nearby. Put the device in pairing mode.".to_string()
+            tr!("Looking for devices nearby. Put the device in pairing mode.")
         } else {
-            format!("Visible to your devices as {}.", bt.name)
+            tr!("Visible to your devices as {name}.", name = bt.name)
         };
         let mut controls = row().gap(8.0).align_center().child(power);
         if bt.powered {
             controls = controls.child(search);
         }
-        let mut rows = vec![settings_row("Bluetooth", &state, controls)];
+        let mut rows = vec![settings_row(&tr!("Bluetooth"), &state, controls)];
         if bt.powered {
             if bt.devices.is_empty() {
                 rows.push(settings_row(
-                    "No devices",
-                    "Search finds devices in pairing mode.",
+                    &tr!("No devices"),
+                    &tr!("Search finds devices in pairing mode."),
                     muted(""),
                 ));
             }
@@ -262,7 +267,11 @@ impl BluetoothPage {
                 }
             }
         }
-        settings_section("Bluetooth", "Devices paired with this computer.", rows)
+        settings_section(
+            &tr!("Bluetooth"),
+            &tr!("Devices paired with this computer."),
+            rows,
+        )
     }
 
     fn microphone(&mut self, work: &Work, device: &Device) -> Element {
@@ -274,11 +283,11 @@ impl BluetoothPage {
             if !on {
                 self.microphones_off.push(device.address.clone());
             }
-            let doing = format!(
-                "Turning the microphone of {} {}…",
-                device.name,
-                if on { "on" } else { "off" }
-            );
+            let doing = if on {
+                tr!("Turning the microphone of {name} on…", name = device.name)
+            } else {
+                tr!("Turning the microphone of {name} off…", name = device.name)
+            };
             let (home, device) = (work.home.clone(), device.clone());
             self.run(work, doing, move || match home {
                 Some(home) => headset::set(&home, &device, on),
@@ -286,46 +295,48 @@ impl BluetoothPage {
             });
         }
         settings_row(
-            &format!("Microphone of {}", device.name),
-            "While a game or call uses it, the sound drops to low quality. Turn it off to always \
-             keep the full quality. Switching stops all sound for a few seconds.",
+            &tr!("Microphone of {name}", name = device.name),
+            &tr!(
+                "While a game or call uses it, the sound drops to low quality. Turn it off to always \
+             keep the full quality. Switching stops all sound for a few seconds."
+            ),
             control,
         )
     }
 
     fn device(&mut self, work: &Work, bt: &Bluetooth, device: &Device) -> Element {
-        let mut hint = vec![kind(device)];
+        let mut hint = vec![in_language(kind(device))];
         hint.push(match (device.paired, device.connected) {
-            (_, true) => "connected",
-            (true, false) => "paired",
-            (false, false) => "nearby",
+            (_, true) => tr!("connected"),
+            (true, false) => tr!("paired"),
+            (false, false) => tr!("nearby"),
         });
         let mut control = row().gap(8.0).align_center();
         let key = |what: &str| format!("bt-{what} {}", device.path);
         if !device.paired {
-            let pair = row_button("Pair", &key("pair"), Variant::Primary);
+            let pair = row_button(&tr!("Pair"), &key("pair"), Variant::Primary);
             if pair.clicked() {
                 let path = device.path.clone();
                 self.run(
                     work,
-                    format!("Pairing with {}…", device.name),
+                    tr!("Pairing with {name}…", name = device.name),
                     move || bluetooth::pair(&path),
                 );
             }
             control = control.child(pair);
         } else {
             let (text, connect) = if device.connected {
-                ("Disconnect", false)
+                (tr!("Disconnect"), false)
             } else {
-                ("Connect", true)
+                (tr!("Connect"), true)
             };
-            let toggle = row_button(text, &key("connect"), Variant::Secondary);
+            let toggle = row_button(&text, &key("connect"), Variant::Secondary);
             if toggle.clicked() {
                 let path = device.path.clone();
                 let doing = if connect {
-                    format!("Connecting {}…", device.name)
+                    tr!("Connecting {name}…", name = device.name)
                 } else {
-                    format!("Disconnecting {}…", device.name)
+                    tr!("Disconnecting {name}…", name = device.name)
                 };
                 self.run(work, doing, move || {
                     if connect {
@@ -335,12 +346,14 @@ impl BluetoothPage {
                     }
                 });
             }
-            let remove = row_button("Remove", &key("remove"), Variant::Ghost);
+            let remove = row_button(&tr!("Remove"), &key("remove"), Variant::Ghost);
             if remove.clicked() {
                 let (adapter, path) = (bt.path.clone(), device.path.clone());
-                self.run(work, format!("Removing {}…", device.name), move || {
-                    bluetooth::remove(&adapter, &path)
-                });
+                self.run(
+                    work,
+                    tr!("Removing {name}…", name = device.name),
+                    move || bluetooth::remove(&adapter, &path),
+                );
             }
             control = control.child(toggle).child(remove);
         }

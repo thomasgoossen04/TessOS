@@ -1,6 +1,7 @@
 //! The accounts of the computer, read from `/etc/passwd`, `/etc/group` and greetd's config, and
 //! the changes to them. The changes run as root through [`Sudo`].
 
+use g1::uic::tr;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -214,16 +215,18 @@ fn set_autologin(config: &str, user: Option<&str>) -> String {
 }
 
 /// Why `login` can't be a new login name, if it can't. The installer has the same rule.
-pub(crate) fn bad_login(login: &str, people: &People) -> Option<&'static str> {
+pub(crate) fn bad_login(login: &str, people: &People) -> Option<String> {
     let fits = login.starts_with(|c: char| c.is_ascii_lowercase())
         && login.len() <= 32
         && login
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b));
     if !fits {
-        Some("Use up to 32 lowercase letters, digits, - and _, starting with a letter.")
+        Some(tr!(
+            "Use up to 32 lowercase letters, digits, - and _, starting with a letter."
+        ))
     } else if people.find(login).is_some() || people.groups.iter().any(|g| g == login) {
-        Some("That name is taken.")
+        Some(tr!("That name is taken."))
     } else {
         None
     }
@@ -241,18 +244,18 @@ pub(crate) fn suggest_login(name: &str) -> String {
         .collect()
 }
 
-pub(crate) fn bad_name(name: &str) -> Option<&'static str> {
+pub(crate) fn bad_name(name: &str) -> Option<String> {
     (name.contains([':', ',']) || name.chars().any(char::is_control) || name.len() > 100)
-        .then_some("A name can't hold colons or commas, or be longer than 100 letters.")
+        .then(|| tr!("A name can't hold colons or commas, or be longer than 100 letters."))
 }
 
-pub(crate) fn bad_password(password: &str, again: &str) -> Option<&'static str> {
+pub(crate) fn bad_password(password: &str, again: &str) -> Option<String> {
     if password.is_empty() {
-        Some("Enter a password.")
+        Some(tr!("Enter a password."))
     } else if password.contains(['\n', '\r', '\0']) {
-        Some("The password can't hold line breaks.")
+        Some(tr!("The password can't hold line breaks."))
     } else if password != again {
-        Some("The passwords are not the same.")
+        Some(tr!("The passwords are not the same."))
     } else {
         None
     }
@@ -301,7 +304,7 @@ fn crop(file: &Path, to: &Path) -> Result<(), String> {
     let (_, format) = FORMATS
         .into_iter()
         .find(|(known, _)| ending.eq_ignore_ascii_case(known))
-        .ok_or("Choose a PNG, JPEG, WebP, AVIF, GIF or BMP picture.")?;
+        .ok_or(tr!("Choose a PNG, JPEG, WebP, AVIF, GIF or BMP picture."))?;
     let size = format!("{PICTURE}x{PICTURE}");
     let out = Command::new("magick")
         .arg(format!("{format}:{}[0]", file.display()))
@@ -310,11 +313,11 @@ fn crop(file: &Path, to: &Path) -> Result<(), String> {
         .arg(format!("png:{}", to.display()))
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't read the picture: {e}"))?;
+        .map_err(|e| tr!("can't read the picture: {e}", e = e))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err("The picture can't be read.".into())
+        Err(tr!("The picture can't be read."))
     }
 }
 
@@ -326,13 +329,13 @@ pub(crate) fn set_picture(sudo: &Sudo, person: &Person, file: &Path) -> Outcome 
     let result = crop(file, &cropped)
         .and_then(|()| sudo.run("/usr/bin/install", &["-D", "-m", "644", &from, &to]));
     drop(std::fs::remove_file(&cropped));
-    result.map(|()| format!("{} has a new picture.", person.title()))
+    result.map(|()| tr!("{title} has a new picture.", title = person.title()))
 }
 
 pub(crate) fn remove_picture(sudo: &Sudo, person: &Person) -> Outcome {
     let file = person.picture().to_string_lossy().into_owned();
     sudo.run("/usr/bin/rm", &["-f", "--", &file])?;
-    Ok(format!("{} has no picture.", person.title()))
+    Ok(tr!("{title} has no picture.", title = person.title()))
 }
 
 pub(crate) fn set_name(sudo: &Sudo, person: &Person, name: &str) -> Outcome {
@@ -341,37 +344,37 @@ pub(crate) fn set_name(sudo: &Sudo, person: &Person, name: &str) -> Outcome {
         "/usr/bin/usermod",
         &["--comment", &about, "--", &person.login],
     )?;
-    Ok("The name is changed.".into())
+    Ok(tr!("The name is changed."))
 }
 
 /// Puts the person in `group` or takes them out.
 pub(crate) fn set_group(sudo: &Sudo, person: &Person, group: &str, on: bool) -> Outcome {
     let change = if on { "--add" } else { "--delete" };
     sudo.run("/usr/bin/gpasswd", &[change, &person.login, group])?;
-    Ok(format!(
-        "Changed. It counts from {}'s next login.",
-        person.title()
+    Ok(tr!(
+        "Changed. It counts from {title}'s next login.",
+        title = person.title()
     ))
 }
 
 pub(crate) fn log_in_at_start(sudo: &Sudo, user: Option<&str>) -> Outcome {
-    let config =
-        std::fs::read_to_string(GREETD).map_err(|e| format!("can't read {GREETD}: {e}"))?;
+    let config = std::fs::read_to_string(GREETD)
+        .map_err(|e| tr!("can't read {GREETD}: {e}", GREETD = GREETD, e = e))?;
     sudo.write_file(GREETD, &set_autologin(&config, user))?;
     Ok(match user {
-        Some(_) => "The computer starts without the login screen.".into(),
-        None => "The computer starts with the login screen.".into(),
+        Some(_) => tr!("The computer starts without the login screen."),
+        None => tr!("The computer starts with the login screen."),
     })
 }
 
 pub(crate) fn set_password(sudo: &Sudo, login: &str, password: &str) -> Outcome {
     sudo.feed("/usr/bin/chpasswd", &[], &format!("{login}:{password}\n"))?;
-    Ok("The password is changed.".into())
+    Ok(tr!("The password is changed."))
 }
 
 /// Changes the password of who uses the app, which needs the one they have but no administrator.
 pub(crate) fn change_own_password(current: &str, password: &str) -> Outcome {
-    let failed = |e: std::io::Error| format!("can't run passwd: {e}");
+    let failed = |e: std::io::Error| tr!("can't run passwd: {e}", e = e);
     let mut child = Command::new("/usr/bin/passwd")
         .env("LC_ALL", "C")
         .stdin(Stdio::piped())
@@ -385,7 +388,7 @@ pub(crate) fn change_own_password(current: &str, password: &str) -> Outcome {
     }
     let out = child.wait_with_output().map_err(failed)?;
     if out.status.success() {
-        return Ok("Your password is changed.".into());
+        return Ok(tr!("Your password is changed."));
     }
     let said = String::from_utf8_lossy(&out.stderr);
     let refused = said.lines().find(|line| {
@@ -394,7 +397,7 @@ pub(crate) fn change_own_password(current: &str, password: &str) -> Outcome {
             .any(|why| line.contains(why))
     });
     Err(refused.map_or_else(
-        || "The password is unchanged. Check your current password.".into(),
+        || tr!("The password is unchanged. Check your current password."),
         |line| line.trim().to_owned(),
     ))
 }
@@ -411,8 +414,9 @@ pub(crate) fn create(sudo: &Sudo, new: &NewPerson) -> Outcome {
     let home = format!("/home/{}", new.login);
     // Its files would belong to somebody else, and undoing a failure would delete them.
     if Path::new(&home).symlink_metadata().is_ok() {
-        return Err(format!(
-            "{home} is there already. Move it away or use another login name."
+        return Err(tr!(
+            "{home} is there already. Move it away or use another login name.",
+            home = home
         ));
     }
     let mut args = vec!["--create-home", "--comment", &new.name];
@@ -423,10 +427,16 @@ pub(crate) fn create(sudo: &Sudo, new: &NewPerson) -> Outcome {
     sudo.run("/usr/bin/useradd", &args)?;
     if let Err(e) = set_password(sudo, &new.login, &new.password) {
         sudo.run("/usr/bin/userdel", &["--remove", "--", &new.login])
-            .map_err(|undo| format!("{e} The account is there without a password: {undo}"))?;
+            .map_err(|undo| {
+                tr!(
+                    "{e} The account is there without a password: {undo}",
+                    e = e,
+                    undo = undo
+                )
+            })?;
         return Err(e);
     }
-    Ok(format!("{} can log in.", new.login))
+    Ok(tr!("{login} can log in.", login = new.login))
 }
 
 /// Deletes the account, and its home with `files`.
@@ -447,12 +457,15 @@ pub(crate) fn delete(sudo: &Sudo, person: &Person, files: bool, autologin: bool)
     sudo.run("/usr/bin/userdel", &args)?;
     remove_picture(sudo, person)?;
     Ok(if files {
-        format!("{} and their files are deleted.", person.title())
+        tr!(
+            "{title} and their files are deleted.",
+            title = person.title()
+        )
     } else {
-        format!(
-            "{} is deleted. Their files are still in {}.",
-            person.title(),
-            person.home
+        tr!(
+            "{title} is deleted. Their files are still in {home}.",
+            title = person.title(),
+            home = person.home
         )
     })
 }

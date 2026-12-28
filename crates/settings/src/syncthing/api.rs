@@ -1,6 +1,7 @@
 //! Requests to the owner's Syncthing over its REST API, with the address and key from its
 //! configuration file.
 
+use g1::uic::tr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,7 +21,7 @@ pub(super) enum Error {
 impl Error {
     pub(super) fn text(self) -> String {
         match self {
-            Error::Down => "Syncthing isn't running.".into(),
+            Error::Down => tr!("Syncthing isn't running."),
             Error::Refused(said) => said,
         }
     }
@@ -79,11 +80,12 @@ pub(super) fn encode(text: &str) -> String {
 impl Api {
     pub(super) fn open(home: &Path) -> Result<Api, Error> {
         let file = config_file(home).ok_or(Error::Down)?;
-        let text = std::fs::read_to_string(&file)
-            .map_err(|e| Error::Refused(format!("can't read {}: {e}", file.display())))?;
-        Api::parse(&text).ok_or(Error::Refused(
-            "Syncthing's configuration file has no address for its interface.".into(),
-        ))
+        let text = std::fs::read_to_string(&file).map_err(|e| {
+            Error::Refused(tr!("can't read {file}: {e}", file = file.display(), e = e))
+        })?;
+        Api::parse(&text).ok_or(Error::Refused(tr!(
+            "Syncthing's configuration file has no address for its interface."
+        )))
     }
 
     fn parse(config: &str) -> Option<Api> {
@@ -156,7 +158,7 @@ impl Api {
         }
         let said = String::from_utf8_lossy(&answer).trim().to_owned();
         Err(Error::Refused(if said.is_empty() {
-            format!("Syncthing answered with status {status}.")
+            tr!("Syncthing answered with status {status}.", status = status)
         } else {
             said
         }))
@@ -169,7 +171,7 @@ impl Api {
         url: &str,
         body: Option<&str>,
     ) -> Result<(u16, Vec<u8>), Error> {
-        let failed = |e: std::io::Error| Error::Refused(format!("can't run curl: {e}"));
+        let failed = |e: std::io::Error| Error::Refused(tr!("can't run curl: {e}", e = e));
         let mut child = Command::new("curl")
             .args(["-sS", "--max-time", "30", "-w", "%{http_code}", "-K", "-"])
             .args(arguments)
@@ -200,8 +202,13 @@ impl Api {
 
     pub(super) fn get(&self, path: &str) -> Result<JsonValue, Error> {
         let answer = self.send(Method::Get, path, None)?;
-        JsonValue::parse(&String::from_utf8_lossy(&answer))
-            .map_err(|e| Error::Refused(format!("Syncthing's answer to {path} is not valid: {e}")))
+        JsonValue::parse(&String::from_utf8_lossy(&answer)).map_err(|e| {
+            Error::Refused(tr!(
+                "Syncthing's answer to {path} is not valid: {e}",
+                path = path,
+                e = e
+            ))
+        })
     }
 }
 

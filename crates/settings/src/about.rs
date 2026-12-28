@@ -1,5 +1,6 @@
 //! The About page: the computer and its hardware, the system and the versions of the TessOS packages.
 
+use g1::uic::tr;
 use std::process::Command;
 use std::sync::mpsc::Receiver;
 
@@ -46,7 +47,7 @@ fn read() -> System {
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default();
-    let unknown = || "Unknown".to_owned();
+    let unknown = || tr!("Unknown");
     System {
         host: read_file("/proc/sys/kernel/hostname").trim().to_owned(),
         os: os_name(&read_file("/etc/os-release")).unwrap_or_else(unknown),
@@ -59,7 +60,7 @@ fn read() -> System {
 fn sample() -> System {
     System {
         host: "tessos".into(),
-        os: "Arch Linux".into(),
+        os: tr!("Arch Linux"),
         kernel: "6.18.2-arch1-1".into(),
         hardware: hardware::sample(),
         packages: vec![
@@ -99,16 +100,16 @@ impl AboutPage {
 
     pub(crate) fn render(&self) -> Element {
         let Some(s) = &self.system else {
-            return muted("Reading the system…");
+            return muted(&tr!("Reading the system…"));
         };
         let system = vec![
-            kv_text("Computer name", &s.host),
-            kv_text("Base", &s.os),
-            kv_text("Kernel", &s.kernel),
-            kv_text("Settings app", env!("CARGO_PKG_VERSION")),
+            kv_text(&tr!("Computer name"), &s.host),
+            kv_text(&tr!("Base"), &s.os),
+            kv_text(&tr!("Kernel"), &s.kernel),
+            kv_text(&tr!("Settings app"), env!("CARGO_PKG_VERSION")),
         ];
         let apps = if s.packages.is_empty() {
-            vec![muted("pacman lists no TessOS packages.")]
+            vec![muted(&tr!("pacman lists no TessOS packages."))]
         } else {
             s.packages
                 .iter()
@@ -122,16 +123,17 @@ impl AboutPage {
             }
             vec![list]
         };
-        let mut page = column()
-            .gap(24.0)
-            .child(settings_section("System", "", padded(system)));
+        let mut page =
+            column()
+                .gap(24.0)
+                .child(settings_section(&tr!("System"), "", padded(system)));
         for part in &s.hardware {
             let rows = part.rows.iter().map(|(name, value)| kv_text(name, value));
-            page = page.child(settings_section(part.title, "", padded(rows.collect())));
+            page = page.child(settings_section(&part.title, "", padded(rows.collect())));
         }
         page.child(settings_section(
-            "TessOS apps",
-            "Versions of the installed packages.",
+            &tr!("TessOS apps"),
+            &tr!("Versions of the installed packages."),
             padded(apps),
         ))
     }

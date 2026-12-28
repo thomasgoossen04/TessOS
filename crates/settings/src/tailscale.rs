@@ -2,6 +2,7 @@
 //! command as the owner, whom logging in makes Tailscale's operator, so only that and sharing a
 //! network ask for the password. It reads the state again every three seconds while it is shown.
 
+use g1::uic::tr;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -58,7 +59,7 @@ fn tailscale(arguments: &[&str]) -> Result<String, String> {
         .args(arguments)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run tailscale: {e}"))?;
+        .map_err(|e| tr!("can't run tailscale: {e}", e = e))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -79,7 +80,7 @@ fn read() -> Result<State, Trouble> {
                 Trouble::Said(error)
             }
         })?;
-        JsonValue::parse(&answer).map_err(|e| Trouble::Said(format!("Tailscale's answer: {e}")))
+        JsonValue::parse(&answer).map_err(|e| Trouble::Said(tr!("Tailscale's answer: {e}", e = e)))
     };
     Ok(State {
         status: ask(&["status", "--json"])?,
@@ -160,7 +161,7 @@ fn device(peer: &JsonValue, own: Option<&JsonValue>) -> Device {
         },
         address: text(peer, "TailscaleIPs.0").into(),
         os: text(peer, "OS").into(),
-        online: flag(peer, "Online"),
+        online: flag(peer, &tr!("Online")),
         last_seen: text(peer, "LastSeen").get(..10).unwrap_or_default().into(),
         own: peer.get("UserID") == own,
         exit_node: flag(peer, "ExitNodeOption"),
@@ -183,8 +184,9 @@ fn networks(typed: &str) -> Result<Vec<String>, String> {
                 .is_ok_and(|prefix| (1..=most).contains(&prefix))
         });
         if !valid {
-            return Err(format!(
-                "{network} is not a network such as 192.168.1.0/24."
+            return Err(tr!(
+                "{network} is not a network such as 192.168.1.0/24.",
+                network = network
             ));
         }
         networks.push(network.to_owned());
@@ -208,10 +210,11 @@ fn share(sudo: &Sudo, exit: bool, networks: &[String]) -> Outcome {
         &format!("--advertise-routes={}", networks.join(",")),
     ])?;
     Ok(if exit || !networks.is_empty() {
-        "Allow it once on Tailscale's page of devices, under the route settings of this computer."
-            .into()
+        tr!(
+            "Allow it once on Tailscale's page of devices, under the route settings of this computer."
+        )
     } else {
-        "Nothing is shared any more.".into()
+        tr!("Nothing is shared any more.")
     })
 }
 
@@ -259,7 +262,7 @@ impl TailscalePage {
             to_log_in: false,
             login: None,
             opened: String::new(),
-            server: TextField::default().with_placeholder("Tailscale's own"),
+            server: TextField::default(),
             networks: TextField::default().with_placeholder("192.168.1.0/24"),
             networks_read: None,
             exit_open: false,
@@ -338,7 +341,7 @@ impl TailscalePage {
         }
         self.notice = None;
         if work.simulated() {
-            self.notice = Some((Tone::Success, format!("Simulated: {doing}")));
+            self.notice = Some((Tone::Success, tr!("Simulated: {doing}", doing = doing)));
             return;
         }
         self.doing = doing.into();
@@ -380,36 +383,40 @@ impl TailscalePage {
             page = page.child(muted(&self.doing));
         } else if let Some((tone, said)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, said, *tone));
+            page = page.child(callout(&title, said, *tone));
         }
         match self.trouble.clone() {
             Some(Trouble::Said(said)) => {
-                return page.child(callout("Tailscale can't be read", &said, Tone::Danger));
+                return page.child(callout(
+                    &tr!("Tailscale can't be read"),
+                    &said,
+                    Tone::Danger,
+                ));
             }
             Some(Trouble::Stopped) => return page.child(self.stopped(admin)),
             None => {}
         }
         let Some(state) = self.state.clone() else {
-            return page.child(muted("Reading Tailscale…"));
+            return page.child(muted(&tr!("Reading Tailscale…")));
         };
         match state.backend() {
             "NeedsLogin" | "NoState" => return page.child(self.log_in(work, admin, &state)),
             "NeedsMachineAuth" => {
                 return page.child(callout(
-                    "This computer waits for approval",
-                    "Whoever manages the network has to allow it on Tailscale's page of devices.",
+                    &tr!("This computer waits for approval"),
+                    &tr!("Whoever manages the network has to allow it on Tailscale's page of devices."),
                     Tone::Warning,
                 ));
             }
             _ => {}
         }
-        for problem in strings(&state.status, "Health") {
+        for problem in strings(&state.status, &tr!("Health")) {
             if state.backend() == "Running" {
-                page = page.child(callout("Tailscale says", &problem, Tone::Warning));
+                page = page.child(callout(&tr!("Tailscale says"), &problem, Tone::Warning));
             }
         }
         page = page.child(self.connection(cx, work, &state));
@@ -424,11 +431,11 @@ impl TailscalePage {
     }
 
     fn stopped(&mut self, admin: &mut Admin) -> Element {
-        let start = btn("Start Tailscale", Variant::Primary, Size::Md).id("ts-start");
+        let start = btn(&tr!("Start Tailscale"), Variant::Primary, Size::Md).id("ts-start");
         if start.clicked() && self.applying.is_none() {
             self.to_log_in = false;
             self.applying = Some(admin.ask(
-                "Start Tailscale, now and with the computer.",
+                tr!("Start Tailscale, now and with the computer."),
                 |sudo| {
                     let arguments = ["enable", "--now", "tailscaled.service"];
                     sudo.run("/usr/bin/systemctl", &arguments)?;
@@ -439,8 +446,8 @@ impl TailscalePage {
         column()
             .gap(16.0)
             .child(callout(
-                "Tailscale isn't running",
-                "Its service has to run before this computer can connect.",
+                &tr!("Tailscale isn't running"),
+                &tr!("Its service has to run before this computer can connect."),
                 Tone::Neutral,
             ))
             .child(row().child(start))
@@ -449,7 +456,7 @@ impl TailscalePage {
     fn log_in(&mut self, work: &Work, admin: &mut Admin, state: &State) -> Element {
         if self.login.is_some() {
             let page = text(&state.status, "AuthURL").to_owned();
-            let open = btn("Open the page again", Variant::Outline, Size::Md)
+            let open = btn(&tr!("Open the page again"), Variant::Outline, Size::Md)
                 .id("ts-open-login")
                 .disabled(page.is_empty());
             if open.clicked() {
@@ -458,27 +465,27 @@ impl TailscalePage {
             return column()
                 .gap(16.0)
                 .child(callout(
-                    "Log in in your browser",
-                    if page.is_empty() {
-                        "The page opens in a moment…"
+                    &tr!("Log in in your browser"),
+                    &if page.is_empty() {
+                        tr!("The page opens in a moment…")
                     } else {
-                        "This page goes on by itself once you have."
+                        tr!("This page goes on by itself once you have.")
                     },
                     Tone::Accent,
                 ))
                 .child(row().child(open));
         }
-        let log_in = btn("Log in", Variant::Primary, Size::Md).id("ts-login");
+        let log_in = btn(&tr!("Log in"), Variant::Primary, Size::Md).id("ts-login");
         if log_in.clicked() && self.applying.is_none() {
             self.notice = None;
             let user = std::env::var("USER").unwrap_or_default();
             if work.simulated() {
-                self.notice = Some((Tone::Success, "Simulated: logging in".into()));
+                self.notice = Some((Tone::Success, tr!("Simulated: logging in")));
             } else if text(&state.prefs, "OperatorUser") == user {
                 self.start_login(work);
             } else {
                 self.to_log_in = true;
-                let what = "Let you control Tailscale without a password from now on.";
+                let what = tr!("Let you control Tailscale without a password from now on.");
                 self.applying = Some(admin.ask(what, move |sudo| {
                     sudo.run(
                         "/usr/bin/tailscale",
@@ -488,30 +495,31 @@ impl TailscalePage {
                 }));
             }
         }
+        self.server.placeholder = tr!("Tailscale's own");
         column()
             .gap(24.0)
             .child(settings_section(
-                "Set up Tailscale",
-                "Your devices reach each other from anywhere, as if they were on one network.",
+                &tr!("Set up Tailscale"),
+                &tr!("Your devices reach each other from anywhere, as if they were on one network."),
                 vec![
                     settings_row(
-                        "1. Log in",
-                        "With an account you have, such as Google, Microsoft, GitHub or Apple. It opens your browser.",
+                        &tr!("1. Log in"),
+                        &tr!("With an account you have, such as Google, Microsoft, GitHub or Apple. It opens your browser."),
                         log_in,
                     ),
                     settings_row(
-                        "2. Do the same on your other devices",
-                        "Install Tailscale there and log in with the same account. They then show up here.",
+                        &tr!("2. Do the same on your other devices"),
+                        &tr!("Install Tailscale there and log in with the same account. They then show up here."),
                         muted(""),
                     ),
                 ],
             ))
             .child(settings_section(
-                "Another server",
-                "Only for a network that runs its own, such as with Headscale.",
+                &tr!("Another server"),
+                &tr!("Only for a network that runs its own, such as with Headscale."),
                 vec![settings_row(
-                    "Address",
-                    "Before you log in.",
+                    &tr!("Address"),
+                    &tr!("Before you log in."),
                     text_field(&mut self.server).width(240.0),
                 )],
             ))
@@ -523,39 +531,39 @@ impl TailscalePage {
         let toggle = switch("ts-connect", &mut on);
         if on != was {
             let (verb, doing) = if on {
-                ("up", "Connecting…")
+                ("up", tr!("Connecting…"))
             } else {
-                ("down", "Disconnecting…")
+                ("down", tr!("Disconnecting…"))
             };
-            self.run(work, doing, move || {
+            self.run(work, &doing, move || {
                 tailscale(&[verb]).map(|_| String::new())
             });
         }
         let (word, tone) = match state.backend() {
-            "Running" => ("Connected", Tone::Success),
-            "Starting" => ("Connecting", Tone::Accent),
-            _ => ("Off", Tone::Neutral),
+            "Running" => (tr!("Connected"), Tone::Success),
+            "Starting" => (tr!("Connecting"), Tone::Accent),
+            _ => (tr!("Off"), Tone::Neutral),
         };
         let own = state.status.get("Self").cloned().unwrap_or_default();
         let this = device(&own, None);
         let mut rows = vec![settings_row(
-            "Tailscale",
+            &tr!("Tailscale"),
             text(&state.status, "CurrentTailnet.Name"),
             row()
                 .gap(12.0)
                 .align_center()
-                .child(badge(word, tone))
+                .child(badge(&word, tone))
                 .child(toggle),
         )];
         if !this.address.is_empty() {
-            let copy = btn("Copy address", Variant::Outline, Size::Sm).id("ts-copy-own");
+            let copy = btn(&tr!("Copy address"), Variant::Outline, Size::Sm).id("ts-copy-own");
             if copy.clicked() {
                 cx.set_clipboard(this.address.as_str());
             }
             let about = format!("{} · {}", this.name, this.address);
-            rows.push(settings_row("This computer", &about, copy));
+            rows.push(settings_row(&tr!("This computer"), &about, copy));
         }
-        settings_section("Connection", "", rows)
+        settings_section(&tr!("Connection"), "", rows)
     }
 
     fn devices(&mut self, cx: &mut Cx, work: &Work, state: &State) -> Element {
@@ -564,12 +572,14 @@ impl TailscalePage {
             let hint = if device.online || device.last_seen.is_empty() {
                 format!("{} · {}", device.address, device.os)
             } else {
-                format!(
-                    "{} · {} · last seen {}",
-                    device.address, device.os, device.last_seen
+                tr!(
+                    "{address} · {os} · last seen {last_seen}",
+                    address = device.address,
+                    os = device.os,
+                    last_seen = device.last_seen
                 )
             };
-            let copy = btn("Copy address", Variant::Ghost, Size::Sm).id(format!(
+            let copy = btn(&tr!("Copy address"), Variant::Ghost, Size::Sm).id(format!(
                 "ts-copy {}",
                 device.name
             )
@@ -579,7 +589,7 @@ impl TailscalePage {
             }
             let mut control = row().gap(8.0).align_center().child(copy);
             if device.own && device.online {
-                let send = btn("Send a file", Variant::Outline, Size::Sm).id(format!(
+                let send = btn(&tr!("Send a file"), Variant::Outline, Size::Sm).id(format!(
                     "ts-send {}",
                     device.name
                 )
@@ -587,8 +597,8 @@ impl TailscalePage {
                 if send.clicked() && self.sending.is_none() && !work.simulated() {
                     let dialog = cx.open_dialog(FileDialog {
                         kind: FileDialogKind::OpenFile,
-                        title: format!("Send a file to {}", device.name),
-                        accept_label: "Send".into(),
+                        title: tr!("Send a file to {name}", name = device.name),
+                        accept_label: tr!("Send"),
                         ..Default::default()
                     });
                     self.sending = Some((device.address.clone(), dialog));
@@ -596,36 +606,40 @@ impl TailscalePage {
                 control = control.child(send);
             }
             let (word, tone) = if device.online {
-                ("Online", Tone::Success)
+                (tr!("Online"), Tone::Success)
             } else {
-                ("Offline", Tone::Neutral)
+                (tr!("Offline"), Tone::Neutral)
             };
             rows.push(settings_row(
                 &device.name,
                 &hint,
-                control.child(badge(word, tone)),
+                control.child(badge(&word, tone)),
             ));
         }
         if rows.is_empty() {
             rows.push(settings_row(
-                "No other devices",
-                "Install Tailscale on them and log in with the same account.",
+                &tr!("No other devices"),
+                &tr!("Install Tailscale on them and log in with the same account."),
                 muted(""),
             ));
         }
-        let get = btn("Get them", Variant::Outline, Size::Sm).id("ts-get");
+        let get = btn(&tr!("Get them"), Variant::Outline, Size::Sm).id("ts-get");
         if get.clicked() {
             self.run(work, "Getting the files…", || {
                 let home = std::env::var("HOME").map_err(|_| "HOME is unset")?;
                 let folder = format!("{home}/Downloads");
                 std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
                 tailscale(&["file", "get", "--conflict=rename", &folder])?;
-                Ok("What was sent to this computer is in Downloads.".into())
+                Ok(tr!("What was sent to this computer is in Downloads."))
             });
         }
-        let hint = "Files wait here until you get them, into Downloads.";
-        rows.push(settings_row("Received files", hint, get));
-        settings_section("Devices", "Reach them by name or address.", rows)
+        let hint = tr!("Files wait here until you get them, into Downloads.");
+        rows.push(settings_row(&tr!("Received files"), &hint, get));
+        settings_section(
+            &tr!("Devices"),
+            &tr!("Reach them by name or address."),
+            rows,
+        )
     }
 
     fn poll_file(&mut self, work: &Work) {
@@ -643,7 +657,7 @@ impl TailscalePage {
             self.run(work, "Sending the file…", move || {
                 let file = path.to_string_lossy();
                 tailscale(&["file", "cp", "--", &file, &format!("{address}:")])?;
-                Ok("The file is sent.".into())
+                Ok(tr!("The file is sent."))
             });
         }
     }
@@ -656,17 +670,19 @@ impl TailscalePage {
             .collect();
         if nodes.is_empty() {
             return settings_section(
-                "Exit node",
+                &tr!("Exit node"),
                 "",
                 vec![settings_row(
-                    "None of your devices is one",
-                    "An exit node takes all your internet traffic, for safe use of a strange network. Any computer of yours can offer to be it.",
+                    &tr!("None of your devices is one"),
+                    &tr!(
+                        "An exit node takes all your internet traffic, for safe use of a strange network. Any computer of yours can offer to be it."
+                    ),
                     muted(""),
                 )],
             );
         }
         let used = state.exit_node();
-        let mut names = vec!["None".to_owned()];
+        let mut names = vec![tr!("None")];
         names.extend(nodes.iter().map(|node| match &node.place {
             Some(place) => format!("{place} ({})", node.name),
             None => node.name.clone(),
@@ -687,13 +703,13 @@ impl TailscalePage {
             let address = node.map_or("", |node| node.address.as_str());
             self.set(
                 work,
-                "Changing the exit node…",
+                &tr!("Changing the exit node…"),
                 format!("--exit-node={address}"),
             );
         }
         let mut rows = vec![settings_row(
-            "Send all traffic through",
-            "Websites then see that device's connection.",
+            &tr!("Send all traffic through"),
+            &tr!("Websites then see that device's connection."),
             menu,
         )];
         if !used.is_empty() {
@@ -702,11 +718,11 @@ impl TailscalePage {
                 state,
                 "ExitNodeAllowLANAccess",
                 "exit-node-allow-lan-access",
-                "Still reach the local network",
-                "Such as printers near you.",
+                &tr!("Still reach the local network"),
+                &tr!("Such as printers near you."),
             ));
         }
-        settings_section("Exit node", "", rows)
+        settings_section(&tr!("Exit node"), "", rows)
     }
 
     /// A switch for one of Tailscale's settings, by its name in the state and as an option.
@@ -723,7 +739,7 @@ impl TailscalePage {
         let mut on = was;
         let toggle = switch(&format!("ts-{option}"), &mut on);
         if on != was {
-            self.set(work, "Saving…", format!("--{option}={on}"));
+            self.set(work, &tr!("Saving…"), format!("--{option}={on}"));
         }
         settings_row(title, hint, toggle)
     }
@@ -733,32 +749,32 @@ impl TailscalePage {
             (
                 "CorpDNS",
                 "accept-dns",
-                "Find devices by name",
-                "Uses the DNS settings of your Tailscale network.",
+                tr!("Find devices by name"),
+                tr!("Uses the DNS settings of your Tailscale network."),
             ),
             (
                 "RouteAll",
                 "accept-routes",
-                "Use shared networks",
-                "Reaches the networks that other devices share.",
+                tr!("Use shared networks"),
+                tr!("Reaches the networks that other devices share."),
             ),
             (
                 "ShieldsUp",
                 "shields-up",
-                "Block incoming connections",
-                "Other devices can't reach this computer. It still reaches them.",
+                tr!("Block incoming connections"),
+                tr!("Other devices can't reach this computer. It still reaches them."),
             ),
             (
                 "RunSSH",
                 "ssh",
-                "Let your devices log in with SSH",
-                "Tailscale checks who it is, so it needs no keys or password.",
+                tr!("Let your devices log in with SSH"),
+                tr!("Tailscale checks who it is, so it needs no keys or password."),
             ),
         ]
         .into_iter()
-        .map(|(key, option, title, hint)| self.preference(work, state, key, option, title, hint))
+        .map(|(key, option, title, hint)| self.preference(work, state, key, option, &title, &hint))
         .collect();
-        settings_section("This computer", "", rows)
+        settings_section(&tr!("This computer"), "", rows)
     }
 
     fn sharing(&mut self, work: &Work, admin: &mut Admin, state: &State) -> Element {
@@ -773,7 +789,7 @@ impl TailscalePage {
         let input = text_field(&mut self.networks).width(200.0);
         let typed = networks(&self.networks.text);
         let changed = typed.as_ref().is_ok_and(|typed| typed.join(", ") != now);
-        let save = btn("Save", Variant::Outline, Size::Sm)
+        let save = btn(&tr!("Save"), Variant::Outline, Size::Sm)
             .id("ts-share")
             .disabled(!changed);
         if (exit != was || (save.clicked() && changed)) && self.applying.is_none() {
@@ -784,38 +800,42 @@ impl TailscalePage {
             };
             self.to_log_in = false;
             self.notice = None;
-            let what = "Change what this computer passes on for your other devices.";
+            let what = tr!("Change what this computer passes on for your other devices.");
             self.applying = Some(admin.ask(what, move |sudo| share(sudo, exit, &shared)));
         }
-        let devices = btn("Open", Variant::Outline, Size::Sm).id("ts-admin");
+        let devices = btn(&tr!("Open"), Variant::Outline, Size::Sm).id("ts-admin");
         if devices.clicked() {
             open_page(work, DEVICES);
         }
         let hint = match &typed {
             Err(wrong) => wrong.as_str(),
-            Ok(_) => "So that they reach what can't run Tailscale, such as a printer.",
+            Ok(_) => &tr!("So that they reach what can't run Tailscale, such as a printer."),
         };
         settings_section(
-            "For your other devices",
-            "Each has to be allowed once on Tailscale's page of devices.",
+            &tr!("For your other devices"),
+            &tr!("Each has to be allowed once on Tailscale's page of devices."),
             vec![
                 settings_row(
-                    "Be an exit node",
-                    "Your other devices can send their internet traffic through this one.",
+                    &tr!("Be an exit node"),
+                    &tr!("Your other devices can send their internet traffic through this one."),
                     toggle,
                 ),
                 settings_row(
-                    "Share networks",
+                    &tr!("Share networks"),
                     hint,
                     row().gap(8.0).align_center().child(input).child(save),
                 ),
-                settings_row("Tailscale's page of devices", "In your browser.", devices),
+                settings_row(
+                    &tr!("Tailscale's page of devices"),
+                    &tr!("In your browser."),
+                    devices,
+                ),
             ],
         )
     }
 
     fn account(&mut self, work: &Work, state: &State) -> Element {
-        let out = btn("Log out", Variant::Outline, Size::Sm).id("ts-logout");
+        let out = btn(&tr!("Log out"), Variant::Outline, Size::Sm).id("ts-logout");
         if out.clicked() {
             self.run(work, "Logging out…", || {
                 tailscale(&["logout"]).map(|_| String::new())
@@ -823,10 +843,14 @@ impl TailscalePage {
         }
         let expires = text(&state.status, "Self.KeyExpiry").get(..10);
         let hint = match expires {
-            Some(day) => format!("You have to log in again on {day}."),
-            None => "This computer stays logged in.".into(),
+            Some(day) => tr!("You have to log in again on {day}.", day = day),
+            None => tr!("This computer stays logged in."),
         };
-        settings_section("Account", "", vec![settings_row("Log out", &hint, out)])
+        settings_section(
+            &tr!("Account"),
+            "",
+            vec![settings_row(&tr!("Log out"), &hint, out)],
+        )
     }
 }
 

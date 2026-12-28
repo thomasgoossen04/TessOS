@@ -1,6 +1,8 @@
 //! The Accounts page: the picture and name of an account at the top, its password and what it may
 //! do below, then the other accounts and adding one. Also the owner's card in the sidebar.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -96,15 +98,15 @@ impl AccountsPage {
             load: None,
             shown: None,
             panel: Panel::Closed,
-            name: TextField::default().with_placeholder("Full name"),
+            name: TextField::default(),
             name_of: String::new(),
-            new_name: TextField::default().with_placeholder("Full name"),
-            new_login: TextField::default().with_placeholder("Login name"),
+            new_name: TextField::default(),
+            new_login: TextField::default(),
             offered: String::new(),
             new_admin: false,
-            current: secret("Current password"),
-            password: secret("New password"),
-            again: secret("The same again"),
+            current: secret(&tr!("Current password")),
+            password: secret(&tr!("New password")),
+            again: secret(&tr!("The same again")),
             delete_files: false,
             picking: None,
             job: None,
@@ -223,8 +225,8 @@ impl AccountsPage {
         }
         let me = self.people.as_ref().and_then(|p| p.find(&p.me));
         let (picture, title) = match me {
-            Some(me) => (self.avatar(me, 40.0), me.title()),
-            None => (ui_icon(UiIcon::User, 40.0), "Accounts"),
+            Some(me) => (self.avatar(me, 40.0), me.title().to_string()),
+            None => (ui_icon(UiIcon::User, 40.0), tr!("Accounts")),
         };
         card.child(picture).child(
             column()
@@ -232,7 +234,7 @@ impl AccountsPage {
                 .gap(1.0)
                 .child(label(title).text_size(14.0).medium().truncate())
                 .child(
-                    label("Your account and others")
+                    label(tr!("Your account and others"))
                         .text_size(11.0)
                         .text_color(theme.palette.muted)
                         .truncate(),
@@ -243,18 +245,18 @@ impl AccountsPage {
     pub(crate) fn render(&mut self, work: &Work, admin: &mut Admin) -> Element {
         let mut page = column().gap(24.0);
         let Some(people) = self.people.clone() else {
-            return page.child(muted("Reading the accounts…"));
+            return page.child(muted(&tr!("Reading the accounts…")));
         };
         let shown = self.shown.clone().unwrap_or_else(|| people.me.clone());
         let Some(person) = people.find(&shown).or(people.list.first()).cloned() else {
-            return page.child(muted("No accounts were found."));
+            return page.child(muted(&tr!("No accounts were found.")));
         };
         let may = people.find(&people.me).is_some_and(Person::is_admin);
         let busy = self.job.is_some();
         self.take_picture(&person, admin);
 
         if person.login != people.me {
-            let back = action("Back to your account", "account-back", Variant::Ghost);
+            let back = action(&tr!("Back to your account"), "account-back", Variant::Ghost);
             if back.clicked() && !busy {
                 self.show(None);
             }
@@ -262,15 +264,15 @@ impl AccountsPage {
         }
         page = page.child(self.top(&person, may && !busy, work, admin));
         if let Some((tone, text)) = &self.notice {
-            page = page.child(callout("Accounts", text, *tone));
+            page = page.child(callout(&tr!("Accounts"), text, *tone));
         }
         if busy && !admin.asking() {
-            page = page.child(muted("Changing the accounts…"));
+            page = page.child(muted(&tr!("Changing the accounts…")));
         }
         if !may {
             page = page.child(callout(
-                "This is a standard account",
-                "You can change your own password. An administrator changes the rest.",
+                &tr!("This is a standard account"),
+                &tr!("You can change your own password. An administrator changes the rest."),
                 Tone::Neutral,
             ));
         }
@@ -294,8 +296,8 @@ impl AccountsPage {
             home.map(Conf::load).unwrap_or_default()
         });
         let before = *conf;
-        let sudo = switch_toggle("sudo in the terminal", &mut conf.sudo);
-        let ssh = switch_toggle("SSH and Git", &mut conf.ssh);
+        let sudo = switch_toggle(&tr!("sudo in the terminal"), &mut conf.sudo);
+        let ssh = switch_toggle(&tr!("SSH and Git"), &mut conf.ssh);
         let conf = *conf;
         if conf != before
             && let Some(home) = &work.home
@@ -310,13 +312,15 @@ impl AccountsPage {
             }
         }
         settings_section(
-            "Password window",
-            "Apps that need an administrator ask for your password in a window of the desktop. Other programs can use it too.",
+            &tr!("Password window"),
+            &tr!(
+                "Apps that need an administrator ask for your password in a window of the desktop. Other programs can use it too."
+            ),
             vec![
-                settings_row("", "Instead of asking in the terminal.", sudo),
+                settings_row("", &tr!("Instead of asking in the terminal."), sudo),
                 settings_row(
                     "",
-                    "For keys and servers with a password, in programs opened from now on.",
+                    &tr!("For keys and servers with a password, in programs opened from now on."),
                     ssh,
                 ),
             ],
@@ -327,15 +331,19 @@ impl AccountsPage {
     fn top(&mut self, person: &Person, may: bool, work: &Work, admin: &mut Admin) -> Element {
         let mut buttons = row().gap(8.0);
         if may {
-            let choose = action("Choose picture…", "account-picture", Variant::Secondary);
+            let choose = action(
+                &tr!("Choose picture…"),
+                "account-picture",
+                Variant::Secondary,
+            );
             if choose.clicked() && self.picking.is_none() && !work.simulated() {
                 self.notice = None;
                 self.picking = Some(work.spawn(|| {
                     picker::pick_file(&Request {
-                        title: "Choose a picture".into(),
-                        accept: "Choose".into(),
+                        title: tr!("Choose a picture"),
+                        accept: tr!("Choose"),
                         filters: vec![Filter {
-                            name: "Pictures".into(),
+                            name: tr!("Pictures"),
                             globs: people::FORMATS
                                 .iter()
                                 .map(|(ending, _)| format!("*.{ending}"))
@@ -348,10 +356,10 @@ impl AccountsPage {
             }
             buttons = buttons.child(choose);
             if self.pictures.contains_key(&person.login) {
-                let remove = action("Remove", "account-no-picture", Variant::Ghost);
+                let remove = action(&tr!("Remove"), "account-no-picture", Variant::Ghost);
                 if remove.clicked() {
                     let person = person.clone();
-                    let what = format!("Remove the picture of {}.", person.title());
+                    let what = tr!("Remove the picture of {title}.", title = person.title());
                     self.ask(admin, what, move |sudo| {
                         people::remove_picture(sudo, &person)
                     });
@@ -365,7 +373,11 @@ impl AccountsPage {
             .gap(10.0)
             .child(self.avatar(person, 112.0).id("account-avatar"))
             .child(heading(person.title(), 1))
-            .child(muted(&format!("{} · {}", person.login, kind(person))))
+            .child(muted(&format!(
+                "{} · {}",
+                person.login,
+                in_language(kind(person))
+            )))
             .child(buttons)
     }
 
@@ -374,7 +386,7 @@ impl AccountsPage {
         match self.picking.poll() {
             Some(Ok(Some(file))) if self.job.is_none() => {
                 let person = person.clone();
-                let what = format!("Give {} a new picture.", person.title());
+                let what = tr!("Give {title} a new picture.", title = person.title());
                 self.ask(admin, what, move |sudo| {
                     people::set_picture(sudo, &person, &file)
                 });
@@ -400,17 +412,22 @@ impl AccountsPage {
                 self.name_of.clone_from(&person.login);
                 self.name.set_text(&person.name);
             }
+            self.name.placeholder = tr!("Full name");
             let field = text_field(&mut self.name).width(220.0);
             let submitted = field.submitted();
             let mut control = row().gap(8.0).align_center().child(field);
             let name = self.name.text.trim().to_owned();
             let problem = people::bad_name(&name);
             if name != person.name {
-                let save = action("Save", "account-name-save", Variant::Primary)
+                let save = action(&tr!("Save"), "account-name-save", Variant::Primary)
                     .disabled(busy || problem.is_some());
                 if (save.clicked() || submitted) && !busy && problem.is_none() {
                     let person = person.clone();
-                    let what = format!("Change the name of {} to “{name}”.", person.login);
+                    let what = tr!(
+                        "Change the name of {login} to “{name}”.",
+                        login = person.login,
+                        name = name
+                    );
                     self.ask(admin, what, move |sudo| {
                         people::set_name(sudo, &person, &name)
                     });
@@ -418,33 +435,37 @@ impl AccountsPage {
                 control = control.child(save);
             }
             rows.push(settings_row(
-                "Full name",
-                problem.unwrap_or("Shown in the start menu and here."),
+                &tr!("Full name"),
+                &problem.unwrap_or_else(|| tr!("Shown in the start menu and here.")),
                 control,
             ));
         }
         rows.push(settings_row(
-            "Login name",
-            &format!("The files are in {}.", person.home),
+            &tr!("Login name"),
+            &tr!("The files are in {home}.", home = person.home),
             muted(&person.login),
         ));
         if mine || may {
             let open = self.panel == Panel::Password;
-            let text = if open { "Cancel" } else { "Change…" };
-            let change = action(text, "account-password", Variant::Secondary);
+            let text = if open {
+                tr!("Cancel")
+            } else {
+                tr!("Change…")
+            };
+            let change = action(&text, "account-password", Variant::Secondary);
             if change.clicked() && !busy {
                 self.set_panel(if open { Panel::Closed } else { Panel::Password });
             }
             rows.push(settings_row(
-                "Password",
-                "For logging in and unlocking. A disk passphrase stays as it is.",
+                &tr!("Password"),
+                &tr!("For logging in and unlocking. A disk passphrase stays as it is."),
                 change,
             ));
             if open {
                 rows.push(self.password(person, mine, work, admin));
             }
         }
-        settings_section("Account", "", rows)
+        settings_section(&tr!("Account"), "", rows)
     }
 
     fn password(&mut self, person: &Person, mine: bool, work: &Work, admin: &mut Admin) -> Element {
@@ -457,11 +478,15 @@ impl AccountsPage {
         let submitted = again.submitted();
         let password = self.password.text.clone();
         let problem = people::bad_password(&password, &self.again.text).or_else(|| {
-            (mine && self.current.text.is_empty()).then_some("Enter your current password.")
+            (mine && self.current.text.is_empty()).then(|| tr!("Enter your current password."))
         });
         let busy = self.job.is_some();
-        let save = action("Change password", "account-password-save", Variant::Primary)
-            .disabled(busy || problem.is_some());
+        let save = action(
+            &tr!("Change password"),
+            "account-password-save",
+            Variant::Primary,
+        )
+        .disabled(busy || problem.is_some());
         if (save.clicked() || submitted) && !busy && problem.is_none() {
             if mine {
                 let current = self.current.text.clone();
@@ -469,14 +494,14 @@ impl AccountsPage {
                 self.notice = None;
                 self.job = Some(work.spawn(move || {
                     if simulated {
-                        Ok("Simulated: Change your password.".into())
+                        Ok(tr!("Simulated: Change your password."))
                     } else {
                         people::change_own_password(&current, &password)
                     }
                 }));
             } else {
                 let login = person.login.clone();
-                let what = format!("Change the password of {}.", person.title());
+                let what = tr!("Change the password of {title}.", title = person.title());
                 self.ask(admin, what, move |sudo| {
                     people::set_password(sudo, &login, &password)
                 });
@@ -484,7 +509,7 @@ impl AccountsPage {
         }
         form = form.child(first).child(again);
         // Nothing is wrong with a form nobody has typed in.
-        if let Some(problem) = problem.filter(|_| !self.again.text.is_empty()) {
+        if let Some(problem) = problem.as_ref().filter(|_| !self.again.text.is_empty()) {
             form = form.child(muted(problem));
         }
         form.child(row().child(save))
@@ -497,9 +522,9 @@ impl AccountsPage {
         if mine {
             // So there is always an administrator left.
             rows.push(settings_row(
-                "Administrator",
-                "Only another administrator can take this away from you.",
-                muted("On"),
+                &tr!("Administrator"),
+                &tr!("Only another administrator can take this away from you."),
+                muted(&tr!("On")),
             ));
         } else {
             let was = person.is_admin();
@@ -507,12 +532,12 @@ impl AccountsPage {
             let control = switch("account-admin", &mut on);
             if on != was && !busy {
                 let what = if on {
-                    format!(
-                        "Make {} an administrator, who can change everything on this computer.",
-                        person.title()
+                    tr!(
+                        "Make {title} an administrator, who can change everything on this computer.",
+                        title = person.title()
                     )
                 } else {
-                    format!("Make {} a standard account.", person.title())
+                    tr!("Make {title} a standard account.", title = person.title())
                 };
                 let person = person.clone();
                 self.ask(admin, what, move |sudo| {
@@ -520,8 +545,8 @@ impl AccountsPage {
                 });
             }
             rows.push(settings_row(
-                "Administrator",
-                "Installs apps, changes the system and Wi-Fi, and manages accounts.",
+                &tr!("Administrator"),
+                &tr!("Installs apps, changes the system and Wi-Fi, and manages accounts."),
                 control,
             ));
         }
@@ -530,12 +555,12 @@ impl AccountsPage {
         let control = switch("account-autologin", &mut on);
         if on != was && !busy {
             let what = if on {
-                format!(
-                    "Log in {} when the computer starts, without a password.",
-                    person.title()
+                tr!(
+                    "Log in {title} when the computer starts, without a password.",
+                    title = person.title()
                 )
             } else {
-                "Show the login screen when the computer starts.".into()
+                tr!("Show the login screen when the computer starts.")
             };
             let login = person.login.clone();
             self.ask(admin, what, move |sudo| {
@@ -543,8 +568,8 @@ impl AccountsPage {
             });
         }
         rows.push(settings_row(
-            "Log in automatically",
-            "Skips the login screen when the computer starts, for whoever starts it.",
+            &tr!("Log in automatically"),
+            &tr!("Skips the login screen when the computer starts, for whoever starts it."),
             control,
         ));
         for permission in &PERMISSIONS {
@@ -556,18 +581,34 @@ impl AccountsPage {
             let mut on = was;
             let control = switch(&format!("account-group-{group}"), &mut on);
             if on != was && !busy {
-                let verb = if on { "Allow" } else { "Stop allowing" };
-                let what = format!("{verb} {}: {}.", person.title(), permission.title);
+                let verb = if on {
+                    tr!("Allow")
+                } else {
+                    tr!("Stop allowing")
+                };
+                let what = tr!(
+                    "{verb} {name}: {permission}.",
+                    verb = verb,
+                    name = person.title(),
+                    permission = in_language(permission.title)
+                );
                 let person = person.clone();
                 self.ask(admin, what, move |sudo| {
                     people::set_group(sudo, &person, group, on)
                 });
             }
-            rows.push(settings_row(permission.title, permission.hint, control));
+            rows.push(settings_row(
+                &in_language(permission.title),
+                &in_language(permission.hint),
+                control,
+            ));
         }
         settings_section(
-            "Permissions",
-            &format!("What {} may do on this computer.", person.title()),
+            &tr!("Permissions"),
+            &tr!(
+                "What {title} may do on this computer.",
+                title = person.title()
+            ),
             rows,
         )
     }
@@ -575,36 +616,47 @@ impl AccountsPage {
     fn deleting(&mut self, person: &Person, people: &People, admin: &mut Admin) -> Element {
         let busy = self.job.is_some();
         let open = self.panel == Panel::Delete;
-        let text = if open { "Cancel" } else { "Delete…" };
-        let toggle = action(text, "account-delete", Variant::Outline);
+        let text = if open {
+            tr!("Cancel")
+        } else {
+            tr!("Delete…")
+        };
+        let toggle = action(&text, "account-delete", Variant::Outline);
         if toggle.clicked() && !busy {
             self.set_panel(if open { Panel::Closed } else { Panel::Delete });
         }
         let mut rows = vec![settings_row(
-            "Delete this account",
-            &format!("{} has to be logged out.", person.title()),
+            &tr!("Delete this account"),
+            &tr!("{title} has to be logged out.", title = person.title()),
             toggle,
         )];
         if open {
             rows.push(settings_row(
-                "Delete their files too",
-                &format!("Everything in {}. This can't be undone.", person.home),
+                &tr!("Delete their files too"),
+                &tr!(
+                    "Everything in {home}. This can't be undone.",
+                    home = person.home
+                ),
                 switch("account-delete-files", &mut self.delete_files),
             ));
             let files = self.delete_files;
-            let confirm = action("Delete account", "account-delete-now", Variant::Danger);
+            let confirm = action(
+                &tr!("Delete account"),
+                "account-delete-now",
+                Variant::Danger,
+            );
             if confirm.clicked() && !busy {
                 let what = if files {
-                    format!(
-                        "Delete the account of {} and everything in {}. This can't be undone.",
-                        person.title(),
-                        person.home
+                    tr!(
+                        "Delete the account of {title} and everything in {home}. This can't be undone.",
+                        title = person.title(),
+                        home = person.home
                     )
                 } else {
-                    format!(
-                        "Delete the account of {} and keep the files in {}.",
-                        person.title(),
-                        person.home
+                    tr!(
+                        "Delete the account of {title} and keep the files in {home}.",
+                        title = person.title(),
+                        home = person.home
                     )
                 };
                 let autologin = people.autologin.as_ref() == Some(&person.login);
@@ -616,7 +668,7 @@ impl AccountsPage {
             }
             rows.push(settings_row("", "", confirm));
         }
-        settings_section("Delete", "", rows)
+        settings_section(&tr!("Delete"), "", rows)
     }
 
     fn others(&mut self, shown: &Person, people: &People, may: bool, admin: &mut Admin) -> Element {
@@ -632,7 +684,7 @@ impl AccountsPage {
                         .grow(1.0)
                         .gap(2.0)
                         .child(label(person.title()).text_size(13.0).medium())
-                        .child(muted(kind(person))),
+                        .child(muted(&in_language(kind(person)))),
                 )
                 .child(ui_icon_muted(UiIcon::ChevronRight, 16.0));
             if item.clicked() && self.job.is_none() {
@@ -642,14 +694,18 @@ impl AccountsPage {
         }
         if may {
             let open = self.panel == Panel::Add;
-            let text = if open { "Cancel" } else { "Add account…" };
-            let toggle = action(text, "account-add", Variant::Secondary);
+            let text = if open {
+                tr!("Cancel")
+            } else {
+                tr!("Add account…")
+            };
+            let toggle = action(&text, "account-add", Variant::Secondary);
             if toggle.clicked() && self.job.is_none() {
                 self.set_panel(if open { Panel::Closed } else { Panel::Add });
             }
             rows.push(settings_row(
-                "Add an account",
-                "With its own files, desktop and password.",
+                &tr!("Add an account"),
+                &tr!("With its own files, desktop and password."),
                 toggle,
             ));
             if open {
@@ -657,12 +713,17 @@ impl AccountsPage {
             }
         }
         if rows.is_empty() {
-            rows.push(settings_row("", "", muted("There are no other accounts.")));
+            rows.push(settings_row(
+                "",
+                "",
+                muted(&tr!("There are no other accounts.")),
+            ));
         }
-        settings_section("Other accounts", "", rows)
+        settings_section(&tr!("Other accounts"), "", rows)
     }
 
     fn adding(&mut self, people: &People, admin: &mut Admin) -> Element {
+        self.new_name.placeholder = tr!("Full name");
         let name_field = text_field(&mut self.new_name).width(280.0);
         let name = self.new_name.text.trim().to_owned();
         // The login name follows the full name until the owner writes one.
@@ -673,6 +734,7 @@ impl AccountsPage {
                 self.offered = offer;
             }
         }
+        self.new_login.placeholder = tr!("Login name");
         let login_field = text_field(&mut self.new_login).width(280.0);
         let first = text_field(&mut self.password).width(280.0);
         let again = text_field(&mut self.again).width(280.0);
@@ -687,7 +749,7 @@ impl AccountsPage {
             .or_else(|| people::bad_login(&new.login, people))
             .or_else(|| people::bad_password(&new.password, &self.again.text));
         let busy = self.job.is_some();
-        let create = action("Create account", "account-create", Variant::Primary)
+        let create = action(&tr!("Create account"), "account-create", Variant::Primary)
             .disabled(busy || problem.is_some());
         let mut form = column()
             .gap(8.0)
@@ -701,19 +763,21 @@ impl AccountsPage {
                     .gap(10.0)
                     .align_center()
                     .child(switch("account-new-admin", &mut self.new_admin))
-                    .child(muted("Administrator, who can change the whole computer")),
+                    .child(muted(&tr!(
+                        "Administrator, who can change the whole computer"
+                    ))),
             );
         let typed = !new.login.is_empty() || !new.password.is_empty();
-        if let Some(problem) = problem.filter(|_| typed) {
+        if let Some(problem) = problem.as_ref().filter(|_| typed) {
             form = form.child(muted(problem));
         }
         if (create.clicked() || submitted) && !busy && problem.is_none() {
             let kind = if new.admin {
-                "an administrator"
+                tr!("an administrator")
             } else {
-                "a standard account"
+                tr!("a standard account")
             };
-            let what = format!("Add {} as {kind}.", new.login);
+            let what = tr!("Add {login} as {kind}.", login = new.login, kind = kind);
             let login = new.login.clone();
             self.ask(admin, what, move |sudo| people::create(sudo, &new));
             self.then = Some(login);

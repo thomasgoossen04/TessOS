@@ -1,6 +1,7 @@
 //! The Music page, there while the plugin `music` is installed: which players show, where what plays
 //! is shown, and Spotify with its account.
 
+use g1::uic::tr;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -136,7 +137,7 @@ fn show_page(page: &str) {
 impl MusicPage {
     pub(crate) fn new() -> MusicPage {
         MusicPage {
-            client: TextField::default().with_placeholder("32 digits and letters"),
+            client: TextField::default(),
             ..MusicPage::default()
         }
     }
@@ -200,7 +201,7 @@ impl MusicPage {
         }
         self.notice = None;
         if work.simulated() {
-            self.notice = Some((Tone::Success, format!("Simulated: {doing}")));
+            self.notice = Some((Tone::Success, tr!("Simulated: {doing}", doing = doing)));
             return;
         }
         self.doing = doing.into();
@@ -238,14 +239,14 @@ impl MusicPage {
             page = page.child(muted(&self.doing));
         } else if let Some((tone, said)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, said, *tone));
+            page = page.child(callout(&title, said, *tone));
         }
         let Some(state) = self.state.clone() else {
-            return page.child(muted("Reading the players…"));
+            return page.child(muted(&tr!("Reading the players…")));
         };
         page.child(self.places(work, &state))
             .child(self.players(work, &state))
@@ -257,15 +258,15 @@ impl MusicPage {
         for (id, name, hint, was, change) in [
             (
                 "music-notify",
-                "Say which song starts",
-                "A notification with its title and artist.",
+                tr!("Say which song starts"),
+                tr!("A notification with its title and artist."),
                 state.config.notify,
                 Change::Notify as fn(bool) -> Change,
             ),
             (
                 "music-lock",
-                "Show it on the lock screen",
-                "With its controls, for anyone at this computer.",
+                tr!("Show it on the lock screen"),
+                tr!("With its controls, for anyone at this computer."),
                 state.config.lock,
                 Change::Lock,
             ),
@@ -275,7 +276,7 @@ impl MusicPage {
             if on != was {
                 self.change(work, change(on));
             }
-            rows.push(settings_row(name, hint, toggle));
+            rows.push(settings_row(&name, &hint, toggle));
         }
         let was = state.widget.is_some();
         let mut on = was;
@@ -286,7 +287,7 @@ impl MusicPage {
                 let out = Command::new("tess-music")
                     .args(["widget", word])
                     .output()
-                    .map_err(|e| format!("can't run tess-music: {e}"))?;
+                    .map_err(|e| tr!("can't run tess-music: {e}", e = e))?;
                 if out.status.success() {
                     Ok(String::new())
                 } else {
@@ -295,13 +296,14 @@ impl MusicPage {
             });
         }
         rows.push(settings_row(
-            "Widget on the desktop",
-            "The cover, the song and its controls. It is there while a player is open.",
+            &tr!("Widget on the desktop"),
+            &tr!("The cover, the song and its controls. It is there while a player is open."),
             toggle,
         ));
         if let Some(place) = &state.widget {
-            let names: Vec<&str> = widgets::ANCHORS.iter().map(|(name, _)| *name).collect();
-            let found = widgets::ANCHORS.iter().position(|(_, v)| v == place);
+            let anchors = widgets::anchors();
+            let names: Vec<&str> = anchors.iter().map(|(name, _)| name.as_str()).collect();
+            let found = anchors.iter().position(|(_, v)| v == place);
             let mut index = found.unwrap_or(0);
             let menu = select_scrolling(
                 "music-place",
@@ -314,18 +316,20 @@ impl MusicPage {
             if menu.changed()
                 && let Some(home) = work.home.clone()
             {
-                let place = widgets::ANCHORS[index].1;
+                let place = anchors[index].1;
                 self.run(work, "Moving the widget…", move || {
                     let text = widgets::read(&home)?;
                     let text = set_key(&text, WIDGET, "anchor", place);
                     crate::appearance::write(&widgets::path(&home), &text).map(|()| String::new())
                 });
             }
-            rows.push(settings_row("Its place", "", menu));
+            rows.push(settings_row(&tr!("Its place"), "", menu));
         }
         settings_section(
-            "Where it shows",
-            "The bar shows what plays while the plugin is on. Its place there is on the Bar page.",
+            &tr!("Where it shows"),
+            &tr!(
+                "The bar shows what plays while the plugin is on. Its place there is on the Bar page."
+            ),
             rows,
         )
     }
@@ -349,14 +353,16 @@ impl MusicPage {
         }
         if rows.is_empty() {
             rows.push(settings_row(
-                "No player is open",
-                "Play something and it shows up here.",
+                &tr!("No player is open"),
+                &tr!("Play something and it shows up here."),
                 muted(""),
             ));
         }
         settings_section(
-            "Players",
-            "Music apps, and browsers with the video or song they play. The media keys skip the ones that are off.",
+            &tr!("Players"),
+            &tr!(
+                "Music apps, and browsers with the video or song they play. The media keys skip the ones that are off."
+            ),
             rows,
         )
     }
@@ -365,36 +371,35 @@ impl MusicPage {
         let mut rows = Vec::new();
         if state.installed {
             rows.push(settings_row(
-                "The Spotify app",
-                "It works in the bar without an account here.",
-                badge("Installed", Tone::Success),
+                &tr!("The Spotify app"),
+                &tr!("It works in the bar without an account here."),
+                badge(&tr!("Installed"), Tone::Success),
             ));
         } else {
-            let install = btn("Install", Variant::Outline, Size::Md)
+            let install = btn(&tr!("Install"), Variant::Outline, Size::Md)
                 .id("music-install")
                 .disabled(self.applying.is_some());
             if install.clicked() {
                 self.notice = None;
-                self.applying = Some(admin.ask("Install Spotify.", |sudo| {
+                self.applying = Some(admin.ask(tr!("Install Spotify."), |sudo| {
                     let pacman = ["/usr/bin/pacman", "-S", "--needed", "--noconfirm", LAUNCHER];
                     let command = tess_plugins::fresh(&pacman);
                     let words: Vec<&str> = command.iter().map(String::as_str).collect();
                     let (program, arguments) = words.split_first().expect("a command");
                     sudo.run(program, arguments)?;
-                    Ok(
+                    Ok(tr!(
                         "Open Spotify from the launcher. It downloads the app the first time."
-                            .into(),
-                    )
+                    ))
                 }));
             }
             rows.push(settings_row(
-                "The Spotify app",
-                "It works in the bar without an account here.",
+                &tr!("The Spotify app"),
+                &tr!("It works in the bar without an account here."),
                 install,
             ));
         }
         if state.connected {
-            let leave = btn("Disconnect", Variant::Outline, Size::Md).id("music-disconnect");
+            let leave = btn(&tr!("Disconnect"), Variant::Outline, Size::Md).id("music-disconnect");
             if leave.clicked() {
                 let client = state.config.client_id.clone();
                 self.run(work, "Disconnecting…", move || {
@@ -402,17 +407,19 @@ impl MusicPage {
                 });
             }
             rows.push(settings_row(
-                "Your account",
-                "Your playlists, liked songs, search and devices are in the popup of the bar.",
+                &tr!("Your account"),
+                &tr!(
+                    "Your playlists, liked songs, search and devices are in the popup of the bar."
+                ),
                 row()
                     .gap(12.0)
                     .align_center()
-                    .child(badge("Connected", Tone::Success))
+                    .child(badge(&tr!("Connected"), Tone::Success))
                     .child(leave),
             ));
-            return settings_section("Spotify", "", rows);
+            return settings_section(&tr!("Spotify"), "", rows);
         }
-        let open = btn("Open", Variant::Outline, Size::Md).id("music-dashboard");
+        let open = btn(&tr!("Open"), Variant::Outline, Size::Md).id("music-dashboard");
         if open.clicked() {
             self.run(work, "Opening Spotify's page…", || {
                 show_page(spotify::DASHBOARD);
@@ -420,26 +427,27 @@ impl MusicPage {
             });
         }
         rows.push(settings_row(
-            "1. Make an app on Spotify's page",
-            "For playlists, search and devices in the bar. Any name will do. It takes Spotify Premium.",
+            &tr!("1. Make an app on Spotify's page"),
+            &tr!("For playlists, search and devices in the bar. Any name will do. It takes Spotify Premium."),
             open,
         ));
-        let copy = btn("Copy", Variant::Outline, Size::Md).id("music-redirect");
+        let copy = btn(&tr!("Copy"), Variant::Outline, Size::Md).id("music-redirect");
         if copy.clicked() {
             cx.set_clipboard(spotify::REDIRECT);
         }
         rows.push(settings_row(
-            "2. Give it this redirect URI, and choose Web API",
+            &tr!("2. Give it this redirect URI, and choose Web API"),
             spotify::REDIRECT,
             copy,
         ));
+        self.client.placeholder = tr!("32 digits and letters");
         rows.push(settings_row(
-            "3. Paste its client ID",
-            "It is on the page of the app, under Settings.",
+            &tr!("3. Paste its client ID"),
+            &tr!("It is on the page of the app, under Settings."),
             text_field(&mut self.client).width(240.0),
         ));
         let client = self.client.text.trim().to_lowercase();
-        let connect = btn("Connect", Variant::Primary, Size::Md)
+        let connect = btn(&tr!("Connect"), Variant::Primary, Size::Md)
             .id("music-connect")
             .disabled(!config::is_client_id(&client) || self.action.is_some());
         if connect.clicked() {
@@ -454,16 +462,16 @@ impl MusicPage {
                         config.save(&home)?;
                     }
                     spotify::connect(&client, show_page)?;
-                    Ok("Your playlists are in the popup of the bar.".into())
+                    Ok(tr!("Your playlists are in the popup of the bar."))
                 },
             );
         }
         rows.push(settings_row(
-            "4. Connect",
-            "It opens your browser, where you agree. The sign-in stays in this computer's keyring.",
+            &tr!("4. Connect"),
+            &tr!("It opens your browser, where you agree. The sign-in stays in this computer's keyring."),
             connect,
         ));
-        settings_section("Spotify", "", rows)
+        settings_section(&tr!("Spotify"), "", rows)
     }
 }
 

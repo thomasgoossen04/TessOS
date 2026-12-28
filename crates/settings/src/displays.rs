@@ -3,6 +3,7 @@
 //! the owner keeps it within [`CONFIRM`]; kept settings go into the displays block of
 //! `desktop.lua`. Under each monitor is its OLED protection (`crate::oled`).
 
+use g1::uic::tr;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -106,7 +107,7 @@ fn place(displays: &mut [Display], areas: &[Area]) {
 /// The enabled monitors of `j/monitors all`.
 fn parse_monitors(json: &str) -> Result<Vec<Display>, String> {
     let raw: Vec<RawMonitor> = DeJson::deserialize_json(json)
-        .map_err(|e| format!("can't read Hyprland's monitors: {e}"))?;
+        .map_err(|e| tr!("can't read Hyprland's monitors: {e}", e = e))?;
     Ok(raw
         .into_iter()
         .filter(|m| !m.disabled && !m.name.is_empty())
@@ -225,7 +226,7 @@ fn sample() -> Vec<Display> {
     vec![
         Display {
             name: "DP-1".into(),
-            description: "Dell Inc. DELL U2720Q".into(),
+            description: tr!("Dell Inc. DELL U2720Q"),
             mode: "3840x2160@60.00".into(),
             modes: modes(&["3840x2160@60.00", "2560x1440@59.95", "1920x1080@60.00"]),
             scale: 1.5,
@@ -234,7 +235,7 @@ fn sample() -> Vec<Display> {
         },
         Display {
             name: "HDMI-A-1".into(),
-            description: "Samsung Electric Company S24".into(),
+            description: tr!("Samsung Electric Company S24"),
             mode: "1920x1080@60.00".into(),
             modes: modes(&["1920x1080@60.00", "1920x1080@50.00", "1280x720@60.00"]),
             scale: 1.0,
@@ -379,30 +380,33 @@ impl DisplaysPage {
     pub(crate) fn render(&mut self, cx: &mut Cx, work: &Work) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Displays", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Displays"), &self.error, Tone::Danger));
         }
         if let Stage::Confirming { until, .. } = self.stage {
             let left = until.saturating_duration_since(Instant::now()).as_secs() + 1;
-            let keep = btn_primary("Keep changes");
-            let undo = btn_secondary("Revert");
+            let keep = btn_primary(&tr!("Keep changes"));
+            let undo = btn_secondary(&tr!("Revert"));
             if keep.clicked() {
                 self.keep(work);
             } else if undo.clicked() {
                 self.revert(work);
             }
             page = page.child(banner(
-                &format!("Keep these display settings? They revert in {left} s."),
+                &tr!(
+                    "Keep these display settings? They revert in {left} s.",
+                    left = left
+                ),
                 Tone::Warning,
                 Some(row().gap(8.0).child(undo).child(keep)),
             ));
         }
         if self.edits.is_empty() {
             let text = if self.read_once {
-                "Hyprland reports no displays."
+                tr!("Hyprland reports no displays.")
             } else {
-                "Reading the displays…"
+                tr!("Reading the displays…")
             };
-            return page.child(muted(text));
+            return page.child(muted(&text));
         }
         let confirming = matches!(self.stage, Stage::Confirming { .. });
         if self.edits.len() > 1 {
@@ -423,7 +427,7 @@ impl DisplaysPage {
             }
         }
         let changed = self.edits != self.displays;
-        let apply = btn_primary("Apply").disabled(!changed || confirming);
+        let apply = btn_primary(&tr!("Apply")).disabled(!changed || confirming);
         if apply.clicked() && changed && !confirming {
             self.try_out(work);
         }
@@ -528,9 +532,13 @@ fn display_section(display: &mut Display, open: &mut [bool; 3], i: usize, locked
         &title,
         "",
         vec![
-            settings_row("Resolution", "And refresh rate.", mode_list),
-            settings_row("Scale", "Larger makes everything bigger.", scale_list),
-            settings_row("Rotation", "", rotation_list),
+            settings_row(&tr!("Resolution"), &tr!("And refresh rate."), mode_list),
+            settings_row(
+                &tr!("Scale"),
+                &tr!("Larger makes everything bigger."),
+                scale_list,
+            ),
+            settings_row(&tr!("Rotation"), "", rotation_list),
         ],
     )
 }
@@ -548,7 +556,7 @@ fn pretty_mode(mode: &str) -> String {
             format!("{r:.2}")
         }
     });
-    format!("{size} · {rate} Hz")
+    tr!("{size} · {rate} Hz", size = size, rate = rate)
 }
 
 #[cfg(test)]

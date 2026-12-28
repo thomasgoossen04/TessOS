@@ -2,6 +2,7 @@
 //! root, and both kinds have settings that run commands or read files. So the result is written
 //! anew from the settings known to be harmless, and every other line is left out.
 
+use g1::uic::tr;
 use std::path::{Component, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,7 +174,7 @@ pub(super) fn read(text: &str, folder: Option<&Path>) -> Result<Import, String> 
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.starts_with(['#', ';']));
     match first {
-        None => Err("The configuration is empty.".into()),
+        None => Err(tr!("The configuration is empty.")),
         Some(line) if line.starts_with('[') => wireguard(&text),
         Some(_) => openvpn(&text, folder),
     }
@@ -184,7 +185,9 @@ pub(super) fn read(text: &str, folder: Option<&Path>) -> Result<Import, String> 
 fn plain(text: &str) -> Result<String, String> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     if text.contains(|c: char| c.is_control() && c != '\n' && c != '\t') {
-        return Err("It has control characters in it, which no VPN configuration needs.".into());
+        return Err(tr!(
+            "It has control characters in it, which no VPN configuration needs."
+        ));
     }
     Ok(text)
 }
@@ -204,7 +207,7 @@ fn wireguard(text: &str) -> Result<Import, String> {
             let (section, keys): (_, &[&str]) = match line.to_ascii_lowercase().as_str() {
                 "[interface]" => ("[Interface]", &INTERFACE),
                 "[peer]" => ("[Peer]", &PEER),
-                _ => return Err(format!("WireGuard has no section {line}.")),
+                _ => return Err(tr!("WireGuard has no section {line}.", line = line)),
             };
             known = keys;
             config.push_str(section);
@@ -231,10 +234,14 @@ fn wireguard(text: &str) -> Result<Import, String> {
         config.push_str(&format!("{name} = {value}\n"));
     }
     if !private {
-        return Err("This WireGuard configuration has no PrivateKey under [Interface].".into());
+        return Err(tr!(
+            "This WireGuard configuration has no PrivateKey under [Interface]."
+        ));
     }
     if !public {
-        return Err("This WireGuard configuration has no PublicKey under [Peer].".into());
+        return Err(tr!(
+            "This WireGuard configuration has no PublicKey under [Peer]."
+        ));
     }
     let all = networks
         .iter()
@@ -318,28 +325,40 @@ fn block(name: &str, content: &str) -> Result<String, String> {
     let content = content.trim();
     let odd = |line: &str| line.len() > LINE || line.trim_start().starts_with('<');
     if content.is_empty() || content.lines().any(odd) {
-        return Err(format!("What it has for {name} is no key or certificate."));
+        return Err(tr!(
+            "What it has for {name} is no key or certificate.",
+            name = name
+        ));
     }
     if name == "key" && content.contains("ENCRYPTED") {
-        return Err("Its private key has a password, which would have to be typed at each connection. Save the key without one first.".into());
+        return Err(tr!(
+            "Its private key has a password, which would have to be typed at each connection. Save the key without one first."
+        ));
     }
     Ok(format!("<{name}>\n{content}\n</{name}>\n"))
 }
 
 /// The content of `file`, which has to lie in `folder` or below it.
 fn beside(folder: Option<&Path>, file: &str) -> Result<String, String> {
-    let folder = folder.ok_or(format!(
-        "It needs the file {file}. Choose the configuration as a file, with {file} beside it."
+    let folder = folder.ok_or(tr!(
+        "It needs the file {file}. Choose the configuration as a file, with {file} beside it.",
+        file = file
     ))?;
     let inside = |part| matches!(part, Component::Normal(_) | Component::CurDir);
     if !Path::new(file).components().all(inside) {
-        return Err(format!(
-            "It needs {file}. Put that beside it, and only its name in it."
+        return Err(tr!(
+            "It needs {file}. Put that beside it, and only its name in it.",
+            file = file
         ));
     }
     let path = folder.join(file);
-    std::fs::read_to_string(&path)
-        .map_err(|e| format!("It needs {}, which can't be read: {e}", path.display()))
+    std::fs::read_to_string(&path).map_err(|e| {
+        tr!(
+            "It needs {path}, which can't be read: {e}",
+            path = path.display(),
+            e = e
+        )
+    })
 }
 
 fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
@@ -355,7 +374,7 @@ fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
         if line.len() > LINE {
-            return Err("It has a line that is too long for OpenVPN.".into());
+            return Err(tr!("It has a line that is too long for OpenVPN."));
         }
         let mut words = words(line);
         // `setenv opt` before a setting only allows OpenVPN not to know it.
@@ -371,26 +390,31 @@ fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
         if name == "<connection>" || name == "</connection>" {
             let opens = name == "<connection>";
             if opens == connection || words.len() > 1 {
-                return Err("Its <connection> blocks don't fit together.".into());
+                return Err(tr!("Its <connection> blocks don't fit together."));
             }
             connection = opens;
             import.config.push_str(&format!("{name}\n"));
         } else if let Some(tag) = name.strip_prefix('<') {
             let tag = tag.strip_suffix('>').unwrap_or_default();
             if tag.is_empty() || tag.starts_with('/') || words.len() > 1 || connection {
-                return Err(format!("It has {name} where OpenVPN doesn't expect it."));
+                return Err(tr!(
+                    "It has {name} where OpenVPN doesn't expect it.",
+                    name = name
+                ));
             }
             let end = format!("</{tag}>");
             let mut content = String::new();
             loop {
                 match lines.next() {
-                    None => return Err(format!("The configuration ends before {end}.")),
+                    None => return Err(tr!("The configuration ends before {end}.", end = end)),
                     Some(line) if line.trim_start().starts_with(&end) => break,
                     Some(line) => content.push_str(&format!("{line}\n")),
                 }
             }
             if tag == "auth-user-pass" {
-                return Err("The configuration has the password inside. Take out the block <auth-user-pass> and enter it here instead.".into());
+                return Err(tr!(
+                    "The configuration has the password inside. Take out the block <auth-user-pass> and enter it here instead."
+                ));
             } else if FILES.contains(&tag) || tag == "peer-fingerprint" {
                 import.config.push_str(&block(tag, &content)?);
             } else {
@@ -399,15 +423,16 @@ fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
         } else if name == "auth-user-pass" {
             import.login = true;
         } else if ["askpass", "pkcs12", "secret", "static-challenge"].contains(&name.as_str()) {
-            return Err(format!("The setting {name} can't be used here."));
+            return Err(tr!("The setting {name} can't be used here.", name = name));
         } else if FILES.contains(&name.as_str()) {
             let file = words.get(1).cloned().unwrap_or_default();
             let direction = words.get(2).filter(|_| name == "tls-auth");
             if words.len() > if direction.is_some() { 3 } else { 2 }
                 || direction.is_some_and(|d| d != "0" && d != "1")
             {
-                return Err(format!(
-                    "The setting {name} can't be used as it is written."
+                return Err(tr!(
+                    "The setting {name} can't be used as it is written.",
+                    name = name
                 ));
             }
             // OpenVPN itself takes the block that is elsewhere in the file.
@@ -430,7 +455,7 @@ fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
             }
             let line = line_of(&words);
             if line.len() > LINE {
-                return Err("It has a line that is too long for OpenVPN.".into());
+                return Err(tr!("It has a line that is too long for OpenVPN."));
             }
             import.config.push_str(&format!("{line}\n"));
         } else {
@@ -438,12 +463,12 @@ fn openvpn(text: &str, folder: Option<&Path>) -> Result<Import, String> {
         }
     }
     if connection {
-        return Err("The configuration ends before </connection>.".into());
+        return Err(tr!("The configuration ends before </connection>."));
     }
     if import.server.is_empty() {
-        return Err(
-            "This is neither a WireGuard nor an OpenVPN configuration: it names no server.".into(),
-        );
+        return Err(tr!(
+            "This is neither a WireGuard nor an OpenVPN configuration: it names no server."
+        ));
     }
     Ok(import)
 }

@@ -2,6 +2,8 @@
 //! shortcuts of the owner's own that run a command. The changes are the keybinds block of
 //! `desktop.lua`, which Hyprland loads after its own shortcuts.
 
+use crate::words::in_language;
+use g1::uic::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -232,23 +234,23 @@ impl Keys {
     }
 
     /// Why these keys can't be a shortcut: typing would trigger it.
-    fn problem(&self) -> Option<&'static str> {
+    fn problem(&self) -> Option<String> {
         let function = self.key == "Print" || self.key.len() > 1 && self.key.starts_with('F');
         (!function && !self.mods[..3].contains(&true))
-            .then_some("Add Super, Ctrl or Alt, or typing would trigger it.")
+            .then(|| tr!("Add Super, Ctrl or Alt, or typing would trigger it."))
     }
 
     /// What the desktop does with these keys that this page can't change.
-    fn fixed(&self) -> Option<&'static str> {
+    fn fixed(&self) -> Option<String> {
         let digit = ("1"..="9").contains(&self.key.as_str()) && self.key.len() == 1;
         match self.mods {
             [true, false, false, false]
                 if ["left", "right", "up", "down"].contains(&self.key.as_str()) =>
             {
-                Some("Move the focus")
+                Some(tr!("Move the focus"))
             }
-            [true, false, false, false] if digit => Some("Show a workspace"),
-            [true, false, false, true] if digit => Some("Move the window to a workspace"),
+            [true, false, false, false] if digit => Some(tr!("Show a workspace")),
+            [true, false, false, true] if digit => Some(tr!("Move the window to a workspace")),
             _ => None,
         }
     }
@@ -345,12 +347,12 @@ impl Binds {
     /// What uses `keys` already, besides the action `except`.
     fn user_of(&self, keys: &Keys, except: &str) -> Option<String> {
         if let Some(fixed) = keys.fixed() {
-            return Some(fixed.into());
+            return Some(fixed);
         }
         ACTIONS
             .iter()
             .find(|a| a.id != except && self.keys(a).as_ref() == Some(keys))
-            .map(|a| a.title.to_owned())
+            .map(|a| in_language(a.title))
             .or_else(|| {
                 let own = self.own.iter().find(|(own, _)| own == keys);
                 own.map(|(_, command)| command.clone())
@@ -360,10 +362,14 @@ impl Binds {
     /// Why `keys` can't go to the action `id`.
     fn problem(&self, keys: &Keys, id: &str) -> Option<String> {
         if let Some(problem) = keys.problem() {
-            return Some(problem.into());
+            return Some(problem);
         }
         let user = self.user_of(keys, id)?;
-        Some(format!("{} is used by “{user}”.", keys.pretty()))
+        Some(tr!(
+            "{pretty} is used by “{user}”.",
+            pretty = keys.pretty(),
+            user = user
+        ))
     }
 }
 
@@ -441,10 +447,10 @@ impl KeybindsPage {
     pub(crate) fn render(&mut self, work: &Work) -> Element {
         let mut page = column().gap(24.0);
         if !self.error.is_empty() {
-            page = page.child(callout("Keybinds", &self.error, Tone::Danger));
+            page = page.child(callout(&tr!("Keybinds"), &self.error, Tone::Danger));
         }
         let Some(old) = self.binds.clone() else {
-            return page.child(muted("Reading the shortcuts…"));
+            return page.child(muted(&tr!("Reading the shortcuts…")));
         };
         // One change at a time, so they are saved in order.
         let busy = self.job.is_some() || self.reading.is_some();
@@ -469,9 +475,9 @@ impl KeybindsPage {
             let keys = binds.keys(action);
             let shown = match &keys {
                 Some(keys) => kbd(&keys.pretty()),
-                None => muted("Off"),
+                None => muted(&tr!("Off")),
             };
-            let change = button("Change", &format!("keys-change {}", action.id), busy);
+            let change = button(&tr!("Change"), &format!("keys-change {}", action.id), busy);
             if change.clicked() && !busy {
                 self.draft = Some(Draft {
                     id: action.id,
@@ -485,7 +491,7 @@ impl KeybindsPage {
             }
             let mut control = row().gap(8.0).align_center().child(shown);
             if binds.changed.contains_key(action.id) {
-                let reset = button("Reset", &format!("keys-reset {}", action.id), busy);
+                let reset = button(&tr!("Reset"), &format!("keys-reset {}", action.id), busy);
                 if reset.clicked() && !busy {
                     let problem =
                         Keys::parse(action.keys).and_then(|k| binds.problem(&k, action.id));
@@ -500,12 +506,16 @@ impl KeybindsPage {
                 }
                 control = control.child(reset);
             }
-            rows.push(settings_row(action.title, "", control.child(change)));
+            rows.push(settings_row(
+                &in_language(action.title),
+                "",
+                control.child(change),
+            ));
             if self.draft.as_ref().is_some_and(|d| d.id == action.id) {
                 rows.push(self.editor(binds, busy));
             }
         }
-        settings_section("Desktop", "", rows)
+        settings_section(&tr!("Desktop"), "", rows)
     }
 
     /// The row that chooses keys, below the shortcut it is for.
@@ -537,11 +547,15 @@ impl KeybindsPage {
         if mods.changed() || list.changed() {
             draft.problem.clear();
         }
-        let save = btn(if own { "Add" } else { "Save" }, Variant::Primary, Size::Sm)
-            .id("keys-save")
-            .disabled(busy);
-        let cancel = btn("Cancel", Variant::Ghost, Size::Sm).id("keys-cancel");
-        let off = button("Turn off", "keys-off", busy);
+        let save = btn(
+            &if own { tr!("Add") } else { tr!("Save") },
+            Variant::Primary,
+            Size::Sm,
+        )
+        .id("keys-save")
+        .disabled(busy);
+        let cancel = btn(&tr!("Cancel"), Variant::Ghost, Size::Sm).id("keys-cancel");
+        let off = button(&tr!("Turn off"), "keys-off", busy);
         let mut done = cancel.clicked();
         if save.clicked() && !busy {
             let command = draft.command.text.trim().to_owned();
@@ -551,7 +565,7 @@ impl KeybindsPage {
                 binds.changed.insert(draft.id, Some(draft.keys.clone()));
                 done = true;
             } else if command.is_empty() || command.contains(char::is_control) {
-                draft.problem = "Enter the command to run, on one line.".into();
+                draft.problem = tr!("Enter the command to run, on one line.");
             } else {
                 binds.own.push((draft.keys.clone(), command));
                 done = true;
@@ -563,11 +577,16 @@ impl KeybindsPage {
         }
         let mut body = column().gap(10.0).padding_xy(16.0, 12.0);
         if own {
+            draft.command.placeholder = tr!("Command, such as firefox");
             body = body.child(text_field(&mut draft.command));
         }
         body = body.child(row().gap(8.0).align_center().child(mods).child(list));
         if !draft.problem.is_empty() {
-            body = body.child(callout("Choose other keys", &draft.problem, Tone::Warning));
+            body = body.child(callout(
+                &tr!("Choose other keys"),
+                &draft.problem,
+                Tone::Warning,
+            ));
         }
         let mut buttons = row().gap(8.0).align_center().child(save);
         if !own {
@@ -584,7 +603,11 @@ impl KeybindsPage {
         let mut rows = Vec::new();
         let mut removed = None;
         for (i, (keys, command)) in binds.own.iter().enumerate() {
-            let remove = button("Remove", &format!("keys-remove {}", keys.hyprland()), busy);
+            let remove = button(
+                &tr!("Remove"),
+                &format!("keys-remove {}", keys.hyprland()),
+                busy,
+            );
             if remove.clicked() && !busy {
                 removed = Some(i);
             }
@@ -601,7 +624,7 @@ impl KeybindsPage {
         if self.draft.as_ref().is_some_and(|d| d.id == OWN) {
             rows.push(self.editor(binds, busy));
         } else {
-            let add = button("Add", "keys-add", busy);
+            let add = button(&tr!("Add"), "keys-add", busy);
             if add.clicked() && !busy {
                 self.draft = Some(Draft {
                     id: OWN,
@@ -610,13 +633,17 @@ impl KeybindsPage {
                         key: "A".into(),
                     },
                     open: false,
-                    command: TextField::default().with_placeholder("Command, such as firefox"),
+                    command: TextField::default(),
                     problem: String::new(),
                 });
             }
-            rows.push(settings_row("New shortcut", "Runs a command.", add));
+            rows.push(settings_row(
+                &tr!("New shortcut"),
+                &tr!("Runs a command."),
+                add,
+            ));
         }
-        settings_section("Your own", "", rows)
+        settings_section(&tr!("Your own"), "", rows)
     }
 }
 
@@ -627,15 +654,18 @@ fn button(text: &str, id: &str, busy: bool) -> Element {
 /// The shortcuts that stay as they are.
 fn fixed() -> Element {
     let rows = [
-        ("Move the focus", "Super + arrows"),
-        ("Show a workspace", "Super + 1 to 9"),
-        ("Move the window to a workspace", "Super + Shift + 1 to 9"),
-        ("Move a window", "Super + drag"),
-        ("Resize a window", "Super + right drag"),
+        (tr!("Move the focus"), tr!("Super + arrows")),
+        (tr!("Show a workspace"), tr!("Super + 1 to 9")),
+        (
+            tr!("Move the window to a workspace"),
+            tr!("Super + Shift + 1 to 9"),
+        ),
+        (tr!("Move a window"), tr!("Super + drag")),
+        (tr!("Resize a window"), tr!("Super + right drag")),
     ];
     settings_section(
-        "Always there",
-        "The keyboard's volume, brightness and media keys work too.",
+        &tr!("Always there"),
+        &tr!("The keyboard's volume, brightness and media keys work too."),
         rows.iter()
             .map(|(title, keys)| settings_row(title, "", kbd(keys)))
             .collect(),

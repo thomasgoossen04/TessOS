@@ -98,7 +98,7 @@ fn read() -> Result<State, String> {
             .args(args)
             .stdin(Stdio::null())
             .output()
-            .map_err(|e| format!("can't run {program}: {e}"))?;
+            .map_err(|e| tr!("can't run {program}: {e}", program = program, e = e))?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         } else {
@@ -359,7 +359,7 @@ impl DateTimePage {
             zones: Vec::new(),
             load_zones: None,
             choosing: false,
-            search: TextField::default().with_placeholder(tr!("Search a city or country")),
+            search: TextField::default(),
             date: TextField::default().with_placeholder("2026-01-31"),
             time: TextField::default().with_placeholder("14:05"),
             filled: false,

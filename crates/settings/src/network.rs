@@ -3,6 +3,7 @@
 //! while it is shown. The owner may change Wi-Fi as a member of wheel, so nothing asks for the
 //! password.
 
+use g1::uic::tr;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -70,9 +71,7 @@ impl NetworkPage {
             doing: String::new(),
             notice: None,
             asking: None,
-            passphrase: TextField::default()
-                .with_placeholder("Passphrase")
-                .with_secret(),
+            passphrase: TextField::default().with_secret(),
             shown: false,
             focus: false,
         }
@@ -118,7 +117,7 @@ impl NetworkPage {
         }
         self.notice = None;
         if work.simulated() {
-            self.notice = Some((Tone::Success, format!("Simulated: {doing}")));
+            self.notice = Some((Tone::Success, tr!("Simulated: {doing}", doing = doing)));
             self.asking = None;
             return;
         }
@@ -136,23 +135,23 @@ impl NetworkPage {
             page = page.child(muted(&self.doing));
         } else if let Some((tone, text)) = &self.notice {
             let title = if *tone == Tone::Danger {
-                "That didn't work"
+                tr!("That didn't work")
             } else {
-                "Done"
+                tr!("Done")
             };
-            page = page.child(callout(title, text, *tone));
+            page = page.child(callout(&title, text, *tone));
         }
         let Some(snapshot) = self.snapshot.clone() else {
-            return page.child(muted("Reading the network…"));
+            return page.child(muted(&tr!("Reading the network…")));
         };
         page = match &snapshot.wifi {
             Ok(Some(wifi)) => page.child(self.wifi(cx, work, wifi)),
             Ok(None) => page.child(settings_section(
-                "Wi-Fi",
-                "This computer has no Wi-Fi.",
+                &tr!("Wi-Fi"),
+                &tr!("This computer has no Wi-Fi."),
                 Vec::new(),
             )),
-            Err(e) => page.child(callout("Wi-Fi", e, Tone::Warning)),
+            Err(e) => page.child(callout(&tr!("Wi-Fi"), e, Tone::Warning)),
         };
         if let Ok(Some(wifi)) = &snapshot.wifi
             && !wifi.known.is_empty()
@@ -168,14 +167,18 @@ impl NetworkPage {
         if power.changed() {
             let device = wifi.path.clone();
             let what = if on {
-                "Turning Wi-Fi on…"
+                tr!("Turning Wi-Fi on…")
             } else {
-                "Turning Wi-Fi off…"
+                tr!("Turning Wi-Fi off…")
             };
-            self.run(work, what.into(), move || wifi::set_powered(&device, on));
+            self.run(work, what, move || wifi::set_powered(&device, on));
         }
         let scan = btn(
-            if wifi.scanning { "Scanning…" } else { "Scan" },
+            &if wifi.scanning {
+                tr!("Scanning…")
+            } else {
+                tr!("Scan")
+            },
             Variant::Ghost,
             Size::Sm,
         );
@@ -188,52 +191,56 @@ impl NetworkPage {
             });
         }
         let state = if !wifi.powered {
-            "Off.".to_string()
+            tr!("Off.")
         } else if let Some(network) = wifi.connected() {
-            format!("Connected to {} ({}).", network.name, wifi.device)
+            tr!(
+                "Connected to {name} ({device}).",
+                name = network.name,
+                device = wifi.device
+            )
         } else if wifi.state == "connecting" {
-            "Joining…".to_string()
+            tr!("Joining…")
         } else {
-            format!("Not connected ({}).", wifi.device)
+            tr!("Not connected ({device}).", device = wifi.device)
         };
         let mut controls = row().gap(8.0).align_center().child(power);
         if wifi.powered {
             controls = controls.child(scan);
         }
-        let mut rows = vec![settings_row("Wi-Fi", &state, controls)];
+        let mut rows = vec![settings_row(&tr!("Wi-Fi"), &state, controls)];
         if !wifi.powered {
-            return settings_section("Wi-Fi", "Wireless networks, through iwd.", rows);
+            return settings_section(&tr!("Wi-Fi"), &tr!("Wireless networks, through iwd."), rows);
         }
         if wifi.networks.is_empty() {
             rows.push(settings_row(
-                "No networks in range",
-                "Scan looks again.",
+                &tr!("No networks in range"),
+                &tr!("Scan looks again."),
                 muted(""),
             ));
         }
         for network in &wifi.networks {
             let strength = match network.signal {
-                4 => "Strong signal",
-                3 => "Good signal",
-                2 => "Fair signal",
-                _ => "Weak signal",
+                4 => tr!("Strong signal"),
+                3 => tr!("Good signal"),
+                2 => tr!("Fair signal"),
+                _ => tr!("Weak signal"),
             };
             let mut hint = vec![strength];
             if network.connected {
-                hint.insert(0, "Connected");
+                hint.insert(0, tr!("Connected"));
             }
             hint.push(if network.secured() {
-                "secured"
+                tr!("secured")
             } else {
-                "open, not encrypted"
+                tr!("open, not encrypted")
             });
             if network.known {
-                hint.push("known");
+                hint.push(tr!("known"));
             }
             let mut control = row().gap(8.0).align_center();
             if network.connected {
                 let leave = row_button(
-                    "Disconnect",
+                    &tr!("Disconnect"),
                     &format!("wifi-leave {}", network.path),
                     Variant::Secondary,
                 );
@@ -246,7 +253,7 @@ impl NetworkPage {
                 control = control.child(leave);
             } else {
                 let join = row_button(
-                    "Join",
+                    &tr!("Join"),
                     &format!("wifi-join {}", network.path),
                     Variant::Primary,
                 );
@@ -258,9 +265,11 @@ impl NetworkPage {
                         self.focus = true;
                     } else {
                         let path = network.path.clone();
-                        self.run(work, format!("Joining {}…", network.name), move || {
-                            wifi::connect(&path, None)
-                        });
+                        self.run(
+                            work,
+                            tr!("Joining {name}…", name = network.name),
+                            move || wifi::connect(&path, None),
+                        );
                     }
                 }
                 control = control.child(join);
@@ -274,7 +283,7 @@ impl NetworkPage {
                 rows.push(self.passphrase_row(cx, work));
             }
         }
-        settings_section("Wi-Fi", "Wireless networks, through iwd.", rows)
+        settings_section(&tr!("Wi-Fi"), &tr!("Wireless networks, through iwd."), rows)
     }
 
     fn passphrase_row(&mut self, cx: &mut Cx, work: &Work) -> Element {
@@ -284,15 +293,15 @@ impl NetworkPage {
         }
         let submit = cx.key_presses().iter().any(|press| press.key == Key::Enter);
         let toggle = btn(
-            if self.shown { "Hide" } else { "Show" },
+            &if self.shown { tr!("Hide") } else { tr!("Show") },
             Variant::Ghost,
             Size::Sm,
         );
         if toggle.clicked() {
             self.shown = !self.shown;
         }
-        let join = btn("Join network", Variant::Primary, Size::Sm);
-        let cancel = btn("Cancel", Variant::Ghost, Size::Sm);
+        let join = btn(&tr!("Join network"), Variant::Primary, Size::Sm);
+        let cancel = btn(&tr!("Cancel"), Variant::Ghost, Size::Sm);
         if cancel.clicked() {
             self.asking = None;
             self.passphrase.set_text("");
@@ -302,14 +311,15 @@ impl NetworkPage {
         {
             let passphrase = self.passphrase.text.clone();
             self.passphrase.set_text("");
-            self.run(work, format!("Joining {name}…"), move || {
+            self.run(work, tr!("Joining {name}…", name = name), move || {
                 wifi::connect(&path, Some(&passphrase))
             });
         }
         self.passphrase.secret = !self.shown;
+        self.passphrase.placeholder = tr!("Passphrase");
         settings_row(
-            "Passphrase",
-            "iwd keeps it, so the network joins by itself next time.",
+            &tr!("Passphrase"),
+            &tr!("iwd keeps it, so the network joins by itself next time."),
             row()
                 .gap(8.0)
                 .align_center()
@@ -324,25 +334,27 @@ impl NetworkPage {
         let mut rows = Vec::new();
         for known in &wifi.known {
             let forget = row_button(
-                "Forget",
+                &tr!("Forget"),
                 &format!("wifi-forget {}", known.path),
                 Variant::Ghost,
             );
             if forget.clicked() {
                 let path = known.path.clone();
-                self.run(work, format!("Forgetting {}…", known.name), move || {
-                    wifi::forget(&path)
-                });
+                self.run(
+                    work,
+                    tr!("Forgetting {name}…", name = known.name),
+                    move || wifi::forget(&path),
+                );
             }
             rows.push(settings_row(
                 &known.name,
-                "Joins by itself when in range.",
+                &tr!("Joins by itself when in range."),
                 forget,
             ));
         }
         settings_section(
-            "Known networks",
-            "Forgetting one removes its passphrase.",
+            &tr!("Known networks"),
+            &tr!("Forgetting one removes its passphrase."),
             rows,
         )
     }
@@ -351,8 +363,8 @@ impl NetworkPage {
 fn wired_section(ports: &[Port]) -> Element {
     let rows = if ports.is_empty() {
         vec![settings_row(
-            "No wired ports",
-            "This computer has no Ethernet port.",
+            &tr!("No wired ports"),
+            &tr!("This computer has no Ethernet port."),
             muted(""),
         )]
     } else {
@@ -360,21 +372,21 @@ fn wired_section(ports: &[Port]) -> Element {
             .iter()
             .map(|port| {
                 let (text, tone, hint) = match (&port.address, port.cable) {
-                    (Some(address), _) => ("Connected", Tone::Success, address.clone()),
+                    (Some(address), _) => (tr!("Connected"), Tone::Success, address.clone()),
                     (None, true) => (
-                        "Waiting",
+                        tr!("Waiting"),
                         Tone::Warning,
-                        "A cable is in; no address yet.".to_string(),
+                        tr!("A cable is in; no address yet."),
                     ),
-                    (None, false) => ("No cable", Tone::Neutral, "Plug in a cable.".to_string()),
+                    (None, false) => (tr!("No cable"), Tone::Neutral, tr!("Plug in a cable.")),
                 };
-                settings_row(&port.name, &hint, badge(text, tone))
+                settings_row(&port.name, &hint, badge(&text, tone))
             })
             .collect()
     };
     settings_section(
-        "Wired",
-        "Ethernet configures itself with DHCP when a cable is in.",
+        &tr!("Wired"),
+        &tr!("Ethernet configures itself with DHCP when a cable is in."),
         rows,
     )
 }
