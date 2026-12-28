@@ -164,6 +164,9 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         if let Some(text) = ui.take_clipboard() {
             window.set_clipboard(&text);
         }
+        if let Some(list) = ui.take_drag_out() {
+            window.start_drag(&list);
+        }
         if ui.take_paste_request()
             && let Some(text) = window.clipboard()
         {

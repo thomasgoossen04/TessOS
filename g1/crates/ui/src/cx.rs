@@ -115,6 +115,7 @@ pub(crate) struct State {
     /// This frame's events as they arrived, without those shortcuts took.
     events: Vec<InputEvent>,
     pub(crate) clipboard: Option<String>,
+    pub(crate) drag_out: Option<String>,
     pub(crate) paste_requested: bool,
     pub(crate) title: Option<String>,
     window_title: String,
@@ -894,6 +895,15 @@ impl Cx {
     pub fn set_clipboard(&mut self, text: impl Into<String>) {
         let text = text.into();
         self.state(|s| s.clipboard = Some(text));
+    }
+
+    /// Hands the held mouse button's drag to other programs after this frame, offering `uri_list`
+    /// (a `text/uri-list`: one URI per line, CRLF-ended) as files. It works on Wayland while the
+    /// button that began the drag is down. Use it once the mouse has left the window with a drag
+    /// of your own going.
+    pub fn start_drag_out(&mut self, uri_list: impl Into<String>) {
+        let list = uri_list.into();
+        self.state(|s| s.drag_out = Some(list));
     }
 
     /// Asks for the system clipboard's text, which arrives as `InputEvent::Paste` in a later

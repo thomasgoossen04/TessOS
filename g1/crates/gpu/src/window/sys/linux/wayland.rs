@@ -1618,6 +1618,18 @@ impl Window {
         unsafe { (connection.lib.flush)(connection.display) };
     }
 
+    pub(crate) fn start_drag(&mut self, uri_list: &str) {
+        let connection = &self.connection;
+        // SAFETY: see `poll_events`.
+        clipboard::start_drag(
+            unsafe { &mut *connection.inner },
+            connection.surface,
+            uri_list,
+        );
+        // SAFETY: the display is connected.
+        unsafe { (connection.lib.flush)(connection.display) };
+    }
+
     pub(crate) fn clipboard(&mut self) -> Option<String> {
         let connection = &self.connection;
         // SAFETY: see `poll_events`.

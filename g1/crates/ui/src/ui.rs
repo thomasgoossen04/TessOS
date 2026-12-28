@@ -143,6 +143,11 @@ impl Ui {
         self.state.clipboard.take()
     }
 
+    /// The files a view wants to drag out to other programs, for the driver to deliver.
+    pub fn take_drag_out(&mut self) -> Option<String> {
+        self.state.drag_out.take()
+    }
+
     /// A title a view gave the window, for the driver to set.
     pub fn take_window_title(&mut self) -> Option<String> {
         self.state.title.take()

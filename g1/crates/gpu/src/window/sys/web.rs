@@ -56,6 +56,8 @@ impl Window {
 
     pub(crate) fn set_clipboard(&mut self, _: &str) {}
 
+    pub(crate) fn start_drag(&mut self, _: &str) {}
+
     pub(crate) fn clipboard(&mut self) -> Option<String> {
         None
     }

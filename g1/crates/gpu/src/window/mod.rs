@@ -430,6 +430,13 @@ impl Window {
         self.sys.set_clipboard(text);
     }
 
+    /// Starts dragging files out of this window to other programs. `uri_list` is a `text/uri-list`:
+    /// one URI per line, CRLF-ended. Wayland only, and only while the button that began the drag
+    /// is still held; elsewhere it does nothing. The drag ends when the button comes up.
+    pub fn start_drag(&mut self, uri_list: &str) {
+        self.sys.start_drag(uri_list);
+    }
+
     /// The text on the system clipboard, if it holds any.
     pub fn clipboard(&mut self) -> Option<String> {
         self.sys.clipboard()

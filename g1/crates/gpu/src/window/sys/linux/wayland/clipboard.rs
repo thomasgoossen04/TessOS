@@ -1,5 +1,6 @@
 //! The clipboard of a Wayland window: its seat's `wl_data_device`. Setting text makes a data
 //! source that answers each paste through a pipe; reading asks the selection's offer for one.
+//! A drag of files is another data source, started with the serial of the press that began it.
 
 use std::ffi::{CStr, c_char, c_void};
 use std::fs::File;
@@ -11,6 +12,7 @@ use super::super::wait_ready;
 use super::{Inner, Lib, add_listener, marshal};
 
 const TEXT_TYPES: [&CStr; 3] = [c"text/plain;charset=utf-8", c"UTF8_STRING", c"text/plain"];
+const URI_LIST: &CStr = c"text/uri-list";
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const O_CLOEXEC: i32 = 0o2000000;
 
@@ -32,6 +34,9 @@ pub(super) struct Clipboard {
     /// Our data source while we own the selection.
     source: *mut c_void,
     content: String,
+    /// Our data source while a drag of files from this window is going on, and what it offers.
+    drag: *mut c_void,
+    drag_content: String,
     offers: Vec<Offer>,
     selection: Option<Offer>,
     /// The serial of the latest key or button press, which `set_selection` needs.
@@ -49,6 +54,8 @@ impl Default for Clipboard {
             manager_proxy: std::ptr::null_mut(),
             source: std::ptr::null_mut(),
             content: String::new(),
+            drag: std::ptr::null_mut(),
+            drag_content: String::new(),
             offers: Vec::new(),
             selection: None,
             serial: 0,
@@ -81,7 +88,7 @@ pub(super) fn listeners(
         source_send as *const c_void,
         source_cancelled as *const c_void,
         ignore as *const c_void,
-        ignore as *const c_void,
+        source_finished as *const c_void,
         source_action as *const c_void,
     ]);
 }
@@ -161,6 +168,58 @@ pub(super) fn set(inner: &mut Inner, text: &str) {
     }
 }
 
+/// Starts a drag of `uri_list` (a `text/uri-list`) from `surface`, which the compositor carries on
+/// to whatever window the pointer is released over. Needs the button press that began it.
+pub(super) fn start_drag(inner: &mut Inner, surface: *mut c_void, uri_list: &str) {
+    // SAFETY: the lib outlives the connection.
+    let lib = unsafe { &*inner.lib };
+    let data: *mut Inner = inner;
+    // SAFETY: `data` is valid, and no callback runs while this is borrowed.
+    let clipboard = unsafe { &mut (*data).clipboard };
+    if clipboard.device.is_null() || !clipboard.drag.is_null() {
+        return;
+    }
+    clipboard.drag_content = uri_list.to_owned();
+    let manager = clipboard.manager_proxy;
+    // SAFETY: `create_data_source` is request 0 of the manager, `offer` request 0 and
+    // `set_actions` request 2 (version 3) of the source, and `start_drag` request 0 of the device
+    // (source, origin surface, icon, serial).
+    unsafe {
+        let source = marshal(lib, manager, 0, lib.data_source, lib.version(manager));
+        add_listener(lib, source, clipboard.source_listener, data);
+        (lib.marshal_flags)(
+            source,
+            0,
+            std::ptr::null(),
+            lib.version(source),
+            0,
+            URI_LIST.as_ptr(),
+        );
+        if lib.version(source) >= 3 {
+            (lib.marshal_flags)(
+                source,
+                2,
+                std::ptr::null(),
+                lib.version(source),
+                0,
+                1u32 | 2,
+            );
+        }
+        (lib.marshal_flags)(
+            clipboard.device,
+            0,
+            std::ptr::null(),
+            lib.version(clipboard.device),
+            0,
+            source,
+            surface,
+            std::ptr::null::<c_void>(),
+            clipboard.serial,
+        );
+        clipboard.drag = source;
+    }
+}
+
 pub(super) fn get(inner: &mut Inner, display: *mut c_void) -> Option<String> {
     let clipboard = &inner.clipboard;
     // Reading our own offer would wait for events this thread is not dispatching.
@@ -222,9 +281,14 @@ pub(super) fn drop_proxies(inner: &mut Inner) {
     let clipboard = &mut inner.clipboard;
     let offers = clipboard.offers.drain(..).chain(clipboard.selection.take());
     for proxy in offers.map(|o| o.proxy as *mut c_void).chain(
-        [clipboard.source, clipboard.device, clipboard.manager_proxy]
-            .into_iter()
-            .filter(|p| !p.is_null()),
+        [
+            clipboard.source,
+            clipboard.drag,
+            clipboard.device,
+            clipboard.manager_proxy,
+        ]
+        .into_iter()
+        .filter(|p| !p.is_null()),
     ) {
         // SAFETY: each proxy is live and not used again.
         unsafe { (lib.proxy_destroy)(proxy) };
@@ -290,10 +354,19 @@ unsafe extern "C" fn enter(
     }
 }
 
-unsafe extern "C" fn source_send(data: *mut c_void, _: *mut c_void, _mime: *const c_char, fd: i32) {
+unsafe extern "C" fn source_send(
+    data: *mut c_void,
+    source: *mut c_void,
+    _mime: *const c_char,
+    fd: i32,
+) {
     // SAFETY: `data` is our `Inner`, and the compositor passed us ownership of `fd`.
     let (inner, mut pipe) = unsafe { (&*data.cast::<Inner>(), File::from_raw_fd(fd)) };
-    let content = inner.clipboard.content.clone();
+    let content = if inner.clipboard.drag == source {
+        inner.clipboard.drag_content.clone()
+    } else {
+        inner.clipboard.content.clone()
+    };
     // The reader sets the pace, so it must not hold up the event loop.
     let _ = std::thread::Builder::new().spawn(move || pipe.write_all(content.as_bytes()));
 }
@@ -307,6 +380,24 @@ unsafe extern "C" fn source_cancelled(data: *mut c_void, source: *mut c_void) {
         // SAFETY: `destroy` is request 1 of wl_data_source.
         unsafe { destroy(lib, source, 1) };
     }
+    end_drag(inner, source);
+}
+
+/// The drop was taken by its target, which has what it wanted.
+unsafe extern "C" fn source_finished(data: *mut c_void, source: *mut c_void) {
+    // SAFETY: `data` is our `Inner`.
+    let inner = unsafe { &mut *data.cast::<Inner>() };
+    end_drag(inner, source);
+}
+
+fn end_drag(inner: &mut Inner, source: *mut c_void) {
+    if inner.clipboard.drag != source || source.is_null() {
+        return;
+    }
+    // SAFETY: the lib outlives the connection; `destroy` is request 1 of wl_data_source.
+    unsafe { destroy(&*inner.lib, source, 1) };
+    inner.clipboard.drag = std::ptr::null_mut();
+    inner.clipboard.drag_content.clear();
 }
 
 unsafe extern "C" fn ignore(_: *mut c_void, _: *mut c_void) {}

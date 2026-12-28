@@ -180,6 +180,10 @@ Invariants:
   the latest key or button press, and reading our own selection returns the stored string because
   its `send` event would need this same thread. `x11.rs` owns `CLIPBOARD`, answers
   `SelectionRequest` and waits for `SelectionNotify` when reading (no `INCR`).
+- `Window::start_drag` (Wayland only) makes a second data source with `text/uri-list` and calls
+  `wl_data_device.start_drag` with the press serial; `Inner.clipboard.drag` is non-null until
+  `cancelled` or `dnd_finished`. It only works while the button is held, which the compositor keeps
+  sending motion for even outside the surface. `g1-ui` exposes it as `Cx::start_drag_out`.
 - `Waker` is an `eventfd` that `wait_readable` polls next to the display; lock surfaces have none.
 - `dmabuf.rs`: `compositor_device`, the `main_device` of `zwp_linux_dmabuf_v1`'s default feedback,
   on a short connection of its own. It is skipped when `WAYLAND_SOCKET` is set, which connecting

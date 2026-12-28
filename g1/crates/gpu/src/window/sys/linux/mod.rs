@@ -111,6 +111,12 @@ impl Window {
         }
     }
 
+    pub(crate) fn start_drag(&mut self, uri_list: &str) {
+        if let Backend::Wayland(w) = &mut self.backend {
+            w.start_drag(uri_list);
+        }
+    }
+
     pub(crate) fn clipboard(&mut self) -> Option<String> {
         match &mut self.backend {
             Backend::Wayland(w) => w.clipboard(),
