@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use g1::llm::JsonValue;
 use g1::proc::{Options, capture, spawn};
+use g1::uic::{tr, trn};
 
 use crate::kind::Kind;
 
@@ -66,7 +67,7 @@ fn ask(program: &Path, arguments: &[&str]) -> Result<String, String> {
     let errors = String::from_utf8_lossy(&output.stderr);
     let said = [errors.trim(), &text].into_iter().find(|s| !s.is_empty());
     let line = said.and_then(|said| said.lines().last());
-    Err(line.unwrap_or("It stopped with an error.").to_owned())
+    Err(line.map_or_else(|| tr!("It stopped with an error."), str::to_owned))
 }
 
 /// Asks the server of Codex, which ends when its input does and so is kept open until it answers.
@@ -79,7 +80,7 @@ fn ask_codex(program: &Path, method: &str) -> Result<JsonValue, String> {
     // Dropping it ends it.
     let mut child = spawn(command, options()).map_err(|e| e.to_string())?;
     let (Some(mut input), Some(output)) = (child.take_stdin(), child.take_stdout()) else {
-        return Err("It has no input.".into());
+        return Err(tr!("It has no input."));
     };
     let client = JsonValue::object([
         ("name", "tess-code".into()),
@@ -106,13 +107,13 @@ fn ask_codex(program: &Path, method: &str) -> Result<JsonValue, String> {
         drop(send.send(answer));
     });
     let answer = receive.recv_timeout(PATIENCE).ok().flatten();
-    let answer = answer.ok_or("It doesn't answer.")?;
+    let answer = answer.ok_or_else(|| tr!("It doesn't answer."))?;
     if let Some(result) = answer.get("result") {
         return Ok(result.clone());
     }
     let error = answer.get("error").and_then(|error| error.get("message"));
     let error = error.and_then(JsonValue::as_str);
-    Err(error.unwrap_or("It doesn't answer.").to_owned())
+    Err(error.map_or_else(|| tr!("It doesn't answer."), str::to_owned))
 }
 
 /// What is left of the owner's plan with `kind`.
@@ -136,18 +137,23 @@ pub(crate) fn limits(kind: &Kind, program: &Path) -> Result<Vec<Limit>, String> 
             let text = text.unwrap_or_default();
             let limits = claude_limits(text);
             if limits.is_empty() {
-                return Err(text.lines().next().unwrap_or("It says nothing.").to_owned());
+                return Err(text
+                    .lines()
+                    .next()
+                    .map_or_else(|| tr!("It says nothing."), str::to_owned));
             }
             limits
         }
         Kind::Codex => codex_limits(&ask_codex(program, "account/rateLimits/read")?, now),
         Kind::Antigravity => antigravity_limits(&parse(&ask(program, &["usage", "--json"])?)?, now),
         Kind::OpenCode | Kind::Own(_) => {
-            return Err("It can't say what is left. The provider of its models can.".into());
+            return Err(tr!(
+                "It can't say what is left. The provider of its models can."
+            ));
         }
     };
     if limits.is_empty() {
-        return Err("It names no limits for this account.".into());
+        return Err(tr!("It names no limits for this account."));
     }
     Ok(limits)
 }
@@ -170,7 +176,7 @@ pub(crate) fn claude_models() -> Vec<Model> {
 }
 
 fn parse(text: &str) -> Result<JsonValue, String> {
-    JsonValue::parse(text).map_err(|_| "Its answer can't be read.".into())
+    JsonValue::parse(text).map_err(|_| tr!("Its answer can't be read."))
 }
 
 fn number(value: &JsonValue, key: &str) -> Option<f64> {
@@ -192,7 +198,7 @@ fn claude_limits(text: &str) -> Vec<Limit> {
         let used: f32 = used.trim().parse().ok()?;
         let resets = rest.split_once("resets ").map(|(_, when)| {
             let when = when.split_once(" (").map_or(when, |(when, _)| when);
-            format!("Full again {}", when.trim())
+            tr!("Full again {when}", when = when.trim())
         });
         Some(Limit {
             name: name.trim().into(),
@@ -222,11 +228,15 @@ fn codex_limits(answer: &JsonValue, now: u64) -> Vec<Limit> {
                 continue;
             };
             let name = match number(window, "windowDurationMins").map(|m| m as u64) {
-                Some(10080) => "Week".into(),
-                Some(minutes) if minutes % 1440 == 0 => format!("{} days", minutes / 1440),
-                Some(minutes) if minutes % 60 == 0 => format!("{} hours", minutes / 60),
-                Some(minutes) => format!("{minutes} minutes"),
-                None => "Limit".into(),
+                Some(10080) => tr!("Week"),
+                Some(minutes) if minutes % 1440 == 0 => {
+                    trn!(minutes / 1440, "{n} day", "{n} days")
+                }
+                Some(minutes) if minutes % 60 == 0 => {
+                    trn!(minutes / 60, "{n} hour", "{n} hours")
+                }
+                Some(minutes) => trn!(minutes, "{n} minute", "{n} minutes"),
+                None => tr!("Limit"),
             };
             let resets = window.get("resetsAt").and_then(JsonValue::as_u64);
             found.push(Limit {
@@ -255,9 +265,11 @@ fn antigravity_limits(answer: &JsonValue, now: u64) -> Vec<Limit> {
                 continue;
             };
             let name = match text(bucket, "window") {
-                "weekly" => "Week",
-                "5h" => "5 hours",
-                _ => text(bucket, "name").trim_end_matches(" Remaining"),
+                "weekly" => tr!("Week"),
+                "5h" => tr!("5 hours"),
+                _ => text(bucket, "name")
+                    .trim_end_matches(" Remaining")
+                    .to_owned(),
             };
             let resets = seconds(text(bucket, "reset_time"));
             found.push(Limit {
@@ -320,29 +332,41 @@ fn until(at: u64, now: u64) -> String {
     let minutes = at.saturating_sub(now).div_ceil(60);
     let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
     match (days, hours) {
-        (0, 0) => format!("Full again in {minutes} min"),
-        (0, _) => format!("Full again in {hours} h {minutes} min"),
-        _ => format!("Full again in {days} d {hours} h"),
+        (0, 0) => tr!("Full again in {minutes} min", minutes = minutes),
+        (0, _) => tr!(
+            "Full again in {hours} h {minutes} min",
+            hours = hours,
+            minutes = minutes
+        ),
+        _ => tr!(
+            "Full again in {days} d {hours} h",
+            days = days,
+            hours = hours
+        ),
     }
 }
 
 /// What a simulation shows.
 pub(crate) fn sample_limits(kind: &Kind) -> Result<Vec<Limit>, String> {
-    let limit = |name: &str, left, resets: &str| Limit {
-        name: name.into(),
-        left,
-        resets: format!("Full again in {resets}"),
-    };
+    let limit = |name: String, left, resets: String| Limit { name, left, resets };
     match kind {
         Kind::Claude => Ok(vec![
-            limit("Current session", 0.35, "2 h 13 min"),
-            limit("Current week (all models)", 0.57, "1 d 3 h"),
+            limit(tr!("Current session"), 0.35, until(2 * 3600 + 13 * 60, 0)),
+            limit(
+                tr!("Current week (all models)"),
+                0.57,
+                until(24 * 3600 + 3 * 3600, 0),
+            ),
         ]),
         Kind::Codex => Ok(vec![
-            limit("5 hours", 0.08, "41 min"),
-            limit("Week", 0.56, "2 d 20 h"),
+            limit(tr!("5 hours"), 0.08, until(41 * 60, 0)),
+            limit(tr!("Week"), 0.56, until(2 * 24 * 3600 + 20 * 3600, 0)),
         ]),
-        Kind::Antigravity => Ok(vec![limit("Gemini Models, Week", 0.2, "3 d 1 h")]),
+        Kind::Antigravity => Ok(vec![limit(
+            format!("Gemini Models, {}", tr!("Week")),
+            0.2,
+            until(3 * 24 * 3600 + 3600, 0),
+        )]),
         Kind::OpenCode | Kind::Own(_) => limits(kind, Path::new("")),
     }
 }
@@ -351,7 +375,10 @@ pub(crate) fn sample_models(kind: &Kind) -> Vec<Model> {
     match kind {
         Kind::Claude => claude_models(),
         Kind::Own(_) => Vec::new(),
-        _ => vec![Model::new("large", "Large"), Model::new("small", "Small")],
+        _ => vec![
+            Model::new("large", &tr!("Large")),
+            Model::new("small", &tr!("Small")),
+        ],
     }
 }
 

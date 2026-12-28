@@ -17,7 +17,7 @@ use g1::uic::{
     btn_primary, callout, card, current_theme, dialog_card, empty_state, field, heading, kbd,
     menu_item, modal_backdrop, muted, number_stepper, ornate, overline, progress_bar,
     resizable_split, segmented, select_scrolling, settings_row, settings_section,
-    sidebar_item_ui_icon, sidebar_toggle, switch_toggle, text_field, ui_icon, ui_icon_button,
+    sidebar_item_ui_icon, sidebar_toggle, switch_toggle, text_field, tr, ui_icon, ui_icon_button,
 };
 use tess_ui::{Appearance, section_header};
 
@@ -50,8 +50,6 @@ const ACTIONS: [Action; Shortcuts::COUNT] = [NEXT, PREVIOUS, WIDER, NARROWER, TE
 
 /// Where the key between the two views is in [`ACTIONS`].
 const TURN: usize = 5;
-const NO_PROGRAMS: &str =
-    "Install Claude Code, Codex, Antigravity or OpenCode, or add a program under Settings.";
 const SIDEBAR: f32 = 220.0;
 /// How often the theme is read again.
 /// How long after the app opens it cleans up, and how often after that.
@@ -240,13 +238,18 @@ fn start_row(item: Element, models: Option<Element>) -> Element {
         .children(models)
 }
 
+fn no_programs() -> String {
+    tr!("Install Claude Code, Codex, Antigravity or OpenCode, or add a program under Settings.")
+}
+
 fn limit_row(limit: &Limit) -> Element {
     let tone = match limit.left {
         left if left < 0.1 => Tone::Danger,
         left if left < 0.25 => Tone::Warning,
         _ => Tone::Success,
     };
-    let percent = format!("{:.0}% left", limit.left * 100.0);
+    let percent = format!("{:.0}", limit.left * 100.0);
+    let percent = tr!("{percent}% left", percent = percent);
     let control = row()
         .gap(12.0)
         .align_center()
@@ -258,16 +261,13 @@ fn limit_row(limit: &Limit) -> Element {
         .child(
             row()
                 .width(64.0)
-                .child(label(&percent).text_size(12.5).nowrap()),
+                .child(label(percent).text_size(12.5).nowrap()),
         );
     settings_row(&limit.name, &limit.resets, control)
 }
 
 fn own_fields(own: &Own) -> [TextField; 2] {
-    [
-        TextField::new(&own.command).with_placeholder("Command"),
-        TextField::new(&own.resume).with_placeholder("To resume"),
-    ]
+    [TextField::new(&own.command), TextField::new(&own.resume)]
 }
 
 fn samples() -> Vec<Project> {
@@ -359,7 +359,13 @@ fn page_id(project: &str, agent: &str) -> String {
 /// Opens a file, folder or address in the desktop's own program for it.
 pub(crate) fn open_outside(target: &std::ffi::OsStr) -> Result<(), String> {
     let opened = std::process::Command::new("xdg-open").arg(target).spawn();
-    let mut child = opened.map_err(|e| format!("can't open {}: {e}", target.to_string_lossy()))?;
+    let mut child = opened.map_err(|e| {
+        tr!(
+            "can't open {target}: {error}",
+            target = target.to_string_lossy(),
+            error = e
+        )
+    })?;
     // Waiting for it keeps no process behind.
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -388,10 +394,10 @@ fn forget_runs(devices: &Devices, project: &Project, agent: &str) {
 
 fn state_line(state: &State) -> String {
     match state {
-        State::Idle => "Not used yet".into(),
-        State::Connecting => "Connecting…".into(),
-        State::Ready(info) => format!("Connected: {}", info.system()),
-        State::Failed(error) => format!("Not connected: {error}"),
+        State::Idle => tr!("Not used yet"),
+        State::Connecting => tr!("Connecting…"),
+        State::Ready(info) => tr!("Connected: {system}", system = info.system()),
+        State::Failed(error) => tr!("Not connected: {error}", error = error),
     }
 }
 
@@ -443,7 +449,7 @@ impl Code {
             note: String::new(),
             details: Vec::new(),
             folder: TextField::default().with_placeholder("~/Dev/website"),
-            name: TextField::default().with_placeholder("The name of the folder"),
+            name: TextField::default(),
             picking: None,
             starting: false,
             models: HashMap::new(),
@@ -562,9 +568,9 @@ impl Code {
         match system.store.link(&self.projects[at]) {
             Ok(blocked) if blocked.is_empty() => {}
             Ok(blocked) => {
-                self.note = format!(
-                    "These are in the folder itself, so the app's own are not used there: {}.",
-                    blocked.join(", ")
+                self.note = tr!(
+                    "These are in the folder itself, so the app's own are not used there: {files}.",
+                    files = blocked.join(", ")
                 );
             }
             Err(error) => self.error = error,
@@ -645,8 +651,13 @@ impl Code {
             None
         } else {
             let pages = system.pages.join(&project.id).join(&agent.name);
-            std::fs::create_dir_all(&pages)
-                .map_err(|e| format!("can't make {}: {e}", pages.display()))?;
+            std::fs::create_dir_all(&pages).map_err(|e| {
+                tr!(
+                    "can't make {path}: {error}",
+                    path = pages.display(),
+                    error = e
+                )
+            })?;
             Some(pages)
         };
         let member = Member {
@@ -734,7 +745,13 @@ impl Code {
         }
         Terminal::spawn(command, self.options())
             .map(|terminal| Some((terminal, None)))
-            .map_err(|e| format!("{} doesn't start: {e}", self.settings.name(&agent.kind)))
+            .map_err(|e| {
+                tr!(
+                    "{program} doesn't start: {error}",
+                    program = self.settings.name(&agent.kind),
+                    error = e
+                )
+            })
     }
 
     /// Closes the pages of an agent and deletes the files it made for them.
@@ -765,7 +782,7 @@ impl Code {
         let (program, extra) = self
             .settings
             .program_elsewhere(&agent.kind, resume)
-            .ok_or_else(|| format!("{name} isn't one of the programs."))?;
+            .ok_or_else(|| tr!("{name} isn't one of the programs.", name = name))?;
         let mut files = Vec::new();
         let repositories = away::repositories(&member);
         for (folder, _) in &repositories {
@@ -785,8 +802,10 @@ impl Code {
         let make = move |info: &Info, folders: &[PathBuf], token: &str| {
             // An absolute path is looked for when it starts.
             if !program.contains(['/', '\\']) && !info.programs.contains(&program) {
-                return Err(format!(
-                    "{name} isn't installed on {device}. Install it there and sign in once."
+                return Err(tr!(
+                    "{name} isn't installed on {device}. Install it there and sign in once.",
+                    name = name,
+                    device = device
                 ));
             }
             let command = kind.command(&Launch {
@@ -847,7 +866,7 @@ impl Code {
             self.add(&id, name, kind, model, None);
             return;
         }
-        self.run("Making worktrees…".into(), move || {
+        self.run(tr!("Making worktrees…"), move || {
             let name = store.agent_name(&project, &kind);
             store.make_worktrees(&project, &name)?;
             let away = device.map(|device| Away {
@@ -908,7 +927,7 @@ impl Code {
         if let Some(store) = store.filter(|_| index > 0) {
             let name = name.to_owned();
             let office = self.office.clone();
-            self.run("Removing worktrees…".into(), move || {
+            self.run(tr!("Removing worktrees…"), move || {
                 let left = member.and_then(|member| match member.away {
                     Some(_) => away::close(&office, &member).err(),
                     None => {
@@ -959,7 +978,7 @@ impl Code {
                         Ok(Ok(Done::Cleaned(gone))) => {
                             self.surveyed = None;
                             if !gone.is_empty() && self.note.is_empty() {
-                                self.note = format!("Cleaned up: {}.", gone.join(", "));
+                                self.note = tr!("Cleaned up: {items}.", items = gone.join(", "));
                             }
                         }
                         Ok(Ok(Done::Git { project, op, told })) => {
@@ -977,7 +996,7 @@ impl Code {
                             }
                         }
                         Ok(Err(error)) => self.error = error,
-                        Err(_) => self.error = "The command stopped.".into(),
+                        Err(_) => self.error = tr!("The command stopped."),
                     }
                 }
             }
@@ -1026,7 +1045,10 @@ impl Code {
         let setup = self.setup.as_mut().map(|setup| &mut setup.terminal);
         for terminal in panes.chain(setup) {
             if let Err(error) = terminal.set_colors(colors) {
-                self.error = format!("A terminal can't take the theme's colors: {error}");
+                self.error = tr!(
+                    "A terminal can't take the theme's colors: {error}",
+                    error = error
+                );
             }
         }
     }
@@ -1096,11 +1118,11 @@ impl Code {
         task: impl FnOnce(&Store, &[Project]) -> Result<Vec<String>, String> + Send + 'static,
     ) {
         let Some(system) = &self.system else {
-            self.note = "These are samples, so nothing is deleted.".into();
+            self.note = tr!("These are samples, so nothing is deleted.");
             return;
         };
         let (store, projects) = (system.store.clone(), self.projects.clone());
-        self.run("Cleaning up…".into(), move || {
+        self.run(tr!("Cleaning up…"), move || {
             task(&store, &projects).map(Done::Cleaned)
         });
     }
@@ -1181,7 +1203,7 @@ impl Code {
         };
         let found = match receive.try_recv() {
             Err(TryRecvError::Empty) => return cx.request_redraw_after(Duration::from_millis(80)),
-            Err(TryRecvError::Disconnected) => Err("Looking for unsaved work stopped.".into()),
+            Err(TryRecvError::Disconnected) => Err(tr!("Looking for unsaved work stopped.")),
             Ok(found) => found,
         };
         let Some((leaving, _)) = self.looking.take() else {
@@ -1218,7 +1240,10 @@ impl Code {
                     }
                 }
             }
-            Err(error) => open.push(format!("Unsaved work can't be looked for: {error}")),
+            Err(error) => open.push(tr!(
+                "Unsaved work can't be looked for: {error}",
+                error = error
+            )),
         }
         for (at, project) in self.projects.iter().enumerate() {
             let panes = self.panes.get(&project.id).into_iter().flatten();
@@ -1229,14 +1254,15 @@ impl Code {
                 };
                 if closes && pane.shell.as_ref().is_some_and(Shell::is_busy) {
                     let who = who(&project.name, &agent.name);
-                    open.push(format!("{who}a program runs in its terminal"));
+                    let running = tr!("a program runs in its terminal");
+                    open.push(format!("{who}{running}"));
                 }
             }
         }
         if *leaving == Leaving::App && self.job.is_some() {
-            open.push(format!(
-                "{} isn't finished",
-                self.busy.trim_end_matches('…')
+            open.push(tr!(
+                "{task} isn't finished",
+                task = self.busy.trim_end_matches('…')
             ));
         }
         open
@@ -1250,19 +1276,19 @@ impl Code {
                 let id = self.id();
                 let sent = self.office.team().post(&id, &agent, "the Code app", &text);
                 if sent.is_ok() {
-                    self.note = format!("{agent} gets this as a message.");
+                    self.note = tr!("{agent} gets this as a message.", agent = agent);
                 }
                 self.fail(sent);
             }
             Wish::Do(..) if self.system.is_none() => {
-                self.note = "These are sample projects, so nothing changes.".into();
+                self.note = tr!("These are sample projects, so nothing changes.");
             }
             Wish::Do(..) if self.job.is_some() => {}
             Wish::Do(checkout, op) => {
                 let project = self.id();
                 let office = self.office.clone();
                 let member = office.team().member(&project, &checkout.agent);
-                self.run(op.busy().into(), move || {
+                self.run(op.busy(), move || {
                     if let Some(member) = member {
                         away::bring(&office, &member)?;
                     }
@@ -1373,7 +1399,7 @@ impl Code {
         let new = sidebar_item_ui_icon(
             "New project",
             UiIcon::Plus,
-            "New project",
+            &tr!("New project"),
             self.page == Page::NewProject,
             "",
         );
@@ -1386,7 +1412,7 @@ impl Code {
         let usage = sidebar_item_ui_icon(
             "Usage",
             UiIcon::Gauge,
-            "Usage",
+            &tr!("Usage"),
             self.page == Page::Usage,
             "",
         );
@@ -1397,7 +1423,7 @@ impl Code {
         let settings = sidebar_item_ui_icon(
             "Settings",
             UiIcon::Settings,
-            "Settings",
+            &tr!("Settings"),
             self.page == Page::Settings,
             "",
         );
@@ -1416,10 +1442,10 @@ impl Code {
                     .align_center()
                     .padding_xy(6.0, 4.0)
                     .child(ui_icon(UiIcon::Code, 20.0))
-                    .child(heading("Code", 3).grow(1.0))
+                    .child(heading(&tr!("Code"), 3).grow(1.0))
                     .child(toggle),
             )
-            .child(overline("PROJECTS"))
+            .child(overline(&tr!("PROJECTS")))
             .child(scroll_y("projects").grow(1.0).child(list.child(new)))
             .child(column().gap(4.0).child(usage).child(settings))
     }
@@ -1457,7 +1483,8 @@ impl Code {
         let models = known.get().and_then(|(_, models)| models.ok());
         let models = models.map_or(&[][..], Vec::as_slice);
         let id = format!("model of {start}");
-        let names: Vec<&str> = std::iter::once("Default model")
+        let default_model = tr!("Default model");
+        let names: Vec<&str> = std::iter::once(default_model.as_str())
             .chain(models.iter().map(|model| model.name.as_str()))
             .collect();
         let picked = self.picked.get(&id);
@@ -1481,7 +1508,7 @@ impl Code {
     fn starters(&mut self, cx: &Cx) -> Element {
         let programs = self.programs();
         if programs.is_empty() {
-            return muted(NO_PROGRAMS);
+            return muted(&no_programs());
         }
         let mut buttons = column().gap(6.0);
         for kind in programs {
@@ -1509,7 +1536,7 @@ impl Code {
             .gap(6.0)
             .disabled(self.job.is_some())
             .child(ui_icon(UiIcon::Plus, 13.0))
-            .child(label("New agent").text_size(12.5).nowrap())
+            .child(label(tr!("New agent")).text_size(12.5).nowrap())
             .child(ui_icon(UiIcon::ChevronDown, 12.0));
         if button.clicked() {
             self.starting = !self.starting;
@@ -1531,10 +1558,10 @@ impl Code {
         let devices = self.projects[self.chosen].devices.clone();
         let mut chosen = None;
         if !devices.is_empty() {
-            items.push(overline("ON THIS COMPUTER").padding(6.0));
+            items.push(overline(&tr!("ON THIS COMPUTER")).padding(6.0));
         }
         if programs.is_empty() {
-            items.push(muted(NO_PROGRAMS).padding(8.0));
+            items.push(muted(&no_programs()).padding(8.0));
         }
         for kind in programs {
             let id = format!("start {}", kind.id());
@@ -1547,10 +1574,12 @@ impl Code {
             items.push(start_row(item, models));
         }
         for device in devices {
-            items.push(overline(&format!("ON {}", device.to_uppercase())).padding(6.0));
+            items.push(overline(&tr!("ON {device}", device = device.to_uppercase())).padding(6.0));
             match self.programs_on(&device) {
                 Ok(programs) if programs.is_empty() => {
-                    items.push(muted("No program for agents is installed there.").padding(8.0));
+                    items.push(
+                        muted(&tr!("No program for agents is installed there.")).padding(8.0),
+                    );
                 }
                 Ok(programs) => {
                     for kind in programs {
@@ -1581,8 +1610,8 @@ impl Code {
     fn programs_on(&self, device: &str) -> Result<Vec<Kind>, String> {
         let info = match self.office.devices.state(device) {
             State::Ready(info) => info,
-            State::Idle | State::Connecting => return Err("Connecting…".into()),
-            State::Failed(_) => return Err("It can't be reached now.".into()),
+            State::Idle | State::Connecting => return Err(tr!("Connecting…")),
+            State::Failed(_) => return Err(tr!("It can't be reached now.")),
         };
         let own = self.settings.own.iter();
         let own = own.map(|own| Kind::Own(own.id.clone()));
@@ -1615,13 +1644,19 @@ impl Code {
             self.folder.set_text("");
             self.read_details();
         }
-        let messages = btn("Messages", Variant::Outline, Size::Sm).id("agent messages");
+        let messages = btn(&tr!("Messages"), Variant::Outline, Size::Sm).id("agent messages");
         if messages.clicked() {
             self.history_open = true;
             cx.focus("close messages");
         }
         let at = usize::from(self.page == Page::Changes);
-        let views = segmented("project views", &["Agents", "Changes"], at);
+        let tab_agents = tr!("Agents");
+        let tab_changes = tr!("Changes");
+        let views = segmented(
+            "project views",
+            &[tab_agents.as_str(), tab_changes.as_str()],
+            at,
+        );
         if views.selected().is_some() {
             self.turn();
         }
@@ -1631,7 +1666,7 @@ impl Code {
             .align_center()
             .shrink(0.0)
             .child(heading(&name, 3).truncate())
-            .child(tip("folders tip", "Folders and files", folders))
+            .child(tip("folders tip", &tr!("Folders and files"), folders))
             .child(views)
             .child(messages)
             .child(spacer())
@@ -1692,9 +1727,11 @@ impl Code {
         if empty || self.projects[self.chosen].agents.is_empty() {
             let start = self.starters(cx);
             return page.child(column().grow(1.0).justify_center().child(empty_state(
-                "No agents",
-                "The first one works in the project's own folders. Each one after it gets \
-                 worktrees of its own, and the first merges their work.",
+                &tr!("No agents"),
+                &tr!(
+                    "The first one works in the project's own folders. Each one after it gets \
+                     worktrees of its own, and the first merges their work."
+                ),
                 Some(start),
             )));
         }
@@ -1811,12 +1848,12 @@ impl Code {
             .child(muted(&short(&shell.folder)).truncate().grow(1.0))
             .child(tip(
                 &format!("end shell tip {agent}"),
-                "End this terminal",
+                &tr!("End this terminal"),
                 end.clone(),
             ));
         let view = match &mut shell.terminal {
             Some(terminal) => terminal.view(cx, &format!("shell {id} {agent}")),
-            None => muted("Your shell runs here."),
+            None => muted(&tr!("Your shell runs here.")),
         };
         let body = column()
             .grow(1.0)
@@ -1870,7 +1907,7 @@ impl Code {
             Act::Follow(Link::File(path)) => {
                 let member = team.member(id, agent);
                 let page = member
-                    .ok_or_else(|| format!("{agent} doesn't run."))
+                    .ok_or_else(|| tr!("{agent} doesn't run.", agent = agent))
                     .and_then(|member| team.find_page(&member, &path.to_string_lossy()));
                 page.map(|page| team.pages_mut(id, agent).show(page))
             }
@@ -1993,7 +2030,7 @@ impl Code {
         let mut leaving = None;
         if shut.clicked() {
             if index == 0 && several {
-                self.error = "Close the other agents first: this one merges their work.".into();
+                self.error = tr!("Close the other agents first: this one merges their work.");
             } else {
                 leaving = Some(Leaving::Agent(agent.name.clone()));
             }
@@ -2009,15 +2046,19 @@ impl Code {
             .shrink(0.0)
             .child(label(&agent.name).medium().nowrap());
         if index == 0 && several {
-            head = head.child(badge("Boss", Tone::Accent));
+            head = head.child(badge(&tr!("Boss"), Tone::Accent));
         }
         if let Some(away) = &agent.away {
             let (tone, text) = match self.office.devices.state(&away.device) {
                 State::Ready(_) => (Tone::Success, away.device.clone()),
-                State::Idle | State::Connecting => {
-                    (Tone::Neutral, format!("{}, connecting", away.device))
-                }
-                State::Failed(_) => (Tone::Warning, format!("{}, not connected", away.device)),
+                State::Idle | State::Connecting => (
+                    Tone::Neutral,
+                    tr!("{device}, connecting", device = away.device),
+                ),
+                State::Failed(_) => (
+                    Tone::Warning,
+                    tr!("{device}, not connected", device = away.device),
+                ),
             };
             head = head.child(badge(&text, tone));
         }
@@ -2027,14 +2068,18 @@ impl Code {
             .find(|running| running.project == id && running.agent == agent.name);
         head = match running {
             Some(running) => {
-                let text = format!("On {}: {}", running.device, running.command);
+                let text = tr!(
+                    "On {device}: {command}",
+                    device = running.device,
+                    command = running.command
+                );
                 head.child(ui_icon(UiIcon::Terminal, 13.0))
                     .child(muted(&text).truncate().grow(1.0))
             }
             None => head.child(muted(&title).truncate().grow(1.0)),
         };
         if waiting > 0 && pane.has_draft() {
-            let held = btn("Show message", Variant::Outline, Size::Sm)
+            let held = btn(&tr!("Show message"), Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("deliver {}", agent.name)));
             if held.clicked() {
                 pane.forget_draft();
@@ -2043,22 +2088,22 @@ impl Code {
             head = head.child(held);
         }
         if pane.attention && !focused {
-            head = head.child(badge("Waiting", Tone::Warning));
+            head = head.child(badge(&tr!("Waiting"), Tone::Warning));
         }
         head = head
             .children(changed)
             .child(tip(
                 &format!("open shell tip {}", agent.name),
-                "A terminal in this agent's folder",
+                &tr!("A terminal in this agent's folder"),
                 open,
             ))
             .child(shut);
 
         let mut again = None;
         let body = if let Some(why) = pane.ended.clone() {
-            let resume =
-                btn_primary("Start again").id(ElementId::new(&format!("again {}", agent.name)));
-            let fresh = btn_outline("New conversation")
+            let resume = btn_primary(&tr!("Start again"))
+                .id(ElementId::new(&format!("again {}", agent.name)));
+            let fresh = btn_outline(&tr!("New conversation"))
                 .id(ElementId::new(&format!("fresh {}", agent.name)));
             if resume.clicked() {
                 again = Some(false);
@@ -2090,9 +2135,9 @@ impl Code {
                 .background(canvas)
                 .child(view)
         } else {
-            column().grow(1.0).padding(20.0).child(muted(&format!(
-                "{} runs here.",
-                self.settings.name(&agent.kind)
+            column().grow(1.0).padding(20.0).child(muted(&tr!(
+                "{program} runs here.",
+                program = self.settings.name(&agent.kind)
             )))
         };
         let body = match (shell, pane.shell.as_mut()) {
@@ -2135,17 +2180,17 @@ impl Code {
     fn messages(&self) -> Vec<Element> {
         let mut messages = Vec::new();
         if !self.error.is_empty() {
-            messages.push(callout("That didn't work", &self.error, Tone::Danger).shrink(0.0));
+            messages.push(callout(&tr!("That didn't work"), &self.error, Tone::Danger).shrink(0.0));
         }
         if !self.note.is_empty() {
-            messages.push(callout("Good to know", &self.note, Tone::Accent).shrink(0.0));
+            messages.push(callout(&tr!("Good to know"), &self.note, Tone::Accent).shrink(0.0));
         }
         messages
     }
 
     /// A field for a folder, with a button that opens the desktop's dialog to choose it.
     fn folder_field(&mut self, cx: &mut Cx) -> Element {
-        let choose = btn_outline("Choose…")
+        let choose = btn_outline(&tr!("Choose…"))
             .id("choose folder")
             .disabled(self.picking.is_some());
         if choose.clicked() {
@@ -2160,8 +2205,8 @@ impl Code {
                     .and_then(|p| p.folders.first());
                 let dialog = cx.open_dialog(FileDialog {
                     kind: FileDialogKind::OpenFolder,
-                    title: "Choose a folder".into(),
-                    accept_label: "Choose".into(),
+                    title: tr!("Choose a folder"),
+                    accept_label: tr!("Choose"),
                     start_folder: beside.and_then(|f| f.path.parent()).map(Path::to_owned),
                     ..Default::default()
                 });
@@ -2184,8 +2229,7 @@ impl Code {
                 }
             }
             Err(DialogError::Unsupported | DialogError::Unavailable { .. }) => {
-                self.error =
-                    "This desktop has no dialog for folders. Type the path instead.".into();
+                self.error = tr!("This desktop has no dialog for folders. Type the path instead.");
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2206,8 +2250,10 @@ impl Code {
 
     fn new_project(&mut self, cx: &mut Cx) -> Element {
         let path = self.folder_field(cx);
+        self.name.placeholder = tr!("The name of the folder");
         let name = text_field(&mut self.name);
-        let create = btn_primary("Create project").disabled(self.folder.text.trim().is_empty());
+        let create =
+            btn_primary(&tr!("Create project")).disabled(self.folder.text.trim().is_empty());
         if create.clicked() {
             self.clear();
             let folder = expand(&self.folder.text);
@@ -2237,18 +2283,18 @@ impl Code {
         column()
             .padding(20.0)
             .gap(12.0)
-            .child(heading("New project", 1))
+            .child(heading(&tr!("New project"), 1))
             .children(self.messages())
             .child(
                 card()
                     .full_width()
                     .gap(12.0)
                     .child(section_header(
-                        "Start with a folder",
-                        "Usually a git repository. More can be added afterwards.",
+                        &tr!("Start with a folder"),
+                        &tr!("Usually a git repository. More can be added afterwards."),
                     ))
-                    .child(field("Folder", "", path))
-                    .child(field("Name", "", name))
+                    .child(field(&tr!("Folder"), "", path))
+                    .child(field(&tr!("Name"), "", name))
                     .child(row().child(create)),
             )
     }
@@ -2273,23 +2319,27 @@ impl Code {
         let id = |action: &str| ElementId::new(&format!("{action} {}", folder.name));
         let alone = self.projects[self.chosen].agents.len() < 2;
         let place = if details.branch.is_empty() {
-            format!(
-                "{}, not a git repository: agents share it",
-                short(&folder.path)
+            tr!(
+                "{path}, not a git repository: agents share it",
+                path = short(&folder.path)
             )
         } else {
-            format!("{}, on {}", short(&folder.path), details.branch)
+            tr!(
+                "{path}, on {branch}",
+                path = short(&folder.path),
+                branch = details.branch
+            )
         };
         let stored = if details.stored.is_empty() {
-            "None yet".to_owned()
+            tr!("None yet")
         } else {
             details.stored.join(", ")
         };
         let found = details.found.join(", ");
 
-        let open = btn_outline("Open the files").id(id("open"));
-        let take = btn_primary("Move them out").id(id("take"));
-        let remove = btn_outline("Remove folder")
+        let open = btn_outline(&tr!("Open the files")).id(id("open"));
+        let take = btn_primary(&tr!("Move them out")).id(id("take"));
+        let remove = btn_outline(&tr!("Remove folder"))
             .id(id("remove"))
             .disabled(!alone || self.details.len() == 1 || self.job.is_some());
         let (opened, taken, removed) = (open.clicked(), take.clicked(), remove.clicked());
@@ -2299,16 +2349,20 @@ impl Code {
             .gap(12.0)
             .child(section_header(&folder.name, &place))
             .child(settings_row(
-                "Files for agents",
-                &format!("Kept by the app and linked into the folder: {stored}"),
+                &tr!("Files for agents"),
+                &tr!(
+                    "Kept by the app and linked into the folder: {stored}",
+                    stored = stored
+                ),
                 row().child(open.disabled(self.system.is_none())),
             ));
         if !found.is_empty() {
             content = content.child(settings_row(
-                "Still in the folder itself",
-                &format!(
+                &tr!("Still in the folder itself"),
+                &tr!(
                     "{found}. Moving them out leaves links that git doesn't see. For the ones git \
-                     tracks, their removal is staged for you to commit."
+                     tracks, their removal is staged for you to commit.",
+                    found = found
                 ),
                 row().child(take),
             ));
@@ -2338,7 +2392,13 @@ impl Code {
                 }
                 Ok(())
             })
-            .map_err(|e| format!("can't open {}: {e}", store.display()))
+            .map_err(|e| {
+                tr!(
+                    "can't open {path}: {error}",
+                    path = store.display(),
+                    error = e
+                )
+            })
             .and_then(|()| open_outside(store.as_os_str()));
         self.fail(opened);
         self.link(self.chosen);
@@ -2354,10 +2414,10 @@ impl Code {
             match taken {
                 Ok(tracked) if tracked.is_empty() => {}
                 Ok(tracked) => {
-                    self.note = format!(
-                        "Commit the removal of {} in {}. Until then new worktrees still have them.",
-                        tracked.join(", "),
-                        folder.name
+                    self.note = tr!(
+                        "Commit the removal of {files} in {folder}. Until then new worktrees still have them.",
+                        files = tracked.join(", "),
+                        folder = folder.name
                     );
                 }
                 Err(error) => self.error = error,
@@ -2367,7 +2427,7 @@ impl Code {
     }
 
     fn folders(&mut self, cx: &mut Cx) -> Element {
-        let back = btn_outline("Back to the agents");
+        let back = btn_outline(&tr!("Back to the agents"));
         if back.clicked() {
             self.clear();
             self.page = Page::Agents;
@@ -2394,7 +2454,7 @@ impl Code {
         }
         let agents = self.projects[self.chosen].agents.len();
         let path = self.folder_field(cx);
-        let add = btn_primary("Add folder")
+        let add = btn_primary(&tr!("Add folder"))
             .disabled(agents > 1 || self.job.is_some() || self.folder.text.trim().is_empty());
         if add.clicked() {
             let folder = expand(&self.folder.text);
@@ -2403,7 +2463,7 @@ impl Code {
                 self.folder.set_text("");
             }
         }
-        let remove = btn_outline("Remove project").disabled(agents > 0 || self.job.is_some());
+        let remove = btn_outline(&tr!("Remove project")).disabled(agents > 0 || self.job.is_some());
         if remove.clicked() {
             self.removing = true;
         }
@@ -2416,9 +2476,11 @@ impl Code {
                 .shrink(0.0)
                 .gap(12.0)
                 .child(section_header(
-                    "Another folder",
-                    "Agents see it when they start. The folders can change while there is at most \
-                     one agent.",
+                    &tr!("Another folder"),
+                    &tr!(
+                        "Agents see it when they start. The folders can change while there is at most \
+                         one agent."
+                    ),
                 ))
                 .child(path)
                 .child(row().child(add)),
@@ -2429,8 +2491,10 @@ impl Code {
                 .shrink(0.0)
                 .gap(12.0)
                 .child(section_header(
-                    "Remove the project",
-                    "Its folders stay, and get their files for agents back. Close its agents first.",
+                    &tr!("Remove the project"),
+                    &tr!(
+                        "Its folders stay, and get their files for agents back. Close its agents first."
+                    ),
                 ))
                 .child(row().child(remove)),
         )
@@ -2454,19 +2518,19 @@ impl Code {
             return None;
         }
         let about = if self.settings.empty_builds {
-            format!(
-                "Worktrees of closed agents go once their work is merged, and build folders over {} \
+            tr!(
+                "Worktrees of closed agents go once their work is merged, and build folders over {limit} \
                  GB when nothing uses them. Settings has the limit.",
-                self.settings.build_limit
+                limit = self.settings.build_limit
             )
         } else {
-            "Worktrees of closed agents go once their work is merged.".to_owned()
+            tr!("Worktrees of closed agents go once their work is merged.")
         };
         let mut rows = card()
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(section_header("Disk space", &about));
+            .child(section_header(&tr!("Disk space"), &about));
         let button = |text: &str, id: &str| {
             btn(text, Variant::Outline, Size::Sm)
                 .id(ElementId::new(id))
@@ -2474,11 +2538,11 @@ impl Code {
         };
         let (mut left_out, mut emptied) = (None, None);
         for left in leftovers {
-            let remove = button("Remove", &format!("remove leftover {}", left.agent));
+            let remove = button(&tr!("Remove"), &format!("remove leftover {}", left.agent));
             let work = if left.work.is_empty() {
-                "Closed, and all of its work is merged".to_owned()
+                tr!("Closed, and all of its work is merged")
             } else {
-                format!("Closed. {}", left.work.join(". "))
+                tr!("Closed. {work}", work = left.work.join(". "))
             };
             let about = format!("{}. {work}", size(left.bytes));
             rows = rows.child(settings_row(&left.agent, &about, remove.clone()));
@@ -2489,12 +2553,16 @@ impl Code {
         for folder in build {
             let within = folder.path.strip_prefix(&folder.checkout);
             let within = within.unwrap_or(&folder.path).display().to_string();
-            let empty = button("Delete", &format!("empty {}", folder.path.display()));
+            let empty = button(&tr!("Delete"), &format!("empty {}", folder.path.display()));
             let whose = match folder.agent.as_str() {
                 "" => short(&folder.checkout),
-                agent => format!("the worktree of {agent}"),
+                agent => tr!("the worktree of {agent}", agent = agent),
             };
-            let about = format!("{} of build files in {whose}", size(folder.bytes));
+            let about = tr!(
+                "{size} of build files in {whose}",
+                size = size(folder.bytes),
+                whose = whose
+            );
             rows = rows.child(settings_row(&within, &about, empty.clone()));
             if empty.clicked() {
                 emptied = Some(folder);
@@ -2505,7 +2573,7 @@ impl Code {
             if left.work.is_empty() {
                 self.clean_up(move |store, projects| {
                     let project = projects.iter().find(|project| project.id == left.project);
-                    let project = project.ok_or("The project is gone.")?;
+                    let project = project.ok_or_else(|| tr!("The project is gone."))?;
                     let kept = store.remove_worktrees(project, &left.agent);
                     if kept.is_empty() {
                         Ok(vec![format!("{} ({})", left.agent, size(left.bytes))])
@@ -2536,8 +2604,8 @@ impl Code {
             .shrink(0.0)
             .gap(12.0)
             .child(section_header(
-                "Plugins",
-                "Pages that agents open beside them to show you what they work on.",
+                &tr!("Plugins"),
+                &tr!("Pages that agents open beside them to show you what they work on."),
             ));
         let mut changed = false;
         for plugin in &PLUGINS {
@@ -2553,7 +2621,23 @@ impl Code {
                 }
                 changed = true;
             }
-            rows = rows.child(settings_row(plugin.name, plugin.about, toggle));
+            let (plugin_name, plugin_about) = match plugin.id {
+                "preview" => (
+                    tr!("Preview"),
+                    tr!(
+                        "Agents show you HTML, Markdown and pictures, such as a design, a diagram or a plan."
+                    ),
+                ),
+                "models" => (
+                    tr!("Models"),
+                    tr!(
+                        "Agents make 3D models with Blender in the background, and you turn them around beside \
+                         them, click parts and say what to change."
+                    ),
+                ),
+                _ => (plugin.name.to_owned(), plugin.about.to_owned()),
+            };
+            rows = rows.child(settings_row(&plugin_name, &plugin_about, toggle));
             if plugin.id == crate::model::PLUGIN.id && on {
                 let project = &mut self.projects[at];
                 let mut sees = !project.unseen_models;
@@ -2563,8 +2647,10 @@ impl Code {
                     changed = true;
                 }
                 rows = rows.child(settings_row(
-                    "Agents see their models",
-                    "They get pictures of what they make, and fix what looks wrong before you see it.",
+                    &tr!("Agents see their models"),
+                    &tr!(
+                        "They get pictures of what they make, and fix what looks wrong before you see it."
+                    ),
                     toggle,
                 ));
             }
@@ -2575,7 +2661,7 @@ impl Code {
             team.use_plugins(&project.id, &project.plugins);
             team.show_models(&project.id, !project.unseen_models);
             drop(team);
-            self.note = "Agents see the change after they start again.".into();
+            self.note = tr!("Agents see the change after they start again.");
             self.save(at);
         }
         rows
@@ -2593,9 +2679,11 @@ impl Code {
             .shrink(0.0)
             .gap(12.0)
             .child(section_header(
-                "Devices",
-                "Agents can run commands on the ones that are on, and be started there. The \
-                 project's files are sent to them.",
+                &tr!("Devices"),
+                &tr!(
+                    "Agents can run commands on the ones that are on, and be started there. The \
+                     project's files are sent to them."
+                ),
             ));
         let mut changed = false;
         for device in known {
@@ -2621,7 +2709,7 @@ impl Code {
             let project = &self.projects[at];
             self.office.team().allow(&project.id, &project.devices);
             self.reach(&project.devices);
-            self.note = "Agents see the change after they start again.".into();
+            self.note = tr!("Agents see the change after they start again.");
             self.save(at);
         }
         Some(rows)
@@ -2630,7 +2718,7 @@ impl Code {
     /// Runs `tess-code` with `arguments` in a terminal on the settings page.
     fn set_up(&mut self, title: String, arguments: &[&str]) {
         let Some(system) = &self.system else {
-            self.note = "These are sample devices, so nothing changes.".into();
+            self.note = tr!("These are sample devices, so nothing changes.");
             return;
         };
         let mut command = std::process::Command::new(&system.program);
@@ -2643,7 +2731,7 @@ impl Code {
                     ended: None,
                 });
             }
-            Err(e) => self.error = format!("The terminal doesn't start: {e}"),
+            Err(e) => self.error = tr!("The terminal doesn't start: {error}", error = e),
         }
     }
 
@@ -2661,16 +2749,25 @@ impl Code {
                     .id(ElementId::new(&format!("{id} device {name}")))
                     .disabled(busy)
             };
-            let (update, remove) = (button("Update", "update"), button("Remove", "remove"));
+            let (update, remove) = (
+                button(&tr!("Update"), "update"),
+                button(&tr!("Remove"), "remove"),
+            );
             let used = |agent: &Agent| agent.away.as_ref().is_some_and(|a| a.device == name);
             let agents = self.projects.iter().flat_map(|project| &project.agents);
             if update.clicked() {
-                self.set_up(format!("Updating {name}"), &["update-device", name]);
+                self.set_up(
+                    tr!("Updating {name}", name = name),
+                    &["update-device", name],
+                );
             } else if remove.clicked() {
                 if agents.clone().any(used) {
-                    self.error = format!("Agents run on {name}. Close them first.");
+                    self.error = tr!("Agents run on {name}. Close them first.", name = name);
                 } else {
-                    self.set_up(format!("Removing {name}"), &["remove-device", name]);
+                    self.set_up(
+                        tr!("Removing {name}", name = name),
+                        &["remove-device", name],
+                    );
                 }
             }
             let about = format!("{}. {}", device.address, state_line(&device.state()));
@@ -2684,7 +2781,7 @@ impl Code {
             .all()
             .iter()
             .any(|d| d.name == name.text.trim());
-        let add = btn_outline("Add device").disabled(
+        let add = btn_outline(&tr!("Add device")).disabled(
             busy || is_known || name.text.trim().is_empty() || !is_address(address.text.trim()),
         );
         let given = (name.text.trim().to_owned(), address.text.trim().to_owned());
@@ -2693,13 +2790,16 @@ impl Code {
                 .padding(16.0)
                 .gap(8.0)
                 .align(Align::End)
-                .child(field("Name", "", text_field(name)).grow(1.0))
-                .child(field("Address for ssh", "", text_field(address)).grow(2.0))
+                .child(field(&tr!("Name"), "", text_field(name)).grow(1.0))
+                .child(field(&tr!("Address for ssh"), "", text_field(address)).grow(2.0))
                 .child(add.clone().shrink(0.0)),
         );
         if add.clicked() {
             let (name, address) = given;
-            self.set_up(format!("Adding {name}"), &["add-device", &name, &address]);
+            self.set_up(
+                tr!("Adding {name}", name = name),
+                &["add-device", &name, &address],
+            );
         }
         rows.extend(self.setup_view(cx));
         rows
@@ -2735,19 +2835,15 @@ impl Code {
         let setup = self.setup.as_mut()?;
         let title = match setup.ended {
             None => format!("{}…", setup.title),
-            Some(true) => format!("{}: done", setup.title),
-            Some(false) => format!("{}: that didn't work", setup.title),
+            Some(true) => tr!("{title}: done", title = setup.title),
+            Some(false) => tr!("{title}: that didn't work", title = setup.title),
         };
-        let shut = btn(
-            if setup.ended.is_some() {
-                "Close"
-            } else {
-                "Cancel"
-            },
-            Variant::Outline,
-            Size::Sm,
-        )
-        .id("close setup");
+        let shut_label = if setup.ended.is_some() {
+            tr!("Close")
+        } else {
+            tr!("Cancel")
+        };
+        let shut = btn(&shut_label, Variant::Outline, Size::Sm).id("close setup");
         let view = setup.terminal.view(cx, "device setup");
         let page = column()
             .full_width()
@@ -2791,7 +2887,11 @@ impl Code {
         let theme = ThemePreset::ALL.iter().position(|t| *t == look.preset);
         let (theme, preset) = choose("theme", 0, &themes, theme.unwrap_or_default());
         let palettes: Vec<Appearance> = look.palettes().collect();
-        let names: Vec<&str> = palettes.iter().map(|look| look.palette_name()).collect();
+        let palette_names: Vec<String> = palettes
+            .iter()
+            .map(|look| look.translated_palette_name())
+            .collect();
+        let names: Vec<&str> = palette_names.iter().map(String::as_str).collect();
         let at = palettes.iter().position(|other| *other == look);
         let at = at.unwrap_or_default();
         let (colors, palette) = choose("palette", 1, &names, at);
@@ -2807,9 +2907,11 @@ impl Code {
             look = accents[hue];
         }
         let modes = [Mode::Dark, Mode::Light];
+        let mode_dark = tr!("Dark");
+        let mode_light = tr!("Light");
         let mode = segmented(
             "mode",
-            &["Dark", "Light"],
+            &[mode_dark.as_str(), mode_light.as_str()],
             usize::from(look.mode == Mode::Light),
         );
         if let Some(chosen) = mode.selected() {
@@ -2821,10 +2923,10 @@ impl Code {
             self.look = look;
         }
         vec![
-            settings_row("Theme", "", theme),
-            settings_row("Mode", "", row().child(mode)),
-            settings_row("Colors", "", colors),
-            settings_row("Accent", "", accent),
+            settings_row(&tr!("Theme"), "", theme),
+            settings_row(&tr!("Mode"), "", row().child(mode)),
+            settings_row(&tr!("Colors"), "", colors),
+            settings_row(&tr!("Accent"), "", accent),
         ]
     }
 
@@ -2836,7 +2938,7 @@ impl Code {
             let [command, resume] = &mut self.own[index];
             let state = match own.start(false) {
                 Some((path, _)) => short(&path),
-                None => "Not installed".into(),
+                None => tr!("Not installed"),
             };
             let remove = ui_icon_button(
                 &format!("remove program {}", own.id),
@@ -2847,6 +2949,8 @@ impl Code {
             if remove.clicked() {
                 removed = Some(index);
             }
+            command.placeholder = tr!("Command");
+            resume.placeholder = tr!("To resume");
             let fields = row()
                 .gap(8.0)
                 .align_center()
@@ -2862,7 +2966,7 @@ impl Code {
             self.own.remove(index);
         }
         let [name, command, resume] = &mut self.adding;
-        let add = btn_outline("Add program")
+        let add = btn_outline(&tr!("Add program"))
             .disabled(name.text.trim().is_empty() || command.text.trim().is_empty());
         if add.clicked() {
             self.settings
@@ -2878,9 +2982,9 @@ impl Code {
                 .padding(16.0)
                 .gap(8.0)
                 .align(Align::End)
-                .child(field("Name", "", text_field(name)).grow(1.0))
-                .child(field("Command", "", text_field(command)).grow(2.0))
-                .child(field("To resume", "", text_field(resume)).grow(1.0))
+                .child(field(&tr!("Name"), "", text_field(name)).grow(1.0))
+                .child(field(&tr!("Command"), "", text_field(command)).grow(2.0))
+                .child(field(&tr!("To resume"), "", text_field(resume)).grow(1.0))
                 .child(add.shrink(0.0)),
         );
         rows
@@ -2908,24 +3012,28 @@ impl Code {
         self.record(cx);
         let mut rows = Vec::new();
         for at in 0..Shortcuts::COUNT {
-            let name = Shortcuts::name(at);
+            let name = Shortcuts::title(at);
             let mut keys = row().gap(6.0).align_center();
             let waiting = self.recording == Some(at);
             if waiting {
-                keys = keys.child(muted("Press the keys, or Esc"));
+                keys = keys.child(muted(&tr!("Press the keys, or Esc")));
             } else {
                 let current = self.settings.shortcuts.keys(at);
                 keys = keys.children(current.iter().map(|keys| kbd(keys)));
             }
-            let text = if waiting { "Cancel" } else { "Change" };
-            let change = btn(text, Variant::Outline, Size::Sm)
+            let text = if waiting {
+                tr!("Cancel")
+            } else {
+                tr!("Change")
+            };
+            let change = btn(&text, Variant::Outline, Size::Sm)
                 .id(ElementId::new(&format!("change shortcut {at}")));
             if change.clicked() {
                 self.recording = (!waiting).then_some(at);
                 self.refused = None;
             }
             if self.settings.shortcuts.is_changed(at) && !waiting {
-                let reset = btn("Reset", Variant::Ghost, Size::Sm)
+                let reset = btn(&tr!("Reset"), Variant::Ghost, Size::Sm)
                     .id(ElementId::new(&format!("reset shortcut {at}")));
                 if reset.clicked() {
                     let reset = self.settings.shortcuts.reset(at);
@@ -2935,7 +3043,7 @@ impl Code {
             }
             let refused = self.refused.as_ref().filter(|(of, _)| *of == at);
             let why = refused.map_or("", |(_, why)| why);
-            rows.push(settings_row(name, why, keys.child(change)));
+            rows.push(settings_row(&name, why, keys.child(change)));
         }
         rows
     }
@@ -2962,18 +3070,18 @@ impl Code {
                 move || match program {
                     None => about::sample_limits(&asked),
                     Some(Some(program)) => about::limits(&asked, &program),
-                    Some(None) => Err("It isn't installed.".into()),
+                    Some(None) => Err(tr!("It isn't installed.")),
                 },
             );
             let rows = match known.get() {
-                None => vec![muted("Asking…").padding(12.0)],
+                None => vec![muted(&tr!("Asking…")).padding(12.0)],
                 Some((_, Err(why))) => vec![muted(why).padding(12.0)],
                 Some((_, Ok(limits))) => limits.iter().map(limit_row).collect(),
             };
             sections.push(settings_section(kind.name(), "", rows));
         }
         if sections.is_empty() {
-            sections.push(muted(NO_PROGRAMS));
+            sections.push(muted(&no_programs()));
         }
         column()
             .padding(20.0)
@@ -2982,13 +3090,13 @@ impl Code {
                 row()
                     .gap(8.0)
                     .align_center()
-                    .child(heading("Usage", 1))
-                    .child(tip("refresh usage tip", "Ask again", again)),
+                    .child(heading(&tr!("Usage"), 1))
+                    .child(tip("refresh usage tip", &tr!("Ask again"), again)),
             )
-            .child(muted(
+            .child(muted(&tr!(
                 "What is left of your plan with each program, for the account it is signed in with on \
-                 this computer.",
-            ))
+                 this computer."
+            )))
             .children(sections)
     }
 
@@ -2997,8 +3105,8 @@ impl Code {
         let own_theme = self.system.as_ref().is_none_or(|system| system.own_theme);
         let theme = own_theme.then(|| {
             settings_section(
-                "Appearance",
-                "The theme of this window and its terminals.",
+                &tr!("Appearance"),
+                &tr!("The theme of this window and its terminals."),
                 self.theme_rows(),
             )
         });
@@ -3012,10 +3120,10 @@ impl Code {
         let mut programs = Vec::new();
         for (index, kind) in Kind::KNOWN.into_iter().enumerate() {
             let state = if self.system.is_none() {
-                "Installed".to_owned()
+                tr!("Installed")
             } else {
                 kind.find()
-                    .map_or_else(|| "Not installed".into(), |path| short(&path))
+                    .map_or_else(|| tr!("Not installed"), |path| short(&path))
             };
             let input = text_field(&mut self.arguments[index]);
             programs.push(settings_row(
@@ -3039,73 +3147,89 @@ impl Code {
                         g1::fs::write_atomic(&system.settings, self.settings.file().as_bytes())
                             .map_err(|e| e.to_string())
                     })
-                    .map_err(|e| format!("can't save the settings: {e}"));
+                    .map_err(|e| tr!("can't save the settings: {error}", error = e));
                 self.fail(saved);
             }
         }
         column()
             .padding(20.0)
             .gap(12.0)
-            .child(heading("Settings", 1))
+            .child(heading(&tr!("Settings"), 1))
             .children(self.messages())
             .children(theme)
             .child(settings_section(
-                "Columns",
-                "They apply to agents that start after the change.",
+                &tr!("Columns"),
+                &tr!("They apply to agents that start after the change."),
                 vec![
-                    settings_row("Width", "Percent of the window for a new agent", width),
-                    settings_row("Text size", "", size),
+                    settings_row(
+                        &tr!("Width"),
+                        &tr!("Percent of the window for a new agent"),
+                        width,
+                    ),
+                    settings_row(&tr!("Text size"), "", size),
                 ],
             ))
             .child(settings_section(
-                "Closing the app",
-                "Agents stop when the app closes, and start again with their project. Those on other \
-                 devices go on.",
+                &tr!("Closing the app"),
+                &tr!(
+                    "Agents stop when the app closes, and start again with their project. Those on other \
+                     devices go on."
+                ),
                 vec![settings_row(
-                    "Keep conversations",
-                    "Off, each agent starts a new conversation. Its worktrees and work stay.",
+                    &tr!("Keep conversations"),
+                    &tr!("Off, each agent starts a new conversation. Its worktrees and work stay."),
                     keep,
                 )],
             ))
             .child(settings_section(
-                "Disk space",
-                "Builds fill folders that can be made again. The app looks at those of every project \
-                 and worktree each half hour, and deletes one that is too large when nothing uses it \
-                 or changed it for ten minutes. The next build takes longer.",
+                &tr!("Disk space"),
+                &tr!(
+                    "Builds fill folders that can be made again. The app looks at those of every project \
+                     and worktree each half hour, and deletes one that is too large when nothing uses it \
+                     or changed it for ten minutes. The next build takes longer."
+                ),
                 vec![
-                    settings_row("Delete large build folders", "", empties),
-                    settings_row("Too large", "Gigabytes for one folder", limit),
+                    settings_row(&tr!("Delete large build folders"), "", empties),
+                    settings_row(&tr!("Too large"), &tr!("Gigabytes for one folder"), limit),
                     settings_row(
-                        "Build folders",
-                        "Names with a space between them, such as target node_modules. Only what \
-                         git ignores counts.",
+                        &tr!("Build folders"),
+                        &tr!(
+                            "Names with a space between them, such as target node_modules. Only what \
+                             git ignores counts."
+                        ),
                         row().width(320.0).child(names.grow(1.0)),
                     ),
                 ],
             ))
             .child(settings_section(
-                "Programs",
-                "Extra arguments, such as --model, with a space between them.",
+                &tr!("Programs"),
+                &tr!("Extra arguments, such as --model, with a space between them."),
                 programs,
             ))
             .child(settings_section(
-                "Your own programs",
-                "Any other agent that runs in a terminal: its command, and the arguments that go on \
-                 with the last conversation, if it has any.",
+                &tr!("Your own programs"),
+                &tr!(
+                    "Any other agent that runs in a terminal: its command, and the arguments that go on \
+                     with the last conversation, if it has any."
+                ),
                 own,
             ))
             .child(settings_section(
-                "Devices",
-                "Other computers with Linux, macOS or Windows that you reach with ssh. Adding one \
-                 installs a small program there and a key that can only start it. An agent can do \
-                 there what the user of the address can, so a user without administrator rights is \
-                 best. Each project chooses its devices under Folders and files.",
+                &tr!("Devices"),
+                &tr!(
+                    "Other computers with Linux, macOS or Windows that you reach with ssh. Adding one \
+                     installs a small program there and a key that can only start it. An agent can do \
+                     there what the user of the address can, so a user without administrator rights is \
+                     best. Each project chooses its devices under Folders and files."
+                ),
                 devices,
             ))
             .child(settings_section(
-                "Shortcuts",
-                "Keys the desktop uses itself don't reach this window. Press Change and then the new \
-                 keys: if nothing happens, the desktop has them.",
+                &tr!("Shortcuts"),
+                &tr!(
+                    "Keys the desktop uses itself don't reach this window. Press Change and then the new \
+                     keys: if nothing happens, the desktop has them."
+                ),
                 shortcuts,
             ))
     }
@@ -3115,7 +3239,7 @@ impl Code {
         let messages = self.office.team().history(&project.id);
         let mut list = column().id("message list").full_width().gap(16.0);
         if messages.is_empty() {
-            list = list.child(muted("No messages between agents yet."));
+            list = list.child(muted(&tr!("No messages between agents yet.")));
         }
         for message in messages {
             list = list.child(
@@ -3131,14 +3255,14 @@ impl Code {
         let body = scroll_y(ElementId::new(&format!("messages {}", project.id)))
             .max_height((viewport.height * 0.55).min(540.0))
             .child(list);
-        let close = btn_outline("Close").id("close messages");
+        let close = btn_outline(&tr!("Close")).id("close messages");
         let mut open = !close.clicked();
-        let description = format!(
-            "{} · Up to {} messages this session, newest first",
-            project.name,
-            crate::team::HISTORY_LIMIT
+        let description = tr!(
+            "{project} · Up to {limit} messages this session, newest first",
+            project = project.name,
+            limit = crate::team::HISTORY_LIMIT
         );
-        let dialog = dialog_card("Agent messages", &description, body, close)
+        let dialog = dialog_card(&tr!("Agent messages"), &description, body, close)
             .width((viewport.width - 40.0).min(640.0));
         let popup = modal_backdrop(dialog, &mut open);
         if !open {
@@ -3165,19 +3289,22 @@ impl Code {
         }
         if let Some(left) = self.discarding.clone() {
             let mut open = true;
-            let about = format!(
-                "{}. This work is deleted for good. To keep it, merge {} first, with Merge in the \
+            let about = tr!(
+                "{work}. This work is deleted for good. To keep it, merge {branch} first, with Merge in the \
                  Changes view.",
-                left.work.join(". "),
-                project::branch(&left.agent)
+                work = left.work.join(". "),
+                branch = project::branch(&left.agent)
             );
-            let title = format!("Delete the work of {}?", left.agent);
-            let dialog = alert_dialog("discard", &title, &about, "Delete", true, &mut open);
+            let title = tr!("Delete the work of {agent}?", agent = left.agent);
+            let dialog = alert_dialog("discard", &title, &about, &tr!("Delete"), true, &mut open);
             if dialog.changed() {
                 self.discarding = None;
                 self.clean_up(move |store, projects| {
                     let project = projects.iter().find(|project| project.id == left.project);
-                    store.discard(project.ok_or("The project is gone.")?, &left.agent)?;
+                    store.discard(
+                        project.ok_or_else(|| tr!("The project is gone."))?,
+                        &left.agent,
+                    )?;
                     Ok(vec![format!("{} ({})", left.agent, size(left.bytes))])
                 });
             } else if !open {
@@ -3189,9 +3316,9 @@ impl Code {
             let mut open = true;
             let dialog = alert_dialog(
                 "remove-project",
-                "Remove this project?",
-                "Its folders and your work in them stay.",
-                "Remove",
+                &tr!("Remove this project?"),
+                &tr!("Its folders and your work in them stay."),
+                &tr!("Remove"),
                 true,
                 &mut open,
             );
@@ -3211,21 +3338,27 @@ impl Code {
         let is_boss = |name: &str| self.projects[self.chosen].is_boss(name);
         let (title, text) = match (&goodbye.leaving, unsaved) {
             (Leaving::Agent(name), false) if is_boss(name) => (
-                format!("Close {name}?"),
-                "Its conversation ends. Nothing in the project's folders is left uncommitted.",
+                tr!("Close {name}?", name = name),
+                tr!("Its conversation ends. Nothing in the project's folders is left uncommitted."),
             ),
             (Leaving::Agent(name), false) => (
-                format!("Close {name}?"),
-                "Its conversation ends. All of its work is merged, so its worktrees are removed.",
+                tr!("Close {name}?", name = name),
+                tr!(
+                    "Its conversation ends. All of its work is merged, so its worktrees are removed."
+                ),
             ),
             (Leaving::Agent(name), true) => (
-                format!("Close {name} with work left open?"),
-                "Its conversation ends and it leaves the project. Changes and commits stay on disk \
-                 where they are; programs in its terminal end.",
+                tr!("Close {name} with work left open?", name = name),
+                tr!(
+                    "Its conversation ends and it leaves the project. Changes and commits stay on disk \
+                     where they are; programs in its terminal end."
+                ),
             ),
             (Leaving::App, _) => (
-                "Close with work left open?".to_owned(),
-                "The agents on this computer stop. Changes stay on disk where they are; programs in terminals end.",
+                tr!("Close with work left open?"),
+                tr!(
+                    "The agents on this computer stop. Changes stay on disk where they are; programs in terminals end."
+                ),
             ),
         };
         let mut lines = column().gap(4.0).full_width();
@@ -3233,9 +3366,14 @@ impl Code {
             lines = lines.child(label(format!("• {line}")).text_size(13.0));
         }
         let lines = scroll_y("left open").max_height(220.0).child(lines);
-        let cancel = btn_outline("Cancel").id("stay");
+        let cancel = btn_outline(&tr!("Cancel")).id("stay");
+        let close_label = if unsaved {
+            tr!("Close anyway")
+        } else {
+            tr!("Close")
+        };
         let close = btn(
-            if unsaved { "Close anyway" } else { "Close" },
+            &close_label,
             if unsaved {
                 Variant::Danger
             } else {
@@ -3245,7 +3383,7 @@ impl Code {
         )
         .id("leave");
         let mut buttons = row().gap(8.0).child(cancel.clone());
-        let look = btn_outline("Show changes").id("show changes");
+        let look = btn_outline(&tr!("Show changes")).id("show changes");
         if let Leaving::Agent(name) = &goodbye.leaving
             && unsaved
         {
@@ -3258,7 +3396,7 @@ impl Code {
         }
         let mut open = !cancel.clicked();
         let dialog = modal_backdrop(
-            dialog_card(&title, text, lines, buttons.child(close.clone())),
+            dialog_card(&title, &text, lines, buttons.child(close.clone())),
             &mut open,
         );
         if close.clicked() {

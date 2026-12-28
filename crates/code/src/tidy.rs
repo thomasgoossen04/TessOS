@@ -1,5 +1,6 @@
 //! What a project takes on the disk that nobody needs: build folders, and worktrees of closed agents.
 
+use g1::uic::tr;
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -136,10 +137,10 @@ pub(crate) fn clean(
         if !is_used(&store.worktrees(&project.id, &left.agent))
             && store.remove_worktrees(project, &left.agent).is_empty()
         {
-            gone.push(format!(
-                "the worktree of {} ({})",
-                left.agent,
-                size(left.bytes)
+            gone.push(tr!(
+                "the worktree of {agent} ({size})",
+                agent = left.agent,
+                size = size(left.bytes)
             ));
         }
     }
@@ -159,16 +160,20 @@ pub(crate) fn empty(folder: &BuildFolder, names: &[String], idle: Duration) -> R
     let path = &folder.path;
     let shown = path.display();
     if !build_folders(&folder.checkout, names).contains(path) {
-        return Err(format!("{shown} isn't a build folder any more."));
+        return Err(tr!(
+            "{folder} isn't a build folder any more.",
+            folder = shown
+        ));
     }
     let (bytes, changed) = measure(path);
     let since = changed.and_then(|changed| SystemTime::now().duration_since(changed).ok());
     if !idle.is_zero() && since.is_none_or(|since| since < idle) {
-        return Err(format!("{shown} changed a moment ago."));
+        return Err(tr!("{folder} changed a moment ago.", folder = shown));
     }
     if is_used(path) {
-        return Err(format!(
-            "A program uses {shown}. Try again when it is done."
+        return Err(tr!(
+            "A program uses {folder}. Try again when it is done.",
+            folder = shown
         ));
     }
     let own = git(&folder.checkout, &["rev-parse", "--absolute-git-dir"])?;
@@ -182,7 +187,11 @@ pub(crate) fn empty(folder: &BuildFolder, names: &[String], idle: Duration) -> R
 
 fn delete(dir: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(dir) {
-        Err(e) if dir.exists() => Err(format!("can't delete {}: {e}", dir.display())),
+        Err(e) if dir.exists() => Err(tr!(
+            "can't delete {path}: {error}",
+            path = dir.display(),
+            error = e
+        )),
         _ => Ok(()),
     }
 }

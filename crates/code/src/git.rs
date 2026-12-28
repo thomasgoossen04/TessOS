@@ -1,5 +1,7 @@
 //! The git commands behind worktrees and merges. What the Changes view does is in `work.rs`.
 
+use g1::uic::tr;
+use g1::uic::trn;
 use std::path::Path;
 
 pub(crate) use tess_code_executor::git::{command, git, output};
@@ -13,9 +15,10 @@ pub(crate) fn is_repository(dir: &Path) -> Result<bool, String> {
     if Path::new(&top).canonicalize().ok() == dir.canonicalize().ok() {
         Ok(true)
     } else {
-        Err(format!(
-            "{} is inside the repository {top}. Add that folder.",
-            dir.display()
+        Err(tr!(
+            "{folder} is inside the repository {top}. Add that folder.",
+            folder = dir.display(),
+            top = top
         ))
     }
 }
@@ -61,12 +64,19 @@ pub(crate) fn add_worktree(dir: &Path, branch: &str, to: &Path) -> Result<(), St
 /// The work that would be lost with the worktree `at` and its branch, or an error if that isn't known.
 pub(crate) fn unmerged_work(dir: &Path, branch: &str, at: &Path) -> Result<Option<String>, String> {
     let count = |commits: usize, of: &str| {
-        let s = if commits == 1 { "" } else { "s" };
-        Some(format!("Not merged: {commits} commit{s} of {of}"))
+        Some(trn!(
+            commits as u64,
+            "Not merged: {n} commit of {of}",
+            "Not merged: {n} commits of {of}",
+            of = of
+        ))
     };
     if at.exists() {
         if !is_clean(at)? {
-            return Ok(Some(format!("Not committed: changes in {}", at.display())));
+            return Ok(Some(tr!(
+                "Not committed: changes in {folder}",
+                folder = at.display()
+            )));
         }
         let head = git(at, &["rev-parse", "HEAD"])?;
         let loose = [
@@ -81,7 +91,7 @@ pub(crate) fn unmerged_work(dir: &Path, branch: &str, at: &Path) -> Result<Optio
         // Its own HEAD doesn't count, so this asks the other checkout.
         let loose = git(dir, &loose)?.parse().unwrap_or(1);
         if loose > 0 {
-            return Ok(count(loose, "no branch"));
+            return Ok(count(loose, &tr!("no branch")));
         }
     }
     if has_branch(dir, branch) {

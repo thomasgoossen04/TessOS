@@ -1,6 +1,7 @@
 //! Projects and settings on disk. A project is a folder in `~/.local/share/tessos/code/projects` with
 //! its `project.conf`, the files for agents in `files/` and the agents' `worktrees/`.
 
+use g1::uic::tr;
 use std::path::{Path, PathBuf};
 
 use tess_ui::Appearance;
@@ -238,9 +239,15 @@ impl Store {
 
     pub(crate) fn save(&self, project: &Project) -> Result<(), String> {
         let dir = self.dir(&project.id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            tr!(
+                "can't make {path}: {error}",
+                path = dir.display(),
+                error = e
+            )
+        })?;
         g1::fs::write_atomic(dir.join("project.conf"), project.file().as_bytes())
-            .map_err(|e| format!("can't save the project: {e}"))
+            .map_err(|e| tr!("can't save the project: {error}", error = e))
     }
 
     /// A project named `name`, or after its first folder.
@@ -262,12 +269,12 @@ impl Store {
             .canonicalize()
             .ok()
             .filter(|path| path.is_dir())
-            .ok_or_else(|| format!("There is no folder {}.", path.display()))?;
+            .ok_or_else(|| tr!("There is no folder {path}.", path = path.display()))?;
         if path.to_str().is_none_or(|text| text.contains('\n')) {
-            return Err("The name of that folder can't be written down.".into());
+            return Err(tr!("The name of that folder can't be written down."));
         }
         if project.folders.iter().any(|folder| folder.path == path) {
-            return Err("The project has that folder already.".into());
+            return Err(tr!("The project has that folder already."));
         }
         git::is_repository(&path)?;
         let base = slug(&path.file_name().unwrap_or_default().to_string_lossy());
@@ -309,10 +316,10 @@ impl Store {
             if folder.path.is_dir() {
                 files::restore(&folder.path, &files, &project.id)?;
             } else if std::fs::read_dir(&files).is_ok_and(|mut left| left.next().is_some()) {
-                return Err(format!(
-                    "{} is gone. Its files for agents are in {}.",
-                    folder.path.display(),
-                    files.display()
+                return Err(tr!(
+                    "{folder} is gone. Its files for agents are in {files}.",
+                    folder = folder.path.display(),
+                    files = files.display()
                 ));
             }
             drop(std::fs::remove_dir(&files));
@@ -324,7 +331,7 @@ impl Store {
     /// Forgets a project without agents. Its folders keep everything.
     pub(crate) fn remove(&self, project: &mut Project) -> Result<(), String> {
         if !project.agents.is_empty() {
-            return Err("Close the project's agents first.".into());
+            return Err(tr!("Close the project's agents first."));
         }
         while let Some(folder) = project.folders.first() {
             let name = folder.name.clone();
@@ -333,7 +340,7 @@ impl Store {
         }
         let dir = self.dir(&project.id);
         std::fs::remove_file(dir.join("project.conf"))
-            .map_err(|e| format!("can't remove the project: {e}"))?;
+            .map_err(|e| tr!("can't remove the project: {error}", error = e))?;
         // Only empty folders go; work that was kept stays.
         for inner in ["files", "worktrees", "agents", ""] {
             drop(std::fs::remove_dir(dir.join(inner)));
@@ -389,7 +396,11 @@ impl Store {
                 .and_then(|()| self.link_folder(&project.id, folder).map(drop));
             if let Err(error) = made {
                 drop(self.remove_worktrees(project, agent));
-                return Err(format!("No worktree of {}: {error}", folder.name));
+                return Err(tr!(
+                    "No worktree of {folder}: {error}",
+                    folder = folder.name,
+                    error = error
+                ));
             }
         }
         Ok(())
@@ -431,9 +442,9 @@ impl Store {
                 .iter()
                 .all(|folder| *folder.name != *tree.file_name())
             {
-                work.push(format!(
-                    "Of no folder of the project: {}",
-                    tree.path().display()
+                work.push(tr!(
+                    "Of no folder of the project: {path}",
+                    path = tree.path().display()
                 ));
             }
         }
@@ -443,7 +454,7 @@ impl Store {
     /// Deletes the worktrees and branches of a closed agent with all work in them.
     pub(crate) fn discard(&self, project: &Project, agent: &str) -> Result<(), String> {
         if project.agents.iter().any(|open| open.name == agent) {
-            return Err(format!("{agent} is open."));
+            return Err(tr!("{agent} is open.", agent = agent));
         }
         for folder in &project.folders {
             let tree = self.worktree(&project.id, agent, folder);
@@ -458,7 +469,11 @@ impl Store {
         drop(std::fs::remove_dir_all(self.agent_dir(&project.id, agent)));
         let trees = self.worktrees(&project.id, agent);
         match std::fs::remove_dir_all(&trees) {
-            Err(e) if trees.exists() => Err(format!("can't delete {}: {e}", trees.display())),
+            Err(e) if trees.exists() => Err(tr!(
+                "can't delete {path}: {error}",
+                path = trees.display(),
+                error = e
+            )),
             _ => Ok(()),
         }
     }
@@ -474,7 +489,11 @@ impl Store {
                 continue;
             }
             if let Err(why) = git::remove_worktree(&folder.path, &branch, &tree) {
-                kept.push(format!("{why}. It stays in {}.", tree.display()));
+                kept.push(tr!(
+                    "{why}. It stays in {folder}.",
+                    why = why,
+                    folder = tree.display()
+                ));
             }
         }
         drop(std::fs::remove_dir(self.worktrees(&project.id, agent)));
@@ -672,10 +691,13 @@ impl Settings {
         kind: &Kind,
         resume: bool,
     ) -> Result<(PathBuf, Vec<String>), String> {
-        let missing = || format!("{} isn't installed.", self.name(kind));
+        let missing = || tr!("{program} isn't installed.", program = self.name(kind));
         if let Kind::Own(id) = kind {
             let own = self.own(id).ok_or_else(|| {
-                format!("{id} isn't one of the programs. Add it under Settings to go on.")
+                tr!(
+                    "{id} isn't one of the programs. Add it under Settings to go on.",
+                    id = id
+                )
             })?;
             return own.start(resume).ok_or_else(missing);
         }

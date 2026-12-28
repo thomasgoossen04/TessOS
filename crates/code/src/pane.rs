@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use g1::terminal::{Colors, Rgb, Screen, Terminal, TerminalOptions};
 use g1::ui::{Color, InputEvent, Key, KeyPress};
-use g1::uic::Mode;
+use g1::uic::{Mode, tr};
 use tess_ui::Appearance;
 
 use crate::away::Failure;
@@ -101,7 +101,7 @@ impl Shell {
     ) -> Result<Shell, String> {
         command.current_dir(folder).env_remove("CLAUDECODE");
         let terminal = Terminal::spawn(command, options(look, font_size))
-            .map_err(|e| format!("The terminal doesn't start: {e}"))?;
+            .map_err(|e| tr!("The terminal doesn't start: {error}", error = e))?;
         Ok(Shell::with(terminal, folder))
     }
 
@@ -177,9 +177,9 @@ impl Pane {
             return false;
         }
         self.ended = Some(if status.success() {
-            "It ended.".into()
+            tr!("It ended.")
         } else {
-            format!("It ended with an error ({status}).")
+            tr!("It ended with an error ({status}).", status = status)
         });
         self.resumed && !status.success() && self.started.elapsed() < QUICK
     }
@@ -249,10 +249,10 @@ impl Pane {
     pub(crate) fn mention(&mut self, text: &str, now: Instant) -> Result<(), String> {
         // The Enter of an announcement that is on its way would send it.
         if matches!(self.notice, Notice::Pasted { .. }) {
-            return Err("A message is being announced. Try again in a moment.".into());
+            return Err(tr!("A message is being announced. Try again in a moment."));
         }
         let Some(terminal) = self.terminal.as_ref().filter(|_| self.ended.is_none()) else {
-            return Err("The agent doesn't run.".into());
+            return Err(tr!("The agent doesn't run."));
         };
         let text = format!("{text} ");
         terminal.paste(&text);

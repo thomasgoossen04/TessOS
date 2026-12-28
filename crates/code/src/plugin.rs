@@ -1,6 +1,7 @@
 //! Plugins: pages beside an agent that show the owner what it works on. A plugin is on for the projects
 //! the owner chooses, and shows the files it takes. Agents open and close pages through the team.
 
+use g1::uic::tr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -244,10 +245,14 @@ impl Beside {
         let head = head
             .child(tip(
                 &format!("outside tip {id}"),
-                "Open the file in its own program",
+                &tr!("Open the file in its own program"),
                 outside,
             ))
-            .child(tip(&format!("close tip {id}"), "Close this page", close));
+            .child(tip(
+                &format!("close tip {id}"),
+                &tr!("Close this page"),
+                close,
+            ));
         let whole = column()
             .child(head)
             .child(column().grow(1.0).full_width().child(body));

@@ -141,3 +141,7 @@ fails with its screen.
 
 A program with tools or flags worth knowing is a `Kind` with them, and an optional dependency in `pkg/tess-code/PKGBUILD` if
 Arch has it.
+
+What the owner reads is wrapped for translation, by the rules in the `new-app` skill. Text that agents
+receive (`team.rs`, `devices.rs`, the model tools, plugin hints and checks, messages posted to a
+pane) and the command line stay English.

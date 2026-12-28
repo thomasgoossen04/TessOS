@@ -14,7 +14,7 @@ use g1::ui::{
 use g1::uic::{
     Size, TextArea, Tone, UiIcon, Variant, alert_dialog, badge, btn, btn_primary, callout,
     current_theme, diff_view, empty_state, muted, popover_menu, resizable_split, search_input,
-    segmented, text_area, text_field, tone_text, ui_icon, ui_icon_button, ui_icon_muted,
+    segmented, text_area, text_field, tone_text, tr, trn, ui_icon, ui_icon_button, ui_icon_muted,
 };
 
 use crate::loaded::Loaded;
@@ -54,7 +54,15 @@ enum Shown {
 
 impl Shown {
     const ALL: [Shown; 4] = [Shown::Diff, Shown::Before, Shown::After, Shown::Preview];
-    const NAMES: [&str; 4] = ["Diff", "Before", "After", "Preview"];
+
+    fn label(self) -> String {
+        match self {
+            Shown::Diff => tr!("Diff"),
+            Shown::Before => tr!("Before"),
+            Shown::After => tr!("After"),
+            Shown::Preview => tr!("Preview"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +76,7 @@ enum Menu {
 struct Question {
     title: String,
     text: String,
-    confirm: &'static str,
+    confirm: String,
     danger: bool,
     op: Op,
 }
@@ -197,13 +205,6 @@ pub(crate) fn counts((added, removed): (usize, usize)) -> Element {
         .shrink(0.0)
         .child(count(format!("+{added}"), palette.success))
         .child(count(format!("−{removed}"), palette.danger))
-}
-
-fn plural(count: usize, what: &str) -> String {
-    match count {
-        1 => format!("1 {what}"),
-        _ => format!("{count} {what}s"),
-    }
 }
 
 /// The name the code view knows a file's language by.
@@ -355,7 +356,10 @@ impl Changes {
             if !question.text.is_empty() {
                 question.text.push(' ');
             }
-            question.text += &format!("{agent} runs in this folder and its files change.");
+            question.text += &tr!(
+                "{agent} runs in this folder and its files change.",
+                agent = agent
+            );
         }
         if question.text.is_empty() {
             self.wish = Some(Wish::Do(checkout.clone(), question.op));
@@ -370,7 +374,7 @@ impl Changes {
         scene: &Scene,
         checkout: &Checkout,
         title: String,
-        confirm: &'static str,
+        confirm: String,
         op: Op,
     ) {
         let question = Question {
@@ -390,7 +394,7 @@ impl Changes {
             "git-question",
             &question.title,
             &question.text,
-            question.confirm,
+            &question.confirm,
             question.danger,
             &mut open,
         );
@@ -420,8 +424,8 @@ impl Changes {
         self.refresh(cx, scene.checkouts, true);
         let Some(checkout) = self.checkout(scene.checkouts) else {
             return column().grow(1.0).justify_center().child(empty_state(
-                "No repository",
-                "None of this project's folders is the top folder of a git repository.",
+                &tr!("No repository"),
+                &tr!("None of this project's folders is the top folder of a git repository."),
                 None,
             ));
         };
@@ -437,9 +441,13 @@ impl Changes {
             .gap(8.0)
             .child(self.tabs(scene));
         let state = match self.states.get(&checkout.path) {
-            None => return page.child(muted("Looking at the changes…")),
+            None => return page.child(muted(&tr!("Looking at the changes…"))),
             Some(Err(error)) => {
-                return page.child(callout("Git can't read this folder", error, Tone::Danger));
+                return page.child(callout(
+                    &tr!("Git can't read this folder"),
+                    error,
+                    Tone::Danger,
+                ));
             }
             Some(Ok(state)) => state.clone(),
         };
@@ -485,7 +493,11 @@ impl Changes {
             let agent = checkout.agent.as_str();
             let active = agent == self.agent;
             let (lines, any) = self.lines(scene.checkouts, agent);
-            let name = if agent.is_empty() { "Project" } else { agent };
+            let name = if agent.is_empty() {
+                tr!("Project")
+            } else {
+                agent.to_owned()
+            };
             let mut tab = row()
                 .id(ElementId::new(&format!("tab {agent}")))
                 .height(30.0)
@@ -502,7 +514,7 @@ impl Changes {
                 .focusable()
                 .child(label(name).medium().truncate());
             if index == 0 && several {
-                tab = tab.child(badge("Boss", Tone::Accent));
+                tab = tab.child(badge(&tr!("Boss"), Tone::Accent));
             }
             tab = tab.child(if any {
                 counts(lines)
@@ -538,9 +550,10 @@ impl Changes {
         if checkout.origin.is_some() {
             return self.worktree_bar(bar, scene, checkout, state);
         }
+        let merge_label = tr!("Merge");
         for (menu, id, icon, text) in [
             (Menu::Branches, "branches", UiIcon::GitBranch, state.place()),
-            (Menu::Merge, "merge", UiIcon::GitMerge, "Merge"),
+            (Menu::Merge, "merge", UiIcon::GitMerge, merge_label.as_str()),
         ] {
             let button = btn("", Variant::Outline, Size::Sm)
                 .id(id)
@@ -569,27 +582,27 @@ impl Changes {
                 .id(ElementId::new(id))
                 .disabled(scene.busy)
         };
-        let fetch = action("Fetch", "fetch", Variant::Ghost);
+        let fetch = action(&tr!("Fetch"), "fetch", Variant::Ghost);
         if fetch.clicked() {
             self.wish = Some(Wish::Do(checkout.clone(), Op::Fetch));
         }
         bar = bar.child(fetch);
         if state.behind > 0 {
             let pull = action(
-                &format!("Pull {} ↓", state.behind),
+                &tr!("Pull {count} ↓", count = state.behind),
                 "pull",
                 Variant::Outline,
             );
             if pull.clicked() {
-                self.ask_simply(scene, checkout, "Pull?".into(), "Pull", Op::Pull);
+                self.ask_simply(scene, checkout, tr!("Pull?"), tr!("Pull"), Op::Pull);
             }
             bar = bar.child(pull);
         }
         let push = match (&state.upstream, state.ahead) {
             (None, _) if state.branch.is_some() && !state.head.is_empty() => {
-                Some("Publish branch".to_owned())
+                Some(tr!("Publish branch"))
             }
-            (Some(_), 1..) => Some(format!("Push {} ↑", state.ahead)),
+            (Some(_), 1..) => Some(tr!("Push {count} ↑", count = state.ahead)),
             _ => None,
         };
         if let Some(text) = push {
@@ -615,24 +628,40 @@ impl Changes {
             .iter()
             .find(|other| Some(&other.path) == checkout.origin.as_ref())
             .and_then(|main| self.state(main))
-            .map_or_else(|| "the project".to_owned(), |main| main.place().to_owned());
-        let deliver = btn(&format!("Merge into {main}"), Variant::Outline, Size::Sm)
-            .id("deliver")
-            .disabled(scene.busy || state.unmerged == 0 || state.merging);
+            .map_or_else(|| tr!("the project"), |main| main.place().to_owned());
+        let deliver = btn(
+            &tr!("Merge into {main}", main = main),
+            Variant::Outline,
+            Size::Sm,
+        )
+        .id("deliver")
+        .disabled(scene.busy || state.unmerged == 0 || state.merging);
         if deliver.clicked() {
-            let title = format!("Merge {} into {main}?", state.place());
-            self.ask_simply(scene, checkout, title, "Merge", Op::Deliver);
+            let title = tr!(
+                "Merge {place} into {main}?",
+                place = state.place(),
+                main = main
+            );
+            self.ask_simply(scene, checkout, title, tr!("Merge"), Op::Deliver);
         }
-        let update = btn(&format!("Update from {main}"), Variant::Ghost, Size::Sm)
-            .id("update")
-            .disabled(scene.busy || state.merging);
+        let update = btn(
+            &tr!("Update from {main}", main = main),
+            Variant::Ghost,
+            Size::Sm,
+        )
+        .id("update")
+        .disabled(scene.busy || state.merging);
         if update.clicked() {
-            let title = format!("Merge {main} into {}?", state.place());
-            self.ask_simply(scene, checkout, title, "Merge", Op::Update);
+            let title = tr!(
+                "Merge {main} into {place}?",
+                main = main,
+                place = state.place()
+            );
+            self.ask_simply(scene, checkout, title, tr!("Merge"), Op::Update);
         }
         let waiting = match state.unmerged {
-            0 => "Everything is merged".to_owned(),
-            count => format!("{} to merge", plural(count, "commit")),
+            0 => tr!("Everything is merged"),
+            count => trn!(count as u64, "{n} commit to merge", "{n} commits to merge"),
         };
         bar.child(ui_icon_muted(UiIcon::GitBranch, 14.0))
             .child(label(state.place()).text_size(12.5).truncate())
@@ -686,7 +715,12 @@ impl Changes {
         };
         let taken = branches.iter().any(|branch| branch.name == typed);
         if menu == Menu::Branches && !typed.is_empty() && !taken {
-            let create = self.branch_row("create branch", &format!("Create “{typed}”"), "", true);
+            let create = self.branch_row(
+                "create branch",
+                &tr!("Create “{typed}”", typed = typed),
+                "",
+                true,
+            );
             if create.clicked() {
                 self.menu = None;
                 self.wish = Some(Wish::Do(checkout.clone(), Op::Create(typed.clone())));
@@ -700,18 +734,22 @@ impl Changes {
         for branch in fitting {
             let name = &branch.name;
             let stays = menu == Menu::Branches && branch.elsewhere;
-            let hint = if stays { "in another folder" } else { "" };
-            let mut line = self.branch_row(&format!("branch {name}"), name, hint, !stays);
+            let hint = if stays {
+                tr!("in another folder")
+            } else {
+                String::new()
+            };
+            let mut line = self.branch_row(&format!("branch {name}"), name, &hint, !stays);
             if line.clicked() && !stays {
                 self.menu = None;
                 let (title, confirm, op) = match menu {
                     Menu::Branches => {
-                        let title = format!("Switch to {name}?");
-                        (title, "Switch", Op::Switch(branch.clone()))
+                        let title = tr!("Switch to {name}?", name = name);
+                        (title, tr!("Switch"), Op::Switch(branch.clone()))
                     }
                     Menu::Merge => {
-                        let title = format!("Merge {name}?");
-                        (title, "Merge", Op::Merge(name.clone()))
+                        let title = tr!("Merge {name}?", name = name);
+                        (title, tr!("Merge"), Op::Merge(name.clone()))
                     }
                 };
                 self.ask_simply(scene, checkout, title, confirm, op);
@@ -723,9 +761,9 @@ impl Changes {
                 if delete.clicked() {
                     self.menu = None;
                     let question = Question {
-                        title: format!("Delete the branch {name}?"),
-                        text: "Commits that no other branch has are lost.".into(),
-                        confirm: "Delete",
+                        title: tr!("Delete the branch {name}?", name = name),
+                        text: tr!("Commits that no other branch has are lost."),
+                        confirm: tr!("Delete"),
                         danger: true,
                         op: Op::Delete(name.clone()),
                     };
@@ -738,7 +776,7 @@ impl Changes {
         if let Some(problem) = problem {
             list = list.child(muted(&problem));
         } else if branches.is_empty() {
-            list = list.child(muted("No other branches").padding(8.0));
+            list = list.child(muted(&tr!("No other branches")).padding(8.0));
         }
         Some(menu_below(anchor, ID, 320.0, vec![search, list]))
     }
@@ -772,21 +810,22 @@ impl Changes {
         }
         let palette = current_theme().palette;
         let text = if files.is_empty() {
-            "The merge has no conflicts left. Commit it to finish.".to_owned()
+            tr!("The merge has no conflicts left. Commit it to finish.")
         } else {
-            format!(
-                "The merge has conflicts in {}.",
-                plural(files.len(), "file")
+            trn!(
+                files.len() as u64,
+                "The merge has conflicts in {n} file.",
+                "The merge has conflicts in {n} files."
             )
         };
-        let abort = btn("Abort the merge", Variant::Ghost, Size::Sm)
+        let abort = btn(&tr!("Abort the merge"), Variant::Ghost, Size::Sm)
             .id("abort merge")
             .disabled(scene.busy);
         if abort.clicked() {
             self.question = Some(Question {
-                title: "Abort the merge?".into(),
-                text: "The files go back to how they were before it.".into(),
-                confirm: "Abort",
+                title: tr!("Abort the merge?"),
+                text: tr!("The files go back to how they were before it."),
+                confirm: tr!("Abort"),
                 danger: true,
                 op: Op::Abort,
             });
@@ -802,7 +841,7 @@ impl Changes {
             .child(ui_icon(UiIcon::Warning, 15.0))
             .child(label(text).text_size(13.0).truncate().grow(1.0));
         if !files.is_empty() && scene.running.contains(&checkout.agent) {
-            let ask = format!("Ask {} to resolve", checkout.agent);
+            let ask = tr!("Ask {agent} to resolve", agent = checkout.agent);
             let ask = btn(&ask, Variant::Outline, Size::Sm).id("resolve");
             if ask.clicked() {
                 let text = format!(
@@ -825,16 +864,19 @@ impl Changes {
     }
 
     fn left(&mut self, cx: &mut Cx, scene: &Scene, checkout: &Checkout, state: &State) -> Element {
-        let lists: &[(List, &str)] = if checkout.origin.is_some() {
-            &[
-                (List::All, "All work"),
-                (List::Uncommitted, "Uncommitted"),
-                (List::History, "History"),
+        let lists: Vec<(List, String)> = if checkout.origin.is_some() {
+            vec![
+                (List::All, tr!("All work")),
+                (List::Uncommitted, tr!("Uncommitted")),
+                (List::History, tr!("History")),
             ]
         } else {
-            &[(List::Uncommitted, "Changes"), (List::History, "History")]
+            vec![
+                (List::Uncommitted, tr!("Changes")),
+                (List::History, tr!("History")),
+            ]
         };
-        let names: Vec<&str> = lists.iter().map(|(_, name)| *name).collect();
+        let names: Vec<&str> = lists.iter().map(|(_, name)| name.as_str()).collect();
         let at = lists.iter().position(|(list, _)| *list == self.list);
         let choice = segmented("change lists", &names, at.unwrap_or(0)).shrink(0.0);
         if let Some(at) = choice.selected() {
@@ -869,7 +911,7 @@ impl Changes {
                 .grow(1.0)
                 .padding(16.0)
                 .align_center()
-                .child(muted("No changes"));
+                .child(muted(&tr!("No changes")));
         }
         if !files
             .iter()
@@ -901,9 +943,14 @@ impl Changes {
                 }
             }
             let text = if chosen.len() == files.len() {
-                plural(files.len(), "file")
+                trn!(files.len() as u64, "{n} file", "{n} files")
             } else {
-                format!("{} of {}", chosen.len(), plural(files.len(), "file"))
+                trn!(
+                    files.len() as u64,
+                    "{chosen} of {n} file",
+                    "{chosen} of {n} files",
+                    chosen = chosen.len()
+                )
             };
             let discard = ui_icon_button("discard", UiIcon::Undo, Variant::Ghost, Size::Sm)
                 .id("discard")
@@ -913,10 +960,14 @@ impl Changes {
                 self.discard(files);
             }
             head = head.child(every).child(muted(&text)).child(spacer());
-            head = head.child(tip("discard tip", "Discard the chosen changes", discard));
+            head = head.child(tip(
+                "discard tip",
+                &tr!("Discard the chosen changes"),
+                discard,
+            ));
         } else {
             head = head
-                .child(muted(&plural(files.len(), "file")))
+                .child(muted(&trn!(files.len() as u64, "{n} file", "{n} files")))
                 .child(spacer())
                 .child(counts(work::lines(files)));
         }
@@ -967,17 +1018,26 @@ impl Changes {
     fn discard(&mut self, files: Vec<Change>) {
         let new = files.iter().filter(|file| file.how == How::Added).count();
         let title = match &files[..] {
-            [one] => format!("Discard the changes in {}?", one.path),
-            _ => format!("Discard the changes in {} files?", files.len()),
+            [one] => tr!("Discard the changes in {path}?", path = one.path),
+            _ => trn!(
+                files.len() as u64,
+                "Discard the changes in {n} file?",
+                "Discard the changes in {n} files?"
+            ),
         };
-        let mut text = "They go back to the last commit. This can't be undone.".to_owned();
+        let mut text = tr!("They go back to the last commit. This can't be undone.");
         if new > 0 {
-            text += &format!(" {} that no commit has: deleted.", plural(new, "file"));
+            text.push(' ');
+            text += &trn!(
+                new as u64,
+                "{n} file that no commit has: deleted.",
+                "{n} files that no commit has: deleted."
+            );
         }
         self.question = Some(Question {
             title,
             text,
-            confirm: "Discard",
+            confirm: tr!("Discard"),
             danger: true,
             op: Op::Discard(files),
         });
@@ -996,17 +1056,18 @@ impl Changes {
             })
             .cloned()
             .collect();
-        self.summary.placeholder = "Summary".into();
-        self.description.placeholder = "Description".into();
+        self.summary.placeholder = tr!("Summary");
+        self.description.placeholder = tr!("Description");
         let summary = text_field(&mut self.summary);
         let description = text_area(&mut self.description, 64.0);
         let text = if state.merging {
-            "Commit the merge".to_owned()
+            tr!("Commit the merge")
         } else {
-            format!(
-                "Commit {} to {}",
-                plural(chosen.len(), "file"),
-                state.place()
+            trn!(
+                chosen.len() as u64,
+                "Commit {n} file to {place}",
+                "Commit {n} files to {place}",
+                place = state.place()
             )
         };
         let nothing = chosen.is_empty() || self.summary.text.trim().is_empty();
@@ -1063,10 +1124,13 @@ impl Changes {
         let commits = match self.log.get() {
             Some(((path, ..), Ok(commits))) if *path == checkout.path => commits,
             Some((_, Err(error))) => return muted(error).padding(16.0),
-            _ => return muted("Reading the commits…").padding(16.0),
+            _ => return muted(&tr!("Reading the commits…")).padding(16.0),
         };
         if commits.is_empty() {
-            return column().grow(1.0).padding(16.0).child(muted("No commits"));
+            return column()
+                .grow(1.0)
+                .padding(16.0)
+                .child(muted(&tr!("No commits")));
         }
         let more = commits.len() == count;
         let palette = current_theme().palette;
@@ -1075,7 +1139,7 @@ impl Changes {
         let rows = commits.len() + usize::from(more);
         let list = scroll_rows("commits", rows, COMMIT_ROW, |at| {
             let Some(commit) = commits.get(at) else {
-                let button = btn("Show more", Variant::Ghost, Size::Sm).id("more commits");
+                let button = btn(&tr!("Show more"), Variant::Ghost, Size::Sm).id("more commits");
                 wants_more |= button.clicked();
                 return row()
                     .full_width()
@@ -1096,7 +1160,7 @@ impl Changes {
             }
             let mut below = row().gap(6.0).align_center();
             if commit.local {
-                below = below.child(badge("Not pushed", Tone::Neutral));
+                below = below.child(badge(&tr!("Not pushed"), Tone::Neutral));
             }
             let about = format!("{} · {}", commit.author, commit.when);
             line.child(label(&*commit.subject).text_size(13.0).truncate())
@@ -1126,7 +1190,7 @@ impl Changes {
             }
             work::changes(&dir, &Span::commit(&dir, &id)?)
         });
-        let back = btn("Back", Variant::Ghost, Size::Sm).id("all commits");
+        let back = btn(&tr!("Back"), Variant::Ghost, Size::Sm).id("all commits");
         if back.clicked() {
             self.commit = None;
             self.file = None;
@@ -1155,7 +1219,7 @@ impl Changes {
         let files = match self.committed.get() {
             Some(((_, id), Ok(files))) if *id == commit.id => files.clone(),
             Some((_, Err(error))) => return head.child(muted(error)),
-            _ => return head.child(muted("Reading the commit…")),
+            _ => return head.child(muted(&tr!("Reading the commit…"))),
         };
         column()
             .grow(1.0)
@@ -1182,17 +1246,20 @@ impl Changes {
     fn right(&mut self, cx: &mut Cx, scene: &Scene, checkout: &Checkout, state: &State) -> Element {
         let Some(change) = self.chosen(state) else {
             let (title, text) = if self.list == List::History {
-                ("No file chosen", "Choose a commit to see what it changed.")
+                (
+                    tr!("No file chosen"),
+                    tr!("Choose a commit to see what it changed."),
+                )
             } else {
                 (
-                    "No changes",
-                    "What is changed in this folder shows up here.",
+                    tr!("No changes"),
+                    tr!("What is changed in this folder shows up here."),
                 )
             };
             return column()
                 .full_size()
                 .justify_center()
-                .child(empty_state(title, text, None));
+                .child(empty_state(&title, &text, None));
         };
         let takes = |name: &str| (model::PLUGIN.takes)(Path::new(name));
         let models = [
@@ -1201,11 +1268,13 @@ impl Changes {
         ];
         let model = models.contains(&true);
         let has_page = model || Page::of(&change.path).is_some();
-        let (names, all) = if has_page {
-            (&Shown::NAMES[..], &Shown::ALL[..])
+        let all = if has_page {
+            &Shown::ALL[..]
         } else {
-            (&Shown::NAMES[..3], &Shown::ALL[..3])
+            &Shown::ALL[..3]
         };
+        let labels: Vec<String> = all.iter().map(|s| s.label()).collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
         // A picture has nothing else to show.
         let mut shown = self.shown;
         if model {
@@ -1216,7 +1285,7 @@ impl Changes {
             shown = Shown::Diff;
         }
         let at = all.iter().position(|one| *one == shown).unwrap_or(0);
-        let choice = segmented("shown", names, at).shrink(0.0);
+        let choice = segmented("shown", &names, at).shrink(0.0);
         if let Some(at) = choice.selected() {
             if model {
                 self.model_shown = Some(all[at]);
@@ -1253,7 +1322,7 @@ impl Changes {
             if split.clicked() {
                 self.split = !self.split;
             }
-            controls = controls.child(tip("split tip", "Side by side", split));
+            controls = controls.child(tip("split tip", &tr!("Side by side"), split));
         }
         // In a narrow window the name gets a line of its own.
         let narrow = cx
@@ -1296,7 +1365,7 @@ impl Changes {
             return None;
         }
         if change.how == How::Conflict {
-            let done = btn("Mark as resolved", Variant::Outline, Size::Sm)
+            let done = btn(&tr!("Mark as resolved"), Variant::Outline, Size::Sm)
                 .id("resolved")
                 .disabled(scene.busy);
             if done.clicked() {
@@ -1313,7 +1382,7 @@ impl Changes {
         }
         Some(tip(
             "discard file tip",
-            "Discard the changes in this file",
+            &tr!("Discard the changes in this file"),
             discard,
         ))
     }
@@ -1349,19 +1418,27 @@ impl Changes {
                 work::model(&key.path, &key.span()?, &key.change, before).map(ModelView::snapshot)
             });
         let view = match self.model.get() {
-            Some((key, Err(error))) if *key == wanted => empty_state("No preview", error, None),
+            Some((key, Err(error))) if *key == wanted => {
+                empty_state(&tr!("No preview"), error, None)
+            }
             Some((key, Ok(_))) if *key == wanted => self
                 .model
                 .value_mut()
                 .expect("loaded model")
                 .view(cx, "changes"),
-            _ => muted("Reading model…"),
+            _ => muted(&tr!("Reading model…")),
         };
         content.child(view)
     }
 
     fn side_choice(&mut self, before: bool) -> Element {
-        let choice = segmented("page side", &["Before", "After"], usize::from(!before));
+        let before_label = tr!("Before");
+        let after_label = tr!("After");
+        let choice = segmented(
+            "page side",
+            &[before_label.as_str(), after_label.as_str()],
+            usize::from(!before),
+        );
         if let Some(at) = choice.selected() {
             self.page_before = at == 0;
         }
@@ -1419,13 +1496,18 @@ impl Changes {
         };
         match self.opened.get() {
             Some((key, Err(error))) if key.change == *change => {
-                return say("Git can't show this file", error);
+                return say(&tr!("Git can't show this file"), error);
             }
             Some((key, Ok(_)))
                 if key.path == checkout.path
                     && key.list == self.list
                     && key.change.path == change.path => {}
-            _ => return column().grow(1.0).padding(16.0).child(muted("Reading…")),
+            _ => {
+                return column()
+                    .grow(1.0)
+                    .padding(16.0)
+                    .child(muted(&tr!("Reading…")));
+            }
         }
         let lang = language(&change.path);
         // Each file and version keeps its own place while others are looked at.
@@ -1436,22 +1518,26 @@ impl Changes {
             return column();
         };
         let side = |side: &Side, missing: &str| match side {
-            Side::Missing => say("No file", missing),
-            Side::Other(why) => say("Not shown", why),
-            Side::Text(diff) if diff.lines().is_empty() => {
-                say("Nothing to show", "No lines differ, or the file is empty.")
-            }
+            Side::Missing => say(&tr!("No file"), missing),
+            Side::Other(why) => say(&tr!("Not shown"), why),
+            Side::Text(diff) if diff.lines().is_empty() => say(
+                &tr!("Nothing to show"),
+                &tr!("No lines differ, or the file is empty."),
+            ),
             Side::Text(diff) => diff_view(&id, lang, diff, split && shown == Shown::Diff),
         };
         match shown {
             Shown::Diff => side(&file.diff, ""),
-            Shown::Before => side(&file.sides[0], "The file is new."),
-            Shown::After => side(&file.sides[1], "The file was deleted."),
+            Shown::Before => side(&file.sides[0], &tr!("The file is new.")),
+            Shown::After => side(&file.sides[1], &tr!("The file was deleted.")),
             Shown::Preview => {
                 let there = self.pages.each_ref().map(Option::is_some);
                 before = (before && there[0]) || !there[1];
                 let Some(page) = &mut self.pages[usize::from(!before)] else {
-                    return say("No preview", "The file is too large or can't be read.");
+                    return say(
+                        &tr!("No preview"),
+                        &tr!("The file is too large or can't be read."),
+                    );
                 };
                 // Links lead out of what is previewed.
                 drop(page.take_link());

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use g1::doc::{Document, DocumentView, Look};
 use g1::ui::{Cx, Element, column};
-use g1::uic::{empty_state, muted};
+use g1::uic::{empty_state, muted, tr};
 
 use crate::loaded::Loaded;
 use crate::plugin::{Link, Page, Plugin, Viewer};
@@ -79,7 +79,7 @@ fn read(page: &Page) -> Read {
         files.push((page.path.clone(), stamp(&page.path)));
     }
     Read {
-        document: document.ok_or_else(|| "It is gone, too large or can't be read.".into()),
+        document: document.ok_or_else(|| tr!("It is gone, too large or can't be read.")),
         files,
     }
 }
@@ -169,11 +169,11 @@ impl Viewer for Preview {
                 .justify_center()
         };
         if !self.error.is_empty() {
-            return middle().child(empty_state("Nothing to show", &self.error, None));
+            return middle().child(empty_state(&tr!("Nothing to show"), &self.error, None));
         }
         match &mut self.view {
             Some(view) => view.view(cx, id),
-            None => middle().child(muted("Reading…")),
+            None => middle().child(muted(&tr!("Reading…"))),
         }
     }
 
