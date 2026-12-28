@@ -48,6 +48,8 @@ pub(crate) enum Command {
         plugin: Plugin,
         on: bool,
     },
+    /// In simulation, makes every action from here on fail.
+    FailActions,
     Stop,
 }
 
@@ -96,6 +98,10 @@ impl Worker {
 
     pub(crate) fn set_waker(&self, waker: Waker) {
         let _ = self.tx.send(Command::SetWaker(waker));
+    }
+
+    pub(crate) fn fail_actions(&self) {
+        let _ = self.tx.send(Command::FailActions);
     }
 
     pub(crate) fn load_installed(&self) {
@@ -168,6 +174,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
     let mut last_theme_check = Instant::now();
 
     let mut sim_on: Vec<String> = Vec::new();
+    let mut fail = false;
 
     let send_plugins = |sim_on: &[String], tx: &Sender<Event>| {
         let on = if simulate {
@@ -215,6 +222,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
         let Some(cmd) = cmd else { continue };
         match cmd {
             Command::Stop => return,
+            Command::FailActions => fail = simulate,
             Command::SetWaker(w) => {
                 waker = w;
             }
@@ -241,7 +249,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 waker.wake();
             }
             Command::Snapshot { action, password } => {
-                let outcome = if simulate {
+                let outcome = if fail {
+                    Err(simulated_failure())
+                } else if simulate {
                     action.simulate(&mut sim_snapshots);
                     Ok(())
                 } else {
@@ -263,7 +273,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 waker.wake();
             }
             Command::SwitchPlugin { plugin, on } => {
-                let outcome = if simulate {
+                let outcome = if fail {
+                    Err(simulated_failure())
+                } else if simulate {
                     sim_on.retain(|id| *id != plugin.id);
                     if on {
                         sim_on.push(plugin.id.clone());
@@ -328,7 +340,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 source,
                 password,
             } => {
-                let outcome = if simulate {
+                let outcome = if fail {
+                    Err(simulated_failure())
+                } else if simulate {
                     if !sim_installed.iter().any(|p| p.name == pkg) {
                         sim_installed.push(InstalledPkg {
                             name: pkg.clone(),
@@ -368,7 +382,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 waker.wake();
             }
             Command::Remove { pkg, password } => {
-                let outcome = if simulate {
+                let outcome = if fail {
+                    Err(simulated_failure())
+                } else if simulate {
                     sim_installed.retain(|p| p.name != pkg);
                     if let Some(plugin) = plugins::of_package(&pkg) {
                         sim_on.retain(|id| *id != plugin.id);
@@ -406,7 +422,9 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     drop(tx.send(Event::Progress(event)));
                     waker.wake();
                 };
-                let outcome = if simulate {
+                let outcome = if fail {
+                    Err(simulated_failure())
+                } else if simulate {
                     let pace = Duration::from_millis(if cfg!(test) { 1 } else { 400 });
                     progress::simulate(&report, include_aur, pace);
                     if include_aur {
@@ -444,4 +462,16 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
             }
         }
     }
+}
+
+/// What `pacman` could say when it fails, long enough to scroll.
+fn simulated_failure() -> String {
+    let mut said = String::from("error: failed to commit transaction (conflicting files)");
+    for n in 1..=20 {
+        said.push_str(&format!(
+            "\nsample: /usr/share/sample/file-{n} exists in filesystem"
+        ));
+    }
+    said.push_str("\nErrors occurred, no packages were upgraded.");
+    said
 }

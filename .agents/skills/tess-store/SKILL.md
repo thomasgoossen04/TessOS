@@ -34,7 +34,7 @@ What it offers and why: `docs/store/index.md`.
 - `src/work.rs`: background worker thread handling package queries, searches, installs, removals,
   updates and live theme reloads (`Appearance::load()`).
 - `src/view.rs`: `AppStore` `g1::ui::View` (collapsible sidebar, Discover, Plugins, Search, virtualized
-  Installed table, Updates, status bar and toasts).
+  Installed table, Updates, status bar, toasts for successes and the banner that keeps a failure).
 - `src/auth.rs`: the password dialog. `pacman::check_password`, which the dialog of `tess-settings`
   uses too, runs off the UI thread before the action is sent to the worker.
 - `src/main.rs`: CLI (`--simulate`, `--page`) and window setup.
@@ -60,5 +60,5 @@ Try a change to `tess-snapshots` in the VM only, with partial encryption and a k
 version: roll back, restart and check `uname -r` against `/usr/lib/modules`.
 
 Run `cargo test -p tess-store` and `cargo test -p tess-settings` (since `tess-settings` links the
-shared library). Preview with `cargo run -p tess-store -- --simulate`. Installed by default via
+shared library). Preview with `cargo run -p tess-store -- --simulate`, or with `--simulate-failure` for actions that fail. Installed by default via
 `PACKAGES` in `crates/installer/src/packages.rs` and packaged by `pkg/tess-store/PKGBUILD`.

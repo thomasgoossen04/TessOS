@@ -30,6 +30,11 @@ used by both `tess-store` and `tess-settings` (*System → Updates*), and the pa
 What changes the system asks for the owner's password first. The dialog has the keyboard from the
 start, checks the password with `sudo` before anything runs and stays open after a wrong one.
 
+## Results
+
+A success shows as a notification that goes by itself. A failure shows with what `pacman` or `yay`
+said in a banner over the pages, until it is dismissed or another action starts.
+
 ## Shared update logic
 
 A check fetches the package lists into a copy of its own with `checkupdates`, so it needs no password
@@ -46,4 +51,4 @@ administrator password dialog.
 
 Pass `--simulate` (`cargo run -p tess-store -- --simulate`) to preview the catalog, search,
 installed list and updates without touching the host's packages. The password dialog takes any
-password but `wrong`.
+password but `wrong`, and `--simulate-failure` also makes every action fail.

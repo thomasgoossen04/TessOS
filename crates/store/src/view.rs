@@ -10,8 +10,8 @@ use g1::ui::{
     scroll_y, spacer,
 };
 use g1::uic::{
-    Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, btn, current_theme,
-    empty_state, heading, muted, ornate, panel_frame, search_input, segmented,
+    Size, ToastPosition, Toasts, Tone, UiIcon, Variant, app_shell, badge, banner, btn,
+    current_theme, empty_state, heading, muted, ornate, panel_frame, search_input, segmented,
     sidebar_item_ui_icon, sidebar_toggle, status_bar, toast_layer, tr, trn, ui_icon, ui_icon_muted,
 };
 use tess_plugins::Plugin;
@@ -192,6 +192,9 @@ pub(crate) struct AppStore {
     progress: Option<Progress>,
     /// The action that waits for the password, with its dialog.
     auth: Option<(PendingAction, Auth)>,
+    /// What failed last, with what `pacman` or `yay` said, until it is dismissed or another action
+    /// starts.
+    failure: Option<(String, String)>,
 
     toasts: Toasts,
 }
@@ -234,6 +237,7 @@ impl AppStore {
             busy: None,
             progress: None,
             auth: None,
+            failure: None,
             toasts,
         }
     }
@@ -295,11 +299,11 @@ impl AppStore {
                     self.progress = None;
                     // Every change of packages takes snapshots.
                     self.snapshots_asked = false;
-                    self.toasts.push(
-                        title,
-                        message,
-                        if ok { Tone::Success } else { Tone::Danger },
-                    );
+                    if ok {
+                        self.toasts.push(title, message, Tone::Success);
+                    } else {
+                        self.failure = Some((title, message));
+                    }
                     changed = true;
                 }
                 Event::Theme(fresh) => {
@@ -323,6 +327,11 @@ impl AppStore {
         }
     }
 
+    /// Makes every simulated action fail.
+    pub(crate) fn simulate_failure(&self) {
+        self.worker.fail_actions();
+    }
+
     fn trigger_action(&mut self, action: PendingAction) {
         if self.busy.is_none() && self.auth.is_none() {
             self.auth = Some((action, Auth::new()));
@@ -331,6 +340,7 @@ impl AppStore {
 
     fn dispatch_action(&mut self, action: PendingAction, password: Option<String>) {
         self.busy = Some(action.busy_label());
+        self.failure = None;
         match action {
             PendingAction::Install { pkg, source } => {
                 self.worker.install(pkg, source, password);
@@ -681,6 +691,7 @@ impl AppStore {
             }
             Some(plugins_ui::Action::Switch(plugin, on)) => {
                 self.busy = Some(tr!("Switching {name}...", name = plugin.name));
+                self.failure = None;
                 self.worker.switch_plugin(plugin, on);
             }
             Some(plugins_ui::Action::Open(plugin)) if !self.simulate => {
@@ -1158,6 +1169,35 @@ impl AppStore {
             .child(list)
     }
 
+    /// The banner of the last failure, over the pages so that no scrolling hides it.
+    fn failure_banner(&mut self) -> Option<Element> {
+        let (title, message) = self.failure.as_ref()?;
+        let t = current_theme();
+        let dismiss = btn(&tr!("Dismiss"), Variant::Outline, Size::Sm).id("store-failure-dismiss");
+        let dismissed = dismiss.clicked();
+        let said = scroll_y("store-failure-text")
+            .max_height(140.0)
+            .padding_xy(14.0, 8.0)
+            .background(t.surface_fill())
+            .border(t.style.border_width.max(1.0), t.panel_border())
+            .rounded(t.style.radius)
+            .child(
+                label(message.clone())
+                    .text_size(12.0)
+                    .text_color(t.palette.text),
+            );
+        let banner = column()
+            .id("store-failure")
+            .padding_xy(20.0, 10.0)
+            .gap(6.0)
+            .child(banner(title, Tone::Danger, Some(dismiss)))
+            .child(said);
+        if dismissed {
+            self.failure = None;
+        }
+        Some(banner)
+    }
+
     fn bottom_bar(&self) -> Element {
         let t = current_theme();
         let p = &t.palette;
@@ -1225,14 +1265,16 @@ impl View for AppStore {
         let cat_before = self.category;
         let collapsed_before = self.sidebar_collapsed;
         let filter_before = (self.installed_filter, self.search_include_aur);
+        let failed_before = self.failure.is_some();
         let auth_before = self.auth.is_some();
 
         let sidebar = ornate(|| self.sidebar());
+        let failure = ornate(|| self.failure_banner());
         let content = ornate(|| self.content(cx));
         let bottom = ornate(|| self.bottom_bar());
         let overlay = ornate(|| self.overlay(cx));
 
-        let root = app_shell(Some(sidebar), None, content, Some(bottom), overlay)
+        let root = app_shell(Some(sidebar), failure, content, Some(bottom), overlay)
             .background(self.look.window_fill());
 
         if self.page != page_before
@@ -1240,6 +1282,7 @@ impl View for AppStore {
             || self.sidebar_collapsed != collapsed_before
             || (self.installed_filter, self.search_include_aur) != filter_before
             || self.auth.is_some() != auth_before
+            || self.failure.is_some() != failed_before
         {
             cx.request_redraw();
         }
@@ -1335,6 +1378,42 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("firefox was not removed");
+    }
+
+    #[test]
+    fn a_failure_stays_until_dismissed_or_the_next_action() {
+        let mut ui = Ui::new(Theme::dark());
+        let mut app = AppStore::new(true, Appearance::default(), Page::Discover);
+        app.simulate_failure();
+        wait_loaded(&mut ui, &mut app);
+        let fail = |ui: &mut Ui, app: &mut AppStore| {
+            click(ui, app, "disc-rm-firefox");
+            authenticate(ui, app, "right");
+            for _ in 0..200 {
+                frame(ui, app);
+                if app.failure.is_some() {
+                    frame(ui, app);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the action did not fail");
+        };
+        fail(&mut ui, &mut app);
+        assert!(app.toasts.is_empty());
+        // Long output scrolls instead of taking the window.
+        let said = ui
+            .rect_of(ElementId::new("store-failure-text"))
+            .expect("said");
+        assert!(said.height <= 140.0, "{said:?}");
+        click(&mut ui, &mut app, "store-failure-dismiss");
+        assert!(app.failure.is_none());
+        fail(&mut ui, &mut app);
+        app.trigger_action(PendingAction::UpdateSystem { include_aur: false });
+        assert!(app.failure.is_some(), "not before the password");
+        app.auth = None;
+        app.dispatch_action(PendingAction::UpdateSystem { include_aur: false }, None);
+        assert!(app.failure.is_none());
     }
 
     #[test]
