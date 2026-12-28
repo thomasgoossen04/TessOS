@@ -15,7 +15,7 @@ use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
+use smithay::reexports::wayland_server::{DisplayHandle, Resource};
 use smithay::utils::{Logical, Point, Rectangle};
 use smithay::wayland::alpha_modifier::AlphaModifierState;
 use smithay::wayland::buffer::BufferHandler;
@@ -78,44 +78,7 @@ use smithay::wayland::xwayland_keyboard_grab::{
 
 use crate::focus::KeyFocus;
 use crate::state::{ClientState, State};
-
-/// Whether a program may see and steer others. One in a sandbox that says so may not.
-pub(crate) fn is_trusted(client: &Client) -> bool {
-    client
-        .get_data::<ClientState>()
-        .is_none_or(|state| state.security.is_none())
-}
-
-/// What a protocol keeps for a global that only trusted programs see.
-pub(crate) struct Trusted;
-
-/// Offers a protocol to programs that aren't in a sandbox.
-#[macro_export]
-macro_rules! offer_trusted {
-    ($manager:ty, $bound:expr) => {
-        impl
-            smithay::reexports::wayland_server::GlobalDispatch<$manager, $crate::protocols::Trusted>
-            for $crate::state::State
-        {
-            fn bind(
-                state: &mut Self,
-                _: &DisplayHandle,
-                client: &Client,
-                new: smithay::reexports::wayland_server::New<$manager>,
-                _: &$crate::protocols::Trusted,
-                init: &mut DataInit<'_, Self>,
-            ) {
-                let manager = init.init(new, ());
-                let bound: fn(&mut $crate::state::State, &Client, $manager) = $bound;
-                bound(state, client, manager);
-            }
-
-            fn can_view(client: Client, _: &$crate::protocols::Trusted) -> bool {
-                $crate::protocols::is_trusted(&client)
-            }
-        }
-    };
-}
+use crate::wayland::is_trusted;
 
 /// Offers the protocols that keep nothing here.
 pub(crate) fn globals(dh: &DisplayHandle, clock: u32) {
@@ -125,7 +88,12 @@ pub(crate) fn globals(dh: &DisplayHandle, clock: u32) {
     CursorShapeManagerState::new::<State>(dh);
     FifoManagerState::new::<State>(dh);
     FractionalScaleManagerState::new::<State>(dh);
+    crate::capture::offer(dh);
+    crate::extras::offer(dh);
     crate::gamma::offer(dh);
+    crate::heads::offer(dh);
+    crate::lists::offer(dh);
+    crate::pointers::offer(dh);
     IdleInhibitManagerState::new::<State>(dh);
     InputMethodManagerState::new::<State, _>(dh, is_trusted);
     PointerConstraintsState::new::<State>(dh);

@@ -67,6 +67,7 @@ pub(crate) mod mark {
     pub(crate) const BUTTON: u8 = 7;
     pub(crate) const CURSOR: u8 = 10;
     pub(crate) const AROUND: u8 = 11;
+    pub(crate) const PRIVATE: u8 = 12;
     /// And those after it: two for each tab.
     pub(crate) const TABS: u8 = 32;
     /// And those after it: the glass of popups.
@@ -452,6 +453,9 @@ impl State {
         {
             names.push(output.name());
         } else if let Some(id) = self.window_of(&root) {
+            if let Some(shell) = self.windows.get_mut(&id) {
+                shell.commits += 1;
+            }
             if let Some(win) = self.desk.win(id).filter(|w| self.desk.is_visible(w)) {
                 let frame = self.desk.frame(win, &self.style());
                 let home = self.desk.monitor_of(&win.ws).map(|m| m.name.clone());
@@ -733,6 +737,12 @@ impl State {
         let content = canvas.px(place);
         let alpha = shell.alpha.at(now) as f32;
         let mut parts: Vec<Part> = Vec::new();
+        if self.captures.making.is_some() && shell.private {
+            let what = What::Fill([0., 0., 0., 1.]);
+            let mut part = gfx.part(&shell.look, mark::PRIVATE, 0, clip.rect, alpha, what);
+            part.clip = Some(clip);
+            return vec![part];
+        }
         let picture = Glass {
             settings,
             shared: (shell.xray.unwrap_or(xray) || optimized && !win.floating)
@@ -942,7 +952,8 @@ impl State {
         let Some(place) = place.filter(|_| layer.mapped) else {
             return Vec::new();
         };
-        let alpha = layer.alpha.at(canvas.now) as f32;
+        let wished = self.extras.wished_opacity(layer.surface.wl_surface());
+        let alpha = layer.alpha.at(canvas.now) as f32 * wished;
         let corner = Point::<i32, Logical>::from((canvas.rect.x, canvas.rect.y)) + place.loc;
         let surface = layer.surface.wl_surface();
         let picture = Glass {
@@ -990,7 +1001,7 @@ impl State {
             Kind::Unspecified,
         );
         let solid = own.first().is_none_or(|part| is_solid(&own, part.rect));
-        if layer.blur && !solid && alpha > 0. {
+        if (layer.blur || self.extras.wants_glass(surface)) && !solid && alpha > 0. {
             // The last one is the panel itself; those before it are parts on top.
             if let Some(base) = own.last() {
                 let mask = Some((base, layer.ignore_alpha));
@@ -1034,6 +1045,9 @@ impl State {
 
     fn pointer_parts(&mut self, canvas: &Canvas, wake: &mut Option<Duration>) -> Vec<Part> {
         let mut parts = Vec::new();
+        if self.captures.making == Some(false) {
+            return parts;
+        }
         let at = self.pointer.current_location();
         let near = canvas.rect.grow(Sides::all(128));
         if !near.contains(at.x, at.y) {
@@ -1214,6 +1228,7 @@ impl State {
                 layer.surface.layer() == level
                     && layer.output.name() == canvas.name
                     && (!over_lock || layer.above_lock)
+                    && (self.captures.making.is_none() || !layer.private)
             })
             .map(|at| (self.layers[at].order, at))
             .collect();
@@ -1305,6 +1320,68 @@ impl State {
         roots
     }
 
+    /// What is behind everything.
+    pub(crate) fn background(&self) -> [f32; 4] {
+        if self.lock.on {
+            [0., 0., 0., 1.]
+        } else {
+            self.config.color("misc.background_color")
+        }
+    }
+
+    /// Whether a window must not be in pictures.
+    pub(crate) fn is_private(&self, id: WinId) -> bool {
+        self.windows.get(&id).is_some_and(|shell| shell.private)
+    }
+
+    /// A window as its program draws it, with its menus and without anything around it.
+    pub(crate) fn content_parts(&mut self, id: WinId, scale: f64) -> Vec<Part> {
+        let Some(shell) = self.windows.get(&id) else {
+            return Vec::new();
+        };
+        let Some(surface) = shell.window.wl_surface().map(|s| s.into_owned()) else {
+            return Vec::new();
+        };
+        let corner = shell.window.geometry().loc;
+        let mut all: Vec<(WlSurface, Point<i32, Logical>)> = popups(&surface)
+            .into_iter()
+            .map(|(popup, offset)| (popup.wl_surface().clone(), offset - popup.geometry().loc))
+            .collect();
+        all.push((surface, Point::default() - corner));
+        let mut parts = Vec::new();
+        for (surface, at) in all {
+            let at = at.to_f64().to_physical(scale).to_i32_round();
+            parts.extend(surfaces(
+                &mut self.gfx,
+                &surface,
+                at,
+                scale,
+                1.,
+                Kind::Unspecified,
+            ));
+        }
+        parts
+    }
+
+    /// Lets a window go on that only a program that records it sees.
+    pub(crate) fn keep_drawing(&mut self, id: WinId) {
+        let hidden = self
+            .desk
+            .win(id)
+            .is_some_and(|win| !self.desk.is_visible(win));
+        let surface = self
+            .windows
+            .get(&id)
+            .and_then(|s| Some(s.window.wl_surface()?.into_owned()));
+        if let (true, Some(surface), Some(screen)) = (hidden, surface, self.screens.first()) {
+            let now = self.now();
+            send_frames_surface_tree(&surface, &screen.output, now, None, |_, _| {
+                Some(screen.output.clone())
+            });
+            self.release(&[surface], now);
+        }
+    }
+
     /// Draws every screen that has something new to show and can take a frame.
     pub(crate) fn draw_due(&mut self) {
         if !self.backend.is_active() {
@@ -1341,11 +1418,7 @@ impl State {
         }
         settle_frost(&mut parts);
 
-        let clear = if self.lock.on {
-            [0., 0., 0., 1.]
-        } else {
-            self.config.color("misc.background_color")
-        };
+        let clear = self.background();
         let scanout = !(self.config.is_set("render.direct_scanout")
             && self.config.int("render.direct_scanout") == 0);
         let rendered = self

@@ -446,6 +446,17 @@ impl State {
                     )
                 })
             }
+            "globalshortcuts" => {
+                let all = self.extras.shortcuts.iter();
+                if json {
+                    let own = |g: &crate::extras::Global| {
+                        map! { "name" => g.name.clone(), "description" => g.description.clone() }
+                    };
+                    return Ok(Value::List(all.map(own).collect()).json());
+                }
+                all.map(|g| format!("{} -> {}\n", g.name, g.description))
+                    .collect()
+            }
             "systeminfo" => {
                 let card = self.gfx.node.map(|n| n.to_string()).unwrap_or_default();
                 format!(

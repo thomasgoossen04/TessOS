@@ -1671,6 +1671,11 @@ impl Desk {
         found
     }
 
+    /// Every workspace there is.
+    pub(crate) fn workspaces(&self) -> Vec<Ws> {
+        self.homes.keys().cloned().collect()
+    }
+
     /// The window that fills the monitor.
     pub(crate) fn filling(&self, monitor: &Monitor) -> Option<&Win> {
         self.wins.iter().find(|w| {

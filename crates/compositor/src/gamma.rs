@@ -14,8 +14,8 @@ use smithay::reexports::wayland_protocols_wlr::gamma_control::v1::server::zwlr_g
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 
-use crate::protocols::Trusted;
 use crate::state::State;
+use crate::wayland::Trusted;
 
 /// The colors of one monitor, which belong to one program.
 pub(crate) struct Gamma {
@@ -54,8 +54,34 @@ fn plain(size: usize) -> Vec<u16> {
     ramp.clone().chain(ramp.clone()).chain(ramp).collect()
 }
 
+/// Ramps that show only a part of each color.
+fn tinted(ramps: &[u16], tint: [f64; 3]) -> Vec<u16> {
+    let size = (ramps.len() / 3).max(1);
+    let of = |(ramp, part): (&[u16], f64)| {
+        let last = (size - 1) as f64;
+        let own = ramp.to_vec();
+        let at = move |n: usize| (n as f64 * part).clamp(0., last);
+        (0..size).map(move |n| {
+            let (low, rest) = (at(n) as usize, at(n).fract());
+            let (a, b) = (f64::from(own[low]), f64::from(own[(low + 1).min(size - 1)]));
+            (a + (b - a) * rest).round() as u16
+        })
+    };
+    ramps.chunks_exact(size).zip(tint).flat_map(of).collect()
+}
+
 impl State {
-    fn show_gamma(&mut self, output: &str, ramps: &[u16]) -> bool {
+    /// Gives a monitor the colors that programs want it to have.
+    pub(crate) fn show_colors(&mut self, output: &str) -> bool {
+        let own = self
+            .gammas
+            .iter()
+            .find(|g| g.output == output && !g.ramps.is_empty());
+        let Some(size) = self.backend.gamma_size(output) else {
+            return false;
+        };
+        let ramps = own.map_or_else(|| plain(size), |own| own.ramps.clone());
+        let ramps = tinted(&ramps, self.tint_of(output));
         let (r, rest) = ramps.split_at(ramps.len() / 3);
         let (g, b) = rest.split_at(rest.len() / 2);
         self.backend.set_gamma(output, [r, g, b])
@@ -63,20 +89,22 @@ impl State {
 
     /// Gives monitors their colors again after they were set up.
     pub(crate) fn keep_gamma(&mut self) {
-        let all: Vec<_> = self
-            .gammas
-            .iter()
-            .map(|g| (g.output.clone(), g.ramps.clone()))
-            .collect();
-        for (output, ramps) in all.iter().filter(|(_, ramps)| !ramps.is_empty()) {
-            self.show_gamma(output, ramps);
+        let names: Vec<String> = self.screens.iter().map(|s| s.output.name()).collect();
+        for name in names {
+            let own = self
+                .gammas
+                .iter()
+                .any(|g| g.output == name && !g.ramps.is_empty());
+            if own || self.tint_of(&name) != [1.; 3] {
+                self.show_colors(&name);
+            }
         }
     }
 
     fn end_gamma(&mut self, control: &ZwlrGammaControlV1) {
         if let Some(at) = self.gammas.iter().position(|g| g.control == *control) {
             let gamma = self.gammas.remove(at);
-            self.show_gamma(&gamma.output, &plain(gamma.size));
+            self.show_colors(&gamma.output);
         }
     }
 }
@@ -137,9 +165,9 @@ impl Dispatch<ZwlrGammaControlV1, ()> for State {
             );
             return;
         };
-        gamma.ramps.clone_from(&ramps);
+        gamma.ramps = ramps;
         let output = gamma.output.clone();
-        if !state.show_gamma(&output, &ramps) {
+        if !state.show_colors(&output) {
             control.failed();
             state.end_gamma(control);
         }

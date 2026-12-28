@@ -15,6 +15,7 @@ publish = false
 # Every dependency of every crate comes from here. External crates need the human's approval and an
 # entry in deps.allow: see .agents/skills/adding-a-dependency.
 [workspace.dependencies]
+bitflags = { version = "2", default-features = false }
 g1 = { path = "g1/crates/g1", features = ["cli"] }
 graviola-quic = { version = "0.4.7", default-features = false }
 rustls = { version = "0.23.49", default-features = false, features = ["std"] }
@@ -22,6 +23,7 @@ rustls-graviola-quic = { version = "0.4.9", default-features = false }
 rustls-pki-types = { version = "1.16.0", default-features = false, features = ["std"] }
 smithay = { version = "0.7.1", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "desktop", "renderer_gl", "wayland_frontend", "xwayland"] }
 tracing = { version = "0.1.45", default-features = false }
+wayland-scanner = { version = "0.31.11", default-features = false }
 tess-agent = { path = "crates/agent" }
 tess-auth = { path = "crates/auth" }
 tess-bar = { path = "crates/bar" }

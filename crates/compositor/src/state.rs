@@ -41,12 +41,16 @@ use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::X11Wm;
 
 use crate::backend::Backend;
+use crate::capture::Captures;
 use crate::config::{Bind, Config, MonitorRule};
 use crate::cursor::Cursors;
 use crate::desk::{Desk, Note, Style, WinId, Ws};
+use crate::extras::Extras;
 use crate::gamma::Gamma;
+use crate::heads::Heads;
 use crate::input::{Drag, Swipe};
 use crate::ipc::Ipc;
+use crate::lists::Lists;
 use crate::lua::Lua;
 use crate::notice::Notice;
 use crate::render::{Gfx, Look, Screen};
@@ -157,6 +161,10 @@ pub(crate) struct State {
     pub(crate) menus: Vec<Window>,
     pub(crate) popups: PopupManager,
     pub(crate) lock: Lock,
+    pub(crate) captures: Captures,
+    pub(crate) extras: Extras,
+    pub(crate) heads: Heads,
+    pub(crate) lists: Lists,
     /// The colors programs gave to monitors.
     pub(crate) gammas: Vec<Gamma>,
     pub(crate) titlebars: Titlebars,
@@ -265,7 +273,7 @@ impl State {
         seat.add_touch();
         crate::protocols::globals(&dh, clock.id() as u32);
         let primary = PrimarySelectionState::new::<State>(&dh);
-        let trusted = crate::protocols::is_trusted;
+        let trusted = crate::wayland::is_trusted;
         let proto = Protocols {
             compositor: CompositorState::new_v6::<State>(&dh),
             shm: ShmState::new::<State>(&dh, gfx.shm_formats()),
@@ -338,6 +346,10 @@ impl State {
             menus: Vec::new(),
             popups: PopupManager::default(),
             lock: Lock::default(),
+            captures: Captures::default(),
+            extras: Extras::default(),
+            heads: Heads::default(),
+            lists: Lists::default(),
             gammas: Vec::new(),
             titlebars: Titlebars::default(),
             xwm: None,
@@ -423,9 +435,13 @@ impl State {
             }
             self.refresh();
             self.tell();
+            self.lists.stale = true;
         }
+        self.tell_locked();
+        self.tell_lists();
         self.mark_pointer();
         self.draw_due();
+        self.take_shots();
         if let Err(problem) = self.dh.flush_clients() {
             tracing::warn!("programs could not be answered: {problem}");
         }
@@ -436,6 +452,7 @@ impl State {
         self.opening.retain(|opening| opening.window.alive());
         let before = self.inhibitors.len();
         self.inhibitors.retain(|surface| surface.alive());
+        self.forget_extras();
         if before != self.inhibitors.len() {
             self.sync_idle();
         }
@@ -627,11 +644,6 @@ impl State {
         self.cursors.set_theme(theme, size);
         self.set_x11_cursor();
         self.redraw_pointer();
-    }
-
-    /// Tells programs that monitors were added, moved or taken away.
-    pub(crate) fn outputs_changed(&mut self) {
-        self.emit_plain("monitor.layout_changed", &[]);
     }
 
     pub(crate) fn sync_focus(&mut self) {

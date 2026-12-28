@@ -184,6 +184,12 @@ impl State {
             }
             "exit" => self.quit(),
             "focus" => return self.dispatch_focus(of),
+            "global" => {
+                let name = of.text().ok_or("expected a program and its shortcut")?;
+                if !self.press_global(&name, true) {
+                    tracing::debug!("no program has the shortcut {name}");
+                }
+            }
             "layout" => {
                 let message = of.text().ok_or("expected a message")?;
                 return self.layout_message(&message);

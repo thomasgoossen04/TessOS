@@ -230,6 +230,16 @@ pub(crate) struct Bind {
     pub(crate) devices: Option<(bool, Vec<String>)>,
 }
 
+impl Bind {
+    /// The shortcut of a program that it presses.
+    pub(crate) fn global(&self) -> Option<String> {
+        match &self.action {
+            Action::Dispatch(name, argument) if name == "global" => argument.text(),
+            _ => None,
+        }
+    }
+}
+
 /// A movement of fingers on a touchpad and what it does.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Gesture {

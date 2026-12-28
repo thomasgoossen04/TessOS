@@ -64,7 +64,7 @@ pub(crate) fn transform(number: i32) -> Transform {
 }
 
 impl State {
-    fn rule_of(&self, head: &Head) -> MonitorRule {
+    pub(crate) fn rule_of(&self, head: &Head) -> MonitorRule {
         let own = self.monitor_rules.get(&head.name).cloned();
         own.unwrap_or_else(|| self.config.monitor(&head.name, &head.description()))
     }

@@ -108,11 +108,16 @@ pub(crate) fn device_name(device: &Device) -> String {
 }
 
 impl State {
-    /// Where an event of a device goes.
-    pub(crate) fn input(&mut self, event: InputEvent<LibinputInputBackend>) {
+    /// Someone is there.
+    pub(crate) fn input_happened(&mut self) {
         let seat = self.seat.clone();
         self.proto.idle.notify_activity(&seat);
         self.last_input = self.now();
+    }
+
+    /// Where an event of a device goes.
+    pub(crate) fn input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        self.input_happened();
         match event {
             InputEvent::DeviceAdded { device } => {
                 self.set_up_device(&device);
@@ -524,7 +529,7 @@ impl State {
                     self.repeat(&bind);
                 }
                 let mouse = bind.mouse || self.drag.is_some();
-                if mouse {
+                if mouse || bind.global().is_some() {
                     held.push(bind.clone());
                 }
                 if !bind.transparent && !bind.non_consuming {
@@ -553,7 +558,9 @@ impl State {
         };
         let alone = self.last_press == Some(what);
         for bind in &held.binds {
-            if bind.mouse || (self.drag.is_some() && !bind.release) {
+            if let Some(name) = bind.global() {
+                self.press_global(&name, false);
+            } else if bind.mouse || (self.drag.is_some() && !bind.release) {
                 self.end_drag();
             } else if bind.click && !held.moved || bind.release && !bind.click && alone {
                 self.run_bind(bind);
@@ -891,7 +898,7 @@ impl State {
     }
 
     /// The nearest point that a monitor shows.
-    fn keep_on(&self, at: Spot) -> Spot {
+    pub(crate) fn keep_on(&self, at: Spot) -> Spot {
         if self.desk.monitor_at(at.x, at.y).is_some() {
             return at;
         }
@@ -1109,6 +1116,9 @@ impl State {
             return false;
         }
         let under = self.under(at);
+        if self.click_ends_grab(under.as_ref().map(|u| &u.surface)) {
+            return true;
+        }
         if let Some(Owner::Layer(index)) = under.as_ref().map(|u| u.owner) {
             let layer = &self.layers[index].surface;
             let keys = layer.cached_state().keyboard_interactivity;

@@ -6,8 +6,10 @@
 )]
 
 use std::collections::BTreeMap;
+use std::fs::File as Memory;
 use std::io::{IoSlice, Read};
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
@@ -168,12 +170,18 @@ impl Program {
 
     /// A picture in one color, `0xAARRGGBB`.
     pub(crate) fn buffer(&mut self, w: i32, h: i32, color: u32) -> u32 {
+        self.shared_buffer(w, h, color).0
+    }
+
+    /// The same with its memory, to see what is drawn into it.
+    pub(crate) fn shared_buffer(&mut self, w: i32, h: i32, color: u32) -> (u32, Memory) {
         let pixels = color.to_ne_bytes().repeat((w * h) as usize);
         let file = fs::memfd_create(c"test", fs::MemfdFlags::CLOEXEC).unwrap();
         let mut left = &pixels[..];
         while !left.is_empty() {
             left = &left[io::write(&file, left).unwrap()..];
         }
+        let own = Memory::from(file.try_clone().unwrap());
         let (shm, pool, id) = (self.global("wl_shm"), self.id(), self.id());
         self.send(shm, 0, vec![Int(pool as i32), File(file), Int(w * h * 4)]);
         self.send(
@@ -181,7 +189,7 @@ impl Program {
             0,
             vec![Int(id as i32), Int(0), Int(w), Int(h), Int(w * 4), Int(0)],
         );
-        id
+        (id, own)
     }
 
     pub(crate) fn attach(&mut self, surface: u32, w: i32, h: i32, color: u32) {
@@ -335,6 +343,15 @@ impl Desktop {
     }
 }
 
+/// The color at a place of a picture in memory.
+pub(crate) fn color_at(memory: &Memory, w: i32, x: i32, y: i32) -> u32 {
+    let mut pixel = [0; 4];
+    memory
+        .read_exact_at(&mut pixel, ((y * w + x) * 4) as u64)
+        .unwrap();
+    u32::from_ne_bytes(pixel) & 0xff_ffff
+}
+
 /// Whether two colors look the same.
 pub(crate) fn alike(a: u32, b: u32) -> bool {
     let part = |c: u32, at: u32| ((c >> at) & 0xff) as i32;
@@ -343,10 +360,12 @@ pub(crate) fn alike(a: u32, b: u32) -> bool {
         .all(|at| (part(a, *at) - part(b, *at)).abs() <= 4)
 }
 
+mod protocols;
+
 mod tests {
     use super::*;
 
-    const PLAIN: &str = "hl.config({
+    pub(super) const PLAIN: &str = "hl.config({
         general = { gaps_in = 0, gaps_out = 10, border_size = 2,
             col = { active_border = 'rgb(00ff00)', inactive_border = 'rgb(0000ff)' } },
         decoration = { rounding = 0, blur = { enabled = false }, shadow = { enabled = false } },

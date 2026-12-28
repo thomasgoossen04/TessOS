@@ -45,7 +45,10 @@ These make a compositor of them:
 | `focus`, `input` | the keyboard, the mouse, touch, pens, gestures, shortcuts and dragging windows |
 | `dispatch` | the actions of `hl.dsp` |
 | `query`, `ipc` | what `hl.get_*` and `hyprctl` answer, and Hyprland's two sockets |
-| `protocols`, `gamma` | the other Wayland protocols |
+| `protocols`, `wayland` | the protocols that need little, and what the ones written here share |
+| `capture` | screenshots, recording and screen sharing |
+| `lists`, `heads`, `pointers` | taskbars, display settings and remote desktops |
+| `gamma`, `extras` | colors of monitors, global shortcuts, focus grabs and other small protocols |
 | `outputs`, `backend` | choosing modes and places of monitors, and the graphics cards behind them |
 | `render`, `paint`, `blur` | what a frame consists of, how a part of it is drawn, and glass |
 | `titlebar`, `text`, `cursor`, `notice` | title bars, their text, the mouse pointer and messages on the screen |
@@ -65,6 +68,29 @@ looks different, so what forgets that stays as it was on the screen.
 Smithay calls some handlers while it holds the pointer or the keyboard (`cursor_image`, the ends of
 drag and drop). Asking for the pointer's place there waits forever. Such a handler sets a mark, and
 `settle` does the work.
+
+## Protocols
+
+Besides what Smithay has, these are written here. Programs in a sandbox (with a security context)
+are not offered them.
+
+| For | Protocols |
+|-----|-----------|
+| pictures of the screen | `zwlr_screencopy`, `ext_image_copy_capture`, `hyprland_toplevel_export` |
+| lists of windows and workspaces | `zwlr_foreign_toplevel_management`, `ext_workspace`, `hyprland_toplevel_mapping` |
+| monitors | `zwlr_output_management`, `zwlr_output_power_management`, `zwlr_gamma_control`, `hyprland_ctm_control` |
+| input | `zwlr_virtual_pointer`, `wp_pointer_warp`, `hyprland_global_shortcuts`, `hyprland_focus_grab` |
+| surfaces | `hyprland_surface`, `ext_background_effect` |
+| the lock | `hyprland_lock_notify` |
+
+- A picture of a part of a monitor goes through shared memory; whole ones can stay on the graphics
+  card.
+- Windows and panels with the rule `no_screen_share` are black or missing in pictures.
+- Color matrices only scale red, green and blue, since a monitor's gamma table can't mix them.
+- `ext_background_effect` blurs behind the whole surface, whatever region was asked for.
+
+The files in `crates/compositor/protocols/` are from
+[hyprland-protocols](https://github.com/hyprwm/hyprland-protocols), under the license in each.
 
 ## Smithay
 

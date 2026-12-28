@@ -59,7 +59,11 @@ pub(crate) struct Shell {
     pub(crate) blur: bool,
     pub(crate) look: Look,
     pub(crate) bar: Bar,
-    listed: ForeignToplevelHandle,
+    pub(crate) listed: ForeignToplevelHandle,
+    /// How often it drew something.
+    pub(crate) commits: u64,
+    /// Left out of pictures of the screen.
+    pub(crate) private: bool,
     /// What `set_prop` said, over the rules.
     pub(crate) props: Vec<(String, Value)>,
     /// Tags that rules give.
@@ -90,6 +94,8 @@ pub(crate) struct Layer {
     /// Those with a higher one are in front of others on the same level.
     pub(crate) order: i32,
     pub(crate) above_lock: bool,
+    /// Left out of pictures of the screen.
+    pub(crate) private: bool,
     pub(crate) pop: Moving<f64>,
     pub(crate) number: u32,
     pub(crate) look: Look,
@@ -568,6 +574,8 @@ impl State {
             look: Look::default(),
             bar: Bar::default(),
             listed,
+            commits: 0,
+            private: false,
             props: Vec::new(),
             rule_tags: Vec::new(),
             tag: (String::new(), String::new()),
@@ -712,8 +720,15 @@ impl State {
             };
             let which = if full { 2 } else { usize::from(focused) };
             let own = effects.get("opacity").num().unwrap_or(1.);
-            shell.opacity = (opacity[which] * own).clamp(0., 1.) as f32;
-            shell.blur = blur && effects.get("no_blur").bool() != Some(true);
+            let surface = shell.window.wl_surface().map(std::borrow::Cow::into_owned);
+            let extras = &self.extras;
+            let wished = surface
+                .as_ref()
+                .map_or(1., |surface| extras.wished_opacity(surface));
+            let glass = surface.is_some_and(|surface| extras.wants_glass(&surface));
+            shell.opacity = (opacity[which] * own).clamp(0., 1.) as f32 * wished;
+            shell.blur = glass || blur && effects.get("no_blur").bool() != Some(true);
+            shell.private = effects.get("no_screen_share").bool() == Some(true);
             shell.xray = effects.get("xray").bool();
             shell.shadow = effects.get("no_shadow").bool() != Some(true);
             shell.no_focus = effects.get("no_focus").bool() == Some(true);
@@ -953,6 +968,7 @@ impl State {
                 layer.order = effects.get("order").int().unwrap_or(0);
                 layer.above_lock = effects.get("above_lock").num().is_some_and(|on| on > 0.)
                     || effects.get("above_lock").bool() == Some(true);
+                layer.private = effects.get("no_screen_share").bool() == Some(true);
                 layer.pop.jump(size);
                 layer.pop.go(1., now, slide);
                 self.ipc.event("openlayer", &namespace);
@@ -1489,6 +1505,7 @@ impl WlrLayerShellHandler for State {
             dim_around: false,
             order: 0,
             above_lock: false,
+            private: false,
             pop: Moving::new(1.),
             number: self.next_layer,
             look: Look::default(),
