@@ -84,7 +84,8 @@ fn visit_dir(dir: &Path, entries: &mut BTreeMap<String, Entry>) -> Result<(), St
         } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
             let src = fs::read_to_string(&path)
                 .map_err(|e| format!("can't read {}: {e}", path.display()))?;
-            extract_from_source(&src, entries);
+            extract_from_source(&src, entries)
+                .map_err(|name| format!("{}: `{name}!` needs literal text", path.display()))?;
         }
     }
     Ok(())
@@ -387,7 +388,8 @@ fn skip_item_after_attr(tokens: &[Token], mut i: usize) -> usize {
     i
 }
 
-fn extract_from_source(src: &str, entries: &mut BTreeMap<String, Entry>) {
+/// Adds the strings of `src`, or names the macro whose text can't be read from the source.
+fn extract_from_source(src: &str, entries: &mut BTreeMap<String, Entry>) -> Result<(), String> {
     let tokens = tokenize(src);
     let mut i = 0;
     while i < tokens.len() {
@@ -413,20 +415,23 @@ fn extract_from_source(src: &str, entries: &mut BTreeMap<String, Entry>) {
             }
             if depth == 0 {
                 let args = &tokens[args_start..end - 1];
-                if name == "tr" {
-                    parse_tr_args(args, entries);
+                let read = if name == "tr" {
+                    parse_tr_args(args, entries)
                 } else {
-                    parse_trn_args(args, entries);
+                    parse_trn_args(args, entries)
+                };
+                if !read {
+                    return Err(name.clone());
                 }
-                i = end;
-                continue;
             }
         }
+        // Token by token, so a call among another's arguments is read too.
         i += 1;
     }
+    Ok(())
 }
 
-fn parse_tr_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) {
+fn parse_tr_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) -> bool {
     // `tr!(in "ctx", "text", ...)`
     if args.first() == Some(&Token::Ident("in".into()))
         && let Some(Token::Str(ctx)) = args.get(1)
@@ -441,17 +446,19 @@ fn parse_tr_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) {
         entries
             .entry(key)
             .or_insert_with(|| Entry::Text(text.clone()));
-        return;
+        return true;
     }
     // `tr!("text", ...)`
     if let Some(Token::Str(text)) = args.first() {
         entries
             .entry(text.clone())
             .or_insert_with(|| Entry::Text(text.clone()));
+        return true;
     }
+    false
 }
 
-fn parse_trn_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) {
+fn parse_trn_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) -> bool {
     // `trn!(count_expr, "one", "other", ...)`
     let mut depth = 0usize;
     let mut first_comma = None;
@@ -466,7 +473,9 @@ fn parse_trn_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) {
             _ => {}
         }
     }
-    let Some(comma) = first_comma else { return };
+    let Some(comma) = first_comma else {
+        return false;
+    };
     if let Some(Token::Str(one)) = args.get(comma + 1)
         && args.get(comma + 2) == Some(&Token::Punct(','))
         && let Some(Token::Str(other)) = args.get(comma + 3)
@@ -478,7 +487,9 @@ fn parse_trn_args(args: &[Token], entries: &mut BTreeMap<String, Entry>) {
                 other: other.clone(),
             },
         );
+        return true;
     }
+    false
 }
 
 fn push_json_string(out: &mut String, text: &str) {
@@ -549,7 +560,7 @@ mod tests {
             }
         "#;
         let mut entries = BTreeMap::new();
-        extract_from_source(src, &mut entries);
+        extract_from_source(src, &mut entries).expect("literal text");
         assert_eq!(entries.get("Save"), Some(&Entry::Text("Save".into())));
         assert_eq!(
             entries.get("Hello, {name}!"),
@@ -570,5 +581,18 @@ mod tests {
         assert!(!entries.contains_key("ignored comment"));
         assert!(!entries.contains_key("ignored block"));
         assert!(!entries.contains_key("Test only"));
+    }
+
+    #[test]
+    fn reads_nested_calls_and_refuses_text_it_cannot_read() {
+        let mut entries = BTreeMap::new();
+        let nested = r#"fn ui() { tr!("Open {what}", what = tr!("folder")); }"#;
+        extract_from_source(nested, &mut entries).expect("literal text");
+        assert!(entries.contains_key("folder"));
+        let variable = "fn ui(text: &str) { tr!(text); }";
+        assert_eq!(
+            extract_from_source(variable, &mut entries),
+            Err("tr".into())
+        );
     }
 }

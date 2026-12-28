@@ -888,6 +888,7 @@ impl View for Writer {
 }
 
 fn main() -> Result<(), String> {
+    tess_ui::i18n::init();
     let mut writer = Writer {
         store: PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?)
             .join(".local/share/tessos/fiction-writer"),

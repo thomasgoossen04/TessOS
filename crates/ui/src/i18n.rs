@@ -1,15 +1,17 @@
 //! Interface translations: `~/.config/tessos/language.conf` chooses the language and
 //! `~/.config/tessos/translations/<language>.json` (or `/usr/share/tessos/translations/`) holds
 //! the `g1-uic` JSON catalog for it.
+//!
+//! A program calls [`init`] before it makes any text; without that everything stays English, which
+//! keeps tests independent of the computer they run on.
 
 use g1::fs::Watcher;
 use g1::ui::{Cx, Waker};
 use g1::uic::{Catalog, set_catalog};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::thread::ThreadId;
 
 /// The built-in source language of all TessOS interfaces.
 pub const DEFAULT_LANGUAGE: &str = "en";
@@ -117,60 +119,51 @@ fn candidate_tags(language: &str) -> Vec<&str> {
     tags
 }
 
-fn catalog_path_in(
+/// Every catalog file that could serve `language`, best first.
+fn catalog_paths_in(
     language: &str,
     user_dir: Option<&Path>,
     system_dirs: &[&Path],
-) -> Option<PathBuf> {
+) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
     if !is_valid_language(language) {
-        return None;
+        return paths;
     }
     for tag in candidate_tags(language) {
         let filename = format!("{tag}.json");
-        if let Some(dir) = user_dir {
+        let system = system_dirs.iter().filter(|_| tag != DEFAULT_LANGUAGE);
+        for dir in user_dir.iter().chain(system) {
             let candidate = dir.join(&filename);
             if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-        if tag != DEFAULT_LANGUAGE {
-            for dir in system_dirs {
-                let candidate = dir.join(&filename);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+                paths.push(candidate);
             }
         }
     }
-    None
+    paths
 }
 
-/// Finds the JSON catalog file on disk for `language`, preferring the owner's directory.
-pub fn catalog_path(language: &str, home: Option<&Path>) -> Option<PathBuf> {
-    let user_dir = home.map(translations_dir);
-    catalog_path_in(
-        language,
-        user_dir.as_deref(),
-        &[
-            Path::new(SYSTEM_TRANSLATIONS_DIR),
-            Path::new(SOURCE_TRANSLATIONS_DIR),
-        ],
-    )
+fn system_dirs() -> [&'static Path; 2] {
+    [
+        Path::new(SYSTEM_TRANSLATIONS_DIR),
+        Path::new(SOURCE_TRANSLATIONS_DIR),
+    ]
 }
 
-/// Loads the `g1-uic` [`Catalog`] for `language`, returning the English default if absent or invalid.
+/// The first of `paths` that reads as a catalog, or the English default.
+fn first_catalog(language: &str, paths: &[PathBuf]) -> Catalog {
+    paths
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .find_map(|text| Catalog::parse_json(language, &text).ok())
+        .unwrap_or_default()
+}
+
+/// Loads the `g1-uic` [`Catalog`] for `language`, preferring the owner's directory. A missing or
+/// broken file falls back to the next one, and in the end to English.
 pub fn load_catalog(language: &str, home: Option<&Path>) -> Catalog {
-    let Some(path) = catalog_path(language, home) else {
-        return Catalog::default();
-    };
-    load_catalog_from_file(language, &path)
-}
-
-fn load_catalog_from_file(language: &str, path: &Path) -> Catalog {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Catalog::default();
-    };
-    Catalog::parse_json(language, &text).unwrap_or_default()
+    let user_dir = home.map(translations_dir);
+    let paths = catalog_paths_in(language, user_dir.as_deref(), &system_dirs());
+    first_catalog(language, &paths)
 }
 
 /// Reads the configured language and activates its catalog for the whole process.
@@ -278,15 +271,11 @@ fn available_in(user_dir: Option<&Path>, system_dirs: &[&Path]) -> Vec<Language>
 /// Lists English plus every translation catalog found in system and owner directories.
 pub fn available(home: Option<&Path>) -> Vec<Language> {
     let user_dir = home.map(translations_dir);
-    available_in(user_dir.as_deref(), &[Path::new(SYSTEM_TRANSLATIONS_DIR)])
+    available_in(user_dir.as_deref(), &system_dirs())
 }
 
-struct WatchState {
-    dirty: Arc<AtomicBool>,
-    waker: Arc<Mutex<Option<Waker>>>,
-}
-
-static WATCH: OnceLock<WatchState> = OnceLock::new();
+/// Wakes for the windows that draw, one per thread that runs one.
+static WINDOWS: OnceLock<Mutex<HashMap<ThreadId, Waker>>> = OnceLock::new();
 
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
@@ -296,59 +285,45 @@ fn is_translation_event(path: &Path, config_dir: &Path) -> bool {
     path == config_dir.join("language.conf") || path.starts_with(config_dir.join("translations"))
 }
 
-fn start_watcher(dirty: Arc<AtomicBool>, waker: Arc<Mutex<Option<Waker>>>) {
-    let Some(home) = home_dir() else {
+fn start_watcher(home: PathBuf) {
+    let config_dir = home.join(".config/tessos");
+    // The watcher needs the folder, which a fresh account doesn't have.
+    let _ = std::fs::create_dir_all(&config_dir);
+    let Ok(mut watcher) = Watcher::new(&config_dir) else {
         return;
     };
-    let config_dir = home.join(".config/tessos");
     std::thread::spawn(move || {
-        let Ok(mut watcher) = Watcher::new(&config_dir) else {
-            return;
-        };
-        loop {
-            match watcher.wait_timeout(Duration::from_secs(2)) {
-                Ok(Some(event)) if is_translation_event(&event.path, &config_dir) => {
-                    if !dirty.swap(true, Ordering::Release)
-                        && let Ok(guard) = waker.lock()
-                        && let Some(wake) = guard.as_ref()
-                    {
-                        wake.wake();
-                    }
-                }
-                Ok(_) => {}
-                Err(_) => break,
+        while let Ok(event) = watcher.wait() {
+            if !is_translation_event(&event.path, &config_dir) {
+                continue;
+            }
+            reload(Some(&home));
+            if let Some(windows) = WINDOWS.get() {
+                let windows = windows.lock().unwrap_or_else(PoisonError::into_inner);
+                windows.values().for_each(Waker::wake);
             }
         }
     });
 }
 
-fn watch_state() -> &'static WatchState {
-    WATCH.get_or_init(|| {
-        let home = home_dir();
-        reload(home.as_deref());
-        let dirty = Arc::new(AtomicBool::new(false));
-        let waker = Arc::new(Mutex::new(None));
-        start_watcher(Arc::clone(&dirty), Arc::clone(&waker));
-        WatchState { dirty, waker }
-    })
-}
-
-/// Initializes the active catalog at startup, before the first frame.
+/// Activates the configured catalog and follows changes to it. Call it first in `main`.
 pub fn init() {
-    let _ = watch_state();
-}
-
-/// Ensures the active translation catalog is loaded and reloads it when `language.conf` or a
-/// catalog file changes on disk. Called automatically by [`crate::use_theme`].
-pub fn sync(cx: &mut Cx) {
-    let state = watch_state();
-    if let Ok(mut guard) = state.waker.lock() {
-        *guard = Some(cx.waker());
-    }
-    if state.dirty.swap(false, Ordering::Acquire) {
+    WINDOWS.get_or_init(|| {
         let home = home_dir();
         reload(home.as_deref());
-        cx.request_redraw();
+        if let Some(home) = home {
+            start_watcher(home);
+        }
+        Mutex::default()
+    });
+}
+
+/// Has this window redrawn when the language changes. Called by [`crate::use_theme`]; does nothing
+/// without [`init`].
+pub fn sync(cx: &mut Cx) {
+    if let Some(windows) = WINDOWS.get() {
+        let mut windows = windows.lock().unwrap_or_else(PoisonError::into_inner);
+        windows.insert(std::thread::current().id(), cx.waker());
     }
 }
 
@@ -414,25 +389,30 @@ mod tests {
         assert!(!langs[1].user);
 
         // Regional tag falls back to base tag when exact file is absent.
-        let found = catalog_path_in("nl-NL", Some(&user_dir), &[&sys.0]);
-        assert_eq!(found, Some(user_dir.join("nl.json")));
+        let found = catalog_paths_in("nl-NL", Some(&user_dir), &[&sys.0]);
+        assert_eq!(found, [user_dir.join("nl.json")]);
 
         // English skips system en.json unless owner created an override.
-        assert_eq!(catalog_path_in("en", Some(&user_dir), &[&sys.0]), None);
+        assert!(catalog_paths_in("en", Some(&user_dir), &[&sys.0]).is_empty());
 
-        let catalog = load_catalog_from_file("nl", &user_dir.join("nl.json"));
-        assert_eq!(catalog.language(), "nl");
+        assert_eq!(first_catalog("nl", &found).language(), "nl");
     }
 
     #[test]
     fn broken_catalog_falls_back_to_default() {
         let dir = TempDir::new("broken");
         let bad = dir.0.join("nl.json");
+        let paths = [bad.clone()];
         std::fs::write(&bad, "not json").expect("write");
-        assert_eq!(load_catalog_from_file("nl", &bad).language(), "");
+        assert_eq!(first_catalog("nl", &paths).language(), "");
 
         // Placeholder mismatch is rejected by g1-uic.
         std::fs::write(&bad, r#"{"Hello": "Hallo {who}"}"#).expect("write");
-        assert_eq!(load_catalog_from_file("nl", &bad).language(), "");
+        assert_eq!(first_catalog("nl", &paths).language(), "");
+
+        // A good catalog further down still serves.
+        let good = dir.0.join("good.json");
+        std::fs::write(&good, r#"{"Save": "Opslaan"}"#).expect("write");
+        assert_eq!(first_catalog("nl", &[bad, good]).language(), "nl");
     }
 }

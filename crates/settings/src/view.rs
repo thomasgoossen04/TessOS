@@ -327,7 +327,7 @@ impl Page {
             }
             Page::Keybinds => "shortcuts keys hotkeys bindings command",
             Page::DateTime => {
-                "timezone time zone date clock region city utc ntp automatic internet sync format 12-hour 24-hour am pm seconds"
+                "timezone time zone date clock region city utc ntp automatic internet sync format 12-hour 24-hour am pm seconds language translation locale"
             }
             Page::DefaultApps => {
                 "browser email open with file types mime extension pictures videos music pdf"

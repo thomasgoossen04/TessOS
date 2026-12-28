@@ -82,6 +82,42 @@ fn parse_entry(key: &str, value: &JsonValue) -> Result<Entry, String> {
     }
 }
 
+/// A model's translation also keeps every placeholder of the source, except `{n}` in a plural
+/// form such as "one file".
+fn check_model_entry(key: &str, entry: &Entry) -> bool {
+    let complete = |text: &str, plural: bool| {
+        !text.trim().is_empty()
+            && placeholders(key)
+                .filter(|name| !(plural && *name == "n"))
+                .all(|name| placeholders(text).any(|t| t == name))
+    };
+    match entry {
+        Entry::Text(text) => complete(text, false),
+        Entry::Plural(forms) => forms.values().all(|text| complete(text, true)),
+    }
+}
+
+/// The entries of an existing catalog that are still valid, so that one bad line doesn't lose the
+/// rest. A file that is not a JSON object is an error rather than something to write over.
+fn existing_entries(path: &Path) -> Result<BTreeMap<String, Entry>, Error> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let Ok(JsonValue::Object(members)) = JsonValue::parse(&text) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} is not a JSON object; fix or remove it", path.display()),
+        )
+        .into());
+    };
+    Ok(members
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.clone(), parse_entry(&key, &value).ok()?)))
+        .collect())
+}
+
 /// Parses a `g1-uic` JSON translation catalog.
 pub fn parse_catalog(json: &str) -> Result<BTreeMap<String, Entry>, String> {
     let parsed = JsonValue::parse(json).map_err(|e| e.to_string())?;
@@ -234,7 +270,7 @@ fn translate_batch(
             (expected, &entry),
             (Entry::Text(_), Entry::Text(_)) | (Entry::Plural(_), Entry::Plural(_))
         );
-        if kind_matches {
+        if kind_matches && check_model_entry(&key, &entry) {
             translated.insert(key, entry);
         }
     }
@@ -270,10 +306,7 @@ pub fn translate_catalog(
     let out_path = home
         .join(".config/tessos/translations")
         .join(format!("{language}.json"));
-    let mut catalog = std::fs::read_to_string(&out_path)
-        .ok()
-        .and_then(|text| parse_catalog(&text).ok())
-        .unwrap_or_default();
+    let mut catalog = existing_entries(&out_path)?;
 
     let missing: Vec<(String, Entry)> = english
         .into_iter()
@@ -287,10 +320,15 @@ pub fn translate_catalog(
         added += done.len();
         skipped += bad;
         catalog.extend(done);
+        // Kept after every batch: a later one may fail or be cancelled.
+        g1::fs::write_atomic(&out_path, format_catalog(&catalog).as_bytes())?;
     }
 
-    let formatted = format_catalog(&catalog);
-    g1::fs::write_atomic(&out_path, formatted.as_bytes())?;
+    if catalog.is_empty() {
+        return Ok(format!(
+            "The model returned no usable translations for `{language}`; nothing was changed."
+        ));
+    }
 
     if activate {
         let conf_path = home.join(".config/tessos/language.conf");
@@ -401,5 +439,25 @@ mod tests {
         assert_eq!(parsed.get("Save"), Some(&Entry::Text("Opslaan".into())));
         assert_eq!(parsed.len(), 4);
         assert_eq!(server.requests().len(), 2);
+    }
+
+    #[test]
+    fn keeps_what_an_existing_catalog_has_and_refuses_lost_placeholders() {
+        let dir = TempDir::new("existing");
+        let path = dir.0.join("nl.json");
+        assert!(existing_entries(&path).expect("absent").is_empty());
+
+        std::fs::write(&path, r#"{"Save": "Opslaan", "Hi": "Dag {who}"}"#).expect("write");
+        let kept = existing_entries(&path).expect("object");
+        assert_eq!(kept.keys().collect::<Vec<_>>(), ["Save"]);
+
+        std::fs::write(&path, "{ broken").expect("write");
+        assert!(existing_entries(&path).is_err());
+
+        let lost = Entry::Text("Openen".into());
+        assert!(!check_model_entry("Open {name}", &lost));
+        assert!(!check_model_entry("Open", &Entry::Text(" ".into())));
+        let one = BTreeMap::from([("one".into(), "Een bestand".into())]);
+        assert!(check_model_entry("{n} files", &Entry::Plural(one)));
     }
 }

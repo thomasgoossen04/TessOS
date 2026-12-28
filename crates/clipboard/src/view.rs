@@ -37,7 +37,7 @@ impl Panel {
             history,
             requests,
             look,
-            query: TextField::default().with_placeholder(tr!("Search what you copied")),
+            query: TextField::default(),
             selected: None,
             reveal: false,
             chosen: None,
@@ -196,6 +196,7 @@ impl View for Panel {
         let mut entries = self.history.find(&self.query.text);
         self.keys(cx, &entries);
         let before = self.query.text.clone();
+        self.query.placeholder = tr!("Search what you copied");
         let search = ornate(|| search_input("search", &mut self.query, "Esc"));
         if self.query.text != before {
             self.selected = None;

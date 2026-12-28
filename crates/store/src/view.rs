@@ -211,8 +211,7 @@ impl AppStore {
             page,
             sidebar_collapsed: false,
             category: Category::All,
-            search_field: TextField::default()
-                .with_placeholder(tr!("Search Arch repos and AUR (press Enter or Search)")),
+            search_field: TextField::default(),
             search_include_aur: true,
             search_id: 0,
             searching: false,
@@ -222,8 +221,7 @@ impl AppStore {
             installed: Arc::new(Vec::new()),
             installed_map: Arc::new(HashMap::new()),
             installed_gen: 0,
-            installed_search: TextField::default()
-                .with_placeholder(tr!("Filter installed packages")),
+            installed_search: TextField::default(),
             installed_filter: 0,
             installed_cache_key: InstalledCacheKey::default(),
             installed_indices: Vec::new(),
@@ -239,9 +237,7 @@ impl AppStore {
             progress: None,
             pending_auth: None,
             auth_open: false,
-            secret: TextField::default()
-                .with_placeholder(tr!("Account password"))
-                .with_secret(),
+            secret: TextField::default().with_secret(),
             auth_error: None,
             toasts,
         }
@@ -729,6 +725,7 @@ impl AppStore {
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
 
+        self.search_field.placeholder = tr!("Search Arch repos and AUR (press Enter or Search)");
         let search = search_input("store-pkg-search", &mut self.search_field, "");
         let enter_pressed = cx.key_presses().iter().any(|press| press.key == Key::Enter);
         let search_btn = btn(&tr!("Search"), Variant::Primary, Size::Sm);
@@ -904,6 +901,7 @@ impl AppStore {
         let p = &t.palette;
         let bw = t.style.border_width.max(1.0);
 
+        self.installed_search.placeholder = tr!("Filter installed packages");
         let search = search_input("store-inst-search", &mut self.installed_search, "");
         let filter_explicit = tr!("Explicit");
         let filter_all = tr!("All");
@@ -1211,6 +1209,7 @@ impl AppStore {
             let submit_key = cx.key_presses().iter().any(|press| press.key == Key::Enter);
             let cancel = btn(&tr!("Cancel"), Variant::Outline, Size::Md);
             let confirm = btn(&tr!("Authenticate"), Variant::Primary, Size::Md);
+            self.secret.placeholder = tr!("Account password");
             let mut body = column().gap(8.0).child(text_field(&mut self.secret));
             if let Some(err) = &self.auth_error {
                 body = body.child(

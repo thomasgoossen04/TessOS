@@ -70,14 +70,12 @@ impl Greeter {
             simulate,
             users,
             user: 0,
-            typed_user: TextField::default().with_placeholder(tr!("User name")),
+            typed_user: TextField::default(),
             sessions,
             session: 0,
             user_open: false,
             session_open: false,
-            password: TextField::default()
-                .with_placeholder(tr!("Password"))
-                .with_secret(),
+            password: TextField::default().with_secret(),
             attempt: None,
             error: String::new(),
             focused: false,
@@ -143,6 +141,8 @@ impl Greeter {
     }
 
     fn panel(&mut self) -> Element {
+        self.typed_user.placeholder = tr!("User name");
+        self.password.placeholder = tr!("Password");
         let (user, typed) = if self.users.is_empty() {
             let user = text_field(&mut self.typed_user);
             let typed = user.submitted();

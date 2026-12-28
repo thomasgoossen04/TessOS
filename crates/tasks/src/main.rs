@@ -53,6 +53,7 @@ impl Cli {
 }
 
 fn main() -> Result<(), String> {
+    tess_ui::i18n::init();
     let cli = Cli::parse();
     let look = if cli.simulate {
         Appearance::default()

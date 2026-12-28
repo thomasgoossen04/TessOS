@@ -1049,7 +1049,7 @@ impl StartMenu {
     fn new(config: StartMenuConfig) -> StartMenu {
         StartMenu {
             config,
-            query: TextField::new("").with_placeholder(tr!("Search apps")),
+            query: TextField::new(""),
             selected: 0,
             user: user_name(),
             apps_version: u64::MAX,
@@ -1145,6 +1145,7 @@ impl StartMenu {
                 cx.focus(self.query.id());
             }
             let before = self.query.text.clone();
+            self.query.placeholder = tr!("Search apps");
             body = body.child(text_field(&mut self.query));
             if self.query.text != before {
                 self.selected = 0;
@@ -2033,6 +2034,7 @@ impl NetworkPanel {
             if self.asking.as_deref() == Some(net.path.as_str())
                 && let Some(field) = &mut self.passphrase
             {
+                field.placeholder = tr!("Passphrase");
                 if cx.focused() != field.id() {
                     cx.focus(field.id());
                 }
@@ -2080,11 +2082,7 @@ impl NetworkPanel {
                 );
             } else {
                 self.asking = Some(net.path.clone());
-                self.passphrase = Some(
-                    TextField::new("")
-                        .with_placeholder(tr!("Passphrase"))
-                        .with_secret(),
-                );
+                self.passphrase = Some(TextField::new("").with_secret());
             }
         }
         if let Some(status) = &self.status {

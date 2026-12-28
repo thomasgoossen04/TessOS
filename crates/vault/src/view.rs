@@ -191,7 +191,7 @@ impl Vault {
             page,
             items: Vec::new(),
             loaded: false,
-            query: TextField::default().with_placeholder(tr!("Search your passwords")),
+            query: TextField::default(),
             selected: 0,
             server: Server::ALL
                 .iter()
@@ -1023,6 +1023,7 @@ impl Vault {
             }
         }
         let before = self.query.text.clone();
+        self.query.placeholder = tr!("Search your passwords");
         let search = search_input("search", &mut self.query, "Esc");
         if self.query.text != before {
             self.selected = 0;

@@ -1,9 +1,24 @@
 ---
 name: new-app
-description: How to start a new TessOS app (a crate in crates/) - naming, manifest, workspace wiring, the skill and docs it comes with, and its package. Use when a task needs a new crate.
+description: How to start a new TessOS app (a crate in crates/) - naming, manifest, workspace wiring, the skill and docs it comes with, and its package - and how interface text is wrapped for translation. Use when a task needs a new crate or adds interface text.
 ---
 
 # Starting a new app
+
+## Interface text
+
+Everything a person reads in an interface is wrapped so it can be
+[translated](../../../docs/translations/index.md), in new and existing apps alike:
+
+- `tr!("Save")`, `tr!("Open {name}", name = name)`, `trn!(count, "{n} file", "{n} files")`, and
+  `tr!(in "context", "Open")` where one English word needs two translations. The text is a literal.
+  Don't build a sentence out of translated pieces.
+- `main` calls `tess_ui::i18n::init()` first.
+- Translate when drawing, not once: set a text field's `placeholder` in `render`, and keep no
+  translated text in constants or long-lived state.
+- Element ids are fixed strings, never translated text.
+- Never translate what is parsed, compared, stored, logged or sent to a model.
+- Run `cargo xtask translations` after changing text, and commit `translations/en.json` with it.
 
 An app is one crate, `crates/<app>/`, named `tess-<app>` (binary `tess-<app>`). Check with the human
 before adding one that `PLAN.md` or `docs/architecture.md` doesn't already name.

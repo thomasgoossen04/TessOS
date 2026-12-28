@@ -42,7 +42,7 @@ impl ChatView {
         toggle_requested: Arc<AtomicBool>,
         simulate: bool,
     ) -> ChatView {
-        let prompt = TextField::new("").with_placeholder(tr!("Ask Tess anything…"));
+        let prompt = TextField::new("");
         let mut look = Appearance::load();
         overrides.apply(&mut look);
         ChatView {
@@ -51,9 +51,7 @@ impl ChatView {
             theme_watch: Default::default(),
             agent,
             prompt,
-            password: TextField::default()
-                .with_placeholder(tr!("Account password for sudo"))
-                .with_secret(),
+            password: TextField::default().with_secret(),
             show_password: false,
             show_history: false,
             window_expanded,
@@ -206,6 +204,8 @@ impl View for ChatView {
         let mut theme_delta: isize = 0;
         let mut toggle_mode = false;
 
+        self.prompt.placeholder = tr!("Ask Tess anything…");
+        self.password.placeholder = tr!("Account password for sudo");
         let ui = ornate(|| {
             let t = current_theme();
             let p = &t.palette;

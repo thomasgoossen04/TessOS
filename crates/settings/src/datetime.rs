@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 use g1::ui::{Align, Cx, Element, TextField, Visual, column, label, row, scroll_y};
 use g1::uic::{
     Size, Tone, UiIcon, Variant, btn, callout, current_theme, heading, muted, search_input,
-    segmented, select_scrolling, settings_row, settings_section, text_field, ui_icon_styled,
+    segmented, select_scrolling, settings_row, settings_section, text_field, tr, ui_icon_styled,
 };
 use tess_bar::{SetupPanels, set_key, set_module_key, shell_section};
+use tess_ui::i18n::{self, Language};
 
 use crate::admin::{Admin, Outcome};
 use crate::appearance::write;
@@ -343,6 +344,10 @@ pub(crate) struct DateTimePage {
     saving: Option<Receiver<Result<(), String>>>,
     dates_open: bool,
     error: String,
+    languages: Vec<Language>,
+    language: String,
+    language_open: bool,
+    language_error: String,
 }
 
 impl DateTimePage {
@@ -354,7 +359,7 @@ impl DateTimePage {
             zones: Vec::new(),
             load_zones: None,
             choosing: false,
-            search: TextField::default().with_placeholder("Search a city or country"),
+            search: TextField::default().with_placeholder(tr!("Search a city or country")),
             date: TextField::default().with_placeholder("2026-01-31"),
             time: TextField::default().with_placeholder("14:05"),
             filled: false,
@@ -365,11 +370,21 @@ impl DateTimePage {
             saving: None,
             dates_open: false,
             error: String::new(),
+            languages: vec![Language {
+                code: i18n::DEFAULT_LANGUAGE.into(),
+                name: i18n::display_name(i18n::DEFAULT_LANGUAGE),
+                user: false,
+            }],
+            language: i18n::DEFAULT_LANGUAGE.into(),
+            language_open: false,
+            language_error: String::new(),
         }
     }
 
     pub(crate) fn refresh(&mut self, work: &Work) {
         self.read(work);
+        self.languages = i18n::available(work.home.as_deref());
+        self.language = i18n::load_language(work.home.as_deref());
         let Some(home) = work.home.clone() else {
             if self.formats.is_none() {
                 self.formats = Some(Formats::parse("", "[clock]\n"));
@@ -467,16 +482,16 @@ impl DateTimePage {
         cx.request_redraw_after(EVERY);
         let mut page = column().gap(24.0);
         if self.applying.is_some() && !admin.asking() {
-            page = page.child(muted("Changing the date and time…"));
+            page = page.child(muted(&tr!("Changing the date and time…")));
         }
         match &self.outcome {
-            Some(Ok(done)) => page = page.child(callout("Date & time", done, Tone::Success)),
-            Some(Err(e)) => page = page.child(callout("Date & time", e, Tone::Danger)),
+            Some(Ok(done)) => page = page.child(callout(&tr!("Date & time"), done, Tone::Success)),
+            Some(Err(e)) => page = page.child(callout(&tr!("Date & time"), e, Tone::Danger)),
             None => {}
         }
         match self.state.clone() {
-            None => page = page.child(muted("Reading the date and time…")),
-            Some(Err(e)) => page = page.child(callout("Date & time", &e, Tone::Danger)),
+            None => page = page.child(muted(&tr!("Reading the date and time…"))),
+            Some(Err(e)) => page = page.child(callout(&tr!("Date & time"), &e, Tone::Danger)),
             Some(Ok(state)) => {
                 page = page
                     .child(self.now(&state))
@@ -486,7 +501,7 @@ impl DateTimePage {
         }
         if !self.error.is_empty() {
             page = page.child(callout(
-                "Could not change the clock's format",
+                &tr!("Could not change the clock's format"),
                 &self.error,
                 Tone::Danger,
             ));
@@ -494,7 +509,62 @@ impl DateTimePage {
         if let Some(formats) = self.formats.clone() {
             page = page.child(self.format(work, &formats));
         }
+        if !self.language_error.is_empty() {
+            page = page.child(callout(
+                &tr!("Could not change the language"),
+                &self.language_error,
+                Tone::Danger,
+            ));
+        }
+        page = page.child(self.language_section(work));
         page
+    }
+
+    fn language_section(&mut self, work: &Work) -> Element {
+        let names: Vec<&str> = self.languages.iter().map(|l| l.name.as_str()).collect();
+        let current = self
+            .languages
+            .iter()
+            .position(|l| l.code == self.language)
+            .unwrap_or(0);
+        let mut selected = current;
+        let picker = select_scrolling(
+            "language-select",
+            &names,
+            &mut selected,
+            &mut self.language_open,
+            MENU_ROWS,
+        )
+        .width(220.0);
+        if selected != current
+            && let Some(chosen) = self.languages.get(selected).cloned()
+        {
+            self.language_error.clear();
+            if let Some(home) = &work.home {
+                match i18n::save_language(home, &chosen.code) {
+                    Ok(()) => {
+                        self.language = i18n::reload(Some(home));
+                    }
+                    Err(e) => {
+                        self.language_error = e;
+                    }
+                }
+            } else {
+                self.language = chosen.code.clone();
+                g1::uic::set_catalog(i18n::load_catalog(&chosen.code, None));
+            }
+        }
+        settings_section(
+            &tr!("Language"),
+            "",
+            vec![settings_row(
+                &tr!("Interface language"),
+                &tr!(
+                    "English ships with TessOS. Ask Tess to translate the interface into another language."
+                ),
+                picker,
+            )],
+        )
     }
 
     #[cfg(test)]
@@ -517,24 +587,28 @@ impl DateTimePage {
         if on != state.automatic && !busy {
             let (what, done) = if on {
                 (
-                    "Set the date and time from the internet.",
-                    "The date and time are set from the internet.",
+                    tr!("Set the date and time from the internet."),
+                    tr!("The date and time are set from the internet."),
                 )
             } else {
                 (
-                    "Stop setting the date and time from the internet.",
-                    "You set the date and time yourself now.",
+                    tr!("Stop setting the date and time from the internet."),
+                    tr!("You set the date and time yourself now."),
                 )
             };
-            self.change(admin, what, ["set-ntp".into(), on.to_string()], done.into());
+            self.change(admin, &what, ["set-ntp".into(), on.to_string()], done);
         }
         let about = match (state.can_automatic, state.automatic, state.synchronized) {
-            (false, ..) => "No time service is installed.",
-            (_, true, true) => "From time servers on the internet. The clock is in sync.",
-            (_, true, false) => "From time servers on the internet. Waiting for an answer.",
-            (_, false, _) => "From time servers on the internet.",
+            (false, ..) => tr!("No time service is installed."),
+            (_, true, true) => tr!("From time servers on the internet. The clock is in sync."),
+            (_, true, false) => tr!("From time servers on the internet. Waiting for an answer."),
+            (_, false, _) => tr!("From time servers on the internet."),
         };
-        let mut rows = vec![settings_row("Set the time automatically", about, toggle)];
+        let mut rows = vec![settings_row(
+            &tr!("Set the time automatically"),
+            &about,
+            toggle,
+        )];
         if state.automatic {
             self.filled = false;
         } else {
@@ -544,7 +618,7 @@ impl DateTimePage {
                 self.filled = true;
             }
             let typed = typed_time(&self.date.text, &self.time.text);
-            let set = btn("Set", Variant::Primary, Size::Sm)
+            let set = btn(&tr!("Set"), Variant::Primary, Size::Sm)
                 .id("time-set")
                 .disabled(busy || typed.is_none());
             if set.clicked()
@@ -553,14 +627,14 @@ impl DateTimePage {
             {
                 self.change(
                     admin,
-                    &format!("Set the date and time to {time}."),
+                    &tr!("Set the date and time to {time}.", time = time),
                     ["set-time".into(), time],
-                    "The date and time are set.".into(),
+                    tr!("The date and time are set."),
                 );
             }
             rows.push(settings_row(
-                "Date and time",
-                "Year-month-day, and the time in 24 hours.",
+                &tr!("Date and time"),
+                &tr!("Year-month-day, and the time in 24 hours."),
                 row()
                     .gap(8.0)
                     .align_center()
@@ -569,7 +643,7 @@ impl DateTimePage {
                     .child(set),
             ));
         }
-        settings_section("Clock", "", rows)
+        settings_section(&tr!("Clock"), "", rows)
     }
 
     fn zone(&mut self, admin: &mut Admin, state: &State) -> Element {
@@ -578,24 +652,25 @@ impl DateTimePage {
             Some(zone) if !zone.country.is_empty() => format!("{}, {}", zone.place, zone.country),
             _ => state.zone.clone(),
         };
-        let button = btn(
-            if self.choosing { "Cancel" } else { "Change" },
-            Variant::Secondary,
-            Size::Sm,
-        )
-        .id("zone-change");
+        let button_label = if self.choosing {
+            tr!("Cancel")
+        } else {
+            tr!("Change")
+        };
+        let button = btn(&button_label, Variant::Secondary, Size::Sm).id("zone-change");
         if button.clicked() {
             self.choosing = !self.choosing;
             self.search.set_text("");
         }
         let section = settings_section(
-            "Time zone",
+            &tr!("Time zone"),
             "",
             vec![settings_row(&name, &state.offset, button)],
         );
         if !self.choosing {
             return section;
         }
+        self.search.placeholder = tr!("Search a city or country");
         let search = search_input("zone-search", &mut self.search, "");
         let mut list = column().gap(2.0).padding(4.0);
         let mut chosen = None;
@@ -609,9 +684,9 @@ impl DateTimePage {
             list = list.child(item);
         }
         if !any {
-            list = list.child(muted(
-                "No city found. Try a larger one nearby, or the country.",
-            ));
+            list = list.child(muted(&tr!(
+                "No city found. Try a larger one nearby, or the country."
+            )));
         }
         if let Some(zone) = chosen {
             if zone.name == state.zone {
@@ -619,9 +694,9 @@ impl DateTimePage {
             } else {
                 self.change(
                     admin,
-                    &format!("Change the time zone to {}.", zone.place),
+                    &tr!("Change the time zone to {place}.", place = zone.place),
                     ["set-timezone".into(), zone.name.clone()],
-                    format!("The time zone is {} now.", zone.place),
+                    tr!("The time zone is {place} now.", place = zone.place),
                 );
             }
         }
@@ -635,14 +710,31 @@ impl DateTimePage {
     fn format(&mut self, work: &Work, formats: &Formats) -> Element {
         let busy = self.saving.is_some();
         let twelve = is_twelve(&formats.bar);
-        let hours =
-            segmented("time-hours", &["24-hour", "12-hour"], usize::from(twelve)).disabled(busy);
+        let h24 = tr!("24-hour");
+        let h12 = tr!("12-hour");
+        let hours = segmented(
+            "time-hours",
+            &[h24.as_str(), h12.as_str()],
+            usize::from(twelve),
+        )
+        .disabled(busy);
         let picked = hours.selected().map(|index| index == 1);
 
         let known = BarFormat::parse(&formats.bar);
-        let mut names: Vec<&str> = DATES.iter().map(|(name, _)| *name).collect();
+        let own_label = tr!("Your own format");
+        let no_date_label = tr!("No date");
+        let mut names: Vec<&str> = DATES
+            .iter()
+            .map(|(name, _)| {
+                if *name == "No date" {
+                    no_date_label.as_str()
+                } else {
+                    *name
+                }
+            })
+            .collect();
         if known.is_none() {
-            names.push("Your own format");
+            names.push(&own_label);
         }
         let mut date = known.map_or(DATES.len(), |known| known.date);
         let dates = select_scrolling(
@@ -679,16 +771,20 @@ impl DateTimePage {
             self.save(work, new);
         }
         settings_section(
-            "Format",
+            &tr!("Format"),
             "",
             vec![
-                settings_row("Hours", "In the bar and on the wallpaper.", hours),
                 settings_row(
-                    "Date in the bar",
-                    "The clock on the wallpaper has its own, on the Widgets page.",
+                    &tr!("Hours"),
+                    &tr!("In the bar and on the wallpaper."),
+                    hours,
+                ),
+                settings_row(
+                    &tr!("Date in the bar"),
+                    &tr!("The clock on the wallpaper has its own, on the Widgets page."),
                     dates,
                 ),
-                settings_row("Seconds in the bar", "", toggle),
+                settings_row(&tr!("Seconds in the bar"), "", toggle),
             ],
         )
     }

@@ -107,7 +107,7 @@ fn open_page(page: &str) {
 
 impl SpotifyPanel {
     pub(super) fn start(&mut self, waker: Waker, simulate: bool) {
-        self.query = TextField::default().with_placeholder(tr!("Songs, albums and playlists"));
+        self.query = TextField::default();
         if simulate {
             self.connected = true;
             let item = |kind, name: &str, detail: &str| Item {
@@ -335,6 +335,7 @@ impl SpotifyPanel {
             Some(Tab::Devices) => body = body.child(self.device_list(colors)),
             Some(tab) => {
                 if tab == Tab::Search {
+                    self.query.placeholder = tr!("Songs, albums and playlists");
                     let field = text_field(&mut self.query);
                     if field.submitted() && !self.query.text.trim().is_empty() {
                         let words = self.query.text.trim().to_owned();

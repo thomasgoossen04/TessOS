@@ -134,6 +134,7 @@ impl View for Clock {
 }
 
 fn main() -> ExitCode {
+    tess_ui::i18n::init();
     let mut clock = Clock {
         look: Appearance::default(),
         theme_watch: Default::default(),

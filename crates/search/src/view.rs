@@ -93,8 +93,7 @@ impl SpotlightView {
     ) -> SpotlightView {
         let clis = config.list_option("projects", "clis", DEFAULT_CLIS);
         let initial_results = registry.search(initial_query, config.max_results);
-        let mut field =
-            TextField::new(initial_query).with_placeholder(tr!("Search apps, files, math, or /…"));
+        let mut field = TextField::new(initial_query);
         field.set_text(initial_query);
         SpotlightView {
             look,
@@ -411,6 +410,7 @@ impl View for SpotlightView {
             }
         }
 
+        self.query.placeholder = tr!("Search apps, files, math, or /…");
         let input = ornate(|| search_input("tess-search-input", &mut self.query, "Esc"));
         if self.query.text != self.last_query {
             self.last_query = self.query.text.clone();

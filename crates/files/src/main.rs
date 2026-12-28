@@ -51,6 +51,7 @@ struct Cli {
 }
 
 fn main() -> Result<(), String> {
+    tess_ui::i18n::init();
     let cli = Cli::parse();
     if cli.portal {
         return portal::serve_pickers().map_err(|e| e.to_string());
