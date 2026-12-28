@@ -185,31 +185,6 @@ pub fn card_header(title: &str, subtitle: &str) -> Element {
                     .text_size(14.5)
                     .text_color(title_color),
             ),
-        Material::Fluent => row()
-            .gap(10.0)
-            .align_center()
-            .child(
-                column()
-                    .gap(2.0)
-                    .child(
-                        row()
-                            .gap(2.0)
-                            .child(div().size(6.0, 6.0).background(p.accent))
-                            .child(div().size(6.0, 6.0).background(p.accent)),
-                    )
-                    .child(
-                        row()
-                            .gap(2.0)
-                            .child(div().size(6.0, 6.0).background(p.accent))
-                            .child(div().size(6.0, 6.0).background(p.accent)),
-                    ),
-            )
-            .child(
-                label(display)
-                    .font(font)
-                    .text_size(15.5)
-                    .text_color(title_color),
-            ),
         Material::Bauhaus => column()
             .gap(10.0)
             .child(
