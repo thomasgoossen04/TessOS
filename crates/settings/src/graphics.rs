@@ -215,12 +215,12 @@ impl GraphicsPage {
                         settings_row(
                             &tr!("Dedicated card"),
                             "",
-                            muted(&tr!("tess-gpu run -- %command%")),
+                            muted("tess-gpu run -- %command%"),
                         ),
                         settings_row(
                             &tr!("Integrated card"),
                             "",
-                            muted(&tr!("tess-gpu run --integrated -- %command%")),
+                            muted("tess-gpu run --integrated -- %command%"),
                         ),
                     ],
                 ));

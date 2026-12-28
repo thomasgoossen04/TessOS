@@ -3483,8 +3483,6 @@
   "sudo in the terminal": "sudo in the terminal",
   "systemd-boot with Secure Boot": "systemd-boot with Secure Boot",
   "tess-bar ({section}, simulated)": "tess-bar ({section}, simulated)",
-  "tess-gpu run -- %command%": "tess-gpu run -- %command%",
-  "tess-gpu run --integrated -- %command%": "tess-gpu run --integrated -- %command%",
   "tess-search (simulated)": "tess-search (simulated)",
   "the Power page turns it": "the Power page turns it",
   "the file picker can't open: {err}": "the file picker can't open: {err}",
