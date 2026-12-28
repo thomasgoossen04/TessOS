@@ -1,12 +1,17 @@
 //! The list of plugins, shared by the Plugins pages of `tess-store` and `tess-settings`.
 
 use g1::ui::{Element, ElementId, column, label, row};
-use g1::uic::{Size, Tone, Variant, badge, btn, current_theme, heading, panel_frame, ui_icon};
+use g1::uic::{Size, Tone, Variant, badge, btn, current_theme, heading, panel_frame, tr, ui_icon};
 use tess_plugins::Plugin;
 
 /// What the plugins are, for the top of a page.
 pub const ABOUT: &str =
     "Bigger extras that TessOS sets up for you, in your theme and updated with the system.";
+
+/// Translated description of what plugins are, for the top of a page.
+pub fn about() -> String {
+    tr!("Bigger extras that TessOS sets up for you, in your theme and updated with the system.")
+}
 
 /// What the owner asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,23 +53,28 @@ fn card(plugin: &Plugin, installed: bool, on: bool, asked: &mut Option<Action>) 
     let mut actions = row().gap(6.0).align_center();
     if installed {
         let (state, tone, turn) = if on {
-            ("On", Tone::Success, "Turn off")
+            (tr!("On"), Tone::Success, tr!("Turn off"))
         } else {
-            ("Off", Tone::Neutral, "Turn on")
+            (tr!("Off"), Tone::Neutral, tr!("Turn on"))
         };
-        actions = actions.child(badge(state, tone));
+        actions = actions.child(badge(&state, tone));
         if on && !plugin.settings.is_empty() {
             let open = Action::Open(plugin.clone());
-            actions = actions.child(button("open", "Set up", Variant::Primary, open));
+            actions = actions.child(button("open", &tr!("Set up"), Variant::Primary, open));
         }
         let switch = Action::Switch(plugin.clone(), !on);
         let remove = Action::Remove(plugin.clone());
         actions = actions
-            .child(button("switch", turn, Variant::Outline, switch))
-            .child(button("remove", "Remove", Variant::Outline, remove));
+            .child(button("switch", &turn, Variant::Outline, switch))
+            .child(button("remove", &tr!("Remove"), Variant::Outline, remove));
     } else {
         let install = Action::Install(plugin.clone());
-        actions = actions.child(button("install", "Install", Variant::Primary, install));
+        actions = actions.child(button(
+            "install",
+            &tr!("Install"),
+            Variant::Primary,
+            install,
+        ));
     }
     panel_frame(
         column()

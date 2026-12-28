@@ -7,7 +7,7 @@ use g1::ui::{
     Side, Size, View, Waker, canvas, div, label, row,
 };
 use g1::uic::{
-    self, UiIcon, Variant, btn, card, muted, ornate, segmented, tooltip, ui_icon_button,
+    self, UiIcon, Variant, btn, card, muted, ornate, segmented, tooltip, tr, ui_icon_button,
 };
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -25,11 +25,27 @@ enum Mode {
     Screen,
 }
 
-const MODES: [(Mode, &str); 3] = [
-    (Mode::Area, "Area"),
-    (Mode::Window, "Window"),
-    (Mode::Screen, "Screen"),
-];
+const MODES: [Mode; 3] = [Mode::Area, Mode::Window, Mode::Screen];
+
+impl Mode {
+    fn label(self) -> String {
+        match self {
+            Mode::Area => tr!("Area"),
+            Mode::Window => tr!("Window"),
+            Mode::Screen => tr!("Screen"),
+        }
+    }
+}
+
+fn tool_label(tool: Tool) -> String {
+    match tool {
+        Tool::Pen => tr!("Pen"),
+        Tool::Highlighter => tr!("Highlighter"),
+        Tool::Arrow => tr!("Arrow"),
+        Tool::Box => tr!("Box"),
+        Tool::Cover => tr!("Cover up"),
+    }
+}
 
 /// A drag shorter than this, in logical pixels, is a slip.
 const SMALLEST: f32 = 4.0;
@@ -316,24 +332,25 @@ impl Overlay {
 
     fn mode_bar(&self, size: Size, mode: Mode) -> Element {
         // A picture file has no windows to pick.
-        let modes: Vec<(Mode, &str)> = MODES
+        let modes: Vec<Mode> = MODES
             .into_iter()
-            .filter(|(m, _)| *m != Mode::Window || !self.shot.monitor.is_empty())
+            .filter(|m| *m != Mode::Window || !self.shot.monitor.is_empty())
             .collect();
-        let names: Vec<&str> = modes.iter().map(|(_, name)| *name).collect();
-        let active = modes.iter().position(|(m, _)| *m == mode).unwrap_or(0);
+        let labels: Vec<String> = modes.iter().copied().map(Mode::label).collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let active = modes.iter().position(|m| *m == mode).unwrap_or(0);
         let tabs = segmented("mode", &names, active);
-        if let Some(chosen) = tabs.selected().and_then(|i| modes.get(i)) {
-            self.shared.change(|s| s.mode = chosen.0);
+        if let Some(&chosen) = tabs.selected().and_then(|i| modes.get(i)) {
+            self.shared.change(|s| s.mode = chosen);
         }
         let hint = match mode {
-            Mode::Area => "Drag over what to capture",
-            Mode::Window => "Click a window",
-            Mode::Screen => "Click a screen",
+            Mode::Area => tr!("Drag over what to capture"),
+            Mode::Window => tr!("Click a window"),
+            Mode::Screen => tr!("Click a screen"),
         };
         let bar = toolbar("modes")
             .child(tabs)
-            .child(muted(hint).nowrap())
+            .child(muted(&hint).nowrap())
             .child(self.close_button());
         row()
             .absolute(0.0, 24.0)
@@ -347,7 +364,7 @@ impl Overlay {
         if close.clicked() {
             self.shared.close();
         }
-        tooltip("close-tip", "Close", "Esc", close)
+        tooltip("close-tip", &tr!("Close"), "Esc", close)
     }
 
     fn mark_bar(&mut self, viewport: Size, copied: bool) -> Element {
@@ -365,7 +382,7 @@ impl Overlay {
             }
             bar = bar.child(tooltip(
                 &format!("{}-tip", tool.name()),
-                tool.name(),
+                &tool_label(tool),
                 "",
                 button,
             ));
@@ -396,28 +413,35 @@ impl Overlay {
             self.marks.pop();
         }
         let again = ui_icon_button("again", UiIcon::Crop, Variant::Ghost, small);
-        let save = btn("Save", Variant::Secondary, small);
+        let save = btn(&tr!("Save"), Variant::Secondary, small);
         if save.clicked() {
             self.save(viewport);
         }
         // The area is on the clipboard from the moment it is picked; marks need another copy.
         let plain = self.marks.is_empty();
-        let done = btn(if plain { "Done" } else { "Copy" }, Variant::Primary, small);
+        let done_label = if plain { tr!("Done") } else { tr!("Copy") };
+        let done = btn(&done_label, Variant::Primary, small);
         if done.clicked() {
             self.finish(viewport);
         }
         if again.clicked() {
             self.restart();
         }
-        bar.child(tooltip("undo-tip", "Undo", "Ctrl+Z", undo))
-            .child(tooltip("again-tip", "Pick something else", "", again))
-            .child(
-                muted(if plain && copied { "Copied" } else { "" })
-                    .nowrap()
-                    .width(48.0),
-            )
-            .child(tooltip("save-tip", "Save in Pictures", "Ctrl+S", save))
-            .child(tooltip("done-tip", "Copy and close", "Enter", done))
+        let status = if plain && copied {
+            tr!("Copied")
+        } else {
+            String::new()
+        };
+        bar.child(tooltip("undo-tip", &tr!("Undo"), "Ctrl+Z", undo))
+            .child(tooltip("again-tip", &tr!("Pick something else"), "", again))
+            .child(muted(&status).nowrap().width(48.0))
+            .child(tooltip(
+                "save-tip",
+                &tr!("Save in Pictures"),
+                "Ctrl+S",
+                save,
+            ))
+            .child(tooltip("done-tip", &tr!("Copy and close"), "Enter", done))
             .child(self.close_button())
     }
 }

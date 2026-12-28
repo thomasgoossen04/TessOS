@@ -10,7 +10,7 @@ use g1::ui::{
 };
 use g1::uic::{
     Tone, btn_primary, callout, card, card_header, field, ornate, select, text_field,
-    theme_backdrop,
+    theme_backdrop, tr,
 };
 use tess_ui::Appearance;
 
@@ -36,6 +36,7 @@ struct Greeter {
 
 /// Shows the login screen until somebody is logged in.
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
+    tess_ui::i18n::init();
     let users = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
     let mut greeter = Greeter::new(
         Appearance::load(),
@@ -47,7 +48,7 @@ pub(crate) fn run(simulate: bool) -> Result<(), String> {
     greeter.choose(&user, &session);
     let options = AppOptions {
         window: WindowOptions {
-            title: "TessOS Login".into(),
+            title: tr!("TessOS Login"),
             size: (900, 640),
             ..WindowOptions::default()
         },
@@ -69,13 +70,13 @@ impl Greeter {
             simulate,
             users,
             user: 0,
-            typed_user: TextField::default().with_placeholder("User name"),
+            typed_user: TextField::default().with_placeholder(tr!("User name")),
             sessions,
             session: 0,
             user_open: false,
             session_open: false,
             password: TextField::default()
-                .with_placeholder("Password")
+                .with_placeholder(tr!("Password"))
                 .with_secret(),
             attempt: None,
             error: String::new(),
@@ -110,10 +111,10 @@ impl Greeter {
             let logged_in = if simulate {
                 (password != "wrong")
                     .then_some(())
-                    .ok_or_else(|| "Wrong user name or password.".to_string())
+                    .ok_or_else(|| tr!("Wrong user name or password."))
             } else {
                 std::env::var_os("GREETD_SOCK")
-                    .ok_or_else(|| "greetd did not start this login screen".to_string())
+                    .ok_or_else(|| tr!("greetd did not start this login screen"))
                     .and_then(|path| UnixStream::connect(path).map_err(|e| e.to_string()))
                     .and_then(|mut socket| log_in(&mut socket, &user, &password, &session))
                     .inspect(|()| accounts::remember(&user, &session.id))
@@ -134,7 +135,7 @@ impl Greeter {
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 self.attempt = None;
-                self.error = "the login stopped unexpectedly".into();
+                self.error = tr!("the login stopped unexpectedly");
             }
             Some(Err(TryRecvError::Empty)) => cx.request_redraw_after(Duration::from_millis(50)),
             None => {}
@@ -156,7 +157,12 @@ impl Greeter {
         let password = text_field(&mut self.password);
         let submitted = typed || password.submitted();
         let busy = self.attempt.is_some();
-        let enter = btn_primary(if busy { "Logging in…" } else { "Log in" }).disabled(busy);
+        let enter_label = if busy {
+            tr!("Logging in…")
+        } else {
+            tr!("Log in")
+        };
+        let enter = btn_primary(&enter_label).disabled(busy);
         if enter.clicked() || submitted {
             self.submit();
         }
@@ -164,11 +170,11 @@ impl Greeter {
             .width(380.0)
             .gap(14.0)
             .child(card_header("TessOS", ""))
-            .child(field("User", "", user))
-            .child(field("Password", "", password))
-            .child(field("Session", "", session));
+            .child(field(&tr!("User"), "", user))
+            .child(field(&tr!("Password"), "", password))
+            .child(field(&tr!("Session"), "", session));
         if !self.error.is_empty() {
-            panel = panel.child(callout("Login failed", &self.error, Tone::Danger));
+            panel = panel.child(callout(&tr!("Login failed"), &self.error, Tone::Danger));
         }
         panel.child(row().justify(Justify::End).child(enter))
     }

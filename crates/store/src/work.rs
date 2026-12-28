@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use g1::ui::Waker;
+use g1::uic::tr;
 use tess_plugins::Plugin;
 use tess_ui::Appearance;
 
@@ -249,16 +250,15 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     pacman::run_sudo(password.as_deref().unwrap_or(""), program, &args)
                 };
                 let (ok, message) = match outcome {
-                    Ok(()) => (true, action.done().into()),
+                    Ok(()) => (true, action.translated_done()),
                     Err(err) => (false, err),
                 };
                 let title = match (&action, ok) {
-                    (Action::Create, true) => "Snapshot taken",
-                    (Action::Create, false) => "Could not take a snapshot",
-                    (Action::RollBack { .. }, true) => "Rolled back",
-                    (Action::RollBack { .. }, false) => "Could not roll back",
+                    (Action::Create, true) => tr!("Snapshot taken"),
+                    (Action::Create, false) => tr!("Could not take a snapshot"),
+                    (Action::RollBack { .. }, true) => tr!("Rolled back"),
+                    (Action::RollBack { .. }, false) => tr!("Could not roll back"),
                 };
-                let title = title.into();
                 let _ = tx.send(Event::ActionDone { ok, title, message });
                 waker.wake();
             }
@@ -271,7 +271,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     Ok(if on {
                         plugins::next(&plugin)
                     } else {
-                        "It stays installed.".into()
+                        tr!("It stays installed.")
                     })
                 } else {
                     plugins::switch(&plugin, on)
@@ -279,10 +279,14 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                 let name = &plugin.name;
                 let (ok, title, message) = match outcome {
                     Ok(message) => {
-                        let state = if on { "on" } else { "off" };
-                        (true, format!("{name} is {state}"), message)
+                        let title = if on {
+                            tr!("{name} is on", name = name)
+                        } else {
+                            tr!("{name} is off", name = name)
+                        };
+                        (true, title, message)
                     }
-                    Err(error) => (false, format!("Could not switch {name}"), error),
+                    Err(error) => (false, tr!("Could not switch {name}", name = name), error),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
                 let _ = send_plugins(&sim_on, &tx);
@@ -338,7 +342,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                         sim_installed.sort_by(|a, b| a.name_lower.cmp(&b.name_lower));
                         sim_on.extend(plugins::of_package(&pkg).map(|plugin| plugin.id));
                     }
-                    Ok(format!("Installed {pkg}."))
+                    Ok(tr!("Installed {pkg}.", pkg = pkg))
                 } else {
                     let pw = password.as_deref().unwrap_or("");
                     match (source, plugins::of_package(&pkg)) {
@@ -350,8 +354,8 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     }
                 };
                 let (ok, title, message) = match outcome {
-                    Ok(msg) => (true, format!("Installed {pkg}"), msg),
-                    Err(err) => (false, format!("Could not install {pkg}"), err),
+                    Ok(msg) => (true, tr!("Installed {pkg}", pkg = pkg), msg),
+                    Err(err) => (false, tr!("Could not install {pkg}", pkg = pkg), err),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
                 let _ = send_plugins(&sim_on, &tx);
@@ -369,7 +373,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     if let Some(plugin) = plugins::of_package(&pkg) {
                         sim_on.retain(|id| *id != plugin.id);
                     }
-                    Ok(format!("Removed {pkg}."))
+                    Ok(tr!("Removed {pkg}.", pkg = pkg))
                 } else {
                     let pw = password.as_deref().unwrap_or("");
                     match plugins::of_package(&pkg) {
@@ -380,8 +384,8 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     }
                 };
                 let (ok, title, message) = match outcome {
-                    Ok(msg) => (true, format!("Removed {pkg}"), msg),
-                    Err(err) => (false, format!("Could not remove {pkg}"), err),
+                    Ok(msg) => (true, tr!("Removed {pkg}", pkg = pkg), msg),
+                    Err(err) => (false, tr!("Could not remove {pkg}", pkg = pkg), err),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
                 let _ = send_plugins(&sim_on, &tx);
@@ -410,7 +414,7 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     } else {
                         sim_updates.updates.retain(|u| u.source == PkgSource::Aur);
                     }
-                    Ok("System packages updated.".into())
+                    Ok(tr!("System packages updated."))
                 } else {
                     let pw = password.as_deref().unwrap_or("");
                     progress::update(&report, include_aur, |program, args, on_line| {
@@ -418,8 +422,8 @@ fn run_worker(simulate: bool, mut look: Appearance, rx: Receiver<Command>, tx: S
                     })
                 };
                 let (ok, title, message) = match outcome {
-                    Ok(msg) => (true, "Updates installed".into(), msg),
-                    Err(err) => (false, "Update failed".into(), err),
+                    Ok(msg) => (true, tr!("Updates installed"), msg),
+                    Err(err) => (false, tr!("Update failed"), err),
                 };
                 let _ = tx.send(Event::ActionDone { ok, title, message });
                 // Looking for what is left to update takes a while.

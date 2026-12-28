@@ -13,6 +13,7 @@ use std::process::ExitCode;
 
 use g1::cli::{Args, Commands};
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 /// Create and run virtual machines.
@@ -52,9 +53,10 @@ fn run(cli: Cli) -> Result<(), String> {
     } else {
         (Some(home()?), Appearance::load())
     };
+    tess_ui::i18n::init();
     let options = AppOptions {
         window: WindowOptions {
-            title: "Virtual machines".into(),
+            title: tr!("Virtual machines"),
             size: (860, 680),
             min_size: Some((640, 480)),
             transparent: true,

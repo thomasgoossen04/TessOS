@@ -14,6 +14,7 @@ use std::process::Command;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 use apps::Library;
@@ -47,6 +48,7 @@ fn show_failed(id: &str, error: &str) -> Result<(), String> {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
+    tess_ui::i18n::init();
     let mut window = if cli.simulate {
         Windows::new(None, Appearance::default())
     } else {
@@ -76,7 +78,7 @@ fn main() -> Result<(), String> {
     };
     let options = AppOptions {
         window: WindowOptions {
-            title: "Windows apps".into(),
+            title: tr!("Windows apps"),
             size: (860, 700),
             min_size: Some((640, 480)),
             transparent: true,

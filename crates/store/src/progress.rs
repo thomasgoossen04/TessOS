@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use g1::ui::{Element, column, label};
-use g1::uic::{Tone, muted, progress_bar};
+use g1::uic::{Tone, muted, progress_bar, tr};
 use tess_ui::Packages;
 
 use crate::pacman;
@@ -53,19 +53,19 @@ impl Progress {
 
     fn doing(&self) -> String {
         if self.aur {
-            "Building and installing AUR updates, which can take a while".into()
+            tr!("Building and installing AUR updates, which can take a while")
         } else if self.finishing {
-            "Finishing up".into()
+            tr!("Finishing up")
         } else {
             let doing = self.packages.doing();
-            doing.unwrap_or_else(|| "Fetching the package lists".into())
+            doing.unwrap_or_else(|| tr!("Fetching the package lists"))
         }
     }
 
     pub fn draw(&self) -> Element {
         let title = match self.percent() {
-            Some(percent) => format!("Updating… {percent}%"),
-            None => "Updating…".into(),
+            Some(percent) => tr!("Updating… {percent}%", percent = percent),
+            None => tr!("Updating…"),
         };
         let mut body = column()
             .id("update-progress")
@@ -95,9 +95,9 @@ pub fn update(
     if include_aur {
         report(Event::Started(true));
         pacman::run_aur_updates(line)?;
-        return Ok("System and AUR packages updated.".into());
+        return Ok(tr!("System and AUR packages updated."));
     }
-    Ok("System packages updated.".into())
+    Ok(tr!("System packages updated."))
 }
 
 /// A made-up update that waits for `pace` after each line, so that it can be watched.

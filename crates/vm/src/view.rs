@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use g1::ui::{Cx, Element, ElementId, TextField, View, column, label, row, scroll_y, spacer};
 use g1::uic::{
     Tone, UiIcon, badge, btn_outline, btn_primary, callout, card, empty_state, field, heading,
-    muted, ornate, segmented, text_field, ui_icon,
+    muted, ornate, segmented, text_field, tr, ui_icon,
 };
 use tess_ui::{Appearance, section_header};
 
@@ -172,7 +172,7 @@ impl Machines {
                     cx.request_redraw_after(Duration::from_millis(80));
                     return;
                 }
-                Err(TryRecvError::Disconnected) => self.error = "The command stopped.".into(),
+                Err(TryRecvError::Disconnected) => self.error = tr!("The command stopped."),
                 Ok((done, listed)) => {
                     match listed {
                         Ok(vms) => self.vms = vms,
@@ -213,22 +213,32 @@ impl Machines {
     fn machine(&mut self, vm: &Vm) -> Element {
         let idle = self.idle();
         let id = |action: &str| ElementId::new(&format!("{action} {}", vm.name));
-        let (first, second) = if vm.running {
-            ("Open", "Shut down")
+        let ((first_id, first), (second_id, second)) = if vm.running {
+            (("Open", tr!("Open")), ("Shut down", tr!("Shut down")))
         } else {
-            ("Start", "Delete")
+            (("Start", tr!("Start")), ("Delete", tr!("Delete")))
         };
-        let main = btn_primary(first).id(id(first)).disabled(!idle);
-        let other = btn_outline(second).id(id(second)).disabled(!idle);
-        let force = btn_outline("Force off").id(id("Force off")).disabled(!idle);
+        let main = btn_primary(&first).id(id(first_id)).disabled(!idle);
+        let other = btn_outline(&second).id(id(second_id)).disabled(!idle);
+        let force = btn_outline(&tr!("Force off"))
+            .id(id("Force off"))
+            .disabled(!idle);
         let looks = match vm.screen {
             Screen::Window => None,
             _ if vm.running => None,
-            Screen::Setup => Some(("Use Looking Glass", Screen::LookingGlass)),
-            Screen::LookingGlass => Some(("Use the setup window", Screen::Setup)),
+            Screen::Setup => Some((
+                "Use Looking Glass",
+                tr!("Use Looking Glass"),
+                Screen::LookingGlass,
+            )),
+            Screen::LookingGlass => Some((
+                "Use the setup window",
+                tr!("Use the setup window"),
+                Screen::Setup,
+            )),
         };
-        let looks = looks.map(|(text, screen)| {
-            let button = btn_outline(text).id(id(text)).disabled(!idle);
+        let looks = looks.map(|(key, text, screen)| {
+            let button = btn_outline(&text).id(id(key)).disabled(!idle);
             (button, screen)
         });
         let name = vm.name.clone();
@@ -237,7 +247,7 @@ impl Machines {
             && button.clicked()
         {
             let screen = *screen;
-            self.run(format!("Changing {name}…"), move || {
+            self.run(tr!("Changing {name}…", name = name), move || {
                 virt::set_screen(&target, screen)
             });
             if self.home.is_none()
@@ -247,7 +257,7 @@ impl Machines {
             }
         } else if main.clicked() {
             let running = vm.running;
-            self.run(format!("Opening {name}…"), move || {
+            self.run(tr!("Opening {name}…", name = name), move || {
                 if !running {
                     virt::start(&target)?;
                 }
@@ -255,22 +265,22 @@ impl Machines {
             });
             self.simulate(&vm.name, true);
         } else if other.clicked() && vm.running {
-            self.run(format!("Shutting down {name}…"), move || {
+            self.run(tr!("Shutting down {name}…", name = name), move || {
                 virt::shut_down(&target)
             });
             self.simulate(&vm.name, false);
         } else if other.clicked() {
             self.deleting = Some(name);
         } else if vm.running && force.clicked() {
-            self.run(format!("Turning off {name}…"), move || {
+            self.run(tr!("Turning off {name}…", name = name), move || {
                 virt::force_off(&target)
             });
             self.simulate(&vm.name, false);
         }
         let state = if vm.running {
-            badge("Running", Tone::Success)
+            badge(&tr!("Running"), Tone::Success)
         } else {
-            badge("Off", Tone::Neutral)
+            badge(&tr!("Off"), Tone::Neutral)
         };
         let mut line = row()
             .gap(10.0)
@@ -279,10 +289,10 @@ impl Machines {
             .child(heading(&vm.name, 3))
             .child(state);
         if vm.installed.is_some() {
-            line = line.child(badge("Installed Windows", Tone::Accent));
+            line = line.child(badge(&tr!("Installed Windows"), Tone::Accent));
         }
         if vm.has_card() {
-            line = line.child(badge("Graphics card", Tone::Accent));
+            line = line.child(badge(&tr!("Graphics card"), Tone::Accent));
         }
         line = line.child(spacer());
         if let Some((button, _)) = looks {
@@ -305,26 +315,26 @@ impl Machines {
 
     fn confirm_delete(&mut self, vm: &Vm) -> Element {
         let name = vm.name.as_str();
-        let cancel = btn_outline("Keep it");
+        let cancel = btn_outline(&tr!("Keep it"));
         let (button, lost) = if vm.installed.is_some() {
             (
-                "Delete the machine",
-                "Windows stays on its disk with everything in it.",
+                tr!("Delete the machine"),
+                tr!("Windows stays on its disk with everything in it."),
             )
         } else {
             (
-                "Delete the machine and its disk",
-                "Everything on its disk is lost. The ISO stays.",
+                tr!("Delete the machine and its disk"),
+                tr!("Everything on its disk is lost. The ISO stays."),
             )
         };
-        let delete = btn_primary(button);
+        let delete = btn_primary(&button);
         if cancel.clicked() {
             self.deleting = None;
         } else if delete.clicked() {
             self.deleting = None;
             let target = vm.clone();
             if let Some(home) = self.home.clone() {
-                self.run(format!("Deleting {name}…"), move || {
+                self.run(tr!("Deleting {name}…", name = name), move || {
                     virt::delete(&target, &home)
                 });
             } else {
@@ -335,7 +345,7 @@ impl Machines {
             .full_width()
             .shrink(0.0)
             .gap(12.0)
-            .child(section_header(&format!("Delete {name}?"), lost))
+            .child(section_header(&tr!("Delete {name}?", name = name), &lost))
             .child(row().gap(8.0).child(cancel).child(delete))
     }
 
@@ -347,7 +357,7 @@ impl Machines {
             return;
         };
         let card = card.clone();
-        self.run("Changing the graphics card…".into(), move || {
+        self.run(tr!("Changing the graphics card…"), move || {
             if aside {
                 cards::set_aside(&home, &card)
             } else {
@@ -361,22 +371,22 @@ impl Machines {
         let idle = self.idle();
         let (card, stage) = match self.second.clone()? {
             Ok(found) => found,
-            Err(why) => return Some(field("Graphics card", &why, row())),
+            Err(why) => return Some(field(&tr!("Graphics card"), &why, row())),
         };
         let form = self.form.as_mut()?;
         if stage != Stage::Ready {
             form.card = false;
         }
-        let back = btn_outline("Give it back to the desktop").disabled(!idle);
+        let back = btn_outline(&tr!("Give it back to the desktop")).disabled(!idle);
         let (hint, control) = match stage {
             Stage::Desktop => {
-                let aside = btn_outline("Set it aside for machines").disabled(!idle);
+                let aside = btn_outline(&tr!("Set it aside for machines")).disabled(!idle);
                 if aside.clicked() {
                     self.move_card(&card, true);
                 }
-                let hint = format!(
-                    "Windows runs games at nearly full speed with the {} for itself. For that the desktop stops using it from your next login: screens plugged into it stay dark, and programs draw with the other card.",
-                    card.name
+                let hint = tr!(
+                    "Windows runs games at nearly full speed with the {card} for itself. For that the desktop stops using it from your next login: screens plugged into it stay dark, and programs draw with the other card.",
+                    card = card.name
                 );
                 (hint, row().child(aside))
             }
@@ -384,25 +394,29 @@ impl Machines {
                 if back.clicked() {
                     self.move_card(&card, false);
                 }
-                let hint = format!(
-                    "Log out and in again to choose the {} here. If that doesn't help, run `tess-plugins install vm` in a terminal first.",
-                    card.name
+                let hint = tr!(
+                    "Log out and in again to choose the {card} here. If that doesn't help, run `tess-plugins install vm` in a terminal first.",
+                    card = card.name
                 );
                 (hint, row().child(back))
             }
             Stage::Ready => {
-                let control = segmented("vm-card", &["Shared", &card.name], form.card.into());
+                let shared = tr!("Shared");
+                let control =
+                    segmented("vm-card", &[shared.as_str(), &card.name], form.card.into());
                 if let Some(chosen) = control.selected() {
                     form.card = chosen == 1;
                 }
                 if back.clicked() {
                     self.move_card(&card, false);
                 }
-                let hint = "With the card it needs a screen or a dummy plug on that card, and its driver and Looking Glass in Windows.";
-                (hint.into(), row().gap(8.0).child(control).child(back))
+                let hint = tr!(
+                    "With the card it needs a screen or a dummy plug on that card, and its driver and Looking Glass in Windows."
+                );
+                (hint, row().gap(8.0).child(control).child(back))
             }
         };
-        Some(field("Graphics card", &hint, control))
+        Some(field(&tr!("Graphics card"), &hint, control))
     }
 
     /// Offers the Windows on a disk of this computer, unless a machine runs it already.
@@ -421,13 +435,17 @@ impl Machines {
             if self.vms.iter().any(|vm| vm.installed.as_ref() == device) {
                 continue;
             }
-            let title = format!("Windows on {}", windows.name);
+            let title = tr!("Windows on {disk}", disk = windows.name);
             let hint = if allowed {
-                "The Windows of this computer can run in a window here, with its programs and files."
+                tr!(
+                    "The Windows of this computer can run in a window here, with its programs and files."
+                )
             } else {
-                "To run it in a window here, run `tess-plugins install vm` in a terminal, then log out and in."
+                tr!(
+                    "To run it in a window here, run `tess-plugins install vm` in a terminal, then log out and in."
+                )
             };
-            let run = btn_primary("Run in a window")
+            let run = btn_primary(&tr!("Run in a window"))
                 .id(ElementId::new(&format!("run {}", windows.name)))
                 .disabled(!allowed || self.form.is_some() || !self.idle());
             if run.clicked() {
@@ -439,7 +457,7 @@ impl Machines {
             let line = row().gap(12.0).align_center();
             offers.push(
                 card().full_width().shrink(0.0).child(
-                    line.child(column().grow(1.0).child(section_header(&title, hint)))
+                    line.child(column().grow(1.0).child(section_header(&title, &hint)))
                         .child(run),
                 ),
             );
@@ -480,22 +498,18 @@ impl Machines {
             &System::NAMES[..]
         };
         let system = choose("vm-system", systems, &mut form.system);
-        let memory = choose(
-            "vm-memory",
-            &["4 GB", "8 GB", "16 GB", "32 GB"],
-            &mut form.memory,
-        );
+        let memory_labels: Vec<String> = MEMORY_GB.iter().map(|gb| tr!("{n} GB", n = gb)).collect();
+        let memory_refs: Vec<&str> = memory_labels.iter().map(String::as_str).collect();
+        let memory = choose("vm-memory", &memory_refs, &mut form.memory);
         let cpus = choose("vm-cpus", &["2", "4", "8", "12"], &mut form.cpus);
-        let disk = choose(
-            "vm-disk",
-            &["32 GB", "64 GB", "128 GB", "256 GB"],
-            &mut form.disk,
-        );
+        let disk_labels: Vec<String> = DISK_GB.iter().map(|gb| tr!("{n} GB", n = gb)).collect();
+        let disk_refs: Vec<&str> = disk_labels.iter().map(String::as_str).collect();
+        let disk = choose("vm-disk", &disk_refs, &mut form.disk);
         let name = text_field(&mut form.name);
         let found = self.second.as_ref().and_then(|found| found.as_ref().ok());
         let vm = form.vm(found.map(|(card, _)| card));
-        let cancel = btn_outline("Cancel");
-        let create = btn_primary("Create and start").disabled(!self.busy.is_empty());
+        let cancel = btn_outline(&tr!("Cancel"));
+        let create = btn_primary(&tr!("Create and start")).disabled(!self.busy.is_empty());
         if cancel.clicked() {
             self.form = None;
             self.error.clear();
@@ -504,7 +518,7 @@ impl Machines {
             if let Err(error) = vm.arguments(&home) {
                 self.error = error;
             } else if self.vms.iter().any(|known| known.name == vm.name) {
-                self.error = format!("There is a machine called {} already.", vm.name);
+                self.error = tr!("There is a machine called {name} already.", name = vm.name);
             } else {
                 self.form = None;
                 if self.home.is_none() {
@@ -522,7 +536,7 @@ impl Machines {
                         },
                     });
                 }
-                self.run(format!("Creating {}…", vm.name), move || {
+                self.run(tr!("Creating {name}…", name = vm.name), move || {
                     let vm = virt::create(&vm, &home)?;
                     virt::open(&vm)
                 });
@@ -532,40 +546,42 @@ impl Machines {
         let mut size = None;
         body = if let Some(windows) = &self.form.as_ref()?.installed {
             body.child(section_header(
-                &format!("Windows on {}", windows.name),
-                "A password dialog may ask to copy its boot files.",
+                &tr!("Windows on {disk}", disk = windows.name),
+                &tr!("A password dialog may ask to copy its boot files."),
             ))
             .child(callout(
-                "It is the same Windows, not a copy",
-                "What you change or delete in the window is changed when it starts by itself too. Turn off Fast Startup in Windows first, and sign in with your password in the window, since the PIN belongs to this computer's TPM.",
+                &tr!("It is the same Windows, not a copy"),
+                &tr!(
+                    "What you change or delete in the window is changed when it starts by itself too. Turn off Fast Startup in Windows first, and sign in with your password in the window, since the PIN belongs to this computer's TPM."
+                ),
                 Tone::Warning,
             ))
-            .child(field("Name", "", name))
+            .child(field(&tr!("Name"), "", name))
         } else {
             size = Some(field(
-                "Disk",
-                "The most it can grow to. It starts small.",
+                &tr!("Disk"),
+                &tr!("The most it can grow to. It starts small."),
                 disk,
             ));
             body.child(section_header(
-                "New machine",
-                "It starts from the ISO, and its window opens for the installer.",
+                &tr!("New machine"),
+                &tr!("It starts from the ISO, and its window opens for the installer."),
             ))
-            .child(field("Name", "", name))
+            .child(field(&tr!("Name"), "", name))
             .child(field(
-                "ISO of the system",
-                "Microsoft offers the one of Windows on its website.",
+                &tr!("ISO of the system"),
+                &tr!("Microsoft offers the one of Windows on its website."),
                 files,
             ))
         };
         Some(
-            body.child(field("System", "", system))
+            body.child(field(&tr!("System"), "", system))
                 .child(field(
-                    "Memory",
-                    "Taken from this computer while it runs.",
+                    &tr!("Memory"),
+                    &tr!("Taken from this computer while it runs."),
                     memory,
                 ))
-                .child(field("Processor cores", "", cpus))
+                .child(field(&tr!("Processor cores"), "", cpus))
                 .children(size)
                 .children(graphics)
                 .child(row().gap(8.0).child(cancel).child(create)),
@@ -573,7 +589,7 @@ impl Machines {
     }
 
     fn draw(&mut self) -> Element {
-        let new = btn_primary("New machine").disabled(self.form.is_some());
+        let new = btn_primary(&tr!("New machine")).disabled(self.form.is_some());
         if new.clicked() {
             let downloads = self.home.as_ref().map(|home| home.join("Downloads"));
             let found = downloads.map_or_else(
@@ -589,20 +605,22 @@ impl Machines {
             row()
                 .gap(10.0)
                 .align_center()
-                .child(heading("Virtual machines", 1))
+                .child(heading(&tr!("Virtual machines"), 1))
                 .child(spacer())
                 .child(muted(&self.busy))
                 .child(new),
         );
         if self.home.is_some() && !std::path::Path::new("/dev/kvm").exists() {
             body = body.child(callout(
-                "This computer's virtualization is off",
-                "Turn on SVM (AMD) or VT-x (Intel) in the firmware settings. Machines can't start without it.",
+                &tr!("This computer's virtualization is off"),
+                &tr!(
+                    "Turn on SVM (AMD) or VT-x (Intel) in the firmware settings. Machines can't start without it."
+                ),
                 Tone::Warning,
             ));
         }
         if !self.error.is_empty() {
-            body = body.child(callout("That didn't work", &self.error, Tone::Danger));
+            body = body.child(callout(&tr!("That didn't work"), &self.error, Tone::Danger));
         }
         body = body.children(self.new_machine());
         if self.form.is_none() {
@@ -620,11 +638,11 @@ impl Machines {
         }
         if vms.is_empty() && self.form.is_none() {
             body = body.child(if self.checked.is_none() {
-                label("Looking for machines…")
+                label(tr!("Looking for machines…"))
             } else {
                 empty_state(
-                    "No machines",
-                    "Download the ISO of a system and choose New machine.",
+                    &tr!("No machines"),
+                    &tr!("Download the ISO of a system and choose New machine."),
                     None,
                 )
             });

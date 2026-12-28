@@ -5,7 +5,7 @@ use super::spotify::SpotifyPanel;
 use super::{Outcome, caption, glyph, note, percent};
 use crate::hypr;
 use g1::ui::{Align, Cx, Element, Justify, Waker, column, div, label, row};
-use g1::uic::{ThemeColors, UiIcon, current_theme, slider};
+use g1::uic::{ThemeColors, UiIcon, current_theme, slider, tr};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 use tess_music::feed::clock;
@@ -298,7 +298,7 @@ impl MediaPanel {
         if others.is_empty() {
             return None;
         }
-        let mut list = column().gap(4.0).child(caption("Also open", colors));
+        let mut list = column().gap(4.0).child(caption(&tr!("Also open"), colors));
         let radius = current_theme().style.radius.min(10.0);
         for (i, other) in others.iter().enumerate() {
             let icon = if other.playing() {
@@ -315,7 +315,11 @@ impl MediaPanel {
                 false,
                 colors,
             );
-            let state = if other.playing() { "playing" } else { "paused" };
+            let status = if other.playing() {
+                tr!("{name} · playing", name = other.name)
+            } else {
+                tr!("{name} · paused", name = other.name)
+            };
             let line = |text: String, size: f32| label(text).text_size(size).truncate();
             let entry = row()
                 .id(id.as_str())
@@ -333,10 +337,7 @@ impl MediaPanel {
                         .min_width(0.0)
                         .gap(2.0)
                         .child(line(other.track.title.clone(), 13.0).text_color(colors.text))
-                        .child(
-                            line(format!("{} · {state}", other.name), 12.0)
-                                .text_color(colors.muted),
-                        ),
+                        .child(line(status, 12.0).text_color(colors.muted)),
                 )
                 .child(play.clone());
             if play.clicked() {
@@ -379,7 +380,7 @@ impl MediaPanel {
                 body = body.child(others);
             }
         } else {
-            body = body.child(caption("Nothing is playing.", colors));
+            body = body.child(caption(&tr!("Nothing is playing."), colors));
         }
         if let Some(spotify) = self.spotify.render(colors) {
             body = body

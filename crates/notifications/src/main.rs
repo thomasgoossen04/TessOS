@@ -14,6 +14,7 @@ fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [] => {
+            tess_ui::i18n::init();
             let connection = bus::connect().map_err(|e| e.to_string())?;
             let screen = Arc::new(view::Screen::default());
             let target = Arc::clone(&screen);
@@ -32,6 +33,7 @@ fn main() -> Result<(), String> {
             "clear" => bus::control("Clear", &[]),
             "volume-up" | "volume-down" | "mute" | "mic-mute" | "brighter" | "dimmer"
             | "play-pause" | "pause" | "stop" | "previous" | "next" => {
+                tess_ui::i18n::init();
                 return media::display(command);
             }
             _ => return Err(format!("unknown command {command}")),

@@ -10,6 +10,7 @@ mod work;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 use view::{CONTENT_MIN, Disks, SIDEBAR};
@@ -28,6 +29,7 @@ struct Cli {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
+    tess_ui::i18n::init();
     let look = if cli.simulate {
         Appearance::default()
     } else {
@@ -36,7 +38,7 @@ fn main() -> Result<(), String> {
     let mut app = Disks::new(cli.simulate, look, cli.usage, cli.drive);
     let options = AppOptions {
         window: WindowOptions {
-            title: "Disk Manager".into(),
+            title: tr!("Disk Manager"),
             size: (1080, 760),
             min_size: Some(((SIDEBAR + CONTENT_MIN) as u32, 520)),
             transparent: true,

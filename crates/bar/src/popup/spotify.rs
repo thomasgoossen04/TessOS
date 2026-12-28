@@ -3,7 +3,7 @@
 
 use super::{caption, glyph, note};
 use g1::ui::{Align, Element, TextField, Waker, column, label, row, scroll_y};
-use g1::uic::{ThemeColors, UiIcon, current_theme, segmented, text_field};
+use g1::uic::{ThemeColors, UiIcon, current_theme, segmented, text_field, tr};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use tess_music::spotify::{self, Device, Error, Item, Kind};
@@ -18,12 +18,16 @@ enum Tab {
     Devices,
 }
 
-const TABS: [(&str, Tab); 4] = [
-    ("Playlists", Tab::Playlists),
-    ("Liked", Tab::Liked),
-    ("Search", Tab::Search),
-    ("Devices", Tab::Devices),
-];
+const TABS: [Tab; 4] = [Tab::Playlists, Tab::Liked, Tab::Search, Tab::Devices];
+
+fn tab_label(tab: Tab) -> String {
+    match tab {
+        Tab::Playlists => tr!("Playlists"),
+        Tab::Liked => tr!("Liked"),
+        Tab::Search => tr!("Search"),
+        Tab::Devices => tr!("Devices"),
+    }
+}
 
 enum Ask {
     Items(Tab, String),
@@ -103,7 +107,7 @@ fn open_page(page: &str) {
 
 impl SpotifyPanel {
     pub(super) fn start(&mut self, waker: Waker, simulate: bool) {
-        self.query = TextField::default().with_placeholder("Songs, albums and playlists");
+        self.query = TextField::default().with_placeholder(tr!("Songs, albums and playlists"));
         if simulate {
             self.connected = true;
             let item = |kind, name: &str, detail: &str| Item {
@@ -282,7 +286,7 @@ impl SpotifyPanel {
         let mut list = column().gap(1.0);
         let devices = self.devices.clone().unwrap_or_default();
         if devices.is_empty() && !self.waiting {
-            return list.child(caption("Spotify isn't open on any device.", colors));
+            return list.child(caption(&tr!("Spotify isn't open on any device."), colors));
         }
         for (i, device) in devices.iter().enumerate() {
             let (icon, color) = if device.active {
@@ -314,11 +318,12 @@ impl SpotifyPanel {
         if !self.connected {
             return None;
         }
-        let names = TABS.map(|(name, _)| name);
+        let labels = TABS.map(tab_label);
+        let names: [&str; 4] = std::array::from_fn(|i| labels[i].as_str());
         // No tab is open at first, which is one past the last.
-        let active = TABS.iter().position(|(_, tab)| Some(*tab) == self.tab);
+        let active = TABS.iter().position(|tab| Some(*tab) == self.tab);
         let tabs = segmented("spotify-tabs", &names, active.unwrap_or(TABS.len()));
-        if let Some((_, tab)) = tabs.selected().and_then(|i| TABS.get(i)) {
+        if let Some(tab) = tabs.selected().and_then(|i| TABS.get(i)) {
             self.open(*tab);
         }
         let mut body = column()
@@ -343,7 +348,7 @@ impl SpotifyPanel {
         if !self.said.is_empty() {
             body = body.child(note(&self.said, colors));
         } else if self.waiting {
-            body = body.child(caption("Asking Spotify…", colors));
+            body = body.child(caption(&tr!("Asking Spotify…"), colors));
         }
         Some(body)
     }

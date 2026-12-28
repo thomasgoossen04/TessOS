@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use g1::gpu::{KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{AppOptions, Cx, Element, Key, TextField, column, label, row, spacer};
 use g1::uic::{
-    btn_outline, btn_primary, card, current_theme, muted, ornate, segmented, text_field,
+    btn_outline, btn_primary, card, current_theme, muted, ornate, segmented, text_field, tr,
 };
 use tess_ui::Appearance;
 
@@ -102,7 +102,7 @@ impl View {
         }
         polkit.start()?;
         Ok(View {
-            title: "Administrator password".into(),
+            title: tr!("Administrator password"),
             about: request.message,
             detail: request.command,
             polkit: Some(polkit),
@@ -123,8 +123,8 @@ impl View {
     pub(crate) fn sample() -> View {
         View::new(
             Kind::Secret,
-            "Administrator password",
-            "A command wants to run with administrator rights.",
+            &tr!("Administrator password"),
+            &tr!("A command wants to run with administrator rights."),
             "sudo pacman -Syu",
         )
     }
@@ -154,9 +154,9 @@ impl View {
                     polkit.talk = None;
                     if self.error.is_empty() {
                         self.error = if answered {
-                            "That password is wrong.".into()
+                            tr!("That password is wrong.")
                         } else {
-                            "That didn't work. Confirm tries it again.".into()
+                            tr!("That didn't work. Confirm tries it again.")
                         };
                     }
                     // One that fails without a question would do so forever.
@@ -245,7 +245,12 @@ impl View {
             let mut line = row().full_width().gap(8.0).align_center();
             line = line.child(column().grow(1.0).child(text_field(&mut self.field)));
             if self.kind == Kind::Secret {
-                let show = btn_outline(if self.revealed { "Hide" } else { "Show" }).id("show");
+                let show_label = if self.revealed {
+                    tr!("Hide")
+                } else {
+                    tr!("Show")
+                };
+                let show = btn_outline(&show_label).id("show");
                 if show.clicked() {
                     self.revealed = !self.revealed;
                 }
@@ -262,15 +267,14 @@ impl View {
             let error = label(self.error.clone()).text_size(13.0);
             body = body.child(error.text_color(danger));
         }
-        let cancel = btn_outline("Cancel").id("cancel");
+        let cancel = btn_outline(&tr!("Cancel")).id("cancel");
         let waits = self.polkit.as_ref().is_some_and(|p| p.answered);
-        let next = btn_primary(match self.kind {
-            Kind::Confirm => "Yes",
-            _ if !ready && waits => "Checking…",
-            _ => "Confirm",
-        })
-        .id("next")
-        .disabled(!ready);
+        let next_label = match self.kind {
+            Kind::Confirm => tr!("Yes"),
+            _ if !ready && waits => tr!("Checking…"),
+            _ => tr!("Confirm"),
+        };
+        let next = btn_primary(&next_label).id("next").disabled(!ready);
         if cancel.clicked() {
             cx.close();
         } else if (submit || next.clicked()) && ready {
@@ -305,6 +309,7 @@ impl g1::ui::View for View {
 /// Shows the window and returns the answer, or `None` if the owner gave none. For polkit an answer
 /// is one that it took.
 pub(crate) fn show(mut view: View, simulate: bool) -> Result<Option<String>, String> {
+    tess_ui::i18n::init();
     view.look = Appearance::load();
     let layer = LayerOptions {
         layer: Layer::Overlay,
@@ -315,7 +320,7 @@ pub(crate) fn show(mut view: View, simulate: bool) -> Result<Option<String>, Str
     };
     let options = AppOptions {
         window: WindowOptions {
-            title: "Password".into(),
+            title: tr!("Password"),
             size: SIZE,
             transparent: true,
             linux: LinuxOptions {

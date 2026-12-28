@@ -10,6 +10,8 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use g1::uic::tr;
+
 /// Where a package comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PkgSource {
@@ -24,6 +26,14 @@ impl PkgSource {
             PkgSource::Official => "Official",
             PkgSource::TessOs => "TessOS",
             PkgSource::Aur => "AUR",
+        }
+    }
+
+    pub fn translated_label(self) -> String {
+        match self {
+            PkgSource::Official => tr!("Official"),
+            PkgSource::TessOs => "TessOS".into(),
+            PkgSource::Aur => "AUR".into(),
         }
     }
 }
@@ -209,8 +219,9 @@ pub fn check_updates() -> UpdateReport {
     match run_or_none("checkupdates", &[], 2) {
         Ok(out) => updates.extend(parse_updates(&out, false)),
         Err(error) => {
-            note = Some(format!(
-                "Could not fetch the package lists, so newer updates may be missing: {error}"
+            note = Some(tr!(
+                "Could not fetch the package lists, so newer updates may be missing: {error}",
+                error = error
             ));
             if let Ok(out) = run_or_none("pacman", &["-Qu"], 1) {
                 updates.extend(parse_updates(&out, false));
@@ -285,7 +296,7 @@ pub fn parse_updates(text: &str, aur: bool) -> Vec<PendingUpdate> {
 /// refresh of the list of TessOS's packages.
 pub fn install_official_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     if !is_valid_pkg_name(pkg) {
-        return Err(format!("invalid package name: {pkg}"));
+        return Err(tr!("invalid package name: {pkg}", pkg = pkg));
     }
     let install = [
         "/usr/bin/pacman",
@@ -298,27 +309,27 @@ pub fn install_official_with_sudo(password: &str, pkg: &str) -> Result<String, S
     let command = tess_plugins::fresh(&install);
     let words: Vec<&str> = command.iter().map(String::as_str).collect();
     run_sudo(password, words[0], &words[1..])?;
-    Ok(format!("Installed {pkg}."))
+    Ok(tr!("Installed {pkg}.", pkg = pkg))
 }
 
 /// Installs an AUR package using `yay` (checks `tess-aur` first if present) with a cached sudo
 /// ticket from `password`.
 pub fn install_aur_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     if !is_valid_pkg_name(pkg) {
-        return Err(format!("invalid package name: {pkg}"));
+        return Err(tr!("invalid package name: {pkg}", pkg = pkg));
     }
     // Validate and refresh sudo timestamp so yay's internal pacman step succeeds cleanly.
     run_sudo(password, "", &[])?;
     let out = Command::new("yay")
         .args(["-S", "--needed", "--noconfirm", "--", pkg])
         .output()
-        .map_err(|e| format!("can't run yay: {e}"))?;
+        .map_err(|e| tr!("can't run yay: {error}", error = e))?;
     if out.status.success() {
-        Ok(format!("Installed {pkg} from AUR."))
+        Ok(tr!("Installed {pkg} from AUR.", pkg = pkg))
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         Err(if err.is_empty() {
-            format!("yay failed to install {pkg}.")
+            tr!("yay failed to install {pkg}.", pkg = pkg)
         } else {
             err
         })
@@ -328,14 +339,14 @@ pub fn install_aur_with_sudo(password: &str, pkg: &str) -> Result<String, String
 /// Removes an installed package with `sudo pacman -Rs --noconfirm <pkg>`.
 pub fn remove_with_sudo(password: &str, pkg: &str) -> Result<String, String> {
     if !is_valid_pkg_name(pkg) {
-        return Err(format!("invalid package name: {pkg}"));
+        return Err(tr!("invalid package name: {pkg}", pkg = pkg));
     }
     run_sudo(
         password,
         "/usr/bin/pacman",
         &["-Rs", "--noconfirm", "--", pkg],
     )?;
-    Ok(format!("Removed {pkg}."))
+    Ok(tr!("Removed {pkg}.", pkg = pkg))
 }
 
 /// Runs `yay -Sua --noconfirm` to apply pending AUR updates, passing on the lines it prints.
@@ -343,11 +354,11 @@ pub fn run_aur_updates(on_line: impl FnMut(&str)) -> Result<(), String> {
     let mut yay = Command::new("yay");
     yay.args(["-Sua", "--noconfirm"]);
     let (status, said) =
-        follow(&mut yay, None, on_line).map_err(|e| format!("can't run yay: {e}"))?;
+        follow(&mut yay, None, on_line).map_err(|e| tr!("can't run yay: {error}", error = e))?;
     if status.success() {
         Ok(())
     } else if said.is_empty() {
-        Err("AUR updates failed.".into())
+        Err(tr!("AUR updates failed."))
     } else {
         Err(said)
     }
@@ -434,7 +445,7 @@ pub fn follow_sudo(
     on_line: impl FnMut(&str),
 ) -> Result<(), String> {
     if password.is_empty() || password.contains(['\n', '\r', '\0']) {
-        return Err("Enter your account password.".into());
+        return Err(tr!("Enter your account password."));
     }
     let mut cmd = Command::new("/usr/bin/sudo");
     cmd.args(["-S", "-p", ""]);
@@ -444,15 +455,15 @@ pub fn follow_sudo(
         cmd.arg("--").arg(program).args(args);
     }
     let (status, said) = follow(&mut cmd, Some(&format!("{password}\n")), on_line)
-        .map_err(|e| format!("can't run sudo: {e}"))?;
+        .map_err(|e| tr!("can't run sudo: {error}", error = e))?;
     if status.success() {
         return Ok(());
     }
     let lower = said.to_lowercase();
     if lower.contains("incorrect password") || lower.contains("try again") {
-        Err("That password is wrong.".into())
+        Err(tr!("That password is wrong."))
     } else if said.is_empty() {
-        Err(format!("{program} failed."))
+        Err(tr!("{program} failed.", program = program))
     } else {
         Err(said)
     }
@@ -568,7 +579,7 @@ pub fn simulated_search(query: &str, installed: &HashMap<String, String>) -> Vec
                     .get(app.package)
                     .cloned()
                     .unwrap_or_else(|| "1.0.0-1".into()),
-                description: app.summary.into(),
+                description: app.translated_summary(),
                 source: app.source,
                 installed: installed.contains_key(app.package),
             });

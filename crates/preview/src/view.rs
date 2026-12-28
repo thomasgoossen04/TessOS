@@ -11,7 +11,7 @@ use g1::ui::{
     InputEvent, Key, MouseButton, Point, Rect, View, canvas, column, label, row,
 };
 use g1::uic::{
-    Size, UiIcon, Variant, btn, code_view, current_theme, empty_state, muted, ornate, tooltip,
+    Size, UiIcon, Variant, btn, code_view, current_theme, empty_state, muted, ornate, tooltip, tr,
     ui_icon_button,
 };
 use tess_preview::content::{Content, Preview, load, size_text};
@@ -356,7 +356,7 @@ impl Viewer {
         if self.dialog.is_none() {
             self.dialog = Some(cx.open_dialog(FileDialog {
                 kind: FileDialogKind::OpenFiles,
-                title: "Open files".into(),
+                title: tr!("Open files"),
                 ..FileDialog::default()
             }));
         }
@@ -407,9 +407,10 @@ impl Viewer {
             let (back, goes_back) = button(
                 "preview-back",
                 UiIcon::ChevronLeft,
-                "The file before this one",
+                &tr!("The file before this one"),
             );
-            let (next, goes_on) = button("preview-next", UiIcon::ChevronRight, "The next file");
+            let (next, goes_on) =
+                button("preview-next", UiIcon::ChevronRight, &tr!("The next file"));
             if goes_back || goes_on {
                 self.go(cx, if goes_on { 1 } else { -1 });
             }
@@ -419,7 +420,10 @@ impl Viewer {
             return bar;
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let mut about = vec![self.kind.map_or("File", Kind::label).to_owned()];
+        let mut about = vec![
+            self.kind
+                .map_or_else(|| tr!("File"), Kind::translated_label),
+        ];
         about.extend(self.stamp.map(|(_, size)| size_text(size)));
         about.extend(Some(self.about.clone()).filter(|about| !about.is_empty()));
         bar = bar.child(
@@ -436,22 +440,35 @@ impl Viewer {
             let (back, goes_back) = button(
                 "preview-page-back",
                 UiIcon::ArrowLeft,
-                "The page before this one",
+                &tr!("The page before this one"),
             );
-            let (next, goes_on) = button("preview-page-next", UiIcon::ArrowRight, "The next page");
+            let (next, goes_on) = button(
+                "preview-page-next",
+                UiIcon::ArrowRight,
+                &tr!("The next page"),
+            );
             if goes_back || goes_on {
                 self.turn(cx, if goes_on { 1 } else { -1 });
             }
-            let place = format!("{} of {}", self.page + 1, self.pages);
+            let place = tr!(
+                "{page} of {pages}",
+                page = self.page + 1,
+                pages = self.pages
+            );
             bar = bar.child(back).child(muted(&place).nowrap()).child(next);
         }
         if !matches!(self.shown, Shown::Text(..) | Shown::Nothing) {
             for (id, icon, about, by) in [
-                ("preview-out", UiIcon::Minus, "Smaller", Some(1.0 / STEP)),
-                ("preview-in", UiIcon::Plus, "Larger", Some(STEP)),
-                ("preview-fit", UiIcon::Maximize, "Show all of it", None),
+                (
+                    "preview-out",
+                    UiIcon::Minus,
+                    tr!("Smaller"),
+                    Some(1.0 / STEP),
+                ),
+                ("preview-in", UiIcon::Plus, tr!("Larger"), Some(STEP)),
+                ("preview-fit", UiIcon::Maximize, tr!("Show all of it"), None),
             ] {
-                let (element, clicked) = button(id, icon, about);
+                let (element, clicked) = button(id, icon, &about);
                 if clicked {
                     self.zoom(cx, by);
                     cx.request_redraw();
@@ -459,7 +476,7 @@ impl Viewer {
                 bar = bar.child(element);
             }
         }
-        let (folder, shows) = button("preview-folder", UiIcon::Folder, "Show in Files");
+        let (folder, shows) = button("preview-folder", UiIcon::Folder, &tr!("Show in Files"));
         if shows {
             start("tess-files", &["--select".as_ref(), path.as_os_str()]);
         }
@@ -467,7 +484,13 @@ impl Viewer {
         let Some((text, program)) = self.other else {
             return bar;
         };
-        let open = btn(text, Variant::Outline, Size::Sm)
+        let text = match text {
+            "Open in Papers" => tr!("Open in Papers"),
+            "Play" => tr!("Play"),
+            "Open" => tr!("Open"),
+            other => other.to_owned(),
+        };
+        let open = btn(&text, Variant::Outline, Size::Sm)
             .id("preview-open")
             .shrink(0.0);
         if open.clicked() {
@@ -485,21 +508,21 @@ impl Viewer {
                 .justify_center()
         };
         if self.files.is_empty() {
-            let open = btn("Open files", Variant::Primary, Size::Md).id("preview-ask");
+            let open = btn(&tr!("Open files"), Variant::Primary, Size::Md).id("preview-ask");
             if open.clicked() {
                 self.ask(cx);
             }
             return around().child(empty_state(
-                "Nothing is open",
-                "Pictures, documents, 3D models, web pages, fonts, archives and more.",
+                &tr!("Nothing is open"),
+                &tr!("Pictures, documents, 3D models, web pages, fonts, archives and more."),
                 Some(open),
             ));
         }
         if !self.error.is_empty() {
-            return around().child(empty_state("Nothing to show", &self.error, None));
+            return around().child(empty_state(&tr!("Nothing to show"), &self.error, None));
         }
         match &mut self.shown {
-            Shown::Nothing => around().child(row().justify_center().child(muted("Reading…"))),
+            Shown::Nothing => around().child(row().justify_center().child(muted(&tr!("Reading…")))),
             Shown::Document(view) => view.view(cx, AREA),
             Shown::Model(stage) => stage.view(cx, AREA),
             Shown::Text(lines, language) => {
@@ -696,9 +719,10 @@ impl View for Viewer {
                 .child(self.middle(cx));
         });
         let name = self.path().and_then(|path| path.file_name());
-        let title = name.map_or("Preview".into(), |name| {
-            format!("{} · Preview", name.to_string_lossy())
-        });
+        let title = name.map_or_else(
+            || tr!("Preview"),
+            |name| tr!("{name} · Preview", name = name.to_string_lossy()),
+        );
         if title != self.title {
             cx.set_window_title(&title);
             self.title = title;

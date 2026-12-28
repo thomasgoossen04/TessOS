@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use g1::cli::Args;
 use g1::ui::{AppOptions, LinuxOptions, WindowOptions};
+use g1::uic::tr;
 use tess_ui::Appearance;
 
 use library::Library;
@@ -26,6 +27,7 @@ struct Cli {
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
+    tess_ui::i18n::init();
     let mut window = if cli.simulate {
         AppImages::new(None, Appearance::default(), cli.file)
     } else {
@@ -53,7 +55,7 @@ fn main() -> Result<(), String> {
     };
     let options = AppOptions {
         window: WindowOptions {
-            title: "Open AppImage".into(),
+            title: tr!("Open AppImage"),
             size: (600, 560),
             min_size: Some((460, 420)),
             transparent: true,

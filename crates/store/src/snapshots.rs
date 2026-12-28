@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 
+use g1::uic::{tr, trn};
+
 /// The program behind the pages. The owner may run its `report` without a password.
 pub const HELPER: &str = "/usr/bin/tess-snapshots";
 
@@ -55,35 +57,38 @@ impl Snapshot {
             let names: Vec<&str> = self.then.iter().map(|c| c.name.as_str()).collect();
             match names.len() {
                 0..=3 => names.join(", "),
-                n => format!("{} and {} more", names[..2].join(", "), n - 2),
+                n => tr!(
+                    "{names} and {more} more",
+                    names = names[..2].join(", "),
+                    more = n - 2
+                ),
             }
         };
         if self.then.is_empty() {
             if self.description.is_empty() {
-                format!("Snapshot {}", self.number)
+                tr!("Snapshot {number}", number = self.number)
             } else {
                 self.description.clone()
             }
         } else if self.then.iter().all(|c| c.from.is_empty()) {
-            format!("Before installing {}", names())
+            tr!("Before installing {names}", names = names())
         } else if self.then.iter().all(|c| c.to.is_empty()) {
-            format!("Before removing {}", names())
+            tr!("Before removing {names}", names = names())
         } else {
-            format!("Before updating {}", names())
+            tr!("Before updating {names}", names = names())
         }
     }
 
     /// What the owner agrees to with their password.
     pub fn warning(&self) -> String {
         let packages = match self.back.len() {
-            0 => "No package changes".into(),
-            1 => "1 package changes".into(),
-            n => format!("{n} packages change"),
+            0 => tr!("No package changes"),
+            n => trn!(n as u64, "{n} package changes", "{n} packages change"),
         };
-        format!(
-            "Go back to the system of {}. {packages}, and system settings and passwords go back \
-             too. Your home folder stays as it is. It takes effect when you restart.",
-            self.date
+        tr!(
+            "Go back to the system of {date}. {packages}, and system settings and passwords go back too. Your home folder stays as it is. It takes effect when you restart.",
+            date = self.date,
+            packages = packages
         )
     }
 }
@@ -176,7 +181,7 @@ pub fn read() -> Result<Listing, String> {
         .args(["-n", "--", HELPER, "report"])
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("can't run sudo: {e}"))?;
+        .map_err(|e| tr!("can't run sudo: {error}", error = e))?;
     if out.status.success() {
         Ok(Listing::parse(&String::from_utf8_lossy(&out.stdout)))
     } else {
@@ -194,7 +199,7 @@ pub enum Action {
 impl Action {
     pub fn description(&self) -> String {
         match self {
-            Action::Create => "Take a snapshot of the system as it is now.".into(),
+            Action::Create => tr!("Take a snapshot of the system as it is now."),
             Action::RollBack { warning, .. } => warning.clone(),
         }
     }
@@ -203,6 +208,13 @@ impl Action {
         match self {
             Action::Create => "Taking a snapshot...",
             Action::RollBack { .. } => "Rolling back...",
+        }
+    }
+
+    pub fn translated_busy_label(&self) -> String {
+        match self {
+            Action::Create => tr!("Taking a snapshot..."),
+            Action::RollBack { .. } => tr!("Rolling back..."),
         }
     }
 
@@ -235,6 +247,15 @@ impl Action {
         }
     }
 
+    pub fn translated_done(&self) -> String {
+        match self {
+            Action::Create => tr!("Snapshot taken."),
+            Action::RollBack { .. } => {
+                tr!("Rolled back. Restart to use the system you went back to.")
+            }
+        }
+    }
+
     /// What the action does to the sample data of `--simulate`.
     pub fn simulate(&self, listing: &mut Listing) {
         match self {
@@ -258,11 +279,11 @@ pub fn restart() -> Result<(), String> {
         .arg("reboot")
         .stdin(Stdio::null())
         .status()
-        .map_err(|e| format!("can't run systemctl: {e}"))?;
+        .map_err(|e| tr!("can't run systemctl: {error}", error = e))?;
     status
         .success()
         .then_some(())
-        .ok_or_else(|| "The computer can't restart now.".into())
+        .ok_or_else(|| tr!("The computer can't restart now."))
 }
 
 /// Sample snapshots for `--simulate`.

@@ -7,7 +7,7 @@ use g1::ui::{
     label, row, spacer,
 };
 use g1::uic::{
-    Tone, UiIcon, card, current_theme, kbd, ornate, tone_border, tone_surface, tone_text,
+    Tone, UiIcon, card, current_theme, kbd, ornate, tone_border, tone_surface, tone_text, tr,
     ui_icon_styled,
 };
 use std::process::{Command, Stdio};
@@ -31,6 +31,21 @@ pub(crate) struct PowerAction {
     pub(crate) icon: UiIcon,
     pub(crate) command: &'static str,
     danger: bool,
+}
+
+impl PowerAction {
+    pub(crate) fn translated_label(&self) -> String {
+        match self.label {
+            "Lock" => tr!("Lock"),
+            "Log out" => tr!("Log out"),
+            "Suspend" => tr!("Suspend"),
+            "Restart" => tr!("Restart"),
+            "Shut down" => tr!("Shut down"),
+            "Screen saver" => tr!("Screen saver"),
+            "Boot Windows" => tr!("Boot Windows"),
+            other => other.to_owned(),
+        }
+    }
 }
 
 /// The last one is only for a computer with Windows; see [`actions`].
@@ -140,7 +155,11 @@ fn run_action(command: &str) -> Result<(), String> {
         .unwrap_or("")
         .trim();
     Err(if err.is_empty() {
-        format!("`{command}` failed ({})", out.status)
+        tr!(
+            "`{command}` failed ({status})",
+            command = command,
+            status = out.status
+        )
     } else {
         err.to_owned()
     })
@@ -163,13 +182,17 @@ impl PowerMenuView {
             return;
         };
         if self.simulate {
-            self.status = Some(format!("Simulated: {} ({})", action.label, action.command));
+            self.status = Some(tr!(
+                "Simulated: {label} ({command})",
+                label = action.translated_label(),
+                command = action.command
+            ));
             return;
         }
         if self.running.is_some() {
             return;
         }
-        self.status = Some(format!("{}…", action.label));
+        self.status = Some(tr!("{label}…", label = action.translated_label()));
         let (tx, rx) = mpsc::channel();
         let waker = cx.waker();
         let command = action.command;
@@ -274,7 +297,7 @@ impl View for PowerMenuView {
                     }))
                     .child(ui_icon_styled(action.icon, 24.0, icon_col))
                     .child(
-                        label(action.label)
+                        label(action.translated_label())
                             .text_size(12.5)
                             .medium()
                             .text_color(fg)
@@ -293,9 +316,19 @@ impl View for PowerMenuView {
                 .align(Align::Center)
                 .gap(8.0)
                 .child(kbd(&format!("1–{}", actions.len())))
-                .child(label("Select").text_size(11.0).text_color(p.muted).nowrap())
+                .child(
+                    label(tr!("Select"))
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
                 .child(kbd("Esc"))
-                .child(label("Cancel").text_size(11.0).text_color(p.muted).nowrap())
+                .child(
+                    label(tr!("Cancel"))
+                        .text_size(11.0)
+                        .text_color(p.muted)
+                        .nowrap(),
+                )
                 .child(spacer());
 
             if let Some(status) = &self.status {
@@ -327,11 +360,12 @@ impl View for PowerMenuView {
 
 /// Opens the centered power menu layer-shell overlay (or a regular window in `simulate` mode).
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
+    tess_ui::i18n::init();
     let mut view = PowerMenuView::new(simulate);
     let size = (TILE * view.actions.len() as u32, HEIGHT);
     let window = if simulate {
         WindowOptions {
-            title: "Power menu (simulated)".into(),
+            title: tr!("Power menu (simulated)"),
             size,
             transparent: true,
             ..WindowOptions::default()

@@ -14,7 +14,7 @@ use g1::ui::{
     Align, Color, Cursor, Cx, Element, ElementId, InputEvent, Justify, Rect, View, Visual, Waker,
     column, div, image, label, row,
 };
-use g1::uic::{Mode, ThemeColors, UiIcon, ornate, panel_frame, ui_icon_styled};
+use g1::uic::{Mode, ThemeColors, UiIcon, ornate, panel_frame, tr, ui_icon_styled};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -1081,11 +1081,16 @@ impl BarView {
             Layout::Tiled => UiIcon::Grid,
             Layout::Scrolling => UiIcon::Columns3,
         };
+        let label_text = match layout {
+            Layout::Floating => tr!("Floating"),
+            Layout::Tiled => tr!("Tiling"),
+            Layout::Scrolling => tr!("Scrolling"),
+        };
         let el = self.simple(
             key,
             mode,
             ChipIcon::Glyph(glyph),
-            layout.label(),
+            &label_text,
             p.colors.text,
             Look::Plain,
             p,
@@ -1117,13 +1122,19 @@ impl BarView {
             StrataStatus::Error => c.danger,
             StrataStatus::Off => c.muted,
         };
-        let text = cfg.label.clone().unwrap_or_else(|| {
-            if self.strata.detail.is_empty() {
-                "AI".into()
-            } else {
-                format!("AI {}", self.strata.detail.to_lowercase())
-            }
-        });
+        let text = cfg
+            .label
+            .clone()
+            .unwrap_or_else(|| match self.strata.detail.as_str() {
+                "" => tr!("AI"),
+                "On" => tr!("AI on"),
+                "Off" => tr!("AI off"),
+                "Error" => tr!("AI error"),
+                "Downloading" => tr!("AI downloading"),
+                "Starting" => tr!("AI starting"),
+                "Paused" => tr!("AI paused"),
+                other => tr!("AI {detail}", detail = other.to_lowercase()),
+            });
         let el = self.simple(
             key,
             mode,
@@ -1312,9 +1323,9 @@ impl BarView {
             UiIcon::Volume
         };
         let text = if !a.available {
-            "No audio".to_owned()
+            tr!("No audio")
         } else if a.muted {
-            "Muted".to_owned()
+            tr!("Muted")
         } else {
             format!("{}%", a.percent)
         };
@@ -1376,7 +1387,7 @@ impl BarView {
         let text = if n.online {
             truncate(&n.name, 16)
         } else {
-            "Offline".to_owned()
+            tr!("Offline")
         };
         let fg = if n.online {
             p.colors.text
@@ -1426,7 +1437,7 @@ impl BarView {
         let text = if b.present {
             format!("{}%", b.percent)
         } else {
-            "AC".into()
+            tr!("AC")
         };
         let el = self.simple(key, mode, ChipIcon::Glyph(glyph), &text, fg, Look::Plain, p);
         if Self::pressed_now(cx, key) {
@@ -1446,12 +1457,12 @@ impl BarView {
             .as_deref()
             .and_then(icons::parse_icon)
             .unwrap_or(UiIcon::Power);
-        let text = cfg.label.as_deref().unwrap_or("Power");
+        let text = cfg.label.clone().unwrap_or_else(|| tr!("Power"));
         let el = self.simple(
             key,
             mode,
             ChipIcon::Glyph(glyph),
-            text,
+            &text,
             p.colors.text,
             Look::Plain,
             p,
@@ -1474,12 +1485,12 @@ impl BarView {
             .as_deref()
             .and_then(icons::parse_icon)
             .unwrap_or(UiIcon::Settings);
-        let text = cfg.label.as_deref().unwrap_or("Settings");
+        let text = cfg.label.clone().unwrap_or_else(|| tr!("Settings"));
         let el = self.simple(
             key,
             mode,
             ChipIcon::Glyph(glyph),
-            text,
+            &text,
             p.colors.text,
             Look::Plain,
             p,

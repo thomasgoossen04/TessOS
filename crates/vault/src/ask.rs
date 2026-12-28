@@ -9,7 +9,9 @@ use g1::ui::{
     AppOptions, Cx, Element, ElementId, Key, LinuxOptions, View, WindowOptions, column, row,
     scroll_y, spacer,
 };
-use g1::uic::{UiIcon, body_text, btn_outline, btn_primary, card, heading, muted, ornate, ui_icon};
+use g1::uic::{
+    UiIcon, body_text, btn_outline, btn_primary, card, heading, muted, ornate, tr, ui_icon,
+};
 use tess_ui::Appearance;
 
 use crate::passkey::{About, Choice, Question};
@@ -26,31 +28,34 @@ struct Window {
 }
 
 /// The title, what is below it, and the button.
-fn words(question: &Question) -> (String, String, &'static str) {
+fn words(question: &Question) -> (String, String, String) {
     let Question { site, user, .. } = question;
     match question.about {
         About::Use => (
-            format!("Sign in to {site}?"),
-            "A program wants to use a passkey from your vault.".into(),
-            "Sign in",
+            tr!("Sign in to {site}?", site = site),
+            tr!("A program wants to use a passkey from your vault."),
+            tr!("Sign in"),
         ),
         About::Save => (
-            format!("Save a passkey for {site}?"),
+            tr!("Save a passkey for {site}?", site = site),
             match user.as_str() {
-                "" => "Choose the login that gets it.".into(),
-                user => format!("It is for the account {user}. Choose the login that gets it."),
+                "" => tr!("Choose the login that gets it."),
+                user => tr!(
+                    "It is for the account {user}. Choose the login that gets it.",
+                    user = user
+                ),
             },
-            "Save",
+            tr!("Save"),
         ),
         About::Exists => (
-            format!("You have a passkey for {site}"),
-            "Your vault has one for this account, so no other is made.".into(),
-            "Close",
+            tr!("You have a passkey for {site}", site = site),
+            tr!("Your vault has one for this account, so no other is made."),
+            tr!("Close"),
         ),
         About::Touch => (
-            "Use a passkey from your vault?".into(),
-            "A program asks which security key to use.".into(),
-            "Use my vault",
+            tr!("Use a passkey from your vault?"),
+            tr!("A program asks which security key to use."),
+            tr!("Use my vault"),
         ),
     }
 }
@@ -83,15 +88,28 @@ impl Window {
         let mut rows = column().full_width().gap(6.0);
         for (index, choice) in self.question.choices.iter().enumerate() {
             let selected = index == self.selected;
+            let name = if self.question.about == About::Save
+                && choice.user.is_empty()
+                && choice.name == "New login"
+            {
+                tr!("New login")
+            } else {
+                choice.name.clone()
+            };
+            let chosen_label = if selected {
+                tr!("Chosen")
+            } else {
+                String::new()
+            };
             let line = row()
                 .full_width()
                 .gap(10.0)
                 .align_center()
                 .child(ui_icon(UiIcon::KeyRound, 18.0))
-                .child(body_text(&choice.name))
+                .child(body_text(&name))
                 .child(muted(&choice.user))
                 .child(spacer())
-                .child(muted(if selected { "Chosen" } else { "" }));
+                .child(muted(&chosen_label));
             let id = ElementId::new(&format!("choice {index}"));
             let entry = card().full_width().shrink(0.0).child(line);
             let entry = entry.id(id).interactive();
@@ -101,8 +119,8 @@ impl Window {
             }
             rows = rows.child(entry);
         }
-        let cancel = btn_outline("Cancel").id("cancel");
-        let next = btn_primary(button).id("next");
+        let cancel = btn_outline(&tr!("Cancel")).id("cancel");
+        let next = btn_primary(&button).id("next");
         if cancel.clicked() {
             cx.close();
         } else if take || next.clicked() {
@@ -167,10 +185,11 @@ pub(crate) fn run(simulate: bool) -> Result<Option<usize>, String> {
         });
         DeJson::deserialize_json(&line).map_err(|e| e.to_string())?
     };
+    tess_ui::i18n::init();
     let mut window = Window::new(question, Appearance::load());
     let options = AppOptions {
         window: WindowOptions {
-            title: "Passkey".into(),
+            title: tr!("Passkey"),
             size: (480, 360),
             min_size: Some((380, 280)),
             transparent: true,

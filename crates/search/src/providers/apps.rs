@@ -3,7 +3,7 @@
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{spawn, terminal_command};
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,6 +48,10 @@ impl Provider for AppsProvider {
         "Applications"
     }
 
+    fn translated_label(&self) -> String {
+        tr!("Applications")
+    }
+
     fn prefix(&self) -> Option<&str> {
         Some("apps")
     }
@@ -73,7 +77,7 @@ impl Provider for AppsProvider {
                 };
                 out.push(ResultItem {
                     provider_id: self.id().into(),
-                    badge: "App".into(),
+                    badge: tr!("App"),
                     title: app.name.clone(),
                     subtitle: app.comment.clone(),
                     payload,
@@ -98,7 +102,7 @@ impl Provider for AppsProvider {
         };
         let args = split_exec(exec_str);
         let Some((program, rest)) = args.split_first() else {
-            return Err("empty Exec command".into());
+            return Err(tr!("empty Exec command"));
         };
         let mut command = if is_term || secondary {
             terminal_command(&self.terminal, None, &args)

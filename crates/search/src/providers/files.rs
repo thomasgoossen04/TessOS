@@ -4,7 +4,7 @@ use crate::config::SearchConfig;
 use crate::match_score;
 use crate::provider::{Outcome, Provider, ResultItem};
 use crate::providers::{expand_tilde, shorten_home, spawn_detached};
-use g1::uic::UiIcon;
+use g1::uic::{UiIcon, tr};
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,6 +63,10 @@ impl Provider for FilesProvider {
         "Files"
     }
 
+    fn translated_label(&self) -> String {
+        tr!("Files")
+    }
+
     fn prefix(&self) -> Option<&str> {
         Some("files")
     }
@@ -100,7 +104,7 @@ impl Provider for FilesProvider {
                         .unwrap_or_else(|| shorten_home(root));
                     ResultItem {
                         provider_id: self.id().into(),
-                        badge: "Folder".into(),
+                        badge: tr!("Folder"),
                         title: name,
                         subtitle: shorten_home(root),
                         payload: root.display().to_string(),
@@ -141,7 +145,7 @@ impl Provider for FilesProvider {
                 if let Some(s) = match_score::score_fields(trimmed, name, &[&short]) {
                     matches.push(ResultItem {
                         provider_id: self.id().into(),
-                        badge: if is_dir { "Folder" } else { "File" }.into(),
+                        badge: if is_dir { tr!("Folder") } else { tr!("File") },
                         title: name.into(),
                         subtitle: short,
                         payload: path.display().to_string(),
@@ -198,7 +202,7 @@ fn browse_path(provider_id: &str, raw: &str, limit: usize) -> Vec<ResultItem> {
             let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
             out.push(ResultItem {
                 provider_id: provider_id.into(),
-                badge: if is_dir { "Folder" } else { "File" }.into(),
+                badge: if is_dir { tr!("Folder") } else { tr!("File") },
                 title: name.into(),
                 subtitle: shorten_home(&path),
                 payload: path.display().to_string(),

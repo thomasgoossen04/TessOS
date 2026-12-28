@@ -4,6 +4,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use g1::dbus::Result;
+use g1::uic::tr;
 use tess_shell::battery::{self, Battery};
 
 use crate::bus;
@@ -74,19 +75,24 @@ impl Watch {
 
 /// Shows a warning in place of the one before it, `last`.
 fn warn(level: Level, percent: u32, last: &mut u32) -> Result<()> {
-    let left = format!("{percent}% left");
     let (summary, body) = match level {
-        Level::Low => ("Battery is low", format!("{left}.")),
+        Level::Low => (
+            tr!("Battery is low"),
+            tr!("{percent}% left.", percent = percent),
+        ),
         Level::VeryLow => (
-            "Battery is very low",
-            format!("{left}. Connect the charger."),
+            tr!("Battery is very low"),
+            tr!("{percent}% left. Connect the charger.", percent = percent),
         ),
         Level::Empty => (
-            "Battery is almost empty",
-            format!("{left}. The computer suspends in a minute unless you connect the charger."),
+            tr!("Battery is almost empty"),
+            tr!(
+                "{percent}% left. The computer suspends in a minute unless you connect the charger.",
+                percent = percent
+            ),
         ),
     };
-    *last = bus::battery(*last, summary, &body, level != Level::Low)?;
+    *last = bus::battery(*last, &summary, &body, level != Level::Low)?;
     Ok(())
 }
 
