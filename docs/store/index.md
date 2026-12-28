@@ -56,6 +56,6 @@ administrator password dialog.
 
 ## Running outside TessOS
 
-Pass `--simulate` (`cargo run -p tess-store -- --simulate`) to preview the catalog, search,
+Pass `--simulate` (`cargo run -p tess-store --bin tess-store -- --simulate`) to preview the catalog, search,
 installed list and updates without touching the host's packages. The password dialog takes any
 password but `wrong`, and `--simulate-failure` also makes every action fail.

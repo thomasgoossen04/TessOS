@@ -62,5 +62,5 @@ Try a change to `tess-snapshots` in the VM only, with partial encryption and a k
 version: roll back, restart and check `uname -r` against `/usr/lib/modules`.
 
 Run `cargo test -p tess-store` and `cargo test -p tess-settings` (since `tess-settings` links the
-shared library). Preview with `cargo run -p tess-store -- --simulate`, or with `--simulate-failure` for actions that fail. Installed by default via
+shared library). Preview with `cargo run -p tess-store --bin tess-store -- --simulate`, or with `--simulate-failure` for actions that fail. Installed by default via
 `PACKAGES` in `crates/installer/src/packages.rs` and packaged by `pkg/tess-store/PKGBUILD`.
