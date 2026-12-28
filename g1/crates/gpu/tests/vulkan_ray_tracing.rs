@@ -10,6 +10,7 @@ use g1_gpu::{
 #[allow(clippy::print_stderr)]
 fn device(need: fn(&g1_gpu::Capabilities) -> bool) -> Option<Device> {
     match Device::open(DeviceOptions {
+        ray_tracing: true,
         validation: true,
         ..Default::default()
     }) {

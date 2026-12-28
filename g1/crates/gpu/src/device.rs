@@ -57,6 +57,9 @@ pub struct DeviceOptions {
     /// The device draws to windows. On a Wayland desktop it is then opened on the GPU the
     /// compositor draws on, and `Auto` uses OpenGL when Vulkan can't; `adapter` overrides that.
     pub present: bool,
+    /// Turns on ray tracing and ray queries where the GPU has them. Drivers can take tens of
+    /// megabytes of memory for them, so without this the `Capabilities` say there are none.
+    pub ray_tracing: bool,
     /// Asks the driver for API validation (Vulkan: the Khronos validation layer, when installed).
     pub validation: bool,
 }
@@ -71,7 +74,7 @@ pub struct Capabilities {
     pub max_workgroup_size: [u32; 3],
     /// Zero on OpenGL compatibility devices, which only support rasterization.
     pub max_workgroup_invocations: u32,
-    /// `Blas`, `Tlas` and acceleration structure bindings.
+    /// `Blas`, `Tlas` and acceleration structure bindings (needs `DeviceOptions::ray_tracing`).
     pub acceleration_structures: bool,
     /// `ray_query` intrinsics in any shader stage (needs `acceleration_structures`).
     pub ray_query: bool,

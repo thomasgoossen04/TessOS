@@ -593,7 +593,15 @@ fn open_device(
                 _ => "no Vulkan 1.3 device with dynamic rendering, synchronization2, timeline semaphores and push descriptors".into(),
             },
         })?;
-    create_device(loaded, instance, ifns, surfaces, best, destroy_instance_fn)
+    create_device(
+        loaded,
+        instance,
+        ifns,
+        surfaces,
+        best,
+        options.ray_tracing,
+        destroy_instance_fn,
+    )
 }
 
 /// The primary and render nodes of a device that has `VK_EXT_physical_device_drm`.
@@ -621,6 +629,7 @@ fn create_device(
     ifns: InstanceFns,
     surfaces: SurfaceExtensions,
     candidate: &Candidate,
+    ray_tracing: bool,
     destroy_instance_fn: PFN_vkDestroyInstance,
 ) -> Result<Parts> {
     let physical = candidate.physical;
@@ -628,7 +637,8 @@ fn create_device(
     // SAFETY: the chain is a valid, correctly typed pNext chain.
     unsafe { ifns.get_physical_device_features2(physical, &mut *supported.base) };
     let has = |name: &str| candidate.extensions.iter().any(|e| e == name);
-    let accel = has("VK_KHR_acceleration_structure")
+    let accel = ray_tracing
+        && has("VK_KHR_acceleration_structure")
         && has("VK_KHR_deferred_host_operations")
         && supported.accel.acceleration_structure != 0
         && supported.f12.buffer_device_address != 0;

@@ -10,7 +10,7 @@ Vulkan 1.3 with dynamic rendering, synchronization2, timeline semaphores, buffer
 `uniformBufferStandardLayout` and `VK_KHR_push_descriptor`. Among the devices that qualify,
 `DeviceOptions::power` and `adapter` choose one, and
 [`present`](devices-and-resources.md#the-compositors-gpu) puts the compositor's GPU first. Presentation (`VK_KHR_swapchain` with a Wayland
-or Xlib surface) and ray tracing (`VK_KHR_acceleration_structure`, `VK_KHR_ray_tracing_pipeline`,
+or Xlib surface) and, with `DeviceOptions::ray_tracing`, ray tracing (`VK_KHR_acceleration_structure`, `VK_KHR_ray_tracing_pipeline`,
 `VK_KHR_ray_query`) are used when the device and instance have them, and
 `Device::capabilities()` says which.
 

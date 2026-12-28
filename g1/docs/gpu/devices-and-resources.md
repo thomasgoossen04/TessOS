@@ -64,4 +64,5 @@ and blits: binding it in a shader or attaching it to a render pass is an error.
 ## Capabilities
 
 `Device::capabilities()` reports limits (push constant size, texture size, workgroup size) and
-features (`acceleration_structures`, `ray_query`, `ray_tracing_pipeline`).
+features (`acceleration_structures`, `ray_query`, `ray_tracing_pipeline`). The ray tracing features
+are only there when the device was opened with `DeviceOptions::ray_tracing`.

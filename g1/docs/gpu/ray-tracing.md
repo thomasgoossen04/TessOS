@@ -1,5 +1,8 @@
 # Ray tracing
 
+A device has ray tracing only when it is opened with `DeviceOptions::ray_tracing`. Drivers load more
+for it (NVIDIA's take about 60 MB of memory in each program), so it is off by default.
+
 `Capabilities::acceleration_structures`, `ray_query` and `ray_tracing_pipeline` say what the
 device can do; creating a `Blas`, `Tlas` or ray tracing pipeline without the feature returns
 `Error::Unsupported`.

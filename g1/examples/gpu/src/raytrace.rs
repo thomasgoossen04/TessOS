@@ -218,6 +218,7 @@ impl Scene {
 pub(crate) fn run(frame_limit: Option<u64>) -> Result<(), Error> {
     let device = Device::open(DeviceOptions {
         present: true,
+        ray_tracing: true,
         ..Default::default()
     })?;
     if !device.capabilities().ray_tracing_pipeline {
