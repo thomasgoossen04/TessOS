@@ -9,6 +9,7 @@ license=('MIT')
 depends=('gcc-libs' 'glibc' 'greetd' 'hyprland' 'libglvnd' 'libxkbcommon' 'vulkan-icd-loader'
     'wayland')
 options=('!debug' '!lto')
+install=tess-greeter.install
 
 build() {
     cargo build --release --locked --package tess-greeter \

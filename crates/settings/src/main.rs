@@ -10,6 +10,7 @@ mod arrange;
 mod bar;
 mod bluetooth;
 mod channel;
+mod compositor;
 mod datetime;
 mod default_apps;
 mod displays;
@@ -21,6 +22,7 @@ mod headset;
 mod hypr;
 mod input;
 mod json;
+mod keep;
 mod keybinds;
 mod memory;
 mod models;
@@ -58,6 +60,8 @@ struct Cli {
     /// The page to open: accounts, appearance, wallpaper, bar, displays, graphics, sound, network, bluetooth, input,
     /// power, fans, memory, keybinds, default-apps, widgets, updates, ai or about.
     page: Option<Page>,
+    /// Ask whether to stay with Tess Compositor. `tess-compositor` starts this.
+    keep_compositor: bool,
 }
 
 fn main() -> Result<(), String> {
@@ -72,6 +76,9 @@ fn main() -> Result<(), String> {
         let home = std::env::var_os("HOME").ok_or("HOME is unset")?;
         (Some(home.into()), Appearance::load())
     };
+    if cli.keep_compositor {
+        return keep::run(home.ok_or("--simulate has nothing to keep")?, look);
+    }
     let work = Work {
         home,
         waker: Default::default(),

@@ -209,7 +209,9 @@ fn set_autologin(config: &str, user: Option<&str>) -> String {
         .collect();
     let mut out = format!("{}\n", kept.join("\n").trim_end());
     if let Some(user) = user {
-        out += &format!("\n[initial_session]\ncommand = \"start-hyprland\"\nuser = \"{user}\"\n");
+        out += &format!(
+            "\n[initial_session]\ncommand = \"tess-greeter session\"\nuser = \"{user}\"\n"
+        );
     }
     out
 }

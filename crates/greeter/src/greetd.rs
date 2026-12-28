@@ -97,7 +97,7 @@ pub(crate) fn log_in<S: Read + Write>(
     if reply.kind == "success" {
         let start = Start {
             kind: "start_session".into(),
-            cmd: vec![session.command.clone()],
+            cmd: session.login(),
             env: session.environment(),
         };
         reply = exchange(socket, &start.serialize_json())?;

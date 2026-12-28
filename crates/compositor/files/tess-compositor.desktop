@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Tess Compositor (experimental)
+Comment=The TessOS desktop on TessOS's own compositor
+Exec=tess-compositor
+TryExec=tess-compositor
+Type=Application
+DesktopNames=Hyprland

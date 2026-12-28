@@ -31,6 +31,8 @@ struct Greeter {
     password: TextField,
     attempt: Option<Receiver<Result<(), String>>>,
     error: String,
+    /// The name of the desktop that failed, if one did.
+    failed: String,
     focused: bool,
 }
 
@@ -46,6 +48,7 @@ pub(crate) fn run(simulate: bool) -> Result<(), String> {
     );
     let (user, session) = accounts::last();
     greeter.choose(&user, &session);
+    greeter.avoid(crate::session::failed(accounts::LAST.as_ref()).as_deref());
     let options = AppOptions {
         window: WindowOptions {
             title: tr!("TessOS Login"),
@@ -78,6 +81,7 @@ impl Greeter {
             password: TextField::default().with_secret(),
             attempt: None,
             error: String::new(),
+            failed: String::new(),
             focused: false,
         }
     }
@@ -92,6 +96,17 @@ impl Greeter {
             // Without a last login, the desktop TessOS installs.
             .or_else(|| self.sessions.iter().position(|s| s.id == "hyprland"))
             .unwrap_or(0);
+    }
+
+    /// Chooses Hyprland after another session failed.
+    fn avoid(&mut self, failed: Option<&str>) {
+        let Some(failed) = failed else {
+            return;
+        };
+        let name = self.sessions.iter().find(|s| s.id == failed);
+        self.failed = name.map_or(failed, |s| s.name.as_str()).into();
+        let user = self.users.get(self.user).cloned().unwrap_or_default();
+        self.choose(&user, crate::session::HYPRLAND);
     }
 
     fn submit(&mut self) {
@@ -173,6 +188,13 @@ impl Greeter {
             .child(field(&tr!("User"), "", user))
             .child(field(&tr!("Password"), "", password))
             .child(field(&tr!("Session"), "", session));
+        if !self.failed.is_empty() && self.error.is_empty() {
+            let notice = tr!(
+                "{desktop} stopped with an error. Hyprland is chosen now.",
+                desktop = self.failed
+            );
+            panel = panel.child(callout(&tr!("Another desktop"), &notice, Tone::Accent));
+        }
         if !self.error.is_empty() {
             panel = panel.child(callout(&tr!("Login failed"), &self.error, Tone::Danger));
         }
@@ -268,5 +290,10 @@ mod tests {
         assert_eq!((greeter.user, greeter.session), (0, 1));
         greeter.choose("sam", "gnome");
         assert_eq!((greeter.user, greeter.session), (1, 0));
+        greeter.avoid(None);
+        assert_eq!(greeter.session, 0);
+        greeter.avoid(Some("gnome"));
+        assert_eq!((greeter.user, greeter.session), (1, 1));
+        assert!(greeter.failed == "gnome");
     }
 }

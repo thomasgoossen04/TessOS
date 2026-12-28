@@ -12,7 +12,10 @@ What it does and how greetd runs it: `docs/greeter/index.md`.
 - `src/view.rs`: the screen and the login thread.
 - `src/accounts.rs`: the users, the Wayland sessions and the last login.
 - `src/greetd.rs`: greetd's protocol, tested against a fake greetd.
-- `src/main.rs`: `--simulate`.
+- `src/session.rs`: `tess-greeter session`, the parent of a TessOS session. `after` decides what comes
+  when a compositor ends, `step` when Tess Compositor has proven itself, `clear` ends what is left of the old session by its cgroup, never its own
+  ancestors.
+- `src/main.rs`: `--simulate` and `session`.
 
 It reads `/etc/tessos/theme.conf` (through `tess-ui`), `/etc/passwd`, the session folders, `/var/lib/tess-greeter/last` and `GREETD_SOCK`. The installer
 writes `/etc/greetd/config.toml` and `/etc/tessos/greeter.lua`
@@ -22,6 +25,10 @@ writes `/etc/greetd/config.toml` and `/etc/tessos/greeter.lua`
 
 - The password goes to greetd only: never to a log, a file or a command line.
 - The greeter exits after a successful login; greetd waits for that to start the session.
+- The stored session is Hyprland, on the disk, before Tess Compositor starts, and stays so until the
+  owner saw its screen. Test a change by stopping it with `SIGSTOP` in the VM and resetting the machine.
+- `tess-greeter session` is what owners' sessions run in, so an update can meet an old one of itself:
+  keep the names of the files it reads and writes.
 - A greeter that can't start leaves no way to log in graphically, so test a change with
   `--simulate` and in the VM before installing it.
 

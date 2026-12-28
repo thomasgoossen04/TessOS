@@ -8,7 +8,7 @@ const SESSIONS: [&str; 2] = [
     "/usr/share/wayland-sessions",
 ];
 /// In the home of greetd's user.
-const LAST: &str = "/var/lib/tess-greeter/last";
+pub(crate) const LAST: &str = "/var/lib/tess-greeter/last";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Session {
@@ -29,6 +29,15 @@ impl Session {
             command: "start-hyprland".into(),
             desktop: "Hyprland".into(),
         }
+    }
+
+    /// What greetd runs. TessOS's own sessions can change their compositor later.
+    pub(crate) fn login(&self) -> Vec<String> {
+        if crate::session::is_ours(&self.id) {
+            let words = ["/usr/bin/tess-greeter", "session", &self.id];
+            return words.map(String::from).to_vec();
+        }
+        vec![self.command.clone()]
     }
 
     /// What greetd adds to the session's environment.
@@ -111,6 +120,14 @@ pub(crate) fn sessions() -> Vec<Session> {
         found.push(Session::fallback());
     }
     found
+}
+
+/// The session with this id, or else Hyprland.
+pub(crate) fn pick(sessions: &[Session], id: &str) -> Session {
+    let find = |id: &str| sessions.iter().find(|s| s.id == id).cloned();
+    find(id)
+        .or_else(|| find(crate::session::HYPRLAND))
+        .unwrap_or_else(Session::fallback)
 }
 
 /// The user and session id of the last login.

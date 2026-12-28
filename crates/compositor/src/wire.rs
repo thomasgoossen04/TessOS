@@ -503,6 +503,24 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_a_command_floats_chooses_its_size() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        // The program of this test is the test itself.
+        let rules = crate::value::Value::Map(vec![("float".into(), true.into())]);
+        desktop
+            .state
+            .exec_rules
+            .push((std::process::id() as i32, rules));
+        desktop.window(&mut program, "small", 0xff_0000);
+        let own = desktop.state.desk.wins.first().unwrap();
+        assert!(own.floating);
+        assert_eq!((own.geo.w, own.geo.h), (100, 80));
+    }
+
+    #[test]
     fn a_floating_window_is_rounded_and_can_be_seen_through() {
         let Some(mut desktop) = Desktop::new(PLAIN) else {
             return;

@@ -536,7 +536,7 @@ fn session(plan: &mut Plan, config: &Config) {
     if config.autologin {
         // greetd runs this once after a start; after a logout the login screen is back.
         greetd += &format!(
-            "\n[initial_session]\ncommand = \"start-hyprland\"\nuser = \"{}\"\n",
+            "\n[initial_session]\ncommand = \"tess-greeter session\"\nuser = \"{}\"\n",
             config.user
         );
     }

@@ -20,6 +20,7 @@ One folder per package in `pkg/`, holding its `PKGBUILD`:
 | `tess-notifications` | [Notifications and media keys](../notifications/index.md) |
 | `tess-source` | The source of TessOS and g1, in `/usr/share/tessos/source` |
 | `tess-greeter` | [The login screen](../greeter/index.md) |
+| `tess-compositor` | [TessOS's own compositor](../compositor/index.md), optional through Settings |
 | `tess-models` | [The model store](../models/index.md) |
 | `tess-aur` | [The AUR check](../aur/index.md) |
 | `tess-auth` | [The password window](../auth/index.md) |
