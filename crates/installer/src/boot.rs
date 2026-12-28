@@ -168,3 +168,67 @@ fi
 {windows}"#
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::Command;
+
+    #[test]
+    fn the_efi_copies_are_synced_before_they_are_used() {
+        let dir = std::env::temp_dir().join(format!("tess-installer-esp-{}", std::process::id()));
+        let (esp, bin) = (dir.join("esp"), dir.join("bin"));
+        for folder in [&esp, &bin] {
+            std::fs::create_dir_all(folder).expect("folder");
+        }
+        let path = |p: &Path| p.to_str().expect("path").to_owned();
+        let script = include_str!("../files/tessos-esp").replace("/efi/tessos", &path(&esp));
+        // `sync` notes what was in place when it ran.
+        let log = path(&dir.join("log"));
+        std::fs::write(
+            bin.join("sync"),
+            format!(
+                "#!/bin/sh\necho \"$# $(cat {}/kernel) $(cat {}/image)\" >> {log}\n",
+                path(&esp),
+                path(&esp)
+            ),
+        )
+        .expect("sync");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(bin.join("sync"), mode).expect("mode");
+        let write = |file: &Path, text: &str| std::fs::write(file, text).expect("write");
+        let read = |file: &str| std::fs::read_to_string(esp.join(file)).expect("read");
+        write(&esp.join("kernel"), "old-kernel");
+        write(&esp.join("image"), "old-image");
+        write(&dir.join("kernel"), "new-kernel");
+        let run = || {
+            let search = format!("{}:{}", path(&bin), std::env::var("PATH").expect("PATH"));
+            Command::new("sh")
+                .args(["-c", &script, "hook"])
+                .args([dir.join("kernel"), dir.join("image")])
+                .env("PATH", search)
+                .status()
+                .expect("sh")
+        };
+
+        // The second copy fails: nothing changes.
+        assert!(!run().success());
+        assert_eq!(
+            (read("kernel"), read("image")),
+            ("old-kernel".into(), "old-image".into())
+        );
+        assert_eq!(std::fs::read_dir(&esp).expect("esp").count(), 2);
+
+        write(&dir.join("image"), "new-image");
+        assert!(run().success());
+        assert_eq!(
+            (read("kernel"), read("image")),
+            ("new-kernel".into(), "new-image".into())
+        );
+        assert_eq!(std::fs::read_dir(&esp).expect("esp").count(), 2);
+        // First the two new copies, with the old files still in use, then the file system.
+        let synced = std::fs::read_to_string(dir.join("log")).expect("log");
+        assert_eq!(synced, "2 old-kernel old-image\n2 new-kernel new-image\n");
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+}

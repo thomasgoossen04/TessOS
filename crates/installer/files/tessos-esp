@@ -1,8 +1,16 @@
 #!/bin/sh
-# Partial encryption boots the current kernel and initramfs from EFI.
+# Partial encryption boots the current kernel and initramfs from EFI. Both are copied and on the
+# disk before either takes the place of the one in use, so a power cut leaves no half a file.
 set -e
-mkdir -p /efi/tessos
-for file in "$1" "$2"; do
-    cp "$file" "/efi/tessos/${file##*/}.new"
-    mv "/efi/tessos/${file##*/}.new" "/efi/tessos/${file##*/}"
-done
+dir=/efi/tessos
+mkdir -p "$dir"
+kernel="$dir/${1##*/}"
+image="$dir/${2##*/}"
+# A copy that fails, as on a full partition, leaves the files in use as they were.
+trap 'rm -f "$kernel.new" "$image.new"' EXIT
+cp "$1" "$kernel.new"
+cp "$2" "$image.new"
+sync "$kernel.new" "$image.new"
+mv "$kernel.new" "$kernel"
+mv "$image.new" "$image"
+sync -f "$dir"
