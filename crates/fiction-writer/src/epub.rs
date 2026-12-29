@@ -274,7 +274,7 @@ mod tests {
             author: "A & B".into(),
             ..Layout::default()
         };
-        let book = Book::new("Night", &crate::pdf::tests::sample(), "Rain", &layout);
+        let book = Book::new("Night", &crate::pdf::tests::sample(), "Rain", None, &layout);
         let made = epub("Night", &book, &layout, 1_798_372_800);
         assert_eq!(&made[30..58], b"mimetypeapplication/epub+zip");
         let text = String::from_utf8_lossy(&made);

@@ -170,7 +170,10 @@ the chapter numbers. The world and character pages make a *world guide*. Unsaved
 
 1. Choose the book, and set the paper, margins, fonts, spacing, headings, page numbers and colors on
    the left. The preview shows the real pages. Two of them lie open side by side when the window is wide.
-2. Choose **Light PDF**, **Dark PDF**, **EPUB** or **Export all**. The files go to
+2. To make a book of some chapters only, set **From chapter** and **To chapter**. It is titled and
+   saved as, for example, *Rain - 33 to 41*. Chapters without a number stay out of it. These menus
+   are there for a story with two or more numbered chapters.
+3. Choose **Light PDF**, **Dark PDF**, **EPUB** or **Export all**. The files go to
    `~/Fiction/Exports/<series>/` and replace the ones from before. **Show files** opens the folder.
 
 A chapter takes its title from the heading that starts its page, or else from the page's name:
@@ -196,7 +199,7 @@ The chat controls the same things through files in its folder, so it works with 
 |---|---|
 | `Layout.txt` | Every setting, with a comment that says what it may be. A change is used at once |
 | `Fonts.txt` | The fonts there are |
-| `Export.txt` | A request, such as `book = Rain`, `formats = pdf-dark, epub, preview-light` and `pages = 5-8`. The app removes it when it starts |
+| `Export.txt` | A request, such as `book = Rain`, `formats = pdf-dark, epub, preview-light` and `pages = 5-8`, and `chapters = 33-41` for a part of a story. The app removes it when it starts |
 | `Result.txt` | What was made, or which line is wrong. A layout with a mistake is not used |
 
 Previews for the chat are pictures in `Pages/` that open beside it, at most four pages at a time.

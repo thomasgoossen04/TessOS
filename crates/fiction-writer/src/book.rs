@@ -2,7 +2,7 @@
 
 use crate::{
     layout::Layout,
-    numbers::order,
+    numbers::{number, order},
     series::{Library, page_parts},
 };
 
@@ -53,8 +53,44 @@ pub(crate) fn titles(series: &str, pages: &Library) -> Vec<String> {
     titles
 }
 
+/// The chapter numbers of a story in reading order, each with the name of its first page.
+pub(crate) fn numbered<'a>(pages: &'a Library, story: &str) -> Vec<(u32, &'a str)> {
+    let mut numbers = pages
+        .keys()
+        .filter_map(|key| page_parts(key))
+        .filter(|(mode, of, _)| *mode == 0 && *of == story)
+        .filter_map(|(_, _, name)| Some((number(name)?, name)))
+        .collect::<Vec<_>>();
+    numbers.sort_by_key(|(number, name)| (*number, *name));
+    numbers.dedup_by_key(|(number, _)| *number);
+    numbers
+}
+
+/// What a book of some chapters is called, such as `Rain - 33 to 41`.
+pub(crate) fn part_title(pages: &Library, story: &str, (from, to): (u32, u32)) -> String {
+    let numbers = numbered(pages, story);
+    let mut within = numbers
+        .iter()
+        .map(|(number, _)| *number)
+        .filter(|number| (from..=to).contains(number));
+    let Some(first) = within.next() else {
+        return story.to_owned();
+    };
+    match within.next_back() {
+        Some(last) => format!("{story} - {first} to {last}"),
+        None => format!("{story} - {first}"),
+    }
+}
+
 impl Book {
-    pub(crate) fn new(series: &str, pages: &Library, title: &str, layout: &Layout) -> Self {
+    /// With `only` the book holds the chapters of a story with these numbers, from and to.
+    pub(crate) fn new(
+        series: &str,
+        pages: &Library,
+        title: &str,
+        only: Option<(u32, u32)>,
+        layout: &Layout,
+    ) -> Self {
         let mut chapters = Vec::new();
         let mut add = |of: usize, story: &str| {
             let mut pages = pages.iter().collect::<Vec<_>>();
@@ -63,6 +99,9 @@ impl Book {
                 if let Some((mode, in_story, name)) = page_parts(key)
                     && mode == of
                     && in_story == story
+                    && only.is_none_or(|(from, to)| {
+                        number(name).is_some_and(|n| (from..=to).contains(&n))
+                    })
                 {
                     chapters.push(chapter(name, text, mode == 0, layout));
                 }
@@ -74,7 +113,7 @@ impl Book {
             add(2, "");
         }
         Self {
-            title: title.to_owned(),
+            title: only.map_or_else(|| title.to_owned(), |only| part_title(pages, title, only)),
             chapters,
         }
     }
@@ -380,6 +419,17 @@ mod tests {
     }
 
     #[test]
+    fn a_book_can_hold_some_chapters() {
+        let pages: Library = ["32", "33 - Rain", "Chapter Forty", "41", "42", "Epilogue"]
+            .map(|name| (format!("Stories/Rain/Chapters/{name}.md"), "x".to_owned()))
+            .into();
+        let book = Book::new("Night", &pages, "Rain", Some((33, 41)), &Layout::default());
+        assert_eq!(book.title, "Rain - 33 to 41");
+        assert_eq!(book.chapters.len(), 3);
+        assert_eq!(part_title(&pages, "Rain", (42, 90)), "Rain - 42");
+    }
+
+    #[test]
     fn stories_and_the_world_become_books() {
         let pages: Library = [
             ("Stories/Rain/Chapters/01 The Bar.md", "It rained."),
@@ -393,7 +443,7 @@ mod tests {
         .into();
         assert_eq!(titles("Night", &pages), ["Rain", "Night world guide"]);
         let layout = Layout::default();
-        let rain = Book::new("Night", &pages, "Rain", &layout);
+        let rain = Book::new("Night", &pages, "Rain", None, &layout);
         let heads = rain
             .chapters
             .iter()
@@ -408,7 +458,7 @@ mod tests {
             ]
         );
         assert_eq!(rain.chapters[1].text, text("It poured."));
-        let world = Book::new("Night", &pages, "Night world guide", &layout);
+        let world = Book::new("Night", &pages, "Night world guide", None, &layout);
         assert_eq!(world.chapters.len(), 2);
     }
 

@@ -394,7 +394,7 @@ pub(crate) mod tests {
             },
         ];
         for layout in layouts {
-            let book = Book::new("Night", &sample(), "Rain", &layout);
+            let book = Book::new("Night", &sample(), "Rain", None, &layout);
             for dark in [false, true] {
                 let (pdf, warnings) = pdf(&book, &layout, dark)?;
                 assert!(
@@ -413,7 +413,7 @@ pub(crate) mod tests {
             font: "No such font".into(),
             ..Layout::default()
         };
-        let book = Book::new("Night", &sample(), "Rain", &layout);
+        let book = Book::new("Night", &sample(), "Rain", None, &layout);
         let (_, warnings) = pdf(&book, &layout, false)?;
         assert!(warnings[0].contains("no such font"), "{warnings:?}");
         Ok(())

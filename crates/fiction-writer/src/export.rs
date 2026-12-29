@@ -64,6 +64,8 @@ pub(crate) struct BookPage {
     /// The menu that is open.
     menu: &'static str,
     chosen: usize,
+    /// The first and last chapter number of the book, or all of it.
+    pub(crate) only: Option<(u32, u32)>,
     dark: bool,
     first: Option<usize>,
     shown: Option<Shown>,
@@ -134,6 +136,7 @@ fn export(
 #[derive(Debug, PartialEq)]
 struct Request {
     book: usize,
+    chapters: Option<(u32, u32)>,
     formats: Vec<Format>,
     /// Whether to draw pages in the light or dark colors, and which.
     preview: Option<bool>,
@@ -143,6 +146,7 @@ struct Request {
 fn request(text: &str, titles: &[String]) -> Result<Request, String> {
     let mut request = Request {
         book: 0,
+        chapters: None,
         formats: Vec::new(),
         preview: None,
         pages: (1, LOOK),
@@ -178,6 +182,15 @@ fn request(text: &str, titles: &[String]) -> Result<Request, String> {
                             ));
                         }
                     }
+                }
+            }
+            "chapters" => {
+                let (first, last) = value.split_once('-').unwrap_or((value, value));
+                match (first.trim().parse(), last.trim().parse()) {
+                    (Ok(first), Ok(last)) if last >= first => {
+                        request.chapters = Some((first, last));
+                    }
+                    _ => return Err("Write chapters as 33 or 33-41.".into()),
                 }
             }
             "pages" => {
@@ -370,6 +383,7 @@ impl Writer {
         &mut self,
         cx: &Cx,
         title: &str,
+        only: Option<(u32, u32)>,
         formats: Vec<Format>,
         look: Option<(bool, usize, usize)>,
         agent: bool,
@@ -378,7 +392,7 @@ impl Writer {
         let (pages, name) = (series.pages.clone(), self.name.text.clone());
         let (layout, folder, title) = (self.book.layout.clone(), self.exports(), title.to_owned());
         let job = work(cx, move || {
-            let book = Book::new(&name, &pages, &title, &layout);
+            let book = Book::new(&name, &pages, &title, only, &layout);
             let mut made = export(&name, &book, &layout, &formats, &folder)?;
             if let Some((dark, first, count)) = look {
                 let drawn = pdf::pages(&book, &layout, dark, first, count)?;
@@ -405,10 +419,20 @@ impl Writer {
         let titles = self.titles();
         let request = request(text, &titles)
             .map_err(|e| format!("{e}\nThe books are:\n{}", titles.join("\n")))?;
+        let title = &titles[request.book];
+        if let Some((from, to)) = request.chapters
+            && let Some(series) = &self.series
+            && !book::numbered(&series.pages, title)
+                .iter()
+                .any(|(number, _)| (from..=to).contains(number))
+        {
+            return Err(format!("`{title}` has no chapter from {from} to {to}."));
+        }
         let (first, count) = request.pages;
         self.start_export(
             cx,
-            &titles[request.book],
+            title,
+            request.chapters,
             request.formats,
             request.preview.map(|dark| (dark, first, count)),
             true,
@@ -474,9 +498,10 @@ impl Writer {
         let Some(series) = &self.series else { return };
         let (pages, name) = (series.pages.clone(), self.name.text.clone());
         let (layout, title) = (self.book.layout.clone(), title.to_owned());
+        let only = self.book.only;
         let job = work(cx, move || {
             let (_, _, dark, first, count) = of;
-            let book = Book::new(&name, &pages, &title, &layout);
+            let book = Book::new(&name, &pages, &title, only, &layout);
             let drawn = layout
                 .fits()
                 .map_err(|e| io::Error::other(format!("Change the page: {e}.")))
@@ -545,7 +570,7 @@ impl Writer {
                 Ok(()) => {
                     self.status.clear();
                     let title = titles[self.book.chosen].clone();
-                    self.start_export(cx, &title, formats, None, false);
+                    self.start_export(cx, &title, self.book.only, formats, None, false);
                 }
                 Err(e) => self.fail(format!("Change the page first: {e}.")),
             }
@@ -585,9 +610,13 @@ impl Writer {
         self.menu("book", open);
         if books.changed() {
             self.book.first = None;
+            self.book.only = None;
             cx.request_redraw();
         }
         panel = panel.child(field("Book", "", books));
+        for part in self.chapters(cx, &titles[self.book.chosen]) {
+            panel = panel.child(part);
+        }
 
         let undo = button("Undo change")
             .id("layout-undo")
@@ -641,6 +670,60 @@ impl Writer {
         }
         self.book.edit(|now| *now = layout);
         panel
+    }
+
+    /// The menus for the first and last chapter of a story's book.
+    fn chapters(&mut self, cx: &mut Cx, story: &str) -> Vec<Element> {
+        let Some(series) = &self.series else {
+            return Vec::new();
+        };
+        let (numbers, names): (Vec<_>, Vec<_>) = book::numbered(&series.pages, story)
+            .into_iter()
+            .map(|(number, name)| (number, name.to_owned()))
+            .unzip();
+        if numbers.len() < 2 {
+            self.book.only = None;
+            return Vec::new();
+        }
+        let names = names.iter().map(String::as_str).collect::<Vec<_>>();
+        let end = numbers.len() - 1;
+        // Pages can be renamed and deleted while a part is chosen.
+        let (mut from, mut to) = self.book.only.map_or((0, end), |(from, to)| {
+            (
+                numbers.partition_point(|n| *n < from).min(end),
+                numbers.partition_point(|n| *n <= to).saturating_sub(1),
+            )
+        });
+        to = to.max(from);
+        let mut parts = Vec::new();
+        let mut open = self.book.menu == "from";
+        let first = select_scrolling("layout-from", &names, &mut from, &mut open, 8);
+        self.menu("from", open);
+        if first.changed() {
+            to = to.max(from);
+        }
+        parts.push(field("From chapter", "", first));
+        let mut open = self.book.menu == "to";
+        let last = select_scrolling("layout-to", &names, &mut to, &mut open, 8);
+        self.menu("to", open);
+        if last.changed() {
+            from = from.min(to);
+        }
+        parts.push(field("To chapter", "", last));
+        let only = (from > 0 || to < end).then(|| (numbers[from], numbers[to]));
+        if let Some(only) = only
+            && let Some(series) = &self.series
+        {
+            let title = book::part_title(&series.pages, story, only);
+            parts.push(muted(&format!("The book is called {title}.")).text_size(12.));
+        }
+        if only != self.book.only {
+            self.book.only = only;
+            self.book.first = None;
+            self.book.changed();
+            cx.request_redraw();
+        }
+        parts
     }
 
     fn menu(&mut self, name: &'static str, open: bool) {
@@ -886,13 +969,14 @@ mod tests {
     fn a_request_names_a_book_formats_and_pages() {
         let titles = ["Rain".to_owned(), "Night world guide".to_owned()];
         let asked = request(
-            "book = Night world guide\nformats = epub, pdf-dark, preview-dark\npages = 5-90",
+            "book = Night world guide\nformats = epub, pdf-dark, preview-dark\npages = 5-90\nchapters = 33-41",
             &titles,
         );
         assert_eq!(
             asked,
             Ok(Request {
                 book: 1,
+                chapters: Some((33, 41)),
                 formats: vec![Format::Epub, Format::DarkPdf],
                 preview: Some(true),
                 pages: (5, LOOK),
@@ -906,6 +990,7 @@ mod tests {
             "book = Rain\nformats = docx",
             "book = Rain\nformats = epub\npages = 0",
             "book = Rain\nformats = epub\npages = 5-2",
+            "book = Rain\nformats = epub\nchapters = 41-33",
         ] {
             assert!(request(wrong, &titles).is_err(), "{wrong}");
         }

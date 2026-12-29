@@ -1751,6 +1751,14 @@ mod tests {
             app.status.starts_with("Exported Rain.epub")
         });
         assert!(ui.rect_of("show-exports").is_some());
+        assert!(ui.rect_of("layout-from").is_some() && ui.rect_of("layout-to").is_some());
+        app.book.only = Some((2, 2));
+        click(&mut ui, &mut app, "export-epub");
+        until(&mut ui, &mut app, "a part", |_| {
+            files.join("Rain - 2.epub").is_file()
+        });
+        until(&mut ui, &mut app, "the part", |app| !app.book.busy());
+        app.book.only = None;
 
         let say = |file: &str, text: &str| fs::write(desk.join(file), text);
         let answer = || fs::read_to_string(desk.join("Result.txt")).unwrap_or_default();
