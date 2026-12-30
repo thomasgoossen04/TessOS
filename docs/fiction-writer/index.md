@@ -32,7 +32,7 @@ switch between that and its Markdown text. **Changes** joins them once a saved p
 changes](#see-what-changed). *Unsaved* marks a page with changes that
 are not in the series. A search field appears once a series has eight pages.
 
-Right-click a page to rename or delete it, a story to number its chapters or delete plans, and a proposal
+Right-click a page to rename or delete it or to add it to the [prelude](#set-a-prelude-for-every-brief), a story to number its chapters or delete plans, and a proposal
 to dismiss it. See [Rename, number and delete pages](#rename-number-and-delete-pages).
 
 While the AI works, a bar at the bottom shows who is doing what, for how long, and has a **Stop** button.
@@ -66,6 +66,18 @@ the window keeps unsaved text and notes in `.git/drafts.json`.
 another device made the difference. Added words are green and underlined, removed words red and struck
 through, and a line marks each paragraph with a change. Longer stretches without changes are folded. The line
 below counts the words. The comparison shows the Markdown text, so changed marks such as `*` are visible too.
+
+## Set a prelude for every brief
+
+Right-click a saved page and choose **Add to prelude**, for a page on the writing style, the voice or
+anything else the writer should always know. The writer gets these pages in full before every brief,
+whether the brief comes from the story chat or from the editor. The sidebar marks them *Prelude*, and
+the writer's settings and each brief list them. **Remove from prelude** takes a page out.
+
+The saved text is what goes to the writer, so save a change before you write the next chapter. A page
+is not attached to its own chapter. The editor, feedback and pages other than chapters don't get the
+prelude. It belongs to the whole series, follows renamed pages and is backed up with it, as
+`Prelude.txt` in the series folder.
 
 ## Rename, number and delete pages
 

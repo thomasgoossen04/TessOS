@@ -20,6 +20,9 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/changes.rs` renames and deletes pages. The sidebar's right-click menu, the dialogs and the chat's
   `Changes/` files all make a list of `Change`, and only `apply` carries one out: `Series::change` first,
   then `Master::changed` for the chat's folder, then the open page. Always ask the owner before `apply`.
+- The prelude is the list of pages in `Prelude.txt` of the series repository. Only `Series` writes it,
+  and `change` keeps it in step with renamed and deleted pages. `Task` puts the saved text of its pages
+  before the brief in the writer's prompt.
 - `src/numbers.rs` reads chapter numbers in digits or English words, puts them in front of titles and has
   `order`, which sorts pages everywhere. Don't list the keys of a `Library` unsorted.
 - `src/links.rs` makes Markdown links and whole paths follow a renamed page. A page stays in its folder.

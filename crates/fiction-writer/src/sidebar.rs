@@ -150,6 +150,8 @@ impl Writer {
         let page = |(key, mode, title): &(&str, usize, &str), go: &mut Option<Go>| {
             let badge = if series.drafts.contains_key(*key) || (self.key == *key && self.dirty()) {
                 "Unsaved"
+            } else if series.prelude.iter().any(|kept| kept == *key) {
+                "Prelude"
             } else if series.pages.contains_key(*key) {
                 ""
             } else {

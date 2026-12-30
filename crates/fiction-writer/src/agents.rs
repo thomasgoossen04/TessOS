@@ -259,6 +259,8 @@ pub(crate) struct Task {
     pub review: bool,
     pub from_master: bool,
     pub pages: Library,
+    /// The pages that the writer gets before the brief.
+    pub prelude: Vec<String>,
 }
 
 impl Task {
@@ -338,12 +340,23 @@ impl Task {
                 ),
             )?
         };
+        let mut prelude = String::new();
+        for key in self.prelude.iter().filter(|key| **key != self.key) {
+            if let Some(text) = self.pages.get(key) {
+                prelude.push_str(&format!("\n## {}\n{}\n", page_name(key), text.trim()));
+            }
+        }
+        if !prelude.is_empty() {
+            prelude = format!(
+                "The director's prelude to every brief follows. Keep to it, for example its writing style. It adds no events.{prelude}\n"
+            );
+        }
         ask(
             self.writer,
             Part::Chapter,
             if self.from_master { (1, 1) } else { (2, 2) },
             &format!(
-                "As prose writer, draft or revise the chapter in fluent English. Return only the complete chapter. The brief is advisory.\n{context}\nEditor's brief:\n{brief}"
+                "As prose writer, draft or revise the chapter in fluent English. Return only the complete chapter. The brief is advisory.\n{prelude}{context}\nEditor's brief:\n{brief}"
             ),
         )
     }
@@ -365,7 +378,8 @@ mod tests {
             picks: Default::default(),
             review: false,
             from_master: false,
-            pages: Library::new(),
+            pages: Library::from([("World/Style.md".into(), "Short sentences".into())]),
+            prelude: vec!["World/Style.md".into()],
         };
         let mut calls = vec![];
         task.direct(|id, part, step, prompt| {
@@ -375,8 +389,9 @@ mod tests {
                 [(Part::Brief, (1, 2)), (Part::Chapter, (2, 2))][calls.len() - 1]
             );
             assert!(prompt.contains("Stop at the door") && prompt.contains("The rain fell."));
+            assert_eq!(prompt.contains("Short sentences"), part == Part::Chapter);
             if id == 0 {
-                assert!(prompt.contains("Keep rain"))
+                assert!(prompt.find("Short sentences") < prompt.find("Keep rain"))
             }
             Ok("Keep rain".into())
         })?;
@@ -385,7 +400,7 @@ mod tests {
         task.from_master = true;
         task.direct(|id, _, _, prompt| {
             calls.push(id);
-            assert!(prompt.contains("Stop at the door"));
+            assert!(prompt.find("Short sentences") < prompt.find("Stop at the door"));
             Ok("Chapter".into())
         })?;
         assert_eq!(calls, [0]);

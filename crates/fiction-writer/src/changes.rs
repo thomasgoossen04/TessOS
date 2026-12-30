@@ -30,6 +30,7 @@ enum Act {
     Number,
     Plans,
     Dismiss,
+    Prelude,
 }
 
 /// One page to rename, or to delete when it gets no new path.
@@ -122,25 +123,37 @@ impl Writer {
     /// The open menu, which any click or Escape closes.
     pub(crate) fn menu_layer(&mut self, cx: &mut Cx) -> Option<Element> {
         let (menu, Point { x, y }) = self.menu.clone()?;
-        let lines: &[Option<(&str, Act)>] = match &menu {
-            Menu::Page(_) => &[
+        let prelude = match (&menu, &self.series) {
+            (Menu::Page(key), Some(series)) if series.prelude.contains(key) => {
+                Some(("Remove from prelude", Act::Prelude))
+            }
+            (Menu::Page(key), Some(series)) if series.pages.contains_key(key) => {
+                Some(("Add to prelude", Act::Prelude))
+            }
+            _ => None,
+        };
+        let mut lines: Vec<Option<(&str, Act)>> = match &menu {
+            Menu::Page(_) => vec![
                 Some(("Open", Act::Open)),
                 Some(("Rename…", Act::Rename)),
                 None,
                 Some(("Delete…", Act::Delete)),
             ],
-            Menu::Story(_) => &[
+            Menu::Story(_) => vec![
                 Some(("New chapter", Act::NewChapter)),
                 Some(("Number chapters…", Act::Number)),
                 None,
                 Some(("Delete chapter plans…", Act::Plans)),
             ],
-            Menu::Proposal(_) => &[
+            Menu::Proposal(_) => vec![
                 Some(("Open", Act::Open)),
                 None,
                 Some(("Dismiss", Act::Dismiss)),
             ],
         };
+        if prelude.is_some() {
+            lines.insert(1, prelude);
+        }
         let mut chosen = None;
         let items = lines
             .iter()
@@ -191,6 +204,7 @@ impl Writer {
         self.problem.clear();
         match (menu, act) {
             (Menu::Page(key), Act::Open) => self.select(key),
+            (Menu::Page(key), Act::Prelude) => self.toggle_prelude(cx, &key),
             (Menu::Page(key), Act::Rename) => {
                 self.title.set_text(title(&key));
                 self.changing = key;
@@ -214,6 +228,31 @@ impl Writer {
             }
         }
         cx.request_redraw();
+    }
+
+    fn toggle_prelude(&mut self, cx: &Cx, key: &str) {
+        let Some(series) = &mut self.series else {
+            return;
+        };
+        let on = !series.prelude.iter().any(|kept| kept == key);
+        match series.set_prelude(key, on) {
+            Ok(()) => {
+                self.back_up(cx);
+                self.say(if on {
+                    format!("The writer now gets “{}” before every brief.", title(key))
+                } else {
+                    format!("“{}” is no longer in the prelude.", title(key))
+                });
+            }
+            Err(e) => self.fail(e),
+        }
+    }
+
+    /// Says which pages the writer gets before the brief, if there are any.
+    pub(crate) fn prelude_note(&self) -> Option<String> {
+        let prelude = &self.series.as_ref()?.prelude;
+        let titles = prelude.iter().map(|key| title(key)).collect::<Vec<_>>();
+        (!titles.is_empty()).then(|| format!("The writer first gets: {}.", titles.join(", ")))
     }
 
     /// Offers to number the chapters and plans of a story that name their chapter in another way.

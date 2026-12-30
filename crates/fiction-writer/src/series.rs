@@ -13,6 +13,8 @@ use std::{
 
 pub(crate) type Library = BTreeMap<String, String>;
 pub(crate) const MODES: [&str; 4] = ["Chapter", "World", "Character", "Plan"];
+/// The file that lists the pages of the prelude, one on each line.
+const PRELUDE: &str = "Prelude.txt";
 
 fn name(value: &str) -> io::Result<&str> {
     if value.is_empty()
@@ -143,6 +145,8 @@ pub(crate) struct Series {
     pub drafts: BTreeMap<String, Draft>,
     pub root: PathBuf,
     pub pages: Library,
+    /// The pages that the writer gets before every brief, in the order they are read in.
+    pub prelude: Vec<String>,
     _lock: FileLock,
 }
 
@@ -178,10 +182,12 @@ impl Series {
                 return Err(io::Error::other("Invalid recovery page."));
             }
         }
+        let prelude = read_prelude(&root)?;
         Ok(Self {
             drafts,
             root,
             pages,
+            prelude,
             _lock: lock,
         })
     }
@@ -269,6 +275,30 @@ impl Series {
         self.commit(&format!("Revise {key}"), &[key])
     }
 
+    /// Puts a saved page in the prelude, or takes it out.
+    pub(crate) fn set_prelude(&mut self, key: &str, on: bool) -> io::Result<()> {
+        if on && !self.pages.contains_key(key) {
+            return Err(io::Error::other("Save the page to the series first."));
+        }
+        if read_prelude(&self.root)? != self.prelude {
+            return Err(io::Error::other(
+                "The prelude changed outside the app. Reopen the series first.",
+            ));
+        }
+        let mut next = self.prelude.clone();
+        next.retain(|kept| kept != key);
+        if on {
+            next.push(key.into());
+            next.sort_by_cached_key(|key| numbers::order(key));
+        }
+        write_atomic(self.root.join(PRELUDE), prelude_file(&next).as_bytes())
+            .map_err(io::Error::other)?;
+        self.git_on(&["add"], &[PRELUDE])?;
+        self.commit("Change the prelude", &[PRELUDE])?;
+        self.prelude = next;
+        Ok(())
+    }
+
     fn git_on(&self, args: &[&str], keys: &[&str]) -> io::Result<String> {
         git(&self.root, &[args, &["--"], keys].concat())
     }
@@ -333,7 +363,11 @@ impl Series {
         for key in keys {
             let path = self.root.join(key);
             let same = path.symlink_metadata().is_ok_and(|m| m.is_file())
-                && fs::read_to_string(&path).ok().as_ref() == self.pages.get(*key);
+                && if *key == PRELUDE {
+                    read_prelude(&self.root)? == self.prelude
+                } else {
+                    fs::read_to_string(&path).ok().as_ref() == self.pages.get(*key)
+                };
             if !same {
                 return Err(io::Error::other(format!(
                     "{key} changed outside the app. Reopen the series first."
@@ -390,12 +424,27 @@ impl Series {
             .map(String::as_str)
             .filter(|key| self.pages.contains_key(*key))
             .collect::<Vec<_>>();
-        let edits = edited
+        let mut edits = edited
             .iter()
             .map(|key| (&**key, &*pages[key]))
             .collect::<Vec<_>>();
+        let mut prelude = self
+            .prelude
+            .iter()
+            .filter(|key| !deletes.contains(key))
+            .map(|key| {
+                let renamed = renames.iter().find(|(old, _)| old == key);
+                renamed.map_or(key, |(_, new)| new).clone()
+            })
+            .collect::<Vec<_>>();
+        prelude.sort_by_cached_key(|key| numbers::order(key));
+        let listed = prelude_file(&prelude);
+        if prelude != self.prelude {
+            edits.push((PRELUDE, &listed));
+        }
         self.change_files(&gone, &moves, &edits)?;
         self.pages = pages;
+        self.prelude = prelude;
         self.keep_drafts(drafts)
     }
 
@@ -528,6 +577,7 @@ impl Series {
             }
         }
         self.pages = pages;
+        self.prelude = read_prelude(&self.root)?;
         self.keep_drafts(drafts)?;
         Ok(both)
     }
@@ -732,6 +782,24 @@ pub(crate) fn sync(root: &Path) -> io::Result<bool> {
     let push = ["push", "origin", "refs/heads/main:refs/heads/main"];
     git_raw(root, &push, TRANSFER)?;
     Ok(false)
+}
+
+fn prelude_file(keys: &[String]) -> String {
+    keys.iter().map(|key| format!("{key}\n")).collect()
+}
+
+fn read_prelude(root: &Path) -> io::Result<Vec<String>> {
+    let path = root.join(PRELUDE);
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => Ok(fs::read_to_string(path)?
+            .lines()
+            .filter(|key| valid_key(key))
+            .map(str::to_owned)
+            .collect()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(_) => Err(io::Error::other("Prelude.txt is not a file.")),
+        Err(e) => Err(e),
+    }
 }
 
 fn read_pages(root: &Path) -> io::Result<Library> {

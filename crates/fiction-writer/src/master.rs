@@ -726,6 +726,7 @@ impl Writer {
         let mut model = brief
             .is_some_and(|(_, brief)| brief)
             .then(|| self.model_picker(cx, 1, self.writer));
+        let prelude = self.prelude_note();
         let Some(master) = &mut self.master else {
             return column();
         };
@@ -795,7 +796,10 @@ impl Writer {
                         if let Some(i) = writers.selected() {
                             self.writer = i;
                         }
-                        right = right.child(row().child(writers)).children(model.take());
+                        right = right
+                            .child(row().child(writers))
+                            .children(model.take())
+                            .children(prelude.as_deref().map(|note| muted(note).text_size(12.5)));
                     }
                     right = right.child(row().child(take));
                 } else if let Some(file) = master.front().filter(|f| f.starts_with("Changes/")) {
@@ -880,6 +884,7 @@ impl Writer {
                     review: false,
                     from_master: true,
                     pages: series.pages.clone(),
+                    prelude: series.prelude.clone(),
                 };
                 self.start(cx, Action::Chapter, task);
             } else {

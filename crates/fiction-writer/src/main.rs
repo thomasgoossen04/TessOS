@@ -520,6 +520,7 @@ impl Writer {
                 review,
                 from_master: false,
                 pages: series.pages.clone(),
+                prelude: series.prelude.clone(),
             };
             let action = if review {
                 Action::Review
@@ -611,7 +612,8 @@ impl Writer {
             }
             roles = roles
                 .child(field("Writer", "Writes the prose.", writer))
-                .child(self.model_picker(cx, 1, self.writer));
+                .child(self.model_picker(cx, 1, self.writer))
+                .children(self.prelude_note().map(|note| muted(&note).text_size(12.)));
         }
         if self.editor != 0 || (chapter && self.writer != 0) {
             roles = roles.child(
@@ -1369,6 +1371,49 @@ mod tests {
         assert_eq!(app.draft.text, "She swung.");
         click(&mut ui, &mut app, "save");
         assert!(app.master.as_ref().expect("chat").files.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn the_prelude_is_set_in_the_sidebar_and_follows_its_pages() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-prelude-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let style = "World/Style.md".to_owned();
+        let series = app.series.as_mut().expect("series");
+        assert!(series.set_prelude(&style, true).is_err(), "not saved");
+        series.save(&style, "Short sentences")?;
+        let mut ui = Ui::new(Theme::dark());
+        press(
+            &mut ui,
+            &mut app,
+            &format!("page-{style}"),
+            MouseButton::Right,
+        );
+        click(&mut ui, &mut app, "menu-Add to prelude");
+        assert!(!app.failed, "{}", app.status);
+        app.leave();
+        app.open("Night");
+        let series = app.series.as_mut().expect("series");
+        assert_eq!(series.prelude, std::slice::from_ref(&style));
+
+        let voice = "World/Voice.md".to_owned();
+        series.change(&[], &[(style, voice.clone())])?;
+        assert_eq!(series.prelude, std::slice::from_ref(&voice));
+        let kept = fs::read_to_string(series.root.join("Prelude.txt"))?;
+        assert_eq!(kept, "World/Voice.md\n");
+        series.change(std::slice::from_ref(&voice), &[])?;
+        assert!(series.prelude.is_empty());
+        let status = Command::new("git")
+            .current_dir(&series.root)
+            .args(["status", "--porcelain"])
+            .output()?;
+        assert_eq!(String::from_utf8_lossy(&status.stdout), "");
         Ok(())
     }
 
