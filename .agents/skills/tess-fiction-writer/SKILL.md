@@ -35,6 +35,9 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   tab, and `own` notes files the app moved itself, so the watcher doesn't open them as new. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
   the agents to the folder names, validated page keys, the names of the buttons and the writer handoff. The working folder is
   separate storage, not a sandbox. Keep CLI permissions visible to the owner.
+- `src/pinned.rs` puts the running chat beside the other places (`chat_beside`), where the page gets
+  `page_width` and lays itself out narrow. The terminal keeps the id `master-terminal` in both spots, and
+  only one of them shows in a frame. The pin is the file `.pinned-chat` in the app's folder.
 - `src/permission.rs` asks the owner about what the agent changed in `Accepted/`, its copy of the series.
   `Master::wants` lists each page that differs from the series, and only `allow` saves or deletes one, after
   checking that the file still says what the owner saw. `Accepted.json` beside the Desk holds the pages as

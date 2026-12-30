@@ -633,7 +633,7 @@ impl Master {
 use crate::{
     Action, Place, Shown, Writer,
     agents::{PROVIDERS, Task},
-    button, primary,
+    button, pinned, primary,
     series::page_parts,
     sidebar::proposal_name,
 };
@@ -731,9 +731,11 @@ impl Writer {
             return column();
         };
         let mut layout = column().padding(12.).gap(10.).grow(1.);
+        let mut toggle = false;
         if let Some(terminal) = &mut master.terminal {
             let stop = button("End chat").id("chat-end");
             left = left.child(terminal.view(cx, "master-terminal"));
+            let pin = pinned::pin_button(self.pinned);
             layout = layout.child(
                 row()
                     .align_center()
@@ -741,8 +743,13 @@ impl Writer {
                     .child(heading("Story chat", 3))
                     .child(muted(MASTERS[master.provider]))
                     .child(spacer())
+                    .child(pin.clone())
                     .child(stop.clone()),
             );
+            if pin.clicked() {
+                toggle = true;
+                cx.request_redraw();
+            }
             if stop.clicked() {
                 master.terminal = None;
                 cx.request_redraw();
@@ -840,6 +847,9 @@ impl Writer {
             }
             Err(e) => problem = Some(e),
             Ok(None) => {}
+        }
+        if toggle {
+            self.toggle_pin();
         }
         if let Some(problem) = problem {
             self.fail(problem);
@@ -1097,6 +1107,7 @@ mod tests {
             series: Some(series),
             master: Some(master),
             place: Place::Chat,
+            store: dir.0.join("store"),
             ..Default::default()
         };
         let mut ui = Ui::new(Theme::dark());
@@ -1110,6 +1121,63 @@ mod tests {
             terminal.width > 200. && terminal.width < 800. && terminal.height > 200.,
             "{terminal:?}"
         );
+
+        app.toggle_pin();
+        assert!(crate::pinned::load(&app.store));
+        app.series
+            .as_mut()
+            .expect("series")
+            .save("Stories/Rain/Chapters/One.md", "It rained.")?;
+        app.select(crate::series::page(1, "", "ABC")?);
+        app.draft.set_text("Dark");
+        let size = Size::new(1100., 640.);
+        for (place, ask, ids) in [
+            (
+                Place::Page,
+                false,
+                &[
+                    "master-terminal",
+                    "beside-tabs",
+                    "chat-full",
+                    "chat-pin",
+                    "discuss",
+                    "save",
+                ][..],
+            ),
+            (Place::Page, true, &["direction", "chat-pin"]),
+            (
+                Place::Book,
+                false,
+                &["master-terminal", "chat-pin", "export-all", "layout"],
+            ),
+            (Place::Home, false, &["master-terminal", "chat-pin"]),
+        ] {
+            (app.place, app.ask_beside) = (place, ask);
+            let mut zoom = 1.;
+            for _ in 0..20 {
+                zoom = ui.frame(&mut app, size, 1., 1. / 60.).scale;
+            }
+            for id in ids {
+                let r = ui.rect_of(ElementId::new(id)).expect(id);
+                assert!(
+                    r.x >= 271. && r.x + r.width <= size.width / zoom + 1.,
+                    "{id}: {r:?}"
+                );
+            }
+            // What belongs to the page stays left of the chat.
+            let chat = ui.rect_of(ElementId::new("chat-full")).expect("chat").x;
+            let tabs = ui.rect_of(ElementId::new("beside-tabs"));
+            let edge = tabs.map_or(chat, |r| r.x);
+            for id in ids
+                .iter()
+                .filter(|id| ["save", "discuss", "export-all"].contains(id))
+            {
+                let r = ui.rect_of(ElementId::new(id)).expect(id);
+                assert!(r.x + r.width <= edge, "{id}: {r:?} reaches {edge}");
+            }
+        }
+        app.toggle_pin();
+        assert!(!app.chat_beside() && !crate::pinned::load(&app.store));
         Ok(())
     }
 }

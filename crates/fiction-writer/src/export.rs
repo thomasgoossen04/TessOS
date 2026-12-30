@@ -576,15 +576,28 @@ impl Writer {
             }
             cx.request_redraw();
         }
-        let header = row()
-            .gap(12.)
-            .align_center()
-            .child(heading("Book and export", 2).truncate().grow(1.))
-            .child(buttons);
-        let height = (cx.viewport().height - 104. - self.notice_height()).max(240.);
-        // The sidebar, the settings, the padding and the gap take the rest.
-        let width = (cx.viewport().width - 272. - 320. - 56.).max(200.);
-        let settings = self.settings(cx, &titles, height);
+        let title = heading("Book and export", 2).truncate();
+        // Beside the pinned chat the buttons take a line of their own.
+        let narrow = self.chat_beside();
+        let header = if narrow {
+            column().gap(8.).child(title).child(buttons)
+        } else {
+            row()
+                .gap(12.)
+                .align_center()
+                .child(title.grow(1.))
+                .child(buttons)
+        };
+        let around = if narrow { 148. } else { 104. };
+        let height = (cx.viewport().height - around - self.notice_height()).max(240.);
+        let (area, panel) = if narrow {
+            (self.page_width(cx), 240.)
+        } else {
+            (cx.viewport().width - 272., 320.)
+        };
+        // The settings, the padding and the gap take the rest.
+        let width = (area - panel - 56.).max(150.);
+        let settings = self.settings(cx, &titles, height).width(panel);
         let preview = self.preview(cx, &titles, width, height);
         column()
             .padding(20.)

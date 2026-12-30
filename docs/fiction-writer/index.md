@@ -108,6 +108,12 @@ Open **Story chat**, choose **Pi · Tess**, **Codex**, **agy** or **Claude Code*
 **Start a new chat**, or **Continue the last chat** to ask that program for the previous conversation
 in this series. The chat stays open while you edit pages. **End chat** stops it.
 
+**Pin beside pages** keeps the running chat on the right of the overview, your pages and the book, so
+clicking a page no longer hides it. Drag the divider to share the width. On a page, **Story chat** and
+**Ask the AI** at the top of that side switch between the chat and the page actions. **Full view** goes
+to the whole chat with its proposals, and reads **Answer the AI** when it asks about a change. **Unpin**
+lets the chat go again. The app remembers the pin.
+
 Try “Planet ABC has no sunlight. Ask me about its inhabitants before you write a page about it.”
 
 ### Let the chat change your series

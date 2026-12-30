@@ -15,6 +15,7 @@ mod models;
 mod numbers;
 mod pdf;
 mod permission;
+mod pinned;
 mod progress;
 mod series;
 mod sidebar;
@@ -155,6 +156,12 @@ struct Writer {
     series: Option<Series>,
     master: Option<master::Master>,
     place: Place,
+    /// Whether the story chat stays beside the other pages.
+    pinned: bool,
+    /// The share of the width the page has beside the pinned chat.
+    beside: f32,
+    /// Whether the pinned side shows what to ask about the page, not the chat.
+    ask_beside: bool,
     name: TextField,
     find: TextField,
     book: export::BookPage,
@@ -497,7 +504,11 @@ impl Writer {
         };
         match master.share(&self.key, &self.draft.text, saved) {
             Ok(()) => {
-                self.place = Place::Chat;
+                if self.chat_beside() {
+                    self.ask_beside = false;
+                } else {
+                    self.place = Place::Chat;
+                }
                 self.say("The chat can read this page now. Ask about it in your own words.");
                 cx.request_redraw();
             }
@@ -533,12 +544,12 @@ impl Writer {
     }
 
     /// The panel that takes the owner's direction.
-    fn assistant(&mut self, cx: &mut Cx, mode: usize, height: f32) -> Element {
+    fn assistant(&mut self, cx: &mut Cx, mode: usize, height: f32, width: f32) -> Element {
         let busy = self.job.is_some();
         let theme = current_theme();
         let written = !self.draft.text.trim().is_empty();
         let mut tools = scroll_y("direction")
-            .width(340.)
+            .width(width)
             .height(height)
             .shrink(0.)
             .gap(12.)
@@ -699,7 +710,9 @@ impl Writer {
             .id("save")
             .disabled(busy || empty || !dirty);
         let keys = cx.key_presses();
+        // Keys typed into the pinned chat are the chat's own.
         let pressed = self.dialog.is_none()
+            && cx.focused() != g1::ui::ElementId::new("master-terminal")
             && keys
                 .iter()
                 .any(|k| k.key == Key::S && k.modifiers.ctrl && !k.repeat);
@@ -732,28 +745,38 @@ impl Writer {
             self.shown = [Shown::Read, Shown::Edit, Shown::Changes][i];
             cx.request_redraw();
         }
-        let header = row()
-            .gap(8.)
-            .align_center()
+        let name = column()
+            .grow(1.)
+            .gap(2.)
+            .child(heading(&title, 2).truncate())
             .child(
-                column()
-                    .grow(1.)
-                    .gap(2.)
-                    .child(heading(&title, 2).truncate())
-                    .child(
-                        row()
-                            .gap(8.)
-                            .align_center()
-                            .child(muted(&place).truncate())
-                            .child(badge(state, tone)),
-                    ),
-            )
-            .children((!self.live()).then_some(views))
-            .child(discuss)
-            .child(discard)
-            .child(save);
+                row()
+                    .gap(8.)
+                    .align_center()
+                    .child(muted(&place).truncate())
+                    .child(badge(state, tone)),
+            );
+        // Beside the pinned chat the buttons take lines of their own.
+        let narrow = self.chat_beside();
+        let views = (!self.live()).then_some(views);
+        let actions = [discuss, discard, save];
+        let header = if narrow {
+            column()
+                .gap(8.)
+                .child(name)
+                .child(row().children(views))
+                .child(row().gap(8.).children(actions))
+        } else {
+            row()
+                .gap(8.)
+                .align_center()
+                .child(name)
+                .children(views)
+                .children(actions)
+        };
         // The header, the line of words, the padding and the notice around the text.
-        let height = (cx.viewport().height - 176. - self.notice_height()).max(240.);
+        let around = if narrow { 252. } else { 176. };
+        let height = (cx.viewport().height - around - self.notice_height()).max(240.);
         let text = if self.live() {
             self.writing(cx, height)
         } else if shown == Shown::Read {
@@ -776,6 +799,7 @@ impl Writer {
                 if c.added == 1 { "word" } else { "words" },
                 c.removed
             ),
+            _ if narrow => format!("{words} {}.", if words == 1 { "word" } else { "words" }),
             _ => format!(
                 "{words} {}. Unsaved text is kept when you leave the page. Ctrl+S saves it to the series.",
                 if words == 1 { "word" } else { "words" }
@@ -798,12 +822,12 @@ impl Writer {
             }
             foot = foot.child(undo);
         }
-        let assistant = self.assistant(cx, mode, height);
+        let assistant = (!narrow).then(|| self.assistant(cx, mode, height, 340.));
         column().padding(20.).gap(12.).child(header).child(
             row()
                 .gap(16.)
                 .child(column().grow(1.).gap(8.).child(text).child(foot))
-                .child(assistant),
+                .children(assistant),
         )
     }
 
@@ -811,11 +835,16 @@ impl Writer {
         if self.series.is_none() {
             return self.library(cx);
         }
-        match self.place {
+        let page = match self.place {
             Place::Home => self.overview(cx),
-            Place::Chat => self.chat(cx),
+            Place::Chat => return self.chat(cx),
             Place::Page => self.page(cx),
             Place::Book => self.book_page(cx),
+        };
+        if self.chat_beside() {
+            self.with_chat(cx, page)
+        } else {
+            page
         }
     }
 
@@ -902,6 +931,10 @@ fn main() -> Result<(), String> {
             .join(".local/share/tessos/fiction-writer"),
         home: PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?).join("Fiction"),
         look: Appearance::load(),
+        pinned: pinned::load(
+            &PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?)
+                .join(".local/share/tessos/fiction-writer"),
+        ),
         remote: TextField::default().with_placeholder("git@github.com:you/series.git"),
         name: TextField::default().with_placeholder("Name of your series"),
         story: TextField::default().with_placeholder("Name of the story"),
