@@ -336,6 +336,7 @@ pub fn run() -> ExitCode {
     }
 }
 
+pub use about::{Model, program_models};
 pub use kind::{find as find_program, write_antigravity_rules};
 pub use pane::options as terminal_options;
 pub use plugin::PreviewTabs;

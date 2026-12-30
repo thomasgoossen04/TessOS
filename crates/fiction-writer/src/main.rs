@@ -11,6 +11,7 @@ mod home;
 mod layout;
 mod links;
 mod master;
+mod models;
 mod numbers;
 mod pdf;
 mod permission;
@@ -191,6 +192,7 @@ struct Writer {
     feedback: String,
     editor: usize,
     writer: usize,
+    models: models::Models,
     choose_ai: bool,
 
     status: String,
@@ -511,6 +513,7 @@ impl Writer {
             let task = Task {
                 editor: self.editor,
                 writer: self.writer,
+                picks: self.picks(),
                 key: self.key.clone(),
                 draft: self.draft.text.clone(),
                 direction: self.direction.text.clone(),
@@ -600,12 +603,15 @@ impl Writer {
         if let Some(i) = editor.selected() {
             self.editor = i;
         }
+        roles = roles.child(self.model_picker(cx, 0, self.editor));
         if chapter {
             let writer = segmented("writer", &PROVIDERS, self.writer);
             if let Some(i) = writer.selected() {
                 self.writer = i;
             }
-            roles = roles.child(field("Writer", "Writes the prose.", writer));
+            roles = roles
+                .child(field("Writer", "Writes the prose.", writer))
+                .child(self.model_picker(cx, 1, self.writer));
         }
         if self.editor != 0 || (chapter && self.writer != 0) {
             roles = roles.child(
@@ -1460,6 +1466,8 @@ mod tests {
         app.draft.set_text("It rained.");
         app.previous = Some(String::new());
         app.choose_ai = true;
+        (app.editor, app.writer) = (3, 1);
+        app.models.sample();
         let series = app.series.as_mut().expect("series");
         series.save("World/ABC.md", "Dark")?;
         for preset in g1::uic::ThemePreset::ALL {
@@ -1550,7 +1558,16 @@ mod tests {
                 text.x + text.width <= panel.x && text.width > 300.,
                 "{preset:?}"
             );
-            for id in ["ask-draft", "ask-review", "editor", "writer"] {
+            for id in [
+                "ask-draft",
+                "ask-review",
+                "editor",
+                "writer",
+                "editor-model",
+                "editor-effort",
+                "writer-model",
+                "writer-effort",
+            ] {
                 let r = rect(&ui, id, id);
                 assert!(
                     r.x >= panel.x && r.x + r.width <= panel.x + panel.width,

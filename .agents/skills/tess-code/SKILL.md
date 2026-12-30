@@ -18,6 +18,7 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `Kind::Own` is a program the owner added; `Own` in `Settings` has its command.
 - `src/about.rs`: asks the programs for their models and what is left of the owner's plan, and reads the
   answers. `Code::model_choice` and `Code::usage` in `view.rs` show them.
+  Fiction Writer lists models through `program_models`, with the efforts Codex names for each.
 - `src/project.rs`: `Project`, `Store` (everything under `~/.local/share/tessos/code`) and `Settings`.
 - `src/files.rs`: linking the files for agents into checkouts, moving them out and back.
 - `src/git.rs`: worktrees and merges.

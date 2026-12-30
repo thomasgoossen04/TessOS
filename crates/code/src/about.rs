@@ -26,10 +26,12 @@ pub(crate) struct Limit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Model {
+pub struct Model {
     /// What `--model` takes.
     pub id: String,
     pub name: String,
+    /// The reasoning efforts it takes, if the program names them.
+    pub efforts: Vec<String>,
 }
 
 impl Model {
@@ -37,6 +39,7 @@ impl Model {
         Model {
             id: id.into(),
             name: name.into(),
+            efforts: Vec::new(),
         }
     }
 }
@@ -168,6 +171,19 @@ pub(crate) fn models(kind: &Kind, program: &Path) -> Result<Vec<Model>, String> 
     }
 }
 
+/// The models that the program called `id`, such as `codex`, offers. Claude Code's need no program
+/// run; the others take a moment, so call it off the UI thread.
+pub fn program_models(id: &str) -> Result<Vec<Model>, String> {
+    let kind = Kind::from_id(id);
+    if kind == Kind::Claude {
+        return Ok(claude_models());
+    }
+    let program = kind
+        .find()
+        .ok_or_else(|| tr!("{program} isn't installed.", program = id))?;
+    models(&kind, &program)
+}
+
 /// Claude Code has no command that lists them. These names stand for the latest of each.
 pub(crate) fn claude_models() -> Vec<Model> {
     ["Fable", "Opus", "Sonnet", "Haiku"]
@@ -287,7 +303,18 @@ fn codex_models(answer: &JsonValue) -> Vec<Model> {
     models
         .iter()
         .filter(|model| model.get("hidden").and_then(JsonValue::as_bool) != Some(true))
-        .map(|model| Model::new(text(model, "model"), text(model, "displayName")))
+        .map(|model| {
+            let efforts = model.get("supportedReasoningEfforts");
+            Model {
+                efforts: efforts
+                    .map_or(&[][..], JsonValue::items)
+                    .iter()
+                    .map(|effort| text(effort, "reasoningEffort").to_owned())
+                    .filter(|effort| !effort.is_empty())
+                    .collect(),
+                ..Model::new(text(model, "model"), text(model, "displayName"))
+            }
+        })
         .filter(|model| !model.id.is_empty())
         .collect()
 }

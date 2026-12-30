@@ -1,6 +1,7 @@
 //! Two independent roles, with a read-only series index for Tess and disposable copies for CLIs.
 
 use crate::{
+    models::Pick,
     numbers::order,
     progress::{News, Part, Progress, news, page_name},
     series::Library,
@@ -116,7 +117,7 @@ impl Drop for Scratch {
     }
 }
 
-fn command(provider: usize) -> Command {
+fn command(provider: usize, pick: &Pick) -> Command {
     let (program, args): (&str, &[&str]) = match provider {
         1 => (
             "codex",
@@ -160,6 +161,7 @@ fn command(provider: usize) -> Command {
     let mut command =
         Command::new(tess_code::find_program(program).unwrap_or_else(|| program.into()));
     command.args(args);
+    pick.apply(provider, &mut command);
     command
 }
 
@@ -249,6 +251,8 @@ fn cli(
 pub(crate) struct Task {
     pub editor: usize,
     pub writer: usize,
+    /// The model and effort of the editor and of the writer.
+    pub picks: [Pick; 2],
     pub key: String,
     pub direction: String,
     pub draft: String,
@@ -282,7 +286,7 @@ impl Task {
                     cancel,
                     progress,
                     provider,
-                    command(provider),
+                    command(provider, &self.picks[usize::from(part == Part::Chapter)]),
                     &self.pages,
                     prompt,
                 )
@@ -358,6 +362,7 @@ mod tests {
             draft: "The rain fell.".into(),
             editor: 2,
             writer: 0,
+            picks: Default::default(),
             review: false,
             from_master: false,
             pages: Library::new(),
@@ -462,11 +467,25 @@ mod tests {
         );
         for (i, name) in [(1, "codex"), (2, "agy"), (3, "claude")] {
             assert_eq!(
-                std::path::Path::new(command(i).get_program())
+                std::path::Path::new(command(i, &Pick::default()).get_program())
                     .file_name()
                     .expect("program"),
                 name
             );
+        }
+        let pick = Pick {
+            model: "exact-1".into(),
+            effort: "high".into(),
+        };
+        for (i, effort) in [
+            (1, ["-c", "model_reasoning_effort=\"high\""]),
+            (2, ["--effort", "high"]),
+            (3, ["--effort", "high"]),
+        ] {
+            let command = command(i, &pick);
+            let args = command.get_args().collect::<Vec<_>>();
+            assert!(args.windows(2).any(|pair| pair == ["--model", "exact-1"]));
+            assert!(args.windows(2).any(|pair| pair == effort));
         }
         Ok(())
     }

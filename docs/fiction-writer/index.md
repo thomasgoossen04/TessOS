@@ -212,8 +212,16 @@ settings](../agent/index.md). The editor handles worldbuilding, characters, plan
 reviews. The writer runs only for chapter drafts and revisions.
 
 Either role can use **Codex**, **agy** or **Claude Code**. Install and sign in to the corresponding
-CLI (`codex`, `agy` or `claude`) so it is on the desktop session's PATH. Each uses its configured
-model and account. For page actions a CLI receives the prompt and working text and can read a temporary copy of the
+CLI (`codex`, `agy` or `claude`) so it is on the desktop session's PATH. Each uses its own account.
+
+Under each role on one of these, **Model** and **Effort** set what it runs, also beside a brief in the
+story chat. **Default** leaves it to the program's own settings. **Model** lists what the program
+offers. Claude Code names no list, so it offers the latest Fable, Opus, Sonnet and Haiku. Choose
+**Another model…** to type an exact name, such as one with a version. The names of agy's models include
+their effort, so **Effort** shows for agy only with **Default** or a typed name. Each role remembers its
+choice for each program until the app closes. Tess runs the model chosen in **Settings → AI**.
+
+For page actions a CLI receives the prompt and working text and can read a temporary copy of the
 accepted series. Content may reach the provider and count toward usage. Keep both roles on Tess
 with a local server for local writing. **Stop** cancels the work and keeps your text.
 

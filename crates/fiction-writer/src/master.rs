@@ -721,6 +721,11 @@ impl Writer {
         if self.master.as_ref().is_some_and(|m| m.terminal.is_none()) {
             left = left.child(self.chat_start(cx));
         }
+        // Made here, since the writer is shown while the chat's pages are borrowed.
+        let brief = self.master.as_ref().and_then(|m| m.proposal());
+        let mut model = brief
+            .is_some_and(|(_, brief)| brief)
+            .then(|| self.model_picker(cx, 1, self.writer));
         let Some(master) = &mut self.master else {
             return column();
         };
@@ -790,7 +795,7 @@ impl Writer {
                         if let Some(i) = writers.selected() {
                             self.writer = i;
                         }
-                        right = right.child(row().child(writers));
+                        right = right.child(row().child(writers)).children(model.take());
                     }
                     right = right.child(row().child(take));
                 } else if let Some(file) = master.front().filter(|f| f.starts_with("Changes/")) {
@@ -864,6 +869,7 @@ impl Writer {
                 let task = Task {
                     editor: self.editor,
                     writer: self.writer,
+                    picks: self.picks(),
                     key: self.key.clone(),
                     draft: if self.dirty() {
                         self.draft.text.clone()
