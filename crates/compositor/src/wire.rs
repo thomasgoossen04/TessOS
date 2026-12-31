@@ -645,6 +645,62 @@ mod tests {
         shows(&desktop.picture(), 13, 150, 0x00_0000);
     }
 
+    #[test]
+    fn a_tab_is_dragged_out_of_its_group_and_back_onto_the_tabs() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        desktop.eval(
+            "function named(class) for _, w in ipairs(hl.get_windows()) do
+                 if w.class == class then return w end end end",
+        );
+        desktop.window(&mut program, "a", 0xffff_0000);
+        desktop.window(&mut program, "b", 0xff00_ff00);
+        desktop.eval(
+            "hl.dispatch(hl.dsp.group.toggle({ window = named('a') }))
+             named('a').group:add(named('b'))",
+        );
+        let members = "#named('a').group.members";
+        assert_eq!(desktop.ask(members), "2");
+        let shown = desktop.state.desk.wins.iter().find(|w| w.class == "b");
+        let geo = shown.unwrap().geo;
+        // The tab of `b`, the second of two above the window.
+        let tab = (f64::from(geo.x + geo.w * 3 / 4), f64::from(geo.y - 4));
+        let drag = |desktop: &mut Desktop, from: (f64, f64), to: (f64, f64)| {
+            desktop.state.move_to(from.into());
+            desktop.state.button(0x110, true, "");
+            desktop
+                .state
+                .move_to(((from.0 + to.0) / 2., (from.1 + to.1) / 2.).into());
+            desktop.state.move_to(to.into());
+            desktop.state.button(0x110, false, "");
+            desktop.settle();
+        };
+        drag(&mut desktop, tab, (tab.0, tab.1 + 150.));
+        assert_eq!(desktop.ask("tostring(named('b').group)"), "nil");
+        assert_eq!(desktop.ask(members), "1");
+        assert_eq!(desktop.ask("#hl.get_windows()"), "2");
+
+        // Dropped on the tabs, it is one of them again.
+        let a = desktop.state.desk.wins.iter().find(|w| w.class == "a");
+        let a = a.unwrap().geo;
+        let b = desktop.state.desk.wins.iter().find(|w| w.class == "b");
+        let (b, id) = b.map(|w| (w.geo, w.id)).unwrap();
+        let state = &mut desktop.state;
+        state.move_to((f64::from(b.x + b.w / 2), f64::from(b.y + b.h / 2)).into());
+        state.start_drag(id, None, false);
+        state.move_to((200., 150.).into());
+        state.move_to((f64::from(a.x + a.w / 2), f64::from(a.y - 4)).into());
+        state.end_drag();
+        desktop.settle();
+        assert_eq!(
+            desktop.ask(members),
+            "2",
+            "dropped on the tabs it joins again"
+        );
+    }
+
     const SUPER: u32 = 125 + 8;
     const Q: u32 = 16 + 8;
 

@@ -57,6 +57,8 @@ pub(crate) struct Drag {
     /// Whether the mouse has moved.
     going: bool,
     keep_shape: bool,
+    /// It began on the tab of the window, which leaves its group once the mouse moves.
+    tab: bool,
 }
 
 impl Drag {
@@ -1163,6 +1165,9 @@ impl State {
                 } else if button == LEFT {
                     self.desk.focus(Some(tab), reason::CLICK);
                     self.start_drag(tab, None, false);
+                    if let Some(drag) = &mut self.drag {
+                        drag.tab = true;
+                    }
                 }
                 true
             }
@@ -1255,6 +1260,7 @@ impl State {
             tiled: !win.floating,
             going: false,
             keep_shape: false,
+            tab: false,
         };
         self.drag = Some(drag);
         if asked {
@@ -1314,6 +1320,9 @@ impl State {
                 return;
             }
             drag.going = true;
+            if drag.tab && self.desk.tabs(drag.id).len() > 1 {
+                self.desk.out_of_group(drag.id, &style);
+            }
             let win = self.desk.win(drag.id);
             let full = win.is_some_and(|w| w.full == Full::Maximized);
             if drag.edges.is_none() && (drag.tiled || full) {
