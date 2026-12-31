@@ -21,17 +21,18 @@ What is parsed, stored or sent to a model stays English.
 - **Done when:** its text is in `translations/en.json`, a chat in another language names the buttons as
   they are shown, and the full `cargo xtask check` passes.
 
-### Close the gaps between Tess Compositor and Hyprland
-What Hyprland does and `tess-compositor` doesn't: HDR and color management, tearing,
-the newer blur kinds, and sharing the keyboard and mouse with another computer. Buffers that a
-monitor can show directly are offered to fullscreen windows, but no program that asks for them has
-been tried: the VM has none.
-- **Done when:** each works in the VM, or on a computer where the VM can't show it, or the docs say
-  why it is left out.
+### Give the options that Tess Compositor only knows their effect
+It knows all 407 options of Hyprland, and reads about half of them. Among the rest: the options of
+tablets and touch devices, `layout.single_window_aspect_ratio`, the special scale of the layouts,
+`group.insert_after_current` and the other rules of groups, `misc.new_float_force_onscreen`,
+`input.float_switch_override_focus` and `xwayland.use_nearest_neighbor`.
+- **Done when:** every option either does what Hyprland's description of it says, with a test, or is
+  named in [what is left out](docs/compositor/index.md#what-hyprland-does-and-this-doesnt).
 
 ### Try Tess Compositor on real graphics cards
 It ran in a VM only. NVIDIA, AMD and Intel cards, two cards in one computer, variable refresh rates,
-suspend, touchpads and a headset that a program leases need a computer of their own.
+suspend, touchpads, a headset that a program leases and a fullscreen program that asks for buffers
+the monitor shows directly need a computer of their own.
 - **Done when:** the owner used it for a day on theirs, and what went wrong is fixed.
 
 ### Notice every closed connection on macOS
@@ -104,6 +105,10 @@ The [workflows](docs/repo/releasing.md) need keys and environments that only the
 - Theme popular apps through their own theme files: VS Code, Zed, btop, Obsidian and
   Chromium's color policy. Colors only, a theme the owner chose wins, and each has a switch in Settings.
 - Add standalone apps for viewing images, reading text files and doing calculations.
+- HDR, color management and tearing in Tess Compositor, once Smithay has them: its page flips wait
+  for the monitor, and it draws every surface as sRGB.
+- Share the keyboard and mouse of Tess Compositor with another computer (`hyprland_input_capture`).
+  It needs the server side of libei's protocol, as a block of g1 or a crate.
 - Write only the rows of the glyph atlas that changed. `g1-gpu` copies whole mip levels, so a frame
   with one new glyph copies the whole atlas: 1 MB at first, 16 MB once it has grown to its largest.
   Needs a copy of part of a texture in `g1-gpu`, on every backend.

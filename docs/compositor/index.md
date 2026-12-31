@@ -127,6 +127,24 @@ are not offered them.
 The files in `crates/compositor/protocols/` are from
 [hyprland-protocols](https://github.com/hyprwm/hyprland-protocols), under the license in each.
 
+## What Hyprland does and this doesn't
+
+Every option, function and action of Hyprland's config is known, so a config that Hyprland reads is
+read here without an error. Not all of it has an effect:
+
+- **HDR and color management** (`wp_color_management`, `render.cm_*`, ICC profiles). Smithay draws
+  every surface as sRGB with its own shaders and sets no HDR property on a monitor.
+- **Tearing** (`general.allow_tearing`, `wp_tearing_control`). Smithay's page flip always waits for
+  the monitor.
+- **The blur kinds after the first** (`decoration.blur.variant` and the options of each kind),
+  **motion blur** and **wobbling windows**. They are looks of Hyprland's own shaders; glass here is
+  always the first kind.
+- **Sharing the keyboard and mouse with another computer** (`hyprland_input_capture`,
+  `input_capture.*`). The input goes to the other side in libei's protocol, which nothing here speaks.
+- **`hl.dsp.force_idle`**. Smithay's idle notifier can't be told that time has passed.
+- **`debug.*`, `ecosystem.*`, `opengl.*`, `quirks.*` and `experimental.*`**, which are about
+  Hyprland's own renderer, messages and news.
+
 ## Hyprland's words
 
 `hyprctl descriptions` answers with what Hyprland says about each option. `src/descriptions.tsv` holds
