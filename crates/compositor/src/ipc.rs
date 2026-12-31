@@ -237,7 +237,7 @@ impl State {
                 plain(of.get("locked"))
             }),
             "descriptions" => {
-                let all = crate::options::names().map(|name| self.config.about(name));
+                let all = crate::options::about().map(|about| self.config.about(&about));
                 let all: Vec<Value> = all.collect();
                 Value::List(all).json()
             }

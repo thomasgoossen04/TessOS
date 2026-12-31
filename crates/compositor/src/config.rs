@@ -13,6 +13,16 @@ use crate::timing::Timing;
 use crate::value::{Value, map};
 
 /// The names an option goes by: `general:border_size` and `tap-to-click` are other spellings.
+/// The options that are two numbers.
+const PAIRS: &[&str] = &[
+    "decoration:shadow:offset",
+    "input:tablet:region_position",
+    "input:tablet:region_size",
+    "input:tablet:active_area_size",
+    "input:tablet:active_area_position",
+    "layout:single_window_aspect_ratio",
+];
+
 fn normal(name: &str) -> String {
     name.replace([':'], ".").replace('-', "_")
 }
@@ -737,17 +747,38 @@ impl Config {
             .unwrap_or_else(|| self.get(name))
     }
 
-    /// How Hyprland's IPC shows an option.
-    /// An option for `hyprctl descriptions`, without the words on what it does.
-    pub(crate) fn about(&self, name: &str) -> Value {
-        map! {
-            "name" => name.replacen('.', ":", 1),
-            "description" => "",
-            "default" => crate::options::default(name),
-            "current" => self.get(name),
+    /// An option as `hyprctl descriptions` shows it.
+    pub(crate) fn about(&self, about: &options::About) -> Value {
+        // Hyprland shows two numbers as a list and no text as `[[EMPTY]]`.
+        let shown = |value: Value| match value {
+            Value::Str(text) if text.is_empty() => "[[EMPTY]]".into(),
+            Value::Str(text) if PAIRS.contains(&about.name) => {
+                let number = |part: &str| part.parse().map(Value::Num).ok();
+                Value::List(text.split_whitespace().filter_map(number).collect())
+            }
+            value => value,
+        };
+        let name = normal(about.name);
+        let mut members = vec![
+            ("name".to_string(), about.name.into()),
+            ("description".to_string(), about.text.into()),
+            (
+                "default".to_string(),
+                shown(options::default(&name).unwrap_or_default()),
+            ),
+            ("current".to_string(), shown(self.get(&name))),
+        ];
+        let [least, most] = about.range.clone();
+        let more = [("min", least), ("max", most), ("map", about.names.clone())];
+        for (key, value) in more {
+            if let Some(value) = value {
+                members.push((key.to_string(), value));
+            }
         }
+        Value::Map(members)
     }
 
+    /// How Hyprland's IPC shows an option.
     pub(crate) fn describe(&self, name: &str) -> Option<Value> {
         let value = self.get(name);
         let set = self.options.contains_key(&normal(name));

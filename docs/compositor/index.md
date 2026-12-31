@@ -122,6 +122,12 @@ are not offered them.
 The files in `crates/compositor/protocols/` are from
 [hyprland-protocols](https://github.com/hyprwm/hyprland-protocols), under the license in each.
 
+## Hyprland's words
+
+`hyprctl descriptions` answers with what Hyprland says about each option. `src/descriptions.tsv` holds
+those texts, the range of each option and the names of its values, from Hyprland and under its
+license, which is at the top of the file. A test keeps it and `options.rs` to the same options.
+
 ## Smithay
 
 Smithay's crates are allowed in this member alone, by its section in `deps.allow`; the dependency

@@ -1,0 +1,440 @@
+# What Hyprland 0.57.2 says about each of its options, for `hyprctl descriptions`: the name, the least
+# and the most it takes, the names of its values, and what it does. A `-` is a field Hyprland leaves out.
+# From Hyprland (https://github.com/hyprwm/Hyprland), under its license:
+#
+# BSD 3-Clause License
+#
+# Copyright (c) 2022-2026, vaxerski
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# 3. Neither the name of the copyright holder nor the names of its
+#    contributors may be used to endorse or promote products derived from
+#    this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+general:border_size	0	20		size of the border around windows
+general:gaps_in			-	gaps between windows
+general:gaps_out			-	gaps between windows and monitor edges
+general:float_gaps			-	gaps between windows and monitor edges for floating windows
+general:gaps_workspaces	0	100		gaps between workspaces. Stacks with gaps_out.
+general:col.inactive_border	-	-	-	border color for inactive windows
+general:col.active_border	-	-	-	border color for the active window
+general:col.nogroup_border	-	-	-	inactive border color for window that cannot be added to a group
+general:col.nogroup_border_active	-	-	-	active border color for window that cannot be added to a group
+general:layout	-	-	-	which layout to use. [dwindle/master/scrolling/monocle/lua:<name>]
+general:no_focus_fallback	-	-	-	if true, will not fall back to the next available window when moving focus in a direction where no window was found
+general:resize_on_border	-	-	-	enables resizing windows by clicking and dragging on borders and gaps
+general:extend_border_grab_area	0	100		extends the area around the border where you can click and drag on, only used when general:resize_on_border is on.
+general:hover_icon_on_border	-	-	-	show a cursor icon when hovering over borders, only used when general:resize_on_border is on.
+general:allow_tearing	-	-	-	master switch for allowing tearing to occur.
+general:resize_corner	0	4	bottom_left=4,bottom_right=3,top_right=2,top_left=1,disable=0	force floating windows to use a specific corner when being resized (1-4 going clockwise from top left, 0 to disable)
+general:snap:enabled	-	-	-	enable snapping for floating windows
+general:snap:window_gap	0	100		minimum gap in pixels between windows before snapping
+general:snap:monitor_gap	0	100		minimum gap in pixels between window and monitor edges before snapping
+general:snap:border_overlap	-	-	-	if true, windows snap such that only one border's worth of space is between them
+general:snap:respect_gaps	-	-	-	if true, snapping will respect gaps between windows
+general:modal_parent_blocking	-	-	-	if true, parent windows of modals will not be interactive.
+general:locale	-	-	-	overrides the system locale
+decoration:rounding	0	100		rounded corners' radius (in layout px)
+decoration:rounding_power	1	10	-	rounding power of corners (2 is a circle)
+decoration:active_opacity	0	1	-	opacity of active windows.
+decoration:inactive_opacity	0	1	-	opacity of inactive windows.
+decoration:fullscreen_opacity	0	1	-	opacity of fullscreen windows.
+decoration:shadow:enabled	-	-	-	enable drop shadows on windows
+decoration:shadow:range	0	100		Shadow range (size) in layout px
+decoration:shadow:render_power	1	4		in what power to render the falloff (more power, the faster the falloff)
+decoration:shadow:sharp	-	-	-	whether the shadow should be sharp or not.
+decoration:shadow:color	-	-	-	shadow's color. Alpha dictates shadow's opacity.
+decoration:shadow:color_inactive	-	-	-	inactive shadow color. (if not set, will fall back to col.shadow)
+decoration:shadow:offset	-	-	-	shadow's rendering offset.
+decoration:shadow:scale	0.01	2	-	shadow's scale.
+decoration:glow:enabled	-	-	-	enable inner glow on windows
+decoration:glow:range	0	100		glow range (size) in layout px
+decoration:glow:render_power	1	4		in what power to render the falloff (more power, the faster the falloff)
+decoration:glow:color	-	-	-	glow's color. Alpha dictates glow's opacity.
+decoration:glow:color_inactive	-	-	-	inactive glow color. (if not set, will fall back to decoration:glow:color)
+decoration:dim_modal	-	-	-	enables dimming of parents of modal windows
+decoration:dim_inactive	-	-	-	enables dimming of inactive windows
+decoration:dim_strength	0	1	-	how much inactive windows should be dimmed
+decoration:dim_special	0	1	-	how much to dim the rest of the screen by when a special workspace is open.
+decoration:dim_around	0	1	-	how much the dimaround window rule should dim by.
+decoration:screen_shader	-	-	-	a path to a custom shader to be applied at the end of rendering.
+decoration:border_part_of_window	-	-	-	whether the border should be treated as a part of the window.
+decoration:blur:enabled	-	-	-	enable window background blur
+decoration:blur:variant	0	10	haze=10,acrylic=8,prism=6,water=4,aurora=9,drops=3,heat_shimmer=7,fluid_jar=5,ripple=2,frost=1,kawase=0	set the blur variant. Blur variants enhance regular blur, but may increase GPU and CPU usage, significantly so if they are animated.
+decoration:blur:size	0	100		blur size (distance)
+decoration:blur:passes	0	10		the amount of passes to perform
+decoration:blur:ignore_opacity	-	-	-	make the blur layer ignore the opacity of the window
+decoration:blur:new_optimizations	-	-	-	whether to enable further optimizations to the blur.
+decoration:blur:xray	-	-	-	if enabled, floating windows will ignore tiled windows in their blur.
+decoration:blur:proportional	-	-	-	if enabled, blur strength will be proportional to pixel opacity
+decoration:blur:noise	0	1	-	how much noise to apply.
+decoration:blur:contrast	0	2	-	contrast modulation for blur.
+decoration:blur:brightness	0	2	-	brightness modulation for blur.
+decoration:blur:vibrancy	0	1	-	Increase saturation of blurred colors.
+decoration:blur:vibrancy_darkness	0	1	-	How strong the effect of vibrancy is on dark areas.
+decoration:blur:special	-	-	-	whether to blur behind the special workspace (note: expensive)
+decoration:blur:popups	-	-	-	whether to blur popups (e.g. right-click menus)
+decoration:blur:popups_ignorealpha	0	1	-	works like ignorealpha in layer rules. If pixel opacity is below set value, will not blur.
+decoration:blur:input_methods	-	-	-	whether to blur input methods (e.g. fcitx5)
+decoration:blur:input_methods_ignorealpha	0	1	-	works like ignorealpha in layer rules. If pixel opacity is below set value, will not blur.
+decoration:blur:glass:refraction	0	20	-	maximum refraction displacement for glass blur types in pixels
+decoration:blur:glass:size	4	512	-	pattern size for glass blur types in pixels
+decoration:blur:glass:roughness	0	1	-	strength of the glass relief shading
+decoration:blur:acrylic:refraction	0	48	-	maximum acrylic lens displacement in pixels
+decoration:blur:acrylic:bulb	4	256	-	width of the curved acrylic edge in pixels
+decoration:blur:acrylic:clarity	0	1	-	amount of sharp backdrop transmitted through the acrylic surface
+decoration:blur:acrylic:aberration	0	0.25	-	relative chromatic separation in the acrylic lens
+decoration:blur:acrylic:tint	-	-	-	acrylic tint color. Alpha controls optical absorption.
+decoration:blur:drops:speed	0	10	-	animation speed for drops blur. 0 disables the animation. Enabling will significantly increase GPU usage.
+decoration:blur:heat_shimmer:speed	0	10	-	animation speed for heat shimmer blur. 0 disables the animation. Enabling will increase GPU usage.
+decoration:blur:aurora:speed	0	10	-	animation speed for aurora blur. 0 freezes the animation. Enabling will increase GPU usage.
+decoration:blur:aurora:intensity	0	1	-	strength of the aurora color contribution
+decoration:blur:aurora:color1	-	-	-	first aurora curtain color. Alpha controls its contribution.
+decoration:blur:aurora:color2	-	-	-	second aurora curtain color. Alpha controls its contribution.
+decoration:blur:haze:intensity	0	1	-	strength of the haze pearlescent sheen
+decoration:blur:haze:iridescence	0	1	-	strength of the haze pearlescent color shift
+decoration:blur:ripple:strength	0	32	-	maximum refraction displacement of click ripples in pixels
+decoration:blur:ripple:radius	1	1000	-	maximum radius of click ripples in pixels
+decoration:blur:ripple:width	1	200	-	width of click ripple waves in pixels
+decoration:blur:ripple:duration	0.05	5	-	duration of click ripples in seconds
+decoration:blur:water:strength	0	32	-	maximum refraction displacement and injection strength for water blur in pixels
+decoration:blur:water:radius	1	1000	-	pointer radius for water blur in pixels
+decoration:blur:water:speed	0	10	-	propagation speed for water blur
+decoration:blur:water:damping	0	1	-	decay damping for water blur
+decoration:blur:water:duration	0.5	60	-	maximum water blur animation duration in seconds
+decoration:blur:fluid_jar:color	-	-	-	fluid color for fluid jar blur
+decoration:blur:fluid_jar:speed	0	10	-	animation speed for fluid jar blur
+decoration:blur:fluid_jar:fill_amount	0	1	-	fill amount for fluid jar blur
+decoration:blur:fluid_jar:mass	0.1	10	-	inertial mass for fluid jar blur
+decoration:blur:fluid_jar:precision	0.5	8	-	fluid simulation precision multiplier. 2x is a good compromise. 4x is expensive. 8x is extreme and unnecessary.
+decoration:blur:fluid_jar:turbulence	0	5	-	interior fluid turbulence multiplier
+decoration:blur:fluid_jar:distortion	0	10	-	fluid refraction distortion multiplier
+decoration:motion_blur:enabled	-	-	-	enable motion blur for moving and resizing windows
+decoration:motion_blur:samples	1	64		amount of samples used for motion blur
+decoration:wobble:enabled	-	-	-	enable wobble deformation for moving and resizing windows
+decoration:wobble:mesh	2	32		amount of wobble mesh vertices per edge
+decoration:wobble:stiffness	0.0001	1000	-	spring stiffness for wobble deformation
+decoration:wobble:damping	0	1000	-	spring damping for wobble deformation
+decoration:wobble:mass	0.0001	1000	-	spring mass for wobble deformation
+decoration:wobble:intensity	0	2	-	wobble deformation impulse multiplier
+decoration:wobble:value_epsilon	0	100	-	position epsilon below which wobble is considered stable
+decoration:wobble:velocity_epsilon	0	1000	-	velocity epsilon below which wobble is considered stable
+animations:enabled	-	-	-	enable animations
+animations:workspace_wraparound	-	-	-	changes the direction of slide animations between the first and last workspaces
+input:kb_model	-	-	-	Appropriate XKB keymap parameter.
+input:kb_layout	-	-	-	Appropriate XKB keymap parameter
+input:kb_variant	-	-	-	Appropriate XKB keymap parameter
+input:kb_options	-	-	-	Appropriate XKB keymap parameter
+input:kb_rules	-	-	-	Appropriate XKB keymap parameter
+input:kb_file	-	-	-	Appropriate XKB keymap file
+input:numlock_by_default	-	-	-	Engage numlock by default.
+input:resolve_binds_by_sym	-	-	-	Determines how keybinds act when multiple layouts are used.
+input:repeat_rate	0	200		The repeat rate for held-down keys, in repeats per second.
+input:repeat_delay	0	2000		Delay before a held-down key is repeated, in milliseconds.
+input:sensitivity	-1	1	-	Sets the mouse input sensitivity. Value is clamped to the range -1.0 to 1.0.
+input:accel_profile	-	-	-	Sets the cursor acceleration profile. [adaptive/flat/custom]
+input:force_no_accel	-	-	-	Force no cursor acceleration.
+input:rotation	0	359		Sets the rotation of a device in degrees clockwise. Value is clamped to the range 0 to 359.
+input:left_handed	-	-	-	Switches RMB and LMB
+input:scroll_points	-	-	-	Sets the scroll acceleration profile, when accel_profile is set to custom.
+input:scroll_method	-	-	-	Sets the scroll method. [2fg/edge/on_button_down/no_scroll]
+input:scroll_button	0	300		Sets the scroll button. 0 means default.
+input:scroll_button_lock	-	-	-	If the scroll button lock is enabled, the button does not need to be held down.
+input:scroll_factor	0	100	-	Multiplier added to scroll movement for external mice.
+input:natural_scroll	-	-	-	Inverts scrolling direction.
+input:follow_mouse	0	3	separate=3,detached=2,follow=1,disabled=0	Specify if and how cursor movement should affect window focus.
+input:follow_mouse_threshold			-	The smallest distance in logical pixels the mouse needs to travel for the window under it to get focused.
+input:swallow_focus_click	-	-	-	If enabled, the click that changes window focus is not forwarded to the window.
+input:focus_on_close	0	2	mru=2,cursor=1,next=0	Controls the window focus behavior when a window is closed.
+input:mouse_refocus	-	-	-	if disabled, mouse focus won't switch to the hovered window unless the mouse crosses a window boundary when follow_mouse=1.
+input:float_switch_override_focus	0	2		If enabled (1 or 2), focus will change to the window under the cursor when changing from tiled-to-floating and vice versa. If 2, focus will also follow mouse on float-to-float switches.
+input:special_fallthrough	-	-	-	if enabled, having only floating windows in the special workspace will not block focusing windows in the regular workspace.
+input:off_window_axis_events	0	3	warp=3,clamp=2,send=1,ignore=0	How to handle axis events around a focused window.
+input:emulate_discrete_scroll	0	2	force_all=2,non_standard=1,disable=0	Emulates discrete scrolling from high resolution scrolling events.
+input:follow_mouse_shrink	0	300		Shrinks the inactive window hitboxes used for focus detection by the specified number of pixels. This creates a dead zone in gaps between windows where moving the cursor will not change focus. Works only with follow_mouse = 1.
+input:touchpad:disable_while_typing	-	-	-	Disable the touchpad while typing.
+input:touchpad:natural_scroll	-	-	-	Inverts scrolling direction.
+input:touchpad:scroll_factor	0	100	-	Multiplier applied to the amount of scroll movement.
+input:touchpad:middle_button_emulation	-	-	-	Sending LMB and RMB simultaneously will be interpreted as a middle click.
+input:touchpad:tap_button_map	-	-	-	Sets the tap button mapping for touchpad button emulation. [lrm/lmr]
+input:touchpad:clickfinger_behavior	-	-	-	Button presses with 1, 2, or 3 fingers will be mapped to LMB, RMB, and MMB respectively.
+input:touchpad:tap-to-click	-	-	-	Tapping on the touchpad with 1, 2, or 3 fingers will send LMB, RMB, and MMB respectively.
+input:touchpad:drag_lock	0	2		When enabled, lifting the finger off while dragging will not drop the dragged item.
+input:touchpad:tap-and-drag	-	-	-	Sets the tap and drag mode for the touchpad
+input:touchpad:flip_x	-	-	-	Inverts the horizontal movement of the touchpad
+input:touchpad:flip_y	-	-	-	Inverts the vertical movement of the touchpad
+input:touchpad:drag_3fg	0	2	3_finger=1,4_finger=2,disable=0	Whether to use 3 or 4 finger drag.
+input:touchdevice:transform	0	6		Transform the input from touchdevices.
+input:touchdevice:output	-	-	-	The monitor to bind touch devices.
+input:touchdevice:enabled	-	-	-	Whether input is enabled for touch devices.
+input:virtualkeyboard:share_states	0	2	only_non_ime=2,enable=1,disable=0	Unify key down states and modifier states with other keyboards.
+input:virtualkeyboard:release_pressed_on_close	-	-	-	Release all pressed keys by virtual keyboard on close.
+input:tablet:enabled	-	-	-	Whether input is enabled for tablets.
+input:tablet:transform	0	6		transform the input from tablets.
+input:tablet:output	-	-	-	the monitor to bind tablets.
+input:tablet:region_position	-	-	-	position of the mapped region in monitor layout.
+input:tablet:absolute_region_position	-	-	-	whether to treat the region_position as an absolute position in monitor layout.
+input:tablet:region_size	-	-	-	size of the mapped region.
+input:tablet:relative_input	-	-	-	whether the input should be relative
+input:tablet:left_handed	-	-	-	if enabled, the tablet will be rotated 180 degrees
+input:tablet:active_area_size	-	-	-	size of tablet's active area in mm
+input:tablet:active_area_position	-	-	-	position of the active area in mm
+input:tablettool:eraser_button_mode	0	6		Change the eraser button behavior on the tool. When set to 0, use the default hardware behavior of the tool. When set to 1, the eraser button on the tool sends a button event instead.
+input:tablettool:eraser_button_override	0			Set a button to be button event when eraser_button_mode is set to 1. Has to be an int, cannot be a string. Must be a valid button (e.g. BTN_STYLUS) excluding fake buttons (e.g. BTN_TOOL_*) and keys (KEY_*). Check wev if you have any doubts regarding the ID. 0 means default.
+input:tablettool:pressure_range_min	-1	1	-	Set the minimum pressure range for the tool, a negative number will set the default minimum pressure value. This is usually 0.0
+input:tablettool:pressure_range_max	-1	1	-	Set the maximum pressure range for the tool, a negative number will set the default maximum pressure value. This is usually 1.0
+gestures:workspace_swipe_distance	0	2000		in px, the distance of the touchpad gesture
+gestures:workspace_swipe_touch	-	-	-	enable workspace swiping from the edge of a touchscreen
+gestures:workspace_swipe_invert	-	-	-	invert the direction (touchpad only)
+gestures:workspace_swipe_touch_invert	-	-	-	invert the direction (touchscreen only)
+gestures:workspace_swipe_min_speed_to_force	0	200		minimum speed in px per timepoint to force the change ignoring cancel_ratio.
+gestures:workspace_swipe_cancel_ratio	0	1	-	how much the swipe has to proceed in order to commence it.
+gestures:workspace_swipe_create_new	-	-	-	whether a swipe right on the last workspace should create a new one.
+gestures:workspace_swipe_direction_lock	-	-	-	if enabled, switching direction will be locked when you swipe past the direction_lock_threshold.
+gestures:workspace_swipe_direction_lock_threshold	0	200		in px, the distance to swipe before direction lock activates.
+gestures:workspace_swipe_forever	-	-	-	if enabled, swiping will not clamp at the neighboring workspaces but continue to the further ones.
+gestures:workspace_swipe_use_r	-	-	-	if enabled, swiping will use the r prefix instead of the m prefix for finding workspaces.
+gestures:close_max_timeout	10	2000		Timeout for closing windows with the close gesture, in ms.
+gestures:scrolling:move_snap_to_grid	-	-	-	When releasing the scroll move gesture, whether it shoud try to snap to the grid.
+gestures:scrolling:move_snap_cursor	-	-	-	When releasing the scroll move gesture, whether it shoud snap the cursor to the newly focused window.
+group:insert_after_current	-	-	-	whether new windows in a group spawn after current or at group tail
+group:focus_removed_window	-	-	-	whether Hyprland should focus on the window that has just been moved out of the group
+group:merge_groups_on_drag	-	-	-	whether window groups can be dragged into other groups
+group:merge_groups_on_groupbar	-	-	-	whether one group will be merged with another when dragged into its groupbar
+group:col.border_active	-	-	-	active group border color
+group:col.border_inactive	-	-	-	inactive group border color
+group:col.border_locked_inactive	-	-	-	inactive locked group border color
+group:col.border_locked_active	-	-	-	active locked group border color
+group:auto_group	-	-	-	automatically group new windows
+group:drag_into_group	0	2	enabled=1,only_into_groupbar=2,disabled=0	whether dragging a window into a unlocked group will merge them.
+group:merge_floated_into_tiled_on_groupbar	-	-	-	whether dragging a floating window into a tiled window groupbar will merge them
+group:group_on_movetoworkspace	-	-	-	whether using movetoworkspace[silent] will merge the window into the workspace's solitary unlocked group
+group:groupbar:enabled	-	-	-	enables groupbars
+group:groupbar:disable_when_only	-	-	-	disable if contains single window. Considered only if enabled == true
+group:groupbar:font_family	-	-	-	font used to display groupbar titles
+group:groupbar:font_weight_active	-	-	-	weight of the font used to display active groupbar titles
+group:groupbar:font_weight_inactive	-	-	-	weight of the font used to display inactive groupbar titles
+group:groupbar:font_size	2	64		font size of groupbar title
+group:groupbar:gradients	-	-	-	enables gradients
+group:groupbar:height	1	64		height of the groupbar
+group:groupbar:indicator_gap	0	64		height of the gap between the groupbar indicator and title
+group:groupbar:indicator_height	0	64		height of the groupbar indicator
+group:groupbar:stacked	-	-	-	render the groupbar as a vertical stack
+group:groupbar:priority	0	6		sets the decoration priority for groupbars
+group:groupbar:render_titles	-	-	-	whether to render titles in the group bar decoration
+group:groupbar:scrolling	-	-	-	whether scrolling in the groupbar changes group active window
+group:groupbar:middle_click_close	-	-	-	whether middle clicking the groupbar closes the clicked window
+group:groupbar:rounding	0	40		how much to round the groupbar
+group:groupbar:rounding_power	1	10	-	rounding power of groupbar corners (2 is a circle)
+group:groupbar:gradient_rounding	0	40		how much to round the groupbar gradient
+group:groupbar:gradient_rounding_power	1	10	-	rounding power of groupbar gradient corners (2 is a circle)
+group:groupbar:round_only_edges	-	-	-	if yes, will only round at the groupbar edges
+group:groupbar:gradient_round_only_edges	-	-	-	if yes, will only round at the groupbar gradient edges
+group:groupbar:text_color	-	-	-	color for window titles in the groupbar
+group:groupbar:text_color_inactive	-	-	-	color for inactive windows' titles in the groupbar
+group:groupbar:text_color_locked_active	-	-	-	color for the active window's title in a locked group
+group:groupbar:text_color_locked_inactive	-	-	-	color for inactive windows' titles in locked groups
+group:groupbar:col.active	-	-	-	active group border color
+group:groupbar:col.inactive	-	-	-	inactive (out of focus) group border color
+group:groupbar:col.locked_active	-	-	-	active locked group border color
+group:groupbar:col.locked_inactive	-	-	-	inactive locked group border color
+group:groupbar:gaps_out	0	20		gap between gradients and window
+group:groupbar:gaps_in	0	20		gap between gradients
+group:groupbar:keep_upper_gap	-	-	-	keep an upper gap above gradient
+group:groupbar:text_offset	-20	20		set an offset for a text
+group:groupbar:text_padding	0	22		set horizontal padding for a text
+group:groupbar:blur	-	-	-	enable background blur for groupbars
+misc:disable_hyprland_logo	-	-	-	disables the random Hyprland logo / anime girl background. :(
+misc:disable_splash_rendering	-	-	-	disables the Hyprland splash rendering.
+misc:col.splash	-	-	-	Changes the color of the splash text.
+misc:font_family	-	-	-	Set the global default font to render the text.
+misc:splash_font_family	-	-	-	Changes the font used to render the splash text.
+misc:force_default_wallpaper	-1	2		Force any of the 3 default wallpapers. [-1/0/1/2]
+misc:vrr	0	3	fullscreen_game=3,fullscreen=2,on=1,off=0	controls the VRR (Adaptive Sync) of your monitors
+misc:mouse_move_enables_dpms	-	-	-	If DPMS is set to off, wake up the monitors if the mouse moves
+misc:key_press_enables_dpms	-	-	-	If DPMS is set to off, wake up the monitors if a key is pressed.
+misc:name_vk_after_proc	-	-	-	Name virtual keyboards after the processes that create them.
+misc:always_follow_on_dnd	-	-	-	Will make mouse focus follow the mouse when drag and dropping.
+misc:layers_hog_keyboard_focus	-	-	-	If true, will make keyboard-interactive layers keep their focus on mouse move.
+misc:animate_manual_resizes	-	-	-	If true, will animate manual window resizes/moves
+misc:animate_mouse_windowdragging	-	-	-	If true, will animate windows being dragged by mouse.
+misc:disable_autoreload	-	-	-	If true, the config will not reload automatically on save.
+misc:enable_swallow	-	-	-	Enable window swallowing
+misc:swallow_regex	-	-	-	The class regex to be used for windows that should be swallowed.
+misc:swallow_exception_regex	-	-	-	The title regex to be used for windows that should not be swallowed.
+misc:focus_on_activate	-	-	-	Whether Hyprland should focus an app that requests to be focused.
+misc:mouse_move_focuses_monitor	-	-	-	Whether mouse moving into a different monitor should focus it
+misc:allow_session_lock_restore	-	-	-	if true, will allow you to restart a lockscreen app in case it crashes.
+misc:session_lock_xray	-	-	-	keep rendering workspaces below your lockscreen
+misc:session_lock_blur	-	-	-	Enable blur for lockscreen. You probably want to enable `session_lock_xray`.
+misc:background_color	-	-	-	change the background color.
+misc:close_special_on_empty	-	-	-	close the special workspace if the last window is removed
+misc:on_focus_under_fullscreen	0	2	exit_fullscreen=2,take_over=1,ignore=0	if there is a fullscreen or maximized window, decide whether a tiled window requested to focus should replace it.
+misc:exit_window_retains_fullscreen	0	3	only_when_nongrouped=3,only_when_grouped=2,enable=1,disable=0	whether closing a fullscreen window makes the next focused window to be fullscreened
+misc:initial_workspace_tracking	0	2		if enabled, windows will open on the workspace they were invoked on.
+misc:initial_workspace_token_timeout	1	3600		the time in seconds a window has to open on its invoked workspace before the tracking token expires.
+misc:middle_click_paste	-	-	-	whether to enable middle-click-paste (aka primary selection)
+misc:render_unfocused_fps	1	120		the maximum limit for renderunfocused windows' fps in the background
+misc:disable_xdg_env_checks	-	-	-	disable the warning if XDG environment is externally managed
+misc:disable_hyprland_guiutils_check	-	-	-	disable the warning if hyprland-guiutils is missing
+misc:disable_watchdog_warning	-	-	-	whether to disable the warning about not using start-hyprland.
+misc:lockdead_screen_delay	0	5000		the delay in ms after the lockdead screen appears.
+misc:enable_anr_dialog	-	-	-	whether to enable the ANR (app not responding) dialog when your apps hang
+misc:anr_missed_pings	1	20		number of missed pings before showing the ANR dialog
+misc:screencopy_force_8b	-	-	-	forces 8 bit screencopy
+misc:disable_scale_notification	-	-	-	disables notification popup when a monitor fails to set a suitable scale
+misc:size_limits_tiled	-	-	-	whether to apply minsize and maxsize rules to tiled windows
+misc:bell_sound	-	-	-	path to custom wav/ogg system bell. `none` or an empty string mute it. `default` uses the system's current one.
+misc:new_float_force_onscreen				whether new floating windows must be placed fully/partially on-screen
+misc:float_force_onscreen				whether existing floating windows must remain fully/partially on-screen
+layers:allow_new_top_layers_over_existing_fullscreen	-	-	-	If false, newly mapped layers are not allowed to render over existing covering fullscreen window. Note that fullscreen hides all pre-existing top layers regardless of this setting
+layers:layers_hog_keyboard_focus	-	-	-	If true, will make keyboard-interactive layers keep their focus on mouse move.
+binds:pass_mouse_when_bound	-	-	-	if disabled, will not pass the mouse events to apps / dragging windows around if a keybind has been triggered.
+binds:scroll_event_delay	0	2000		in ms, how many ms to wait after a scroll event to allow passing another one for the binds.
+binds:workspace_back_and_forth	0	2	per_monitor=2,all_monitors=1,disabled=0	An attempt to switch to the currently focused workspace will instead switch to the previous workspace.
+binds:hide_special_on_workspace_change	-	-	-	If enabled, changing the active workspace will hide the special workspace on the monitor.
+binds:allow_workspace_cycles	-	-	-	If enabled, workspaces don't forget their previous workspace.
+binds:workspace_center_on	0	1		Whether switching workspaces should center the cursor on the workspace (0) or on the last active window (1)
+binds:focus_preferred_method	0	1		sets the preferred focus finding method when using focuswindow/movewindow/etc with a direction.
+binds:ignore_group_lock	-	-	-	If enabled, dispatchers like moveintogroup, moveoutofgroup and movewindoworgroup will ignore lock per group.
+binds:movefocus_cycles_fullscreen	-	-	-	If enabled, when on a fullscreen window, movefocus will cycle fullscreen.
+binds:movefocus_cycles_groupfirst	-	-	-	If enabled, when in a grouped window, movefocus will cycle windows in the groups first.
+binds:disable_keybind_grabbing	-	-	-	If enabled, apps that request keybinds to be disabled will not be able to do so.
+binds:window_direction_monitor_fallback	-	-	-	If enabled, moving a window or focus over the edge of a monitor with a direction will move it to the next monitor.
+binds:allow_pin_fullscreen	-	-	-	Allows fullscreen to pinned windows, and restore their pinned status afterwards
+binds:client_requested_fs_uses_layout_handler	-	-	-	If false, client requested FS will use default FS handler
+binds:drag_threshold	0	2147483647		Movement threshold in pixels for window dragging and c/g bind flags. 0 to disable.
+binds:drag_center_window	-	-	-	If enabled, dragging a tiled or fullscreen window will center it on the cursor when it becomes floating.
+xwayland:enabled	-	-	-	allow running applications using X11
+xwayland:use_nearest_neighbor	-	-	-	uses the nearest neighbor filtering for xwayland apps, making them pixelated rather than blurry
+xwayland:force_zero_scaling	-	-	-	forces a scale of 1 on xwayland windows on scaled displays.
+xwayland:create_abstract_socket	-	-	-	Create the abstract Unix domain socket for XWayland
+opengl:nvidia_anti_flicker	-	-	-	reduces flickering on nvidia at the cost of possible frame drops on lower-end GPUs.
+render:direct_scanout	0	2	auto=2,enable=1,disable=0	Enables direct scanout.
+render:expand_undersized_textures	-	-	-	Whether to expand textures that have not yet resized to be larger.
+render:xp_mode	-	-	-	Disable back buffer and bottom layer rendering.
+render:ctm_animation	0	2	auto=2,enable=1,disable=0	Whether to enable a fade animation for CTM changes.
+render:cm_enabled	-	-	-	Enable Color Management pipelines (requires restart to fully take effect)
+render:send_content_type	-	-	-	Report content type to allow monitor profile autoswitch
+render:cm_auto_hdr	0	2	hdredid=2,hdr=1,disable=0	Auto-switch to hdr mode when fullscreen app is in hdr
+render:new_render_scheduling	-	-	-	enable new render scheduling, which should improve FPS on underpowered devices.
+render:async_commit	-	-	-	Submit eligible output commits asynchronously.
+render:non_shader_cm	0	3	ignore=3,ondemand=2,always=1,disable=0	Enable CM without shader.
+render:cm_sdr_eotf	-	-	-	Default transfer function for displaying SDR apps.
+render:commit_timing_enabled	-	-	-	Enable commit timing proto. Requires restart
+render:icc_vcgt_enabled	-	-	-	Enable sending VCGT ramps to KMS with ICC profiles
+render:use_shader_blur_blend	-	-	-	Use experimental blurred bg blending
+render:use_fp16	0	2	auto=2,enable=1,disable=0	Use experimental internal FP16 buffer.
+render:keep_unmodified_copy	0	2	auto=2,enable=1,disable=0	Keep umodified SDR frame copy for sreensharing.
+render:non_shader_cm_interop	0	2	auto=2,enable=1,disable=0	non_shader_cm interaction with ctm proto (hyprsunset and similar).
+render:fp16_sdr_tf	0	1	linear=1,monitor=0	Internal workbuffer transfer function for fp16 in SDR mode
+render:not_shown_fifo_lock	0	2	ignore_unfocused=1,never=2,always=0	Control fifo locking for not shown surfaces. always - use fifo lock for any surface, ignore_unfocused - ignore render_unfocused windows, never - skip locking invisible surfaces
+cursor:invisible	-	-	-	don't render cursors
+cursor:no_hardware_cursors	0	2	Enabled=1,Auto=2,Disabled=0	disables hardware cursors.
+cursor:no_break_fs_vrr	0	2	auto=2,enable=1,disable=0	disables scheduling new frames on cursor movement for fullscreen apps with VRR enabled.
+cursor:min_refresh_rate	10	500		minimum refresh rate for cursor movement when no_break_fs_vrr is active.
+cursor:hotspot_padding	0	20		the padding, in logical px, between screen edges and the cursor
+cursor:inactive_timeout	0	1000	-	in seconds, after how many seconds of cursor's inactivity to hide it. Set to 0 for never.
+cursor:no_warps	-	-	-	if true, will not warp the cursor in many cases
+cursor:persistent_warps	-	-	-	When a window is refocused, the cursor returns to its last position relative to that window.
+cursor:warp_on_change_workspace	0	2	force=2,enable=1,disable=0	Move the cursor to the last focused window after changing the workspace.
+cursor:warp_on_monitor_change	-1	2	force=2,enable=1,disable=0,same_as_warp_on_change_workspace=-1	Move the cursor to the last focused window when focusing a different monitor.
+cursor:warp_on_toggle_special	0	2	force=2,enable=1,disable=0	Move the cursor to the last focused window when toggling a special workspace.
+cursor:default_monitor	-	-	-	the name of a default monitor for the cursor to be set to on startup
+cursor:zoom_factor	1	10	-	the factor to zoom by around the cursor. 1 means no zoom.
+cursor:zoom_rigid	-	-	-	whether the zoom should follow the cursor rigidly or loosely
+cursor:zoom_disable_aa	-	-	-	If enabled, when zooming, no antialiasing will be used
+cursor:zoom_detached_camera	-	-	-	Detaches the camera from the mouse when zoomed in
+cursor:enable_hyprcursor	-	-	-	whether to enable hyprcursor support
+cursor:hide_on_key_press	-	-	-	Hides the cursor when you press any key until the mouse is moved.
+cursor:hide_on_touch	-	-	-	Hides the cursor when the last input was a touch input until a mouse input is done.
+cursor:hide_on_tablet	-	-	-	Hides the cursor when the last input was a tablet input until a mouse input is done.
+cursor:use_cpu_buffer	0	2	auto=2,enable=1,disable=0	Makes HW cursors use a CPU buffer.
+cursor:sync_gsettings_theme	-	-	-	sync xcursor theme with gsettings
+cursor:warp_back_after_non_mouse_input	-	-	-	warp the cursor back to where it was after using a non-mouse input to move it.
+ecosystem:no_update_news	-	-	-	disable the popup that shows up when you update hyprland to a new version.
+ecosystem:no_donation_nag	-	-	-	disable the popup that shows up twice a year encouraging to donate.
+ecosystem:enforce_permissions	-	-	-	whether to enable permission control.
+debug:overlay	-	-	-	print the debug performance overlay.
+debug:damage_blink	-	-	-	flash damaged areas
+debug:gl_debugging	-	-	-	enable OpenGL debugging and error checking.
+debug:disable_logs	-	-	-	disable logging to a file
+debug:disable_time	-	-	-	disables time logging
+debug:damage_tracking	0	2	full=2,monitor=1,disable=0	redraw only the needed bits of the display.
+debug:enable_stdout_logs	-	-	-	enables logging to stdout
+debug:manual_crash	0	1		set to 1 and then back to 0 to crash Hyprland.
+debug:suppress_errors	-	-	-	if true, do not display config file parsing errors.
+debug:disable_scale_checks	-	-	-	disables verification of the scale factors.
+debug:error_limit	0	20		limits the number of displayed config file parsing errors.
+debug:error_position	0	1	bottom=1,top=0	sets the position of the error bar.
+debug:colored_stdout_logs	-	-	-	enables colors in the stdout logs.
+debug:log_damage	-	-	-	enables logging the damage.
+debug:pass	-	-	-	enables render pass debugging.
+debug:full_cm_proto	-	-	-	claims support for all cm proto features (requires restart)
+debug:ds_handle_same_buffer	-	-	-	Special case for DS with unmodified buffer
+debug:ds_handle_same_buffer_fifo	-	-	-	Special case for DS with unmodified buffer unlocks fifo
+debug:render_solitary_wo_damage	-	-	-	Render solitary window with empty damage
+debug:vfr	-	-	-	controls the VFR status of Hyprland. Do not turn off unless debugging
+debug:invalidate_buffers	0	1	enable=1,disable=0	allow buffer invalidation.
+debug:invalidate_fp16	0	2	auto=2,enable=1,disable=0	allow fp16 buffer invalidation.
+layout:single_window_aspect_ratio	-	-	-	If specified, whenever only a single window is open, it will be coerced into the specified aspect ratio.
+layout:single_window_aspect_ratio_tolerance	0	1	-	Minimum distance for single_window_aspect_ratio to take effect.
+dwindle:force_split	0	2	right=2,left=1,follow_mouse=0	force a split direction for new windows
+dwindle:preserve_split	-	-	-	if enabled, the split will not change regardless of what happens to the container.
+dwindle:smart_split	-	-	-	if enabled, allows a more precise control over the window split direction based on the cursor's position.
+dwindle:smart_resizing	-	-	-	if enabled, resizing direction will be determined by the mouse's position on the window.
+dwindle:permanent_direction_override	-	-	-	if enabled, makes the preselect direction persist.
+dwindle:special_scale_factor	0	1	-	specifies the scale factor of windows on the special workspace
+dwindle:split_width_multiplier	0.1	3	-	specifies the auto-split width multiplier
+dwindle:use_active_for_splits	-	-	-	whether to prefer the active window or the mouse position for splits
+dwindle:default_split_ratio	0.1	1.9	-	the default split ratio on window open.
+dwindle:split_bias	0	1	current=1,directional=0	specifies which window will receive the split ratio.
+dwindle:precise_mouse_move	-	-	-	if enabled, bindm movewindow will drop the window more precisely depending on where your mouse is.
+master:allow_small_split	-	-	-	enable adding additional master windows in a horizontal split style
+master:special_scale_factor	0	1	-	the scale of the special workspace windows.
+master:mfact	0	1	-	the size as a percentage of the master window.
+master:new_status	-	-	-	`master`: new window becomes master; `slave`: new windows are added to slave stack; `inherit`: inherit from focused window
+master:new_on_top	-	-	-	whether a newly open window should be on the top of the stack
+master:new_on_active	-	-	-	`before`, `after`: place new window relative to the focused window; `none`: place new window according to new_on_top.
+master:orientation	-	-	-	default placement of the master area
+master:slave_count_for_center_master	0	10		when using orientation=center, make the master window centered only when at least this many slave windows are open.
+master:center_master_fallback	-	-	-	Set fallback for center master when slaves are less than slave_count_for_center_master
+master:center_ignores_reserved	-	-	-	centers the master window on monitor ignoring reserved areas
+master:smart_resizing	-	-	-	if enabled, resizing direction will be determined by the mouse's position on the window.
+master:drop_at_cursor	-	-	-	when enabled, dragging and dropping windows will put them at the cursor position.
+master:always_keep_position	-	-	-	whether to keep the master window in its configured position when there are no slave windows
+master:focus_master_on_close	-	-	-	when enabled, closing a window focuses the master window
+scrolling:fullscreen_on_one_column	-	-	-	when enabled, a single column on a workspace will always span the entire screen.
+scrolling:column_width	0.1	1	-	the default width of a column.
+scrolling:focus_fit_method	0	1	fit=1,center=0	When a column is focused, what method should be used to bring it into view
+scrolling:follow_focus				Behaviour of the scrolling tape when a window is in focus. 0: Focus doesn't cause tape move. 1: Focus may cause tape move, mouse click always moves the tape. 2: Focus may cause tape move.
+scrolling:follow_min_visible	0	1	-	when a window is focused, require that at least a given fraction of it is visible for focus to follow
+scrolling:explicit_column_widths	-	-	-	A comma-separated list of preconfigured widths for colresize +conf/-conf
+scrolling:direction	-	-	-	Direction in which new windows appear and the layout scrolls
+scrolling:wrap_focus	-	-	-	Determines if column focus wraps around
+scrolling:wrap_swapcol	-	-	-	Determines if column movement wraps around
+experimental:wp_cm_1_2	-	-	-	Allow wp-cm-v1 version 2
+input-capture:capture_modifiers	-	-	-	If enabled, modifiers are also captured and sent to the program
+input-capture:enforce_barriers	-	-	-	If enabled, throw a wayland error when a invalid barrier is received
+quirks:prefer_hdr	0	2	gamescope_only=2,enable=1,disable=0	Prefer HDR mode.
+quirks:skip_non_kms_dmabuf_formats	-	-	-	Do not report dmabuf formats which cannot be imported into KMS

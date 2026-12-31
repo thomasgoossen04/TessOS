@@ -23,8 +23,57 @@ pub(crate) fn default(name: &str) -> Option<Value> {
     })
 }
 
-pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-    OPTIONS.iter().map(|(name, _)| *name)
+/// What Hyprland says about an option.
+pub(crate) struct About {
+    /// As Hyprland writes it, with colons.
+    pub(crate) name: &'static str,
+    pub(crate) text: &'static str,
+    /// The least and the most, each `None` where Hyprland has no such field and `Nil` where it is
+    /// empty.
+    pub(crate) range: [Option<Value>; 2],
+    /// The names of its values, with the same two kinds of nothing.
+    pub(crate) names: Option<Value>,
+}
+
+/// Every option in Hyprland's order.
+pub(crate) fn about() -> impl Iterator<Item = About> {
+    let number = |field: &str| match field {
+        "-" => None,
+        "" => Some(Value::Nil),
+        field => Some(match field.parse::<i64>() {
+            Ok(whole) => Value::Int(whole),
+            Err(_) => Value::Num(field.parse().unwrap_or_default()),
+        }),
+    };
+    let names = |field: &str| match field {
+        "-" => None,
+        "" => Some(Value::Nil),
+        field => {
+            let pair = |pair: &str| {
+                let (name, value) = pair.split_once('=')?;
+                Some(Value::Map(vec![(
+                    name.into(),
+                    Value::Int(value.parse().ok()?),
+                )]))
+            };
+            Some(Value::List(field.split(',').filter_map(pair).collect()))
+        }
+    };
+    let lines = include_str!("descriptions.tsv").lines();
+    lines
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(move |line| {
+            let mut fields = line.splitn(5, '\t');
+            let name = fields.next()?;
+            let range = [number(fields.next()?), number(fields.next()?)];
+            let names = names(fields.next()?);
+            Some(About {
+                name,
+                text: fields.next()?,
+                range,
+                names,
+            })
+        })
 }
 
 /// Sorted by name.
@@ -452,5 +501,22 @@ mod tests {
     #[test]
     fn options_are_sorted() {
         assert!(super::OPTIONS.is_sorted_by_key(|(name, _)| *name));
+    }
+
+    #[test]
+    fn every_option_is_described_once() {
+        let described: Vec<String> = super::about()
+            .map(|about| about.name.replace(':', ".").replace('-', "_"))
+            .collect();
+        for (name, _) in super::OPTIONS {
+            let times = described.iter().filter(|other| other == name).count();
+            assert_eq!(times, 1, "{name}");
+        }
+        assert_eq!(described.len(), super::OPTIONS.len());
+        let blur = super::about().find(|about| about.name == "decoration:blur:passes");
+        let blur = blur.expect("described");
+        assert_eq!(blur.text, "the amount of passes to perform");
+        assert_eq!(blur.range, [Some(0.into()), Some(10.into())]);
+        assert_eq!(blur.names, Some(crate::value::Value::Nil));
     }
 }
