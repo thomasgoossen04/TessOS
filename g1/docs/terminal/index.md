@@ -100,6 +100,10 @@ assert_eq!(emulator.screen()?.line(0), "hello");
 # Ok::<(), g1_terminal::Error>(())
 ```
 
+`screen` reads every row. To follow a terminal over time, keep one `Screen` and call
+`update(&mut screen)`: it reads only the rows that changed since the call before, and says whether
+anything did.
+
 ## Platforms
 
 Showing a terminal needs a window, which `g1-gpu` opens on Linux (Wayland and X11).

@@ -12,8 +12,8 @@ use std::time::Duration;
 use g1_core::Mutex;
 use g1_proc::{Pty, PtySize, spawn_pty};
 use g1_ui::{
-    Cx, Element, ElementId, Font, InputEvent, Key, Modifiers, MouseButton, Point, Rect, Waker,
-    canvas,
+    Cx, DrawCommand, Element, ElementId, Font, InputEvent, Key, Modifiers, MouseButton, Point,
+    Rect, Waker, canvas,
 };
 
 use crate::Error;
@@ -107,6 +107,17 @@ pub struct Terminal {
     focused: bool,
     status: Option<ExitStatus>,
     bell: bool,
+    /// The latest frame's commands, for as long as the screen and what they were drawn for stay.
+    drawn: Option<(Drawn, Vec<DrawCommand>)>,
+}
+
+/// What besides the screen a frame's commands come from.
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    look: Look,
+    font_size: f32,
+    scale: f32,
+    size: (f32, f32),
 }
 
 /// Where a frame's terminal is.
@@ -243,6 +254,7 @@ impl Terminal {
             focused: false,
             status: None,
             bell: false,
+            drawn: None,
         })
     }
 
@@ -366,20 +378,25 @@ impl Terminal {
             // Output wakes the view; this notices a program that exits and leaves children.
             cx.request_redraw_after(Duration::from_millis(if ended { 20 } else { 500 }));
         }
-        let look = Look {
-            selection: self.options.colors.selection,
-            focused: self.focused,
+        if self.screen.columns == 0 {
+            return element(Vec::new());
+        }
+        let now = Drawn {
+            look: Look {
+                selection: self.options.colors.selection,
+                focused: self.focused,
+            },
+            font_size: self.fonts.size,
+            scale,
+            size: (area.width, area.height),
         };
-        let commands = if self.screen.columns == 0 {
-            Vec::new()
-        } else {
-            draw(
-                &self.screen,
-                &self.fonts,
-                &look,
-                scale,
-                (area.width, area.height),
-            )
+        let commands = match &self.drawn {
+            Some((of, commands)) if *of == now => commands.clone(),
+            _ => {
+                let commands = draw(&self.screen, &self.fonts, &now.look, scale, now.size);
+                self.drawn = Some((now, commands.clone()));
+                commands
+            }
         };
         element(commands)
     }
@@ -421,8 +438,8 @@ impl Terminal {
         } else {
             self.holding = None;
         }
-        if let Ok(screen) = emulator.screen() {
-            self.screen = screen;
+        if emulator.update(&mut self.screen).unwrap_or(true) {
+            self.drawn = None;
         }
     }
 

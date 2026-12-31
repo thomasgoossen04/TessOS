@@ -36,6 +36,15 @@ are `g1-ui`'s.
 - **Fonts** are found by file name in `sys::font_files`, not with `Font::load_system`, which knows
   only a fixed list of files.
 - **Synchronized output** (mode 2026) keeps the last screen for up to 0.2 s.
+- **A frame in which nothing changed costs nothing.** `Terminal` keeps one `Screen` and brings it
+  up to date with `Emulator::update`, which reads only the rows the library's render state marks
+  dirty and then clears the marks. Output is all the marks are trusted for: whatever else changes
+  the screen (`resize`, scrolling, a selection, `set_colors`) sets `Emulator::stale`, which makes
+  the next update read every row, and so must any new method that does. `Emulator::screen` reads
+  every row and leaves the marks, so it can be called in between. The draw commands are kept with
+  what they were drawn for (`Drawn`) and made again when the screen or that changes; anything new
+  that `draw` depends on belongs in `Drawn`. `an_updated_screen_is_the_whole_screen_..` compares
+  the two reads after each kind of change: add to it when adding one.
 - **Keys:** a `KeyDown` and the `Text` right after it are one key press. `Text` alone is a composed
   character. A printable key with no text is a dead key and sends nothing.
 

@@ -169,6 +169,80 @@ fn selections_cover_cells_words_and_wrapped_lines() {
     assert!(e.selection_text().expect("all").starts_with("one two"));
 }
 
+/// Brings `kept` up to date and checks it against a screen read in full.
+fn updated(e: &mut Emulator, kept: &mut g1_terminal::Screen, what: &str) -> bool {
+    let changed = e.update(kept).expect("update");
+    assert_eq!(*kept, e.screen().expect("screen"), "after {what}");
+    assert!(
+        !e.update(kept).expect("update"),
+        "{what} changes nothing twice"
+    );
+    changed
+}
+
+#[test]
+fn an_updated_screen_is_the_whole_screen_after_anything_that_changes_it() {
+    let Some(mut e) = emulator(20, 6) else { return };
+    let mut kept = g1_terminal::Screen::default();
+    assert!(updated(&mut e, &mut kept, "nothing"));
+    e.write(b"one\r\ntwo wide \xe4\xb8\x96\r\n\x1b[31mthree\x1b[0m");
+    assert!(updated(&mut e, &mut kept, "text"));
+    assert_eq!(kept.line(1), "two wide 世");
+    e.write(b"\x1b[1;1Hx");
+    assert!(updated(&mut e, &mut kept, "one changed row"));
+    assert_eq!(kept.line(0), "xne");
+    e.write(b"\x1b[4;4H");
+    assert!(updated(&mut e, &mut kept, "a cursor that moved"));
+    e.write(b"\x1b[?25l");
+    assert!(updated(&mut e, &mut kept, "a hidden cursor"));
+    // Read in between by someone else, which must not hide the change from the kept screen.
+    e.write(b"\x1b[2;1Hseen");
+    e.screen().expect("screen");
+    assert!(updated(&mut e, &mut kept, "a read in between"));
+    assert_eq!(kept.line(1), "seenwide 世");
+    e.select(Selection::Word, 1, 0);
+    assert!(updated(&mut e, &mut kept, "a selection"));
+    assert!(kept.row(0)[0].selected);
+    e.write(b"\x1b[3;1Hmore");
+    assert!(updated(&mut e, &mut kept, "text beside a selection"));
+    e.clear_selection();
+    assert!(updated(&mut e, &mut kept, "no selection"));
+    e.select_all();
+    assert!(updated(&mut e, &mut kept, "everything selected"));
+    e.write(b"\x1b[2J");
+    assert!(updated(&mut e, &mut kept, "an erased screen"));
+    e.clear_selection();
+    updated(&mut e, &mut kept, "no selection again");
+    for line in 0..30 {
+        e.write(format!("line {line}\r\n").as_bytes());
+    }
+    assert!(updated(&mut e, &mut kept, "output that scrolls"));
+    e.scroll(-5);
+    assert!(updated(&mut e, &mut kept, "scrolling back"));
+    e.write(b"while scrolled back\r\n");
+    updated(&mut e, &mut kept, "output while scrolled back");
+    e.scroll_to_bottom();
+    assert!(updated(&mut e, &mut kept, "scrolling to the end"));
+    e.resize(12, 4, (8, 16)).expect("resize");
+    assert!(updated(&mut e, &mut kept, "a resize"));
+    assert_eq!((kept.columns, kept.rows), (12, 4));
+    let light = Colors {
+        background: Rgb::hex(0xf0f0f0),
+        ..Colors::default()
+    };
+    e.set_colors(&light).expect("colors");
+    assert!(updated(&mut e, &mut kept, "new colors"));
+    e.write(b"\x1b[?1049h\x1b[2J\x1b[Halternate");
+    assert!(updated(&mut e, &mut kept, "the alternate screen"));
+    e.write(b"\x1b[?1049l");
+    assert!(updated(&mut e, &mut kept, "the main screen again"));
+    e.write(b"\x1b[7mreverse\x1b[0m \x1b[?5h");
+    assert!(updated(&mut e, &mut kept, "reversed colors"));
+    // A screen of another emulator's size is read in full.
+    let mut other = g1_terminal::Screen::default();
+    assert!(updated(&mut e, &mut other, "a new screen"));
+}
+
 #[test]
 fn scrollback_scrolls_and_the_view_resizes() {
     let Some(mut e) = emulator(10, 3) else { return };

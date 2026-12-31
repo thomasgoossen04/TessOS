@@ -139,6 +139,7 @@ pub(crate) struct Metrics {
 }
 
 /// What besides the screen decides how it looks.
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Look {
     pub(crate) selection: Rgb,
     pub(crate) focused: bool,

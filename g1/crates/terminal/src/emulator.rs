@@ -79,11 +79,23 @@ pub struct Emulator {
     effects: Box<Effects>,
     size: (u16, u16),
     pub(crate) cell_pixels: (u32, u32),
+    /// The next `update` reads every row: something other than output changed what shows.
+    stale: bool,
 }
 
 // SAFETY: the handles are owned by this value alone and libghostty-vt has no thread affinity;
 // `&mut` or ownership is needed for every call that uses them.
 unsafe impl Send for Emulator {}
+
+/// Empties a cell, keeping the room its text had.
+fn blank(cell: &mut Cell) {
+    let mut text = std::mem::take(&mut cell.text);
+    text.clear();
+    *cell = Cell {
+        text,
+        ..Cell::default()
+    };
+}
 
 pub(crate) fn check(code: i32) -> Result<(), Error> {
     if code == ffi::SUCCESS {
@@ -183,6 +195,7 @@ impl Emulator {
             effects: Box::default(),
             size,
             cell_pixels: (8, 16),
+            stale: true,
         };
         let allocator = std::ptr::null();
         // SAFETY: each call writes one new handle; a null allocator is the default one.
@@ -244,6 +257,7 @@ impl Emulator {
             let value = color(value);
             self.set(option, (&value as *const ffi::ColorRgb).cast())?;
         }
+        self.stale = true;
         Ok(())
     }
 
@@ -285,6 +299,7 @@ impl Emulator {
         })?;
         self.size = (columns, rows);
         self.cell_pixels = cell_pixels;
+        self.stale = true;
         Ok(())
     }
 
@@ -344,6 +359,7 @@ impl Emulator {
         };
         // SAFETY: the terminal is live.
         unsafe { (self.api.terminal_scroll)(self.terminal, how) };
+        self.stale = true;
     }
 
     /// Moves the view by `rows`, up when negative.
@@ -381,6 +397,7 @@ impl Emulator {
             .as_ref()
             .map_or(std::ptr::null(), |s| (s as *const ffi::Selection).cast());
         let _ = self.set(ffi::terminal_option::SELECTION, value);
+        self.stale = true;
     }
 
     /// Selects what `selection` covers from the visible cell `(column, row)`.
@@ -608,6 +625,20 @@ impl Emulator {
 
     /// The visible rows as they are now.
     pub fn screen(&mut self) -> Result<Screen, Error> {
+        let mut screen = Screen::default();
+        self.read_screen(&mut screen, false)?;
+        Ok(screen)
+    }
+
+    /// Brings `screen` up to date, reading only the rows that changed since the call before, whose
+    /// `screen` this has to be (or a new one). Returns whether anything in it changed.
+    pub fn update(&mut self, screen: &mut Screen) -> Result<bool, Error> {
+        self.read_screen(screen, true)
+    }
+
+    /// Fills `screen`. With `since`, only from the rows the library marked since the last such
+    /// call, whose marks it then clears; otherwise from every row, leaving the marks alone.
+    fn read_screen(&mut self, screen: &mut Screen, since: bool) -> Result<bool, Error> {
         let api = self.api;
         let (columns, rows) = self.size;
         let mut colors = ffi::RenderColors {
@@ -629,6 +660,12 @@ impl Emulator {
             password_input: false,
             visual_style: 0,
         };
+        let mut dirty = ffi::DIRTY_FULL;
+        let count = usize::from(columns) * usize::from(rows);
+        let kept = since
+            && !self.stale
+            && (screen.columns, screen.rows) == (columns, rows)
+            && screen.cells.len() == count;
         // SAFETY: the handles are live and each data kind is read into the type it documents.
         unsafe {
             check((api.render_update)(self.render, self.terminal))?;
@@ -642,33 +679,97 @@ impl Emulator {
                 ffi::render_data::CURSOR,
                 (&mut cursor as *mut ffi::RenderCursor).cast(),
             ))?;
-            check((api.render_get)(
+            let mut marked = ffi::DIRTY_FULL;
+            let code = (api.render_get)(
                 self.render,
-                ffi::render_data::ROW_ITERATOR,
-                (&mut self.rows as *mut Handle).cast(),
-            ))?;
+                ffi::render_data::DIRTY,
+                (&mut marked as *mut i32).cast(),
+            );
+            if kept && code == ffi::SUCCESS {
+                dirty = marked;
+            }
         }
-        let mut cells = vec![Cell::default(); usize::from(columns) * usize::from(rows)];
-        for row in cells.chunks_mut(usize::from(columns)) {
-            // SAFETY: the iterator belongs to the state updated above, and `cells` is filled from
-            // the row it is on.
+        let all = dirty != ffi::DIRTY_FALSE && dirty != ffi::DIRTY_PARTIAL;
+        let mut changed = all;
+        // Until this read is through, the marks don't say what `screen` lacks.
+        self.stale |= since;
+        if all {
+            screen.columns = columns;
+            screen.rows = rows;
+            screen.cells.resize_with(count, Cell::default);
+        }
+        if all || since && dirty != ffi::DIRTY_FALSE {
+            // SAFETY: as above.
             unsafe {
-                if !(api.rows_next)(self.rows) {
-                    break;
-                }
-                check((api.row_get)(
-                    self.rows,
-                    ffi::ROW_DATA_CELLS,
-                    (&mut self.cells as *mut Handle).cast(),
+                check((api.render_get)(
+                    self.render,
+                    ffi::render_data::ROW_ITERATOR,
+                    (&mut self.rows as *mut Handle).cast(),
                 ))?;
             }
-            for cell in row {
-                // SAFETY: the cells belong to the current row.
-                if !unsafe { (api.cells_next)(self.cells) } {
+            let clean = false;
+            let mut read = 0;
+            for row in screen.cells.chunks_mut(usize::from(columns)) {
+                // SAFETY: the iterator belongs to the state updated above.
+                if !unsafe { (api.rows_next)(self.rows) } {
                     break;
                 }
-                self.read_cell(cell);
+                read += row.len();
+                let mut marked = true;
+                // SAFETY: the iterator is on a row, whose mark is a `bool`.
+                unsafe {
+                    let code = (api.row_get)(
+                        self.rows,
+                        ffi::ROW_DATA_DIRTY,
+                        (&mut marked as *mut bool).cast(),
+                    );
+                    marked |= code != ffi::SUCCESS;
+                    if since {
+                        (api.row_set)(
+                            self.rows,
+                            ffi::ROW_OPTION_DIRTY,
+                            (&clean as *const bool).cast(),
+                        );
+                    }
+                }
+                if !all && !marked {
+                    continue;
+                }
+                changed = true;
+                // SAFETY: `row` is filled from the row the iterator is on.
+                unsafe {
+                    check((api.row_get)(
+                        self.rows,
+                        ffi::ROW_DATA_CELLS,
+                        (&mut self.cells as *mut Handle).cast(),
+                    ))?;
+                }
+                let mut cells = row.iter_mut();
+                for cell in cells.by_ref() {
+                    // SAFETY: the cells belong to the current row.
+                    if !unsafe { (api.cells_next)(self.cells) } {
+                        blank(cell);
+                        break;
+                    }
+                    self.read_cell(cell);
+                }
+                cells.for_each(blank);
             }
+            if all {
+                screen.cells[read..].iter_mut().for_each(blank);
+            }
+        }
+        if since {
+            let clean = ffi::DIRTY_FALSE;
+            // SAFETY: the option takes the dirty state, an `int`-sized enum.
+            unsafe {
+                (api.render_set)(
+                    self.render,
+                    ffi::RENDER_OPTION_DIRTY,
+                    (&clean as *const i32).cast(),
+                );
+            }
+            self.stale = false;
         }
         let shape = match cursor.visual_style {
             0 => CursorShape::Bar,
@@ -682,15 +783,26 @@ impl Emulator {
             shape,
             color: colors.cursor_has_value.then(|| rgb(colors.cursor)),
         });
-        Ok(Screen {
-            columns,
-            rows,
-            cells,
+        let around = (
             cursor,
-            foreground: rgb(colors.foreground),
-            background: rgb(colors.background),
-            scrollbar: self.scrollbar(),
-        })
+            rgb(colors.foreground),
+            rgb(colors.background),
+            self.scrollbar(),
+        );
+        let before = (
+            screen.cursor,
+            screen.foreground,
+            screen.background,
+            screen.scrollbar,
+        );
+        changed |= around != before;
+        (
+            screen.cursor,
+            screen.foreground,
+            screen.background,
+            screen.scrollbar,
+        ) = around;
+        Ok(changed)
     }
 
     fn read<T>(&self, data: i32, out: &mut T) -> bool {
@@ -700,6 +812,7 @@ impl Emulator {
     }
 
     fn read_cell(&self, cell: &mut Cell) {
+        blank(cell);
         let mut raw = 0u64;
         let mut wide = 0i32;
         if self.read(ffi::cells_data::RAW, &mut raw) {
@@ -723,10 +836,8 @@ impl Emulator {
             };
             if self.read(ffi::cells_data::GRAPHEMES_BUF, &mut buffer) {
                 let used = buffer.len.min(points.len());
-                cell.text = points[..used]
-                    .iter()
-                    .filter_map(|&p| char::from_u32(p))
-                    .collect();
+                let text = points[..used].iter().filter_map(|&p| char::from_u32(p));
+                cell.text.extend(text);
             }
         }
         let mut value = ffi::ColorRgb::default();

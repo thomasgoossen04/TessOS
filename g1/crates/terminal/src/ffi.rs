@@ -43,12 +43,20 @@ pub(crate) mod mode {
 }
 
 pub(crate) mod render_data {
+    pub(crate) const DIRTY: i32 = 3;
     pub(crate) const ROW_ITERATOR: i32 = 4;
     pub(crate) const COLORS: i32 = 19;
     pub(crate) const CURSOR: i32 = 18;
 }
 
+pub(crate) const RENDER_OPTION_DIRTY: i32 = 1;
+pub(crate) const DIRTY_FALSE: i32 = 0;
+pub(crate) const DIRTY_PARTIAL: i32 = 1;
+pub(crate) const DIRTY_FULL: i32 = 2;
+
+pub(crate) const ROW_DATA_DIRTY: i32 = 1;
 pub(crate) const ROW_DATA_CELLS: i32 = 3;
+pub(crate) const ROW_OPTION_DIRTY: i32 = 1;
 
 pub(crate) mod cells_data {
     pub(crate) const RAW: i32 = 1;
@@ -319,10 +327,12 @@ api! {
     render_free = c"ghostty_render_state_free": fn(Handle);
     render_update = c"ghostty_render_state_update": fn(Handle, Handle) -> i32;
     render_get = c"ghostty_render_state_get": fn(Handle, i32, *mut c_void) -> i32;
+    render_set = c"ghostty_render_state_set": fn(Handle, i32, *const c_void) -> i32;
     rows_new = c"ghostty_render_state_row_iterator_new": fn(*const c_void, *mut Handle) -> i32;
     rows_free = c"ghostty_render_state_row_iterator_free": fn(Handle);
     rows_next = c"ghostty_render_state_row_iterator_next": fn(Handle) -> bool;
     row_get = c"ghostty_render_state_row_get": fn(Handle, i32, *mut c_void) -> i32;
+    row_set = c"ghostty_render_state_row_set": fn(Handle, i32, *const c_void) -> i32;
     cells_new = c"ghostty_render_state_row_cells_new": fn(*const c_void, *mut Handle) -> i32;
     cells_free = c"ghostty_render_state_row_cells_free": fn(Handle);
     cells_next = c"ghostty_render_state_row_cells_next": fn(Handle) -> bool;
