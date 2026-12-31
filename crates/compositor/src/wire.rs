@@ -646,6 +646,32 @@ mod tests {
     }
 
     #[test]
+    fn a_shadow_is_moved_and_has_a_sharp_edge() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        desktop.eval(
+            "hl.config({ general = { border_size = 0 }, decoration = { shadow = { enabled = true,
+                range = 10, sharp = true, offset = '20 0', color = 'rgba(ff0000ff)' } } })
+             hl.window_rule({ match = { class = 'top' }, float = true, size = '100 100',
+                move = '100 100' })",
+        );
+        desktop.window(&mut program, "top", 0xffff_ffff);
+        let picture = desktop.picture();
+        shows(&picture, 150, 150, 0xff_ffff);
+        shows(&picture, 225, 150, 0xff_0000);
+        shows(&picture, 235, 150, 0x10_1010);
+        shows(&picture, 95, 150, 0x10_1010);
+        shows(&picture, 150, 105, 0xff_ffff);
+        shows(&picture, 150, 95, 0xff_0000);
+
+        desktop.eval("hl.config({ decoration = { shadow = { sharp = false, offset = '0 0' } } })");
+        let red = desktop.picture()[150][95] >> 16 & 0xff;
+        assert!((0x11..0xe0).contains(&red), "{red:x}: it fades");
+    }
+
+    #[test]
     fn a_tab_is_dragged_out_of_its_group_and_back_onto_the_tabs() {
         let Some(mut desktop) = Desktop::new(PLAIN) else {
             return;

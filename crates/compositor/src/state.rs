@@ -207,6 +207,8 @@ pub(crate) struct State {
     pub(crate) pointer_stale: bool,
     /// When the mouse last moved.
     pub(crate) pointer_rests: Duration,
+    /// A timer waits to hide a pointer that rests.
+    pub(crate) pointer_watched: bool,
     pub(crate) hovered: Option<u64>,
     pub(crate) edge_icon: Option<CursorIcon>,
     pub(crate) cursor_look: Look,
@@ -380,6 +382,7 @@ impl State {
             pointer_hidden: false,
             pointer_stale: false,
             pointer_rests: Duration::ZERO,
+            pointer_watched: false,
             hovered: None,
             edge_icon: None,
             cursor_look: Look::default(),

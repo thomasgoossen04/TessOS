@@ -678,6 +678,9 @@ impl State {
         self.proto.list.remove_toplevel(&shell.listed);
         self.stop_drag(id);
         self.desk.close(id);
+        if self.config.bool("misc.close_special_on_empty") {
+            self.desk.hide_empty_special();
+        }
         self.changed = true;
     }
 
@@ -712,9 +715,18 @@ impl State {
         let glide = self.glide("windowsMove");
         let held = self.drag.as_ref().map(|drag| (drag.id, drag.resizes()));
         let config = &self.config;
+        let colors = |names: [&str; 2]| names.map(|name| config.gradient(name));
         let colors = [
-            config.gradient("general.col.inactive_border"),
-            config.gradient("general.col.active_border"),
+            colors(["general.col.inactive_border", "general.col.active_border"]),
+            colors([
+                "general.col.nogroup_border",
+                "general.col.nogroup_border_active",
+            ]),
+            colors(["group.col.border_inactive", "group.col.border_active"]),
+            colors([
+                "group.col.border_locked_inactive",
+                "group.col.border_locked_active",
+            ]),
         ];
         let rounding = config.num("decoration.rounding").max(0.);
         let opacity = [
@@ -737,8 +749,15 @@ impl State {
             } else {
                 shell.place.go(win.geo, now, glide);
             }
-            shell.border =
-                parse_gradient(effects.get("border_color")).unwrap_or(colors[usize::from(focused)]);
+            let locked = |group: &u32| self.desk.groups.get(group).is_some_and(|g| g.locked);
+            let kind = match win.group {
+                Some(group) if locked(&group) => 3,
+                Some(_) => 2,
+                None if win.alone => 1,
+                None => 0,
+            };
+            shell.border = parse_gradient(effects.get("border_color"))
+                .unwrap_or(colors[kind][usize::from(focused)]);
             let full = win.full == Full::Fullscreen;
             shell.rounding = if full {
                 0.

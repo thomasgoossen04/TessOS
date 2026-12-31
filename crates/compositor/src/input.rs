@@ -925,6 +925,33 @@ impl State {
         }
     }
 
+    /// Hides the pointer once it has rested for `cursor.inactive_timeout` seconds.
+    fn watch_pointer(&mut self) {
+        let rest = |state: &State| {
+            let seconds = state.config.num("cursor.inactive_timeout");
+            (seconds > 0.).then(|| Duration::from_secs_f64(seconds))
+        };
+        let Some(first) = rest(self).filter(|_| !self.pointer_watched) else {
+            return;
+        };
+        let timer = Timer::from_duration(first);
+        let watched = self.handle.insert_source(timer, move |_, (), state| {
+            let rested = state.now().saturating_sub(state.pointer_rests);
+            match rest(state) {
+                Some(rest) if rested < rest => TimeoutAction::ToDuration(rest - rested),
+                wanted => {
+                    state.pointer_watched = false;
+                    if wanted.is_some() && !state.pointer_hidden {
+                        state.pointer_hidden = true;
+                        state.redraw_pointer();
+                    }
+                    TimeoutAction::Drop
+                }
+            }
+        });
+        self.pointer_watched = watched.is_ok();
+    }
+
     /// Moves the mouse there, with everything that follows from it.
     pub(crate) fn move_to(&mut self, to: Spot) {
         self.redraw_pointer();
@@ -932,6 +959,7 @@ impl State {
             self.pointer_hidden = false;
         }
         self.pointer_rests = self.now();
+        self.watch_pointer();
         let threshold = f64::from(self.config.int("binds.drag_threshold").max(0));
         let mut dragged = Vec::new();
         for held in self.taken.iter_mut().filter(|held| !held.moved) {

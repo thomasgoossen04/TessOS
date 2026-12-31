@@ -15,8 +15,10 @@ uniform float ring;
 uniform float shadow;
 // How far a glow reaches inward from the edge, or 0 for none.
 uniform float glow;
-// How fast a shadow or a glow fades.
+// How fast a shadow or a glow fades, or 0 for a shadow that doesn't.
 uniform float power;
+// What casts the shadow, like `clip`.
+uniform vec4 cast;
 uniform vec4 from;
 uniform vec4 to;
 // Where the second color is, from the middle.
@@ -30,8 +32,11 @@ float edge(vec2 half_size, float r) {
 void main() {
     float inside = clamp(0.5 - edge(clip.zw, radius), 0.0, 1.0);
     if (shadow > 0.0) {
-        float far = clamp(1.0 - edge(clip.zw, radius) / shadow, 0.0, 1.0);
-        gl_FragColor = from * alpha * pow(far, power) * (1.0 - inside);
+        vec2 q = abs(gl_FragCoord.xy - cast.xy) - cast.zw + radius;
+        float away = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
+        float far = clamp(1.0 - away / shadow, 0.0, 1.0);
+        float fade = power > 0.0 ? pow(far, power) : step(0.001, far);
+        gl_FragColor = from * alpha * fade * (1.0 - inside);
         return;
     }
     float part = inside;

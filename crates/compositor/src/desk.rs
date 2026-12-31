@@ -690,6 +690,26 @@ impl Desk {
         }
     }
 
+    /// Hides the special workspaces that are shown without a window.
+    pub(crate) fn hide_empty_special(&mut self) {
+        for at in 0..self.monitors.len() {
+            let Some(name) = self.monitors[at].special.clone() else {
+                continue;
+            };
+            if self.windows_of(&Ws::Special(name)).next().is_some() {
+                continue;
+            }
+            self.monitors[at].special = None;
+            let monitor = &self.monitors[at];
+            let (here, next) = (monitor.name.clone(), self.last_window(&monitor.active));
+            self.event("activespecial", format!(",{here}"));
+            if self.focused.is_none() {
+                self.focus(next, reason::OTHER);
+            }
+        }
+        self.close_empty();
+    }
+
     /// Finds the workspace a selector such as `3`, `e+1`, `name:web` or `special:magic` names.
     pub(crate) fn find_ws(&self, selector: &str) -> Option<Ws> {
         let selector = selector.trim();
@@ -1852,6 +1872,24 @@ mod tests {
         desk.close(3);
         desk.close(2);
         assert_eq!(desk.focused, None);
+    }
+
+    #[test]
+    fn a_special_workspace_goes_with_its_last_window() {
+        let mut desk = desk();
+        open(&mut desk, 1, false);
+        desk.toggle_special("notes");
+        open(&mut desk, 2, false);
+        assert_eq!(
+            desk.win(2).map(|w| w.ws.clone()),
+            Some(Ws::Special("notes".into()))
+        );
+        desk.hide_empty_special();
+        assert!(desk.monitors[0].special.is_some(), "it has a window");
+        desk.close(2);
+        desk.hide_empty_special();
+        assert_eq!(desk.monitors[0].special, None);
+        assert_eq!(desk.focused, Some(1));
     }
 
     #[test]

@@ -704,7 +704,20 @@ impl State {
             }
             _ => shadow_color,
         };
-        let shadow_power = num("decoration.shadow.render_power").clamp(1., 4.) as f32;
+        let shadow_power = if config.bool("decoration.shadow.sharp") {
+            0.
+        } else {
+            num("decoration.shadow.render_power").clamp(1., 4.) as f32
+        };
+        let shadow_scale = num("decoration.shadow.scale").clamp(0., 1.);
+        let shadow_offset = {
+            let text = config.text("decoration.shadow.offset");
+            let mut parts = text.split_whitespace().map(|part| part.parse::<f64>());
+            match (parts.next(), parts.next()) {
+                (Some(Ok(x)), Some(Ok(y))) => (x, y),
+                _ => (0., 0.),
+            }
+        };
         let glow = {
             let own = config.gradient("decoration.glow.color");
             let other = "decoration.glow.color_inactive";
@@ -963,11 +976,20 @@ impl State {
             let width = canvas.len(border.into()).round() as i32;
             let around = grown(clip.rect, width);
             let reach = canvas.len(reach);
-            let rect = grown(around, reach.ceil() as i32);
+            let shrink = |side: i32| (f64::from(side) * (1. - shadow_scale) / 2.).round() as i32;
+            let by = (shrink(around.size.w), shrink(around.size.h));
+            let mut cast = Area::new(
+                (around.loc.x + by.0, around.loc.y + by.1).into(),
+                (around.size.w - 2 * by.0, around.size.h - 2 * by.1).into(),
+            );
+            cast.loc.x += canvas.len(shadow_offset.0).round() as i32;
+            cast.loc.y += canvas.len(shadow_offset.1).round() as i32;
+            let rect = grown(cast, reach.ceil() as i32);
             let what = What::Shadow {
                 reach: reach as f32,
                 power: shadow_power,
                 color: shadow_color,
+                cast,
             };
             let outer = if radius > 0. {
                 radius + width as f32
@@ -978,6 +1000,8 @@ impl State {
                 shadow_color.map(f32::to_bits),
                 outer.to_bits(),
                 shadow_power.to_bits(),
+                (cast.loc.x - around.loc.x, cast.loc.y - around.loc.y),
+                cast.size.w,
             );
             let mut part = gfx.part(&shell.look, mark::SHADOW, of, rect, alpha, what);
             part.clip = Some(Clip {

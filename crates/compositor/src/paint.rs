@@ -60,6 +60,7 @@ impl Shaders {
                     name("shadow", one),
                     name("glow", one),
                     name("power", one),
+                    name("cast", four),
                     name("from", four),
                     name("to", four),
                     name("toward", two),
@@ -93,8 +94,11 @@ pub(crate) enum What {
     },
     Shadow {
         reach: f32,
+        /// 0 for an edge that doesn't fade.
         power: f32,
         color: [f32; 4],
+        /// What casts it, which the clip cuts out of it.
+        cast: Area,
     },
     /// Inside the clip, fading inward from its edge.
     Glow {
@@ -183,6 +187,10 @@ impl Part {
         if let What::Glow { reach, .. } = &mut self.what {
             *reach *= by as f32;
         }
+        if let What::Shadow { reach, cast, .. } = &mut self.what {
+            *reach *= by as f32;
+            *cast = zoom(*cast);
+        }
         if let What::Frost(frost) = &mut self.what {
             frost.shape = zoom(frost.shape);
         }
@@ -199,6 +207,9 @@ impl Part {
         }
         if let What::Frost(frost) = &mut self.what {
             frost.shape.loc += by;
+        }
+        if let What::Shadow { cast, .. } = &mut self.what {
+            cast.loc += by;
         }
     }
 
@@ -450,6 +461,7 @@ impl RenderElement<GlesRenderer> for Part {
                     Uniform::new("shadow", look.shadow),
                     Uniform::new("glow", look.glow),
                     Uniform::new("power", look.power),
+                    Uniform::new("cast", onto.middle(look.cast.unwrap_or(clip.rect))),
                     Uniform::new("from", look.from),
                     Uniform::new("to", look.to),
                     Uniform::new("toward", look.toward),
@@ -548,10 +560,12 @@ impl RenderElement<GlesRenderer> for Part {
                 reach,
                 power,
                 color,
+                cast,
             } => {
                 let look = Shape {
                     shadow: *reach,
                     power: *power,
+                    cast: Some(*cast),
                     from: *color,
                     to: *color,
                     ..Shape::default()
@@ -603,6 +617,7 @@ struct Shape {
     shadow: f32,
     glow: f32,
     power: f32,
+    cast: Option<Area>,
     from: [f32; 4],
     to: [f32; 4],
     toward: [f32; 2],
