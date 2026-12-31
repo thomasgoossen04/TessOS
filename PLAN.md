@@ -21,8 +21,15 @@ What is parsed, stored or sent to a model stays English.
 - **Done when:** its text is in `translations/en.json`, a chat in another language names the buttons as
   they are shown, and the full `cargo xtask check` passes.
 
+### Draw X11 programs in the monitor's own pixels in Tess Compositor
+`session.lua` sets `xwayland.force_zero_scaling`, and `tess-shell` tells X11 programs the scale. Tess
+Compositor ignores the option, so on a monitor with a scale other than 1 an X11 program draws larger
+and is then stretched again.
+- **Done when:** in the VM with a monitor at scale 2, an X11 program (`xterm`) is as large as a Wayland
+  one and sharp, and the mouse hits what it points at in it.
+
 ### Give the options that Tess Compositor only knows their effect
-It knows all 407 options of Hyprland, and reads about half of them. Among the rest: the options of
+It knows all 407 options of Hyprland, and reads fewer than half of them. Among the rest: the options of
 tablets and touch devices, `layout.single_window_aspect_ratio`, the special scale of the layouts,
 `group.insert_after_current` and the other rules of groups, `misc.new_float_force_onscreen`,
 `input.float_switch_override_focus` and `xwayland.use_nearest_neighbor`.
