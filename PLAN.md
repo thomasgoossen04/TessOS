@@ -21,10 +21,6 @@ What is parsed, stored or sent to a model stays English.
 - **Done when:** its text is in `translations/en.json`, a chat in another language names the buttons as
   they are shown, and the full `cargo xtask check` passes.
 
-### Reopen apps after switching compositors
-- **Done when:** in the VM, supported apps that were open before a switch are open after it, on their
-  workspaces.
-
 ### Close the gaps between Tess Compositor and Hyprland
 What Hyprland does and `tess-compositor` doesn't: HDR and color management, tearing,
 the newer blur kinds, and sharing the keyboard and mouse with another computer. Buffers that a

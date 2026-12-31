@@ -39,6 +39,12 @@ compositor can change without a new login. It starts the compositor and waits. W
 ends and `$XDG_RUNTIME_DIR/tess-session-next` names a session, it ends the programs that are left and
 starts that one. [Settings](../settings/index.md#compositor) writes that file.
 
+Settings also writes `$XDG_RUNTIME_DIR/tess-session-apps`: every program that had a window, with the
+folder and the words it was started with, and its workspace. Once the next compositor answers on its
+socket, the session asks it to start each of them on that workspace, without going there. They start
+as new: what a program had open and didn't save is gone. A program in a sandbox, such as a Flatpak, is
+left out, since its files aren't the ones the session sees.
+
 An automatic login starts what `~/.local/state/tessos/session` names. A compositor that hangs or shows
 a black screen can't report that, so the file says Hyprland while Tess Compositor has yet to prove
 itself, and cutting the power leads back to Hyprland:

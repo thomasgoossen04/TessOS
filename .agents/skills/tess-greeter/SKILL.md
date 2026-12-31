@@ -15,7 +15,8 @@ What it does and how greetd runs it: `docs/greeter/index.md`.
 - `src/greetd.rs`: greetd's protocol, tested against a fake greetd.
 - `src/session.rs`: `tess-greeter session`, the parent of a TessOS session. `after` decides what comes
   when a compositor ends, `step` when Tess Compositor has proven itself, `clear` ends what is left of the old session by its cgroup, never its own
-  ancestors.
+  ancestors. `orders` turns the apps Settings wrote down into `hyprctl` requests, and `reopen`
+  gives them to the next compositor once its socket answers.
 - `src/main.rs`: `--simulate` and `session`.
 
 It reads `/etc/tessos/theme.conf` (through `tess-ui`), `/etc/passwd`, the session folders, `/var/lib/tess-greeter/last` and `GREETD_SOCK`. The installer

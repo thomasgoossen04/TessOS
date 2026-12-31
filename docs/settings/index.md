@@ -181,7 +181,8 @@ counted from the top left of all of them, so the arrangement is the same whichev
 
 At the end of the Displays page: Hyprland, or the experimental
 [Tess Compositor](../compositor/index.md). A change asks first, because it restarts the session and
-closes every app; **Cancel** leaves everything as it was. Tess Compositor is installed first if it is
+closes every app; **Cancel** leaves everything as it was. The apps that were open start again in
+the other compositor, on their workspaces. Tess Compositor is installed first if it is
 missing, with the password. The other compositor then starts without a new login
 ([how](../greeter/index.md#changing-the-compositor)). Tess Compositor then asks, in a window of
 `tess-settings --keep-compositor`, whether to keep it, and the session goes back to Hyprland after a

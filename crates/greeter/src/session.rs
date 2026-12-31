@@ -77,8 +77,73 @@ fn after(id: &str, ended_well: bool, asked: Option<String>) -> (Option<String>, 
     }
 }
 
+/// What a compositor is told to start the apps that were open in the one before it. `apps` is
+/// what Settings wrote: on each line a workspace, a tab and a shell command.
+fn orders(apps: &str) -> Vec<String> {
+    let text = |text: &str| {
+        let mut quoted = String::from("\"");
+        for c in text.chars() {
+            match c {
+                '"' | '\\' => quoted.extend(['\\', c]),
+                c if c.is_control() => {}
+                c => quoted.push(c),
+            }
+        }
+        quoted + "\""
+    };
+    let order = |line: &str| {
+        let (workspace, command) = line.split_once('\t')?;
+        let workspace = text(&format!("{workspace} silent"));
+        let command = text(command);
+        Some(format!(
+            "dispatch hl.dsp.exec_cmd({command}, {{ workspace = {workspace} }})"
+        ))
+    };
+    apps.lines().filter_map(order).collect()
+}
+
+/// The folders of the compositors that run, each with the sockets of one.
+fn instances() -> Vec<PathBuf> {
+    let all = runtime("hypr").and_then(|folder| std::fs::read_dir(folder).ok());
+    all.into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect()
+}
+
+fn ask(instance: &Path, request: &str) -> Option<String> {
+    let mut stream = UnixStream::connect(instance.join(".socket.sock")).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).ok()?;
+    Some(reply)
+}
+
+/// Gives `orders` to the compositor that starts now, once it answers. `before` are the ones that
+/// were there already.
+fn reopen(orders: Vec<String>, before: Vec<PathBuf>) {
+    let wait = || std::thread::sleep(Duration::from_millis(250));
+    let began = Instant::now();
+    let new = loop {
+        let new = instances().into_iter().find(|i| !before.contains(i));
+        match new {
+            Some(new) if ask(&new, "version").is_some() => break new,
+            _ if began.elapsed() > Duration::from_secs(60) => return,
+            _ => wait(),
+        }
+    };
+    // After what the session starts by itself, which the apps look for.
+    std::thread::sleep(Duration::from_secs(2));
+    for order in orders {
+        let _ = ask(&new, &order);
+    }
+}
+
 pub(crate) fn run(id: Option<&str>) -> ExitCode {
     let (choice, next) = (choice(), runtime("tess-session-next"));
+    let apps = runtime("tess-session-apps");
     let mut id = id
         .filter(|id| is_ours(id))
         .map(str::to_owned)
@@ -93,6 +158,13 @@ pub(crate) fn run(id: Option<&str>) -> ExitCode {
         }
         if let Some(next) = &next {
             let _ = std::fs::remove_file(next);
+        }
+        if let Some(apps) = &apps
+            && let Ok(open) = std::fs::read_to_string(apps)
+        {
+            let _ = std::fs::remove_file(apps);
+            let (orders, before) = (orders(&open), instances());
+            std::thread::spawn(move || reopen(orders, before));
         }
         let (ended_well, asked) = match start(&session, choice.as_deref()) {
             Ended::Itself(well) => (well, next.as_deref().and_then(read)),
@@ -382,6 +454,18 @@ mod tests {
         assert_eq!(after(HYPRLAND, true, to(TESS)), (to(TESS), false));
         // Hyprland's own starter handles its crashes.
         assert_eq!(after(HYPRLAND, false, None), (None, false));
+    }
+
+    #[test]
+    fn open_apps_become_orders_that_lua_reads() {
+        let apps = "2\tcd '/home/me' && exec 'say' '\"hi\" \\ there'\nspecial:notes\tnotes\nodd\n";
+        assert_eq!(
+            orders(apps),
+            [
+                r#"dispatch hl.dsp.exec_cmd("cd '/home/me' && exec 'say' '\"hi\" \\ there'", { workspace = "2 silent" })"#,
+                r#"dispatch hl.dsp.exec_cmd("notes", { workspace = "special:notes silent" })"#,
+            ]
+        );
     }
 
     #[test]

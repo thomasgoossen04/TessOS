@@ -45,7 +45,8 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   (`Stage`) and the displays block of `desktop.lua` (`tess_bar::Block::Displays`).
 - `src/compositor.rs`: `CompositorSection` below the Displays page: which compositor runs, and the
   dialog that warns before the session restarts. `switch` writes what `tess-greeter session` reads and
-  ends the session.
+  ends the session. `open_apps` is the list of programs with windows that it leaves in
+  `$XDG_RUNTIME_DIR/tess-session-apps`: a workspace, a tab and a shell command on each line.
 - `src/keep.rs`: `--keep-compositor`, the window that asks whether to keep Tess Compositor, which starts
   it when `TESS_TRIAL` is set.
 - `src/arrange.rs`: the map on the Displays page. `map` draws it and follows the drag; `drop_at`,

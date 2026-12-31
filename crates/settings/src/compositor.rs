@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+use g1::llm::DeJson;
 use g1::ui::{Element, column, row};
 use g1::uic::{
     Size, Tone, Variant, btn, callout, dialog_card, modal_backdrop, muted, segmented, settings_row,
@@ -51,11 +52,94 @@ fn goes_on() -> bool {
     std::env::var_os("TESS_SESSION").is_some()
 }
 
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct RawWorkspace {
+    #[nserde(default)]
+    id: i64,
+    #[nserde(default)]
+    name: String,
+}
+
+#[derive(DeJson)]
+#[nserde(crate = "g1::llm::nanoserde")]
+struct RawWindow {
+    #[nserde(default)]
+    pid: i64,
+    workspace: RawWorkspace,
+}
+
+/// A word that a shell reads as it is.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// The programs that have windows, for `tess-greeter session` to start again in the next
+/// compositor: on each line a workspace as a window rule names it, a tab, and a shell command.
+/// `started` gives the folder and the words a process was started with, if it can be started so
+/// again.
+fn open_apps(windows: &str, started: impl Fn(i64) -> Option<(String, Vec<String>)>) -> String {
+    let windows: Vec<RawWindow> = DeJson::deserialize_json(windows).unwrap_or_default();
+    let mut seen = Vec::new();
+    let mut lines = String::new();
+    for window in windows {
+        if window.pid <= 0 || seen.contains(&window.pid) {
+            continue;
+        }
+        seen.push(window.pid);
+        let Some((folder, words)) = started(window.pid) else {
+            continue;
+        };
+        // The window that asks whether to keep a compositor belongs to that compositor.
+        let own = words.iter().any(|word| word == "--keep-compositor");
+        let odd = |word: &String| word.contains(['\n', '\r']);
+        if own || words.is_empty() || words.iter().any(odd) || odd(&folder) {
+            continue;
+        }
+        let RawWorkspace { id, name } = window.workspace;
+        let workspace = match name {
+            name if name.starts_with("special") || name.is_empty() => name,
+            name if name == id.to_string() => name,
+            name => format!("name:{name}"),
+        };
+        if workspace.contains('\t') || workspace.is_empty() {
+            continue;
+        }
+        let words: Vec<String> = words.iter().map(|word| quoted(word)).collect();
+        let command = format!("cd {} && exec {}", quoted(&folder), words.join(" "));
+        lines.push_str(&format!("{workspace}\t{command}\n"));
+    }
+    lines
+}
+
+/// How a process was started, unless it runs in a sandbox, whose files aren't the ones here.
+fn started(pid: i64) -> Option<(String, Vec<String>)> {
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    let program = std::fs::read_link(process.join("exe")).ok()?;
+    let root = std::fs::read_link(process.join("root")).ok()?;
+    if root != Path::new("/") || !program.is_file() {
+        return None;
+    }
+    let folder = std::fs::read_link(process.join("cwd")).ok()?;
+    let words = std::fs::read(process.join("cmdline")).ok()?;
+    let words = words
+        .split(|byte| *byte == 0)
+        .filter(|word| !word.is_empty());
+    let words = words.map(|word| String::from_utf8(word.to_vec()).ok());
+    Some((folder.to_str()?.to_owned(), words.collect::<Option<_>>()?))
+}
+
 /// Says which session comes next, and ends this one.
 pub(crate) fn switch(id: &str, home: &Path) -> Result<(), String> {
     let runtime =
         std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| tr!("XDG_RUNTIME_DIR isn't set"))?;
+    let apps = PathBuf::from(&runtime).join("tess-session-apps");
     let mut files = vec![PathBuf::from(runtime).join("tess-session-next")];
+    if goes_on() {
+        // Without them the next compositor starts empty, which is no reason not to change.
+        let windows = hypr::request("j/clients").unwrap_or_default();
+        let _ = std::fs::write(&apps, open_apps(&windows, started));
+    }
     if !goes_on() {
         // For an automatic login. The login screen asks otherwise.
         files = vec![home.join(".local/state/tessos/session")];
@@ -74,7 +158,7 @@ pub(crate) fn switch(id: &str, home: &Path) -> Result<(), String> {
     }
     let reply = hypr::request("dispatch hl.dsp.exit()");
     if let Err(problem) = &reply {
-        for file in &files {
+        for file in files.iter().chain([&apps]) {
             let _ = std::fs::remove_file(file);
         }
         return Err(problem.clone());
@@ -242,5 +326,41 @@ impl CompositorSection {
     #[cfg(test)]
     pub(crate) fn runs(&self) -> Option<&'static str> {
         self.state.map(|state| SESSIONS[state.runs].0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_apps_are_written_once_each_with_their_workspace() {
+        let windows = r#"[
+            {"pid": 7, "class": "a", "workspace": {"id": 2, "name": "2"}},
+            {"pid": 7, "class": "a", "workspace": {"id": 3, "name": "3"}},
+            {"pid": 8, "class": "b", "workspace": {"id": -98, "name": "special:notes"}},
+            {"pid": 9, "class": "c", "workspace": {"id": -1337, "name": "mail"}},
+            {"pid": 10, "class": "sandboxed", "workspace": {"id": 1, "name": "1"}},
+            {"pid": 11, "class": "keep", "workspace": {"id": 1, "name": "1"}}
+        ]"#;
+        let started = |pid: i64| {
+            let words = |all: &[&str]| all.iter().map(|word| (*word).to_owned()).collect();
+            match pid {
+                7 => Some(("/home/me".to_owned(), words(&["editor", "it's here.txt"]))),
+                8 | 9 => Some(("/".to_owned(), words(&["notes"]))),
+                11 => Some((
+                    "/".to_owned(),
+                    words(&["tess-settings", "--keep-compositor"]),
+                )),
+                _ => None,
+            }
+        };
+        assert_eq!(
+            open_apps(windows, started),
+            "2\tcd '/home/me' && exec 'editor' 'it'\\''s here.txt'\n\
+             special:notes\tcd '/' && exec 'notes'\n\
+             name:mail\tcd '/' && exec 'notes'\n"
+        );
+        assert_eq!(open_apps("nothing", started), "");
     }
 }
