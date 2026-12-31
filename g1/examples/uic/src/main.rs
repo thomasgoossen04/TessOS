@@ -56,10 +56,14 @@ fn sync_gallery() -> std::io::Result<()> {
 
 /// The pages as the sidebar lists them: groups in the order of `NAV`, titles in each by the alphabet.
 fn sidebar_order() -> Vec<usize> {
-    let group_start = |i: usize| NAV.iter().position(|page| page.0 == NAV[i].0);
-    let mut order: Vec<usize> = (0..NAV.len()).collect();
-    order.sort_by_key(|&i| (group_start(i), NAV[i].1.to_lowercase()));
-    order
+    static ORDER: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
+    let sorted = || {
+        let group_start = |i: usize| NAV.iter().position(|page| page.0 == NAV[i].0);
+        let mut order: Vec<usize> = (0..NAV.len()).collect();
+        order.sort_by_cached_key(|&i| (group_start(i), NAV[i].1.to_lowercase()));
+        order
+    };
+    ORDER.get_or_init(sorted).clone()
 }
 
 /// A scheme at a glance: its background, panel and text, and four of its colors.
