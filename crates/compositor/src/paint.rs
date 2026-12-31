@@ -58,6 +58,8 @@ impl Shaders {
                     name("radius", one),
                     name("ring", one),
                     name("shadow", one),
+                    name("glow", one),
+                    name("power", one),
                     name("from", four),
                     name("to", four),
                     name("toward", two),
@@ -91,7 +93,16 @@ pub(crate) enum What {
     },
     Shadow {
         reach: f32,
+        power: f32,
         color: [f32; 4],
+    },
+    /// Inside the clip, fading inward from its edge.
+    Glow {
+        reach: f32,
+        power: f32,
+        from: [f32; 4],
+        to: [f32; 4],
+        toward: (f32, f32),
     },
     Frost(Frosted),
     /// The shader of the owner over everything.
@@ -168,6 +179,9 @@ impl Part {
         self.crop = self.crop.map(zoom);
         if let What::Ring { width, .. } = &mut self.what {
             *width *= by as f32;
+        }
+        if let What::Glow { reach, .. } = &mut self.what {
+            *reach *= by as f32;
         }
         if let What::Frost(frost) = &mut self.what {
             frost.shape = zoom(frost.shape);
@@ -434,6 +448,8 @@ impl RenderElement<GlesRenderer> for Part {
                     Uniform::new("radius", clip.radius),
                     Uniform::new("ring", look.ring),
                     Uniform::new("shadow", look.shadow),
+                    Uniform::new("glow", look.glow),
+                    Uniform::new("power", look.power),
                     Uniform::new("from", look.from),
                     Uniform::new("to", look.to),
                     Uniform::new("toward", look.toward),
@@ -528,11 +544,33 @@ impl RenderElement<GlesRenderer> for Part {
                 };
                 shape(frame, self.clip.unwrap_or(whole), look)
             }
-            What::Shadow { reach, color } => {
+            What::Shadow {
+                reach,
+                power,
+                color,
+            } => {
                 let look = Shape {
                     shadow: *reach,
+                    power: *power,
                     from: *color,
                     to: *color,
+                    ..Shape::default()
+                };
+                shape(frame, self.clip.unwrap_or(whole), look)
+            }
+            What::Glow {
+                reach,
+                power,
+                from,
+                to,
+                toward,
+            } => {
+                let look = Shape {
+                    glow: *reach,
+                    power: *power,
+                    from: *from,
+                    to: *to,
+                    toward: [toward.0, toward.1],
                     ..Shape::default()
                 };
                 shape(frame, self.clip.unwrap_or(whole), look)
@@ -563,6 +601,8 @@ impl RenderElement<GlesRenderer> for Part {
 struct Shape {
     ring: f32,
     shadow: f32,
+    glow: f32,
+    power: f32,
     from: [f32; 4],
     to: [f32; 4],
     toward: [f32; 2],

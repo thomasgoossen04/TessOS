@@ -622,6 +622,29 @@ mod tests {
         shows(&picture, 12, 12, 0x10_1010);
     }
 
+    #[test]
+    fn a_glow_fades_inward_from_the_edge_of_a_window() {
+        let Some(mut desktop) = Desktop::new(PLAIN) else {
+            return;
+        };
+        let mut program = desktop.connect();
+        desktop.eval(
+            "hl.config({ decoration = { glow = { enabled = true, range = 20, render_power = 1,
+                color = 'rgba(00ff00ff)' } } })",
+        );
+        desktop.window(&mut program, "black", 0xff00_0000);
+        let picture = desktop.picture();
+        let green = |x: usize| picture[150][x] >> 8 & 0xff;
+        assert!(green(13) > 0xd0, "{:x}", green(13));
+        assert!((0x60..0xa0).contains(&green(22)), "{:x}", green(22));
+        shows(&picture, 40, 150, 0x00_0000);
+        shows(&picture, 200, 150, 0x00_0000);
+        assert!(green(386) > 0xd0);
+
+        desktop.eval("hl.config({ decoration = { glow = { enabled = false } } })");
+        shows(&desktop.picture(), 13, 150, 0x00_0000);
+    }
+
     const SUPER: u32 = 125 + 8;
     const Q: u32 = 16 + 8;
 

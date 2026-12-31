@@ -13,6 +13,10 @@ uniform float radius;
 uniform float ring;
 // How far a shadow reaches, or 0 for none.
 uniform float shadow;
+// How far a glow reaches inward from the edge, or 0 for none.
+uniform float glow;
+// How fast a shadow or a glow fades.
+uniform float power;
 uniform vec4 from;
 uniform vec4 to;
 // Where the second color is, from the middle.
@@ -27,10 +31,13 @@ void main() {
     float inside = clamp(0.5 - edge(clip.zw, radius), 0.0, 1.0);
     if (shadow > 0.0) {
         float far = clamp(1.0 - edge(clip.zw, radius) / shadow, 0.0, 1.0);
-        gl_FragColor = from * alpha * far * far * far * (1.0 - inside);
+        gl_FragColor = from * alpha * pow(far, power) * (1.0 - inside);
         return;
     }
     float part = inside;
+    if (glow > 0.0) {
+        part *= pow(clamp(1.0 + edge(clip.zw, radius) / glow, 0.0, 1.0), power);
+    }
     if (ring > 0.0) {
         float outer = radius > 0.0 ? radius + ring : 0.0;
         part = clamp(0.5 - edge(clip.zw + ring, outer), 0.0, 1.0) - inside;

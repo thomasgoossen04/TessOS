@@ -71,6 +71,7 @@ pub(crate) mod mark {
     pub(crate) const AROUND: u8 = 11;
     pub(crate) const PRIVATE: u8 = 12;
     pub(crate) const FILTER: u8 = 13;
+    pub(crate) const GLOW: u8 = 14;
     /// And those after it: two for each tab.
     pub(crate) const TABS: u8 = 32;
     /// And those after it: the glass of popups.
@@ -703,6 +704,20 @@ impl State {
             }
             _ => shadow_color,
         };
+        let shadow_power = num("decoration.shadow.render_power").clamp(1., 4.) as f32;
+        let glow = {
+            let own = config.gradient("decoration.glow.color");
+            let other = "decoration.glow.color_inactive";
+            let gradient = if self.desk.focused != Some(id) && config.is_set(other) {
+                config.gradient(other)
+            } else {
+                own
+            };
+            let reach = num("decoration.glow.range").clamp(0., 100.);
+            let power = num("decoration.glow.render_power").clamp(1., 4.) as f32;
+            let on = config.bool("decoration.glow.enabled") && reach > 0.;
+            on.then_some((gradient, reach, power))
+        };
         let dim = if config.bool("decoration.dim_inactive") && self.desk.focused != Some(id) {
             num("decoration.dim_strength").clamp(0., 1.) as f32
         } else {
@@ -799,6 +814,35 @@ impl State {
         }
         let from_popups = parts.len();
 
+        if let Some((gradient, reach, power)) = glow
+            && win.full != Full::Fullscreen
+        {
+            let reach = canvas.len(reach) as f32;
+            let What::Ring {
+                from, to, toward, ..
+            } = ring(gradient, clip.rect, 0.)
+            else {
+                unreachable!()
+            };
+            let what = What::Glow {
+                reach,
+                power,
+                from,
+                to,
+                toward,
+            };
+            let bits = [from, to].map(|c| c.map(f32::to_bits));
+            let of = (
+                bits,
+                gradient.angle.to_bits(),
+                reach.to_bits(),
+                power.to_bits(),
+            );
+            let of = (of, clip.radius.to_bits());
+            let mut part = gfx.part(&shell.look, mark::GLOW, of, clip.rect, alpha, what);
+            part.clip = Some(clip);
+            parts.push(part);
+        }
         if dim > 0. {
             let what = What::Fill([0., 0., 0., dim]);
             let mut part = gfx.part(&shell.look, mark::DIM, dim.to_bits(), clip.rect, 1., what);
@@ -922,6 +966,7 @@ impl State {
             let rect = grown(around, reach.ceil() as i32);
             let what = What::Shadow {
                 reach: reach as f32,
+                power: shadow_power,
                 color: shadow_color,
             };
             let outer = if radius > 0. {
@@ -929,7 +974,11 @@ impl State {
             } else {
                 0.
             };
-            let of = (shadow_color.map(f32::to_bits), outer.to_bits());
+            let of = (
+                shadow_color.map(f32::to_bits),
+                outer.to_bits(),
+                shadow_power.to_bits(),
+            );
             let mut part = gfx.part(&shell.look, mark::SHADOW, of, rect, alpha, what);
             part.clip = Some(Clip {
                 rect: around,
