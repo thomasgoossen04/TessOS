@@ -140,8 +140,11 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
   Batches split only when the sampled
   image changes; images are keyed by `Image::id`. Instance buffers are a ring of 3 `Upload` buffers,
   each waiting on the `Submission` that last read it before being rewritten (mapped writes are not
-  synchronized by g1-gpu). The atlas (`desktop/atlas.rs`, R8, shelf packing, whole-texture upload
-  when dirty) doubles and restarts when a frame's glyphs don't fit. Use `GlyphKey::positioned`
+  synchronized by g1-gpu). The atlas (`desktop/atlas.rs`, R8, shelf packing) doubles and restarts
+  when a frame's glyphs don't fit. A changed one is written whole to `atlas_staging` and copied to
+  its texture by the frame's own commands; `Texture::write` would wait for a submission of its own
+  in every frame with a new glyph. Before the buffer is written again, the frame that read it last
+  (`atlas_reader`) has to be through. Use `GlyphKey::positioned`
   after scaling to physical pixels. The key selects one of four horizontal offsets baked into
   coverage before the atlas sharpens edges. Keep the returned pen and baseline on whole pixels
   for 1:1 sampling (see [frames](../../../docs/ui/frames.md)). With an sRGB surface, colors are

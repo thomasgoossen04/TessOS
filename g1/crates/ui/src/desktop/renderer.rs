@@ -944,6 +944,9 @@ pub(crate) struct Renderer {
     sampler: Sampler,
     atlas: Atlas,
     atlas_texture: Texture,
+    /// What a changed atlas is copied to its texture from, and the ring of the frame that did so last.
+    atlas_staging: Option<g1_gpu::Buffer>,
+    atlas_reader: Option<usize>,
     white: Texture,
     images: HashMap<u64, (Texture, u64)>,
     rings: [Ring; 3],
@@ -1040,6 +1043,8 @@ impl Renderer {
             sampler,
             atlas,
             atlas_texture,
+            atlas_staging: None,
+            atlas_reader: None,
             white,
             images: HashMap::default(),
             rings: Default::default(),
@@ -1082,7 +1087,7 @@ impl Renderer {
             self.atlas.reset_larger();
             let _ = build(list, &mut self.atlas, self.srgb, &mut self.instances);
         }
-        self.upload_atlas()?;
+        let new_glyphs = self.stage_atlas()?;
         self.prepare_shaders()?;
         let tw = target.width();
         let th = target.height();
@@ -1131,6 +1136,9 @@ impl Renderer {
             target.clone()
         };
         let mut commands = self.device.begin_commands();
+        if let (true, Some(staging)) = (new_glyphs, &self.atlas_staging) {
+            commands.copy_buffer_to_texture(staging, 0, &self.atlas_texture, 0);
+        }
         upload_images(
             &self.device,
             self.srgb,
@@ -1311,19 +1319,42 @@ impl Renderer {
             commands.end_render();
         }
         ring.in_use = Some(self.device.submit(&commands)?);
+        if new_glyphs {
+            self.atlas.dirty = false;
+            self.atlas_reader = Some(index);
+        }
         Ok(())
     }
 
-    fn upload_atlas(&mut self) -> Result<(), g1_gpu::Error> {
+    /// Puts a changed atlas where this frame's commands copy it to its texture from, so that new
+    /// glyphs cost no submission of their own to wait for. Whether it changed.
+    fn stage_atlas(&mut self) -> Result<bool, g1_gpu::Error> {
         if !self.atlas.dirty {
-            return Ok(());
+            return Ok(false);
         }
         if self.atlas_texture.width() != self.atlas.size {
             self.atlas_texture = atlas_texture(&self.device, self.atlas.size)?;
         }
-        self.atlas_texture.write(0, &self.atlas.pixels)?;
-        self.atlas.dirty = false;
-        Ok(())
+        let bytes = self.atlas.pixels.len() as u64;
+        let reader = self.atlas_reader.take();
+        match &self.atlas_staging {
+            Some(staging) if staging.size() == bytes => {
+                // Mapped writes are not synchronized: the frame that read it last has to be through.
+                if let Some(frame) = reader.and_then(|ring| self.rings[ring].in_use.as_ref()) {
+                    frame.wait()?;
+                }
+            }
+            _ => {
+                self.atlas_staging = Some(self.device.create_buffer(BufferOptions {
+                    size: bytes,
+                    usage: BufferUsage::COPY_SRC,
+                    location: MemoryLocation::Upload,
+                })?);
+            }
+        }
+        let staging = self.atlas_staging.as_ref().expect("created above");
+        staging.write(0, &self.atlas.pixels)?;
+        Ok(true)
     }
 
     fn prepare_shaders(&mut self) -> Result<(), g1_gpu::Error> {
