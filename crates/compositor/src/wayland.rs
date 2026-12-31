@@ -127,6 +127,14 @@ generated!(
     [smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server]
 );
 generated!(
+    workspace_source,
+    "protocols/hyprland-workspace-image-capture-source-v1.xml",
+    [
+        smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server,
+        smithay::reexports::wayland_protocols::ext::workspace::v1::server
+    ]
+);
+generated!(
     mapping,
     "protocols/hyprland-toplevel-mapping-v1.xml",
     [

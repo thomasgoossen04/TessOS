@@ -166,6 +166,50 @@ fn a_taskbar_knows_and_steers_windows() {
 }
 
 #[test]
+fn a_workspace_that_is_not_shown_is_recorded_with_or_without_what_is_around_it() {
+    let Some(mut desktop) = Desktop::new(PLAIN) else {
+        return;
+    };
+    let mut program = desktop.connect();
+    let spaces = program.global("ext_workspace_manager_v1");
+    let sources = program.global("hyprland_workspace_image_capture_source_manager_v1");
+    let manager = program.global("ext_image_copy_capture_manager_v1");
+    desktop.eval("hl.dispatch(hl.dsp.focus({ workspace = 4 }))");
+    desktop.window(&mut program, "red", 0xffff_0000);
+    desktop.eval("hl.dispatch(hl.dsp.focus({ workspace = 1 }))");
+    desktop.talk(&mut program);
+    let own = program
+        .heard
+        .iter()
+        .filter(|h| h.object == spaces && h.event == 1);
+    let all: Vec<u32> = own.map(|h| h.int(0) as u32).collect();
+    let named = |name: &str| {
+        all.iter()
+            .rev()
+            .find(|s| program.last(**s, 1).unwrap().text(0) == name)
+    };
+    let four = *named("4").unwrap();
+    for (mode, around) in [(0, 0), (1, 0x10_1010)] {
+        let (source, session, frame) = (program.id(), program.id(), program.id());
+        program.send(sources, 0, ints([source as i32, four as i32, mode]));
+        program.send(manager, 0, ints([session as i32, source as i32, 0]));
+        desktop.talk(&mut program);
+        let size = program.last(session, 0).unwrap().clone();
+        assert_eq!((size.int(0), size.int(1)), (400, 300));
+        program.send(session, 0, ints([frame as i32]));
+        let (buffer, memory) = program.shared_buffer(400, 300, 0x00ab_cdef);
+        program.send(frame, 1, ints([buffer as i32]));
+        program.send(frame, 3, vec![]);
+        desktop.talk(&mut program);
+        assert!(program.last(frame, 3).is_some(), "it is ready");
+        is(&memory, 400, (200, 150), 0xff_0000);
+        is(&memory, 400, (11, 150), 0x00_00ff);
+        is(&memory, 400, (3, 3), around);
+    }
+    assert_eq!(desktop.ask("hl.get_active_workspace().id"), "1");
+}
+
+#[test]
 fn a_taskbar_knows_and_shows_workspaces() {
     let Some(mut desktop) = Desktop::new(PLAIN) else {
         return;

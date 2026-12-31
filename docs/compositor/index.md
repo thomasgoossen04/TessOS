@@ -106,7 +106,7 @@ are not offered them.
 
 | For | Protocols |
 |-----|-----------|
-| pictures of the screen | `zwlr_screencopy`, `ext_image_copy_capture`, `hyprland_toplevel_export` |
+| pictures of the screen | `zwlr_screencopy`, `ext_image_copy_capture`, `hyprland_toplevel_export`, `hyprland_workspace_image_capture_source` |
 | lists of windows and workspaces | `zwlr_foreign_toplevel_management`, `ext_workspace`, `hyprland_toplevel_mapping` |
 | monitors | `zwlr_output_management`, `zwlr_output_power_management`, `zwlr_gamma_control`, `hyprland_ctm_control` |
 | input | `zwlr_virtual_pointer`, `wp_pointer_warp`, `hyprland_global_shortcuts`, `hyprland_focus_grab` |
@@ -118,6 +118,8 @@ are not offered them.
   no monitor uses, and the desktop takes that output back when the program lets go.
 - A picture of a part of a monitor goes through shared memory; whole ones can stay on the graphics
   card.
+- A workspace is recorded as its monitor would show it, also while another one is there: with the
+  panels, the wallpaper and the pinned windows, or as its windows alone on nothing.
 - Windows and panels with the rule `no_screen_share` are black or missing in pictures.
 - Color matrices only scale red, green and blue, since a monitor's gamma table can't mix them.
 - `ext_background_effect` blurs behind the whole surface, whatever region was asked for.

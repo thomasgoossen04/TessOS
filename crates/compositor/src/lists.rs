@@ -444,6 +444,11 @@ crate::answer!(Spaces, (), |state, object, request, (), _| {
     }
 });
 
+/// The workspace a program names with what a list told it.
+pub(crate) fn listed_workspace(handle: &Space) -> Option<Ws> {
+    handle.data::<(Spaces, Ws)>().map(|(_, ws)| ws.clone())
+}
+
 crate::answer!(Group, Spaces, |state, _, request, manager, _| {
     if let group::Request::CreateWorkspace { workspace } = request {
         state.ask(manager, Ask::Make(workspace));

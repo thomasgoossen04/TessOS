@@ -43,7 +43,7 @@ use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm::{with_buffer_contents, with_buffer_contents_mut};
 
-use crate::desk::{Rect, WinId};
+use crate::desk::{Rect, WinId, Ws};
 use crate::paint::{Part, settle_frost};
 use crate::state::State;
 use crate::wayland::Trusted;
@@ -55,6 +55,10 @@ use crate::wayland::export::{
         self as own_manager, HyprlandToplevelExportManagerV1 as OwnManager,
     },
 };
+use crate::wayland::workspace_source::hyprland_workspace_image_capture_source_manager_v1::{
+    self as space_sources, CaptureMode,
+    HyprlandWorkspaceImageCaptureSourceManagerV1 as SpaceSources,
+};
 
 /// How many programs and what they see are remembered.
 const MOST_SEEN: usize = 32;
@@ -65,6 +69,8 @@ type Pixels = Rectangle<i32, Buffer>;
 pub(crate) enum Source {
     Screen(String),
     Window(WinId),
+    /// With the panels and the wallpaper of its monitor, or only its windows.
+    Workspace(Ws, bool),
     /// What a program asked for that isn't there.
     Nothing,
 }
@@ -132,7 +138,9 @@ pub(crate) fn offer(dh: &DisplayHandle) {
     dh.create_global::<State, OutputSources, _>(1, Trusted);
     dh.create_global::<State, WindowSources, _>(1, Trusted);
     dh.create_global::<State, ExtManager, _>(1, Trusted);
+    dh.create_global::<State, SpaceSources, _>(1, Trusted);
 }
+crate::offer_trusted!(SpaceSources, |_, _, _| {});
 crate::offer_trusted!(WlrManager, |_, _, _| {});
 crate::offer_trusted!(OwnManager, |_, _, _| {});
 crate::offer_trusted!(OutputSources, |_, _, _| {});
@@ -182,6 +190,11 @@ impl State {
                 let side = |v: i32| (f64::from(v) * scale).round().max(1.) as i32;
                 Some((side(win.geo.w), side(win.geo.h)).into())
             }
+            Source::Workspace(ws, _) => {
+                let name = &self.desk.monitor_of(ws)?.name;
+                let screen = &self.screens[self.screen(name)?];
+                Some(screen.output.current_mode()?.size)
+            }
             Source::Nothing => None,
         }
     }
@@ -202,6 +215,13 @@ impl State {
         match source {
             Source::Screen(name) => self.screen(name).map_or(0, |at| self.screens[at].frames),
             Source::Window(id) => self.windows.get(id).map_or(0, |shell| shell.commits),
+            Source::Workspace(ws, _) => {
+                let screen = self.desk.monitor_of(ws).and_then(|m| self.screen(&m.name));
+                let frames = screen.map_or(0, |at| self.screens[at].frames);
+                let commits = |w: &crate::desk::Win| self.windows.get(&w.id).map(|s| s.commits);
+                let wins = self.desk.windows_of(ws).filter_map(commits);
+                wins.fold(frames, u64::wrapping_add)
+            }
             Source::Nothing => 0,
         }
     }
@@ -318,6 +338,17 @@ impl State {
                 let parts = self.content_parts(*id, self.scale_of(*id));
                 Ok((parts, Transform::Normal, [0.; 4]))
             }
+            Source::Workspace(ws, all) => {
+                if self.lock.on {
+                    return Err(Failure::Other);
+                }
+                let frame = self.workspace_frame(ws, *all);
+                let (at, mut parts, wall) = frame.ok_or(Failure::Gone)?;
+                self.prepare_glass(at, &mut parts, wall);
+                settle_frost(&mut parts);
+                let clear = if *all { self.background() } else { [0.; 4] };
+                Ok((parts, self.screens[at].output.current_transform(), clear))
+            }
             Source::Nothing => Err(Failure::Gone),
         }
     }
@@ -366,6 +397,10 @@ impl State {
                 }
                 let transform = match &shot.source {
                     Source::Screen(name) => self.screen(name).map(|at| &self.screens[at].output),
+                    Source::Workspace(ws, _) => {
+                        let screen = self.desk.monitor_of(ws).and_then(|m| self.screen(&m.name));
+                        screen.map(|at| &self.screens[at].output)
+                    }
                     _ => None,
                 };
                 let transform = transform.map(Output::current_transform).unwrap_or_default();
@@ -381,10 +416,15 @@ impl State {
             }),
         }
         // Programs draw on when they hear that a picture was shown, also if nobody else sees them.
-        if let Source::Window(id) = shot.source
-            && done.is_ok()
-        {
-            self.keep_drawing(id);
+        let wins = match &shot.source {
+            Source::Window(id) => vec![*id],
+            Source::Workspace(ws, _) => self.desk.windows_of(ws).map(|w| w.id).collect(),
+            _ => Vec::new(),
+        };
+        if done.is_ok() {
+            for id in wins {
+                self.keep_drawing(id);
+            }
         }
     }
 
@@ -626,6 +666,27 @@ crate::answer!(WindowSources, (), |state, _, request, (), init| {
     {
         let id = state.listed_window(&toplevel_handle);
         init.init(source, id.map_or(Source::Nothing, Source::Window));
+    }
+});
+
+crate::answer!(SpaceSources, (), |_, manager, request, (), init| {
+    if let space_sources::Request::CreateSource {
+        source,
+        workspace,
+        mode,
+    } = request
+    {
+        let ws = crate::lists::listed_workspace(&workspace);
+        let all = match mode {
+            WEnum::Value(mode) => mode == CaptureMode::Everything,
+            WEnum::Unknown(_) => {
+                let wrong = space_sources::Error::InvalidMode;
+                manager.post_error(wrong, "there is no such way to capture");
+                false
+            }
+        };
+        let source_of = |ws| Source::Workspace(ws, all);
+        init.init(source, ws.map_or(Source::Nothing, source_of));
     }
 });
 

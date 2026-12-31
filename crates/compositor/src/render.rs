@@ -1266,6 +1266,41 @@ impl State {
         (parts, wall)
     }
 
+    /// A workspace as its monitor shows it when it is the one there, also while it isn't: the
+    /// screen, the parts from the front, and where the wallpaper starts in them. With `all`, the
+    /// panels, the wallpaper and the pinned windows of the monitor are in it.
+    pub(crate) fn workspace_frame(
+        &mut self,
+        ws: &Ws,
+        all: bool,
+    ) -> Option<(usize, Vec<Part>, usize)> {
+        let monitor = self.desk.monitor_of(ws)?.clone();
+        let at = self.screen(&monitor.name)?;
+        let canvas = self.canvas(at)?;
+        let mut parts = Vec::new();
+        if all {
+            self.add_layers(&canvas, Level::Overlay, false, &mut parts);
+            self.add_layers(&canvas, Level::Top, false, &mut parts);
+        }
+        let desk = &self.desk;
+        let own = |w: &&Win| w.ws == *ws && !w.pinned && desk.is_tab_shown(w);
+        let pinned = |w: &&Win| {
+            all && w.pinned && desk.monitor_of(&w.ws).is_some_and(|m| m.id == monitor.id)
+        };
+        let mut wins: Vec<&Win> = desk.wins.iter().filter(|w| own(w) || pinned(w)).collect();
+        wins.sort_by_key(|w| (w.pinned, w.floating || w.full != Full::None));
+        let wins: Vec<WinId> = wins.into_iter().map(|w| w.id).collect();
+        for id in wins.into_iter().rev() {
+            parts.append(&mut self.window_parts(id, &canvas.name));
+        }
+        let wall = parts.len();
+        if all {
+            self.add_layers(&canvas, Level::Bottom, false, &mut parts);
+            self.add_layers(&canvas, Level::Background, false, &mut parts);
+        }
+        Some((at, parts, wall))
+    }
+
     fn special_dim(&self, at: usize, canvas: &Canvas, part: f32) -> Part {
         let strength = self.config.num("decoration.dim_special").clamp(0., 1.) as f32;
         let what = What::Fill([0., 0., 0., strength]);
