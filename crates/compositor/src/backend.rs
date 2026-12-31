@@ -32,6 +32,9 @@ use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_pre
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
 use smithay::utils::{DeviceFd, Physical, Size};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder};
+use smithay::wayland::drm_lease::{
+    DrmLease, DrmLeaseBuilder, DrmLeaseHandler, DrmLeaseRequest, DrmLeaseState, LeaseRejected,
+};
 
 use crate::render::{Gfx, Part, Shown};
 use crate::state::State;
@@ -103,7 +106,18 @@ struct Card {
     node: DrmNode,
     manager: Manager,
     monitors: Vec<Monitor>,
+    /// What is plugged in that isn't for a desktop, with its name and description.
+    headsets: Vec<(connector::Handle, String, String)>,
     token: RegistrationToken,
+}
+
+/// The headsets of a card that programs may take for themselves. It stays when the card goes, for
+/// the programs that still talk about it.
+struct Leasing {
+    node: DrmNode,
+    state: DrmLeaseState,
+    offered: Vec<connector::Handle>,
+    leases: Vec<DrmLease>,
 }
 
 struct Hardware {
@@ -113,6 +127,7 @@ struct Hardware {
     gbm: GbmDevice<DrmDeviceFd>,
     primary: DrmNode,
     cards: Vec<Card>,
+    leasing: Vec<Leasing>,
     keyboards: Vec<Device>,
     pointers: Vec<Device>,
 }
@@ -230,6 +245,7 @@ impl Backend {
                 gbm,
                 primary,
                 cards: Vec::new(),
+                leasing: Vec::new(),
                 keyboards: Vec::new(),
                 pointers: Vec::new(),
             };
@@ -418,17 +434,12 @@ impl Backend {
             return Ok(());
         }
         let hardware = self.hardware.as_mut().ok_or("it is gone")?;
-        let is_here = |card: &&mut Card| card.monitors.iter().any(|m| m.head.name == name);
-        let card = hardware
-            .cards
-            .iter_mut()
-            .find(is_here)
-            .ok_or("it is gone")?;
-        let used: Vec<crtc::Handle> = card
-            .monitors
-            .iter()
-            .filter_map(|m| m.pipe.as_ref().map(Pipe::crtc))
-            .collect();
+        let is_here = |card: &Card| card.monitors.iter().any(|m| m.head.name == name);
+        let node = hardware.cards.iter().find(|card| is_here(card));
+        let node = node.ok_or("it is gone")?.node;
+        let used = hardware.used_crtcs(node);
+        let card = hardware.cards.iter_mut().find(|card| card.node == node);
+        let card = card.ok_or("it is gone")?;
         let monitor = card.monitors.iter_mut().find(|m| m.head.name == name);
         let monitor = monitor.ok_or("it is gone")?;
         let wanted = |m: &&DrmMode| smithay::output::Mode::from(**m) == mode;
@@ -649,6 +660,109 @@ fn set_format(
     compositor.set_format(allocator, fourcc, modifiers).is_ok()
 }
 
+impl Hardware {
+    /// Tells programs which headsets there are, after anything that may have changed them.
+    fn offer_headsets(&mut self) {
+        for leasing in &mut self.leasing {
+            let card = self.cards.iter().find(|card| card.node == leasing.node);
+            let headsets = card.map_or(&[][..], |card| &card.headsets);
+            let gone = |c: &connector::Handle| headsets.iter().all(|(other, ..)| other != c);
+            for connector in leasing.offered.extract_if(.., |c| gone(c)) {
+                leasing.state.withdraw_connector(connector);
+            }
+            for (connector, name, description) in headsets {
+                if !leasing.offered.contains(connector) {
+                    let (name, description) = (name.clone(), description.clone());
+                    leasing
+                        .state
+                        .add_connector::<State>(*connector, name, description);
+                    leasing.offered.push(*connector);
+                }
+            }
+            if card.is_none() {
+                leasing.leases.clear();
+                leasing.state.disable_global::<State>();
+            }
+        }
+    }
+
+    /// The outputs of a card that monitors or headsets have.
+    fn used_crtcs(&self, node: DrmNode) -> Vec<crtc::Handle> {
+        let cards = self.cards.iter().filter(|card| card.node == node);
+        let pipes = cards
+            .flat_map(|card| &card.monitors)
+            .filter_map(|m| m.pipe.as_ref());
+        let leasing = self.leasing.iter().filter(|leasing| leasing.node == node);
+        let leased = leasing
+            .flat_map(|l| &l.leases)
+            .flat_map(|lease| lease.crtcs().copied());
+        pipes.map(|pipe| pipe.crtc()).chain(leased).collect()
+    }
+}
+
+impl DrmLeaseHandler for State {
+    fn drm_lease_state(&mut self, node: DrmNode) -> &mut DrmLeaseState {
+        let hardware = self.backend.hardware.as_mut();
+        let leasing = hardware.and_then(|h| h.leasing.iter_mut().find(|l| l.node == node));
+        // Smithay asks only for a card that was offered, and those are kept.
+        &mut leasing.expect("a card whose headsets were offered").state
+    }
+
+    fn lease_request(
+        &mut self,
+        node: DrmNode,
+        request: DrmLeaseRequest,
+    ) -> Result<DrmLeaseBuilder, LeaseRejected> {
+        let hardware = self.backend.hardware.as_ref();
+        let hardware = hardware.ok_or_else(LeaseRejected::default)?;
+        let card = hardware.cards.iter().find(|card| card.node == node);
+        let card = card.ok_or_else(LeaseRejected::default)?;
+        let device = card.manager.device();
+        let mut used = hardware.used_crtcs(node);
+        let mut builder = DrmLeaseBuilder::new(device);
+        for connector in request.connectors {
+            if card.headsets.iter().all(|(own, ..)| *own != connector) {
+                return Err(LeaseRejected::default());
+            }
+            let crtc = free_crtc(device, connector, &used).map_err(|_| LeaseRejected::default())?;
+            used.push(crtc);
+            builder.add_connector(connector);
+            builder.add_crtc(crtc);
+            let planes = device.planes(&crtc).map_err(LeaseRejected::with_cause)?;
+            let claim = |plane: &smithay::backend::drm::PlaneInfo| {
+                Some((plane.handle, device.claim_plane(plane.handle, crtc)?))
+            };
+            let (plane, claimed) = planes
+                .primary
+                .iter()
+                .find_map(claim)
+                .ok_or_else(LeaseRejected::default)?;
+            builder.add_plane(plane, claimed);
+            if let Some((plane, claimed)) = planes.cursor.iter().find_map(claim) {
+                builder.add_plane(plane, claimed);
+            }
+        }
+        Ok(builder)
+    }
+
+    fn new_active_lease(&mut self, node: DrmNode, lease: DrmLease) {
+        let hardware = self.backend.hardware.as_mut();
+        let leasing = hardware.and_then(|h| h.leasing.iter_mut().find(|l| l.node == node));
+        if let Some(leasing) = leasing {
+            leasing.leases.push(lease);
+        }
+    }
+
+    fn lease_destroyed(&mut self, node: DrmNode, lease: u32) {
+        let hardware = self.backend.hardware.as_mut();
+        let leasing = hardware.and_then(|h| h.leasing.iter_mut().find(|l| l.node == node));
+        if let Some(leasing) = leasing {
+            leasing.leases.retain(|other| other.id() != lease);
+        }
+    }
+}
+smithay::delegate_drm_lease!(State);
+
 fn find_crtc<'a>(hardware: &'a Hardware, name: &str) -> Option<(&'a Card, crtc::Handle)> {
     hardware.cards.iter().find_map(|card| {
         let monitor = card.monitors.iter().find(|m| m.head.name == name)?;
@@ -735,6 +849,7 @@ fn scan(card: &mut Card) {
         return;
     };
     let mut found = Vec::new();
+    let mut headsets = Vec::new();
     for connector in resources.connectors() {
         let Ok(info) = device.get_connector(*connector, true) else {
             continue;
@@ -742,13 +857,15 @@ fn scan(card: &mut Card) {
         if info.state() != connector::State::Connected || info.modes().is_empty() {
             continue;
         }
-        // Headsets are for the programs that know them.
-        if property(device, *connector, "non-desktop") == Some(1) {
-            continue;
-        }
         let edid = property(device, *connector, "EDID");
         let edid = edid.and_then(|blob| device.get_property_blob(blob).ok());
         let (make, model, serial) = edid.and_then(|e| read_edid(&e)).unwrap_or_default();
+        // Headsets are for the programs that know them.
+        if property(device, *connector, "non-desktop") == Some(1) {
+            let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+            headsets.push((*connector, name, format!("{make} {model}")));
+            continue;
+        }
         let vrr = property(device, *connector, "vrr_capable") == Some(1);
         let modes = info.modes().iter().map(|mode| {
             let own = smithay::output::Mode::from(*mode);
@@ -771,6 +888,7 @@ fn scan(card: &mut Card) {
         };
         found.push((head, *connector, info.modes().to_vec()));
     }
+    card.headsets = headsets;
     let mut before = std::mem::take(&mut card.monitors);
     for (head, connector, modes) in found {
         let old = before.iter().position(|m| m.connector == connector);
@@ -831,6 +949,9 @@ impl State {
                     cards
                         .filter(|c| c.node.dev_id() == device_id)
                         .for_each(scan);
+                    if let Some(hardware) = &mut state.backend.hardware {
+                        hardware.offer_headsets();
+                    }
                     state.apply_monitors();
                 }
                 UdevEvent::Removed { device_id } => {
@@ -842,6 +963,7 @@ impl State {
                         if let Some(at) = found {
                             let card = hardware.cards.remove(at);
                             state.handle.remove(card.token);
+                            hardware.offer_headsets();
                         }
                     }
                     state.apply_monitors();
@@ -914,10 +1036,24 @@ impl State {
             node,
             manager,
             monitors: Vec::new(),
+            headsets: Vec::new(),
             token,
         };
         scan(&mut card);
         hardware.cards.push(card);
+        if hardware.leasing.iter().all(|l| l.node != node) {
+            let trusted = crate::wayland::is_trusted;
+            match DrmLeaseState::new_with_filter::<State, _>(&self.dh, &node, trusted) {
+                Ok(state) => hardware.leasing.push(Leasing {
+                    node,
+                    state,
+                    offered: Vec::new(),
+                    leases: Vec::new(),
+                }),
+                Err(problem) => tracing::warn!("no headsets on a graphics card: {problem}"),
+            }
+        }
+        hardware.offer_headsets();
         Ok(())
     }
 
@@ -956,6 +1092,9 @@ impl State {
             for card in &mut hardware.cards {
                 card.manager.pause();
             }
+            for leasing in &mut hardware.leasing {
+                leasing.state.suspend();
+            }
         }
         self.forget_keys();
     }
@@ -971,6 +1110,10 @@ impl State {
                 }
                 scan(card);
             }
+            for leasing in &mut hardware.leasing {
+                leasing.state.resume::<State>();
+            }
+            hardware.offer_headsets();
         }
         for screen in &mut self.screens {
             screen.waiting = false;

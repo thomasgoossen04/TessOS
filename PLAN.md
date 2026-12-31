@@ -27,15 +27,15 @@ What is parsed, stored or sent to a model stays English.
 
 ### Close the gaps between Tess Compositor and Hyprland
 What Hyprland does and `tess-compositor` doesn't: HDR and color management, tearing,
-the newer blur kinds, leasing a monitor to a headset,
-sharing the keyboard and mouse with another computer, and recording a workspace. Buffers that a monitor can show directly are offered to fullscreen windows, but
-no program that asks for them has been tried: the VM has none.
+the newer blur kinds, sharing the keyboard and mouse with another computer, and recording a
+workspace. Buffers that a monitor can show directly are offered to fullscreen windows, but no program
+that asks for them has been tried: the VM has none.
 - **Done when:** each works in the VM, or on a computer where the VM can't show it, or the docs say
   why it is left out.
 
 ### Try Tess Compositor on real graphics cards
 It ran in a VM only. NVIDIA, AMD and Intel cards, two cards in one computer, variable refresh rates,
-suspend and touchpads need a computer of their own.
+suspend, touchpads and a headset that a program leases need a computer of their own.
 - **Done when:** the owner used it for a day on theirs, and what went wrong is fixed.
 
 ### Notice every closed connection on macOS

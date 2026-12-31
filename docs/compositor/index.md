@@ -113,6 +113,9 @@ are not offered them.
 | surfaces | `hyprland_surface`, `ext_background_effect` |
 | the lock | `hyprland_lock_notify` |
 
+- A headset (a connector the kernel marks `non-desktop`) is no monitor of the desktop. Programs
+  outside a sandbox get it with Smithay's `wp_drm_lease_device`, with an output of the card that
+  no monitor uses, and the desktop takes that output back when the program lets go.
 - A picture of a part of a monitor goes through shared memory; whole ones can stay on the graphics
   card.
 - Windows and panels with the rule `no_screen_share` are black or missing in pictures.
