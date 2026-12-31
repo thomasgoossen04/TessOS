@@ -158,8 +158,6 @@ struct Writer {
     place: Place,
     /// Whether the story chat stays beside the other pages.
     pinned: bool,
-    /// The share of the width the page has beside the pinned chat.
-    beside: f32,
     /// Whether the pinned side shows what to ask about the page, not the chat.
     ask_beside: bool,
     name: TextField,

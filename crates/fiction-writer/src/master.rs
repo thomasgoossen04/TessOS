@@ -1164,16 +1164,15 @@ mod tests {
                     "{id}: {r:?}"
                 );
             }
-            // What belongs to the page stays left of the chat.
-            let chat = ui.rect_of(ElementId::new("chat-full")).expect("chat").x;
-            let tabs = ui.rect_of(ElementId::new("beside-tabs"));
-            let edge = tabs.map_or(chat, |r| r.x);
+            // What belongs to the page stays right of the chat.
+            let pin = ui.rect_of(ElementId::new("chat-pin")).expect("pin");
+            let edge = pin.x + pin.width;
             for id in ids
                 .iter()
                 .filter(|id| ["save", "discuss", "export-all"].contains(id))
             {
                 let r = ui.rect_of(ElementId::new(id)).expect(id);
-                assert!(r.x + r.width <= edge, "{id}: {r:?} reaches {edge}");
+                assert!(r.x >= edge, "{id}: {r:?} starts before {edge}");
             }
         }
         app.toggle_pin();

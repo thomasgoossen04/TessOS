@@ -1,4 +1,4 @@
-//! The story chat pinned beside the overview, the pages and the book.
+//! The story chat pinned left of the overview, the pages and the book.
 
 use crate::{Place, Writer, button, series::page_parts};
 use g1::ui::{Cx, Element, column, row, spacer};
@@ -48,14 +48,15 @@ impl Writer {
 
     /// The width of what is left of the pinned chat.
     pub(crate) fn page_width(&self, cx: &Cx) -> f32 {
-        (cx.viewport().width - 272.) * self.share()
+        (cx.viewport().width - 272.) * (1. - self.share())
     }
 
+    /// The chat's share of the width, the same as beside its own pages.
     fn share(&self) -> f32 {
-        if self.beside > 0. { self.beside } else { 0.55 }
+        self.master.as_ref().map_or(0.5, |m| m.ratio)
     }
 
-    /// The open page with the chat on its right.
+    /// The open page with the chat on its left, where the chat's own view has it too.
     pub(crate) fn with_chat(&mut self, cx: &mut Cx, page: Element) -> Element {
         let mode = page_parts(&self.key)
             .filter(|_| self.place == Place::Page)
@@ -80,7 +81,7 @@ impl Writer {
             None => head.child(heading("Story chat", 3)),
         };
         head = head.child(spacer()).child(full.clone()).child(pin.clone());
-        let width = (cx.viewport().width - 272.) * (1. - self.share()) - 24.;
+        let width = (cx.viewport().width - 272.) * self.share() - 24.;
         let height = (cx.viewport().height - 72. - self.notice_height()).max(240.);
         let body = match mode {
             Some(mode) if self.ask_beside => self.assistant(cx, mode, height, width.max(240.)),
@@ -103,8 +104,10 @@ impl Writer {
             .child(head)
             .child(body.grow(1.));
         let mut share = self.share();
-        let split = resizable_split("beside-split", &mut share, false, page, side);
-        self.beside = share;
+        let split = resizable_split("beside-split", &mut share, false, side, page);
+        if let Some(master) = &mut self.master {
+            master.ratio = share;
+        }
         split.grow(1.)
     }
 }
