@@ -83,6 +83,13 @@ disk is only in the firmware's menu, whose next start (`BootNext`) takes root to
 - **Done when:** in the VM with a second disk that has a Windows boot loader, Boot Windows starts it from
   a TessOS with GRUB, and from one with systemd-boot.
 
+### Reap the programs that long-running apps start
+`tess-search` starts apps and never waits for them, so each one that closes stays in the process table
+until Search itself ends: after two hours of use it held a `tess-code` and a `tess-store` that had
+closed. `tess-bar` starts programs the same way (`desktop.rs`, `system.rs`).
+- **Done when:** after starting and closing an app from Search and from the bar, `ps` shows no
+  `<defunct>` child of either, and the app still outlives Search when Search closes.
+
 ## Blocked
 
 ### Publish the first release from GitHub
@@ -102,6 +109,12 @@ The [workflows](docs/repo/releasing.md) need keys and environments that only the
 - Theme popular apps through their own theme files: VS Code, Zed, btop, Obsidian and
   Chromium's color policy. Colors only, a theme the owner chose wins, and each has a switch in Settings.
 - Add standalone apps for viewing images, reading text files and doing calculations.
+- Write only the rows of the glyph atlas that changed. `g1-gpu` copies whole mip levels, so a frame
+  with one new glyph copies the whole atlas: 1 MB at first, 16 MB once it has grown to its largest.
+  Needs a copy of part of a texture in `g1-gpu`, on every backend.
+- Blur a backdrop again only when something was drawn behind it since the last blur. In an opaque
+  window every glass panel after the first one scales the whole frame down and blurs it once more.
+  Measure on integrated graphics at 4K first, where the fill rate limits a frame.
 - Add desktop widgets for the calendar, weather, system stats and sticky notes.
 - Search Pexels for video wallpapers from Settings, with the owner's own free key. Its API terms rule
   out wallpaper apps, so it needs Pexels' written approval for an operating system's picker first.
