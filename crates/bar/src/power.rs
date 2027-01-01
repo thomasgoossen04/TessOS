@@ -188,19 +188,24 @@ fn run_action(command: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() {
+    let first = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes);
+        let line = text.lines().map(str::trim).find(|l| !l.is_empty());
+        line.unwrap_or_default().to_owned()
+    };
+    // `hyprctl` says what went wrong on its output, and may still succeed.
+    let said = first(&out.stdout);
+    if out.status.success() && !said.starts_with("error") {
         return Ok(());
     }
-    let err = String::from_utf8_lossy(&out.stderr);
-    let err = err
-        .lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("")
-        .trim();
+    let mut err = first(&out.stderr);
+    if err.is_empty() {
+        err = said;
+    }
     Err(if err.is_empty() {
         format!("`{command}` failed ({})", out.status)
     } else {
-        err.to_owned()
+        err
     })
 }
 
@@ -662,6 +667,16 @@ mod tests {
                 "tess-bar power windows",
             ]
         );
+    }
+
+    #[test]
+    fn an_error_on_the_output_is_a_failure() {
+        let error = "error: no such dispatcher";
+        assert_eq!(
+            run_action(&format!("echo '{error}'")),
+            Err(error.to_owned())
+        );
+        assert_eq!(run_action("echo ok"), Ok(()));
     }
 
     #[test]

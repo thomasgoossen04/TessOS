@@ -18,7 +18,8 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   Keep authentication in Hyprlock, block its signal unlock and require a positive lock status
   before menu suspend. Shortcuts and Hypridle throw output away, so Hyprlock runs through
   `systemd-cat` and failures go to the journal as `tess-lock`. Locking must not depend on the
-  journal, and only a broken journal starts Hyprlock a second time.
+  journal, and only a broken journal starts Hyprlock a second time. A failed suspend is told with
+  `notify-send` here, so its callers don't.
   See [locking](../../../docs/shell/index.md#locking-and-idle).
 - `src/idle.rs`: `tess-shell idle`, which becomes Hypridle in place of a running one, and `Times`,
   which the settings app reads from and writes to a Hypridle config. It ends only the Hypridle

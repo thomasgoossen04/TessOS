@@ -208,7 +208,9 @@ The battery and the power button open the same popup:
 **Super+P** (`tess-bar power-menu`) opens the actions as a centered menu for the keyboard, with the
 shortcuts `1`–`7`. Lock is selected when it opens, so that Enter alone loses nothing. It closes once an action went through and otherwise shows why it failed. Lock and
 Suspend use [the shell's session lock](../shell/index.md#locking-and-idle), and Suspend requires
-confirmation that the session is locked. Suspend, Restart and Shut down ask logind, which lets the
+confirmation that the session is locked; when it fails, [the shell says why](../shell/index.md#locking-and-idle)
+in a notification. A Log out, Restart or Shut down that fails shows the reason under the question.
+Suspend, Restart and Shut down ask logind, which lets the
 active session do them through polkit (a dependency of the package).
 
 ### Asking first

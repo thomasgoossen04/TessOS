@@ -15,6 +15,7 @@ mod x11_scale;
 
 use g1::gpu::Monitors;
 use g1::ipc::{Call, Conn, Listener};
+use g1::uic::tr;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -205,6 +206,21 @@ fn serve() -> Result<(), String> {
     }
 }
 
+fn say_not_suspended(problem: &str) {
+    tess_ui::i18n::init();
+    let told = std::process::Command::new("notify-send")
+        .args([
+            "--app-name",
+            "TessOS",
+            "--",
+            &tr!("Suspend didn't work"),
+            problem,
+        ])
+        .status();
+    // There is nowhere else to say it.
+    drop(told);
+}
+
 /// Runs Hypridle in this process's place.
 fn idle() -> Result<(), String> {
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
@@ -220,7 +236,8 @@ fn main() -> ExitCode {
         ["toggle", name] => toggle(name),
         ["lock"] => lock::lock(),
         ["suspend-on-battery"] if !tess_shell::battery::discharging() => Ok(()),
-        ["suspend" | "suspend-on-battery"] => lock::suspend(),
+        // The shortcut, the popups, Hypridle and the battery warning throw the output away.
+        ["suspend" | "suspend-on-battery"] => lock::suspend().inspect_err(|e| say_not_suspended(e)),
         ["idle"] => idle(),
         ["fill-width"] => fill::run(),
         // The screen saver that the owner started stays.

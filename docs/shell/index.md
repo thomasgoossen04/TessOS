@@ -170,6 +170,9 @@ confirmation cancels the request. For sleep initiated elsewhere, [Hypridle](http
 starts the same locker and holds a delay inhibitor until the compositor reports a lock.
 [Logind limits that delay](https://man.archlinux.org/man/systemd-inhibit.1.en).
 
+A `tess-shell suspend` that fails says why in a notification, whether the power menu, a popup,
+Hypridle or the [battery warning](../notifications/index.md#battery) asked for it.
+
 ## Testing in the VM
 
 Press **Super+L**. Check that Escape, empty input and a wrong password leave the session
