@@ -117,8 +117,16 @@ fn destination(text: &str) -> Option<((String, String), &str)> {
         Some('(') => ')',
         _ => return Some(((unescape(address), String::new()), after)),
     };
-    let (title, rest) = after[1..].split_once(close)?;
-    Some(((unescape(address), unescape(title)), rest))
+    let inside = &after[1..];
+    let (end, _) = inside.match_indices(close).find(|(at, _)| {
+        let before = inside[..*at].bytes().rev();
+        before.take_while(|byte| *byte == b'\\').count() % 2 == 0
+    })?;
+    let title = unescape(&inside[..end]);
+    Some((
+        (unescape(address), title),
+        &inside[end + close.len_utf8()..],
+    ))
 }
 
 fn unescape(text: &str) -> String {
@@ -967,6 +975,10 @@ mod tests {
             ),
             ("[a](b(c)) [d]", "<p><a href=\"b(c)\">a</a> [d]</p>"),
             ("![a *b*](i.png)", "<p><img src=\"i.png\" alt=\"a b\"></p>"),
+            (
+                "![a](i.png \"b \\\"c\\\" \\\\\")",
+                "<p><img src=\"i.png\" title=\"b &quot;c&quot; \\\" alt=\"a\"></p>",
+            ),
             (
                 "[![i](a.svg)](b)",
                 "<p><a href=\"b\"><img src=\"a.svg\" alt=\"i\"></a></p>",
