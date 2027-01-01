@@ -46,8 +46,9 @@ def _object(name, bm, material_, location, rotation, parent, smooth, outward=Tru
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     # Baked in, so that the part's own rotation stays 0.
     bm.transform(Matrix.LocRotScale(None, _euler(rotation), None))
-    for face in bm.faces:
-        face.smooth = smooth
+    if smooth is not None:
+        for face in bm.faces:
+            face.smooth = smooth
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
@@ -232,5 +233,413 @@ def jitter(part, amount, seed=1):
     dice = random.Random(seed)
     for vertex in part.data.vertices:
         vertex.co += Vector([dice.uniform(-amount, amount) for _ in range(3)])
+    part.data.update()
+    return part
+
+
+# What a part is for
+
+
+def mark(part, **what):
+    """Says what a part is for: `floats=True` when nothing has to hold it up, such as a ship in flight or a cloud,
+    `set=True` for a room or ground around the models, which a camera doesn't have to show whole, and
+    `lettering=True` for writing, which drawings keep readable."""
+    known = {"floats", "set", "lettering"}
+    if set(what) - known:
+        raise ValueError(f"a part is marked with {', '.join(sorted(known))}")
+    for name, value in what.items():
+        if value:
+            part[name] = True
+        elif name in part:
+            del part[name]
+    return part
+
+
+# Hulls
+
+
+def loft(name, sections, location=(0, 0, 0), material=None, rotation=(0, 0, 0), parent=None, smooth=False, around=1, along=1):
+    """A hull through `sections`, each a ring of as many (x, y, z) points, with its ends closed: a ship, a wing, a shoe.
+
+    Flat, its quads are split so that every facet is a plane, and facets in one plane become one. `smooth` rounds it
+    through the points: `around` and `along` say into how many steps each span is divided.
+    """
+    rows = [[Vector(p) for p in ring] for ring in sections]
+    if len(rows) < 2 or len(rows[0]) < 3 or any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError("a loft takes two sections or more, each with the same number of points, three or more")
+    if smooth and around > 1:
+        rows = [_through(row, around, True) for row in rows]
+    if smooth and along > 1:
+        columns = [_through([row[i] for row in rows], along, False) for i in range(len(rows[0]))]
+        rows = [list(row) for row in zip(*columns)]
+    bm = _skin(rows, False, True)
+    if not smooth:
+        _flatten(bm)
+    made = _object(name, bm, material, location, rotation, parent, smooth)
+    return sharpen(made) if smooth else made
+
+
+def _through(points, steps, closed):
+    """More points on a smooth line through `points`."""
+    count = len(points)
+    get = (lambda i: points[i % count]) if closed else (lambda i: points[max(0, min(count - 1, i))])
+    out = []
+    for i in range(count if closed else count - 1):
+        a, b, c, d = get(i - 1), get(i), get(i + 1), get(i + 2)
+        for step in range(steps):
+            t = step / steps
+            out.append((2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t**3) / 2)
+    return out if closed else out + [points[-1].copy()]
+
+
+def _flatten(bm):
+    """Splits what isn't flat and joins what is."""
+    bent = [f for f in bm.faces if len(f.verts) > 3 and any(abs((v.co - f.verts[0].co).dot(f.normal)) > 1e-5 for v in f.verts)]
+    bm.normal_update()
+    bmesh.ops.triangulate(bm, faces=bent, quad_method="SHORT_EDGE")
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(1), verts=bm.verts, edges=bm.edges)
+
+
+def sharpen(part, degrees=30):
+    """Shades a part smoothly, except over edges that turn by more than `degrees`."""
+    part.data.polygons.foreach_set("use_smooth", [True] * len(part.data.polygons))
+    part.data.set_sharp_from_angle(angle=math.radians(degrees))
+    return part
+
+
+# Parts that change each other
+
+
+def _baked(part):
+    """The mesh of a part as it shows, in the world."""
+    bpy.context.view_layer.update()
+    shown = part.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = bpy.data.meshes.new_from_object(shown)
+    mesh.transform(part.matrix_world)
+    if part.matrix_world.determinant() < 0:
+        mesh.flip_normals()
+    return mesh
+
+
+def _combine(part, other, how):
+    """Changes the mesh of `part` by the shape of `other`, which stays as it is."""
+    bpy.context.view_layer.update()
+    change = part.modifiers.new("change", "BOOLEAN")
+    change.operation, change.object, change.solver = how, other, "EXACT"
+    change.use_self = True
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(part.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    part.modifiers.remove(change)
+    if not mesh.polygons:
+        raise ValueError(f"nothing is left of {part.name}")
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6)
+    bm.to_mesh(mesh)
+    bm.free()
+    old, mesh.name = part.data, part.data.name
+    part.data = mesh
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return part
+
+
+def _each(tools):
+    return list(tools) if isinstance(tools, (list, tuple)) else [tools]
+
+
+def cut(part, tools, keep=False):
+    """Takes the shape of `tools`, a part or a list of them, out of a part: a window, a hatch, a groove. The tools are
+    gone after it, unless you `keep` them. The cut surface gets their material."""
+    for tool in _each(tools):
+        _combine(part, tool, "DIFFERENCE")
+        if not keep:
+            remove(tool.name)
+    return part
+
+
+def join(part, tools):
+    """Makes one closed part out of a part and others that overlap it."""
+    for tool in _each(tools):
+        _combine(part, tool, "UNION")
+        remove(tool.name)
+    return part
+
+
+def merge(name, parts):
+    """Puts small parts together in one, without changing their shapes: rivets, pipes, the clutter of a machine. Each
+    keeps its material, and the first one's parent holds them all."""
+    parts = list(parts)
+    above, bm, materials = parts[0].parent, bmesh.new(), []
+    for piece in parts:
+        mesh = _baked(piece)
+        slots = []
+        for material_ in mesh.materials:
+            if material_ not in materials:
+                materials.append(material_)
+            slots.append(materials.index(material_))
+        for polygon in mesh.polygons:
+            polygon.material_index = slots[polygon.material_index] if slots else 0
+        bm.from_mesh(mesh)
+        bpy.data.meshes.remove(mesh)
+    for piece in parts:
+        remove(piece.name)
+    made = _object(name, bm, materials[0] if materials else None, (0, 0, 0), (0, 0, 0), None, None, False)
+    for material_ in materials[1:]:
+        made.data.materials.append(material_)
+    _centre(made)
+    return attach(made, above) if above is not None else made
+
+
+# Surfaces
+
+
+DIRECTIONS = {
+    "top": (0, 0, 1),
+    "bottom": (0, 0, -1),
+    "front": (0, -1, 0),
+    "back": (0, 1, 0),
+    "left": (1, 0, 0),
+    "right": (-1, 0, 0),
+}
+
+
+def _facing(side):
+    """A frame that looks at a side of a model: to the right, up, and toward who looks."""
+    try:
+        out = Vector(DIRECTIONS[side])
+    except KeyError:
+        raise ValueError(f"a side is {', '.join(DIRECTIONS)}") from None
+    up = Vector((0, 0, 1)) if abs(out.z) < 0.5 else Vector((0, out.z, 0))
+    return Matrix((up.cross(out), up, out)).transposed()
+
+
+def _flat_axes(side):
+    """Which two of x, y and z an outline on this side is given in."""
+    return {"top": (0, 1), "bottom": (0, 1), "front": (0, 2), "back": (0, 2), "left": (1, 2), "right": (1, 2)}[side]
+
+
+def _offset(part, out):
+    """A closed copy of a part that is `out` larger on all sides."""
+    mesh = _baked(part)
+    made = bpy.data.objects.new("offset", mesh)
+    bpy.context.scene.collection.objects.link(made)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bm.normal_update()
+    moved = []
+    for v in bm.verts:
+        # As far as the faces around it need to move by `out`, and not much more at a sharp point.
+        normal = v.normal
+        lean = min((normal.dot(f.normal) for f in v.link_faces), default=1)
+        moved.append((v, v.co + normal * out / max(lean, 0.45)))
+    for v, place in moved:
+        v.co = place
+    bm.to_mesh(mesh)
+    bm.free()
+    return made
+
+
+def _sheet(outline, side, chamfer):
+    """The corners of an outline, cut off by `chamfer`."""
+    points = [Vector(p).to_2d() for p in outline]
+    if len(points) < 3:
+        raise ValueError("an outline takes three points or more")
+    if chamfer <= 0:
+        return points
+    out = []
+    for i, at in enumerate(points):
+        before, after = points[i - 1], points[(i + 1) % len(points)]
+        off = min(chamfer, 0.3 * min((before - at).length, (after - at).length))
+        out += [at + (before - at).normalized() * off, at + (after - at).normalized() * off]
+    return out
+
+
+def _tool(outline, side, low, high):
+    """A solid with this outline as a side shows it, from `low` to `high` along the side's direction."""
+    a, b = _flat_axes(side)
+    deep = ({0, 1, 2} - {a, b}).pop()
+    sign = sum(DIRECTIONS[side])
+    bm = bmesh.new()
+    rows = []
+    for depth in (low, high):
+        row = []
+        for p in outline:
+            at = [0, 0, 0]
+            at[a], at[b], at[deep] = p[0], p[1], depth * sign
+            row.append(bm.verts.new(at))
+        rows.append(row)
+    bm.faces.new(rows[0][::-1])
+    bm.faces.new(rows[1])
+    for i in range(len(outline)):
+        j = (i + 1) % len(outline)
+        bm.faces.new((rows[0][i], rows[0][j], rows[1][j], rows[1][i]))
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def _reach(part, side):
+    """How far a part goes along the direction of a side: its middle and its outer end."""
+    out = Vector(DIRECTIONS[side])
+    bpy.context.view_layer.update()
+    ends = [out.dot(part.matrix_world @ Vector(c)) for c in part.bound_box]
+    return (min(ends) + max(ends)) / 2, max(ends)
+
+
+def armour(name, on, outlines, thickness=0.03, side="top", chamfer=0.1, sunk=0.02, through=False, material=None, parent=None):
+    """Plates that follow the surface of the part `on` and stand out of it by `thickness`.
+
+    `outlines` is one outline or a list of them, as (x, y) points from the top or bottom, (x, z) from the front or
+    back, (y, z) from the left or right, in the world. `chamfer` cuts off their corners. They cover the half of the
+    part that faces this side, or both halves with `through`.
+    """
+    if not hasattr(outlines[0][0], "__len__"):
+        outlines = [outlines]
+    middle, end = _reach(on, side)
+    low = middle if not through else -end - 10 * abs(end - middle) - 1
+    shell = _offset(on, thickness)
+    try:
+        bm = bmesh.new()
+        for outline in outlines:
+            piece = _tool(_sheet(outline, side, chamfer), side, low, end + thickness + 1)
+            mesh = bpy.data.meshes.new("piece")
+            piece.to_mesh(mesh)
+            piece.free()
+            bm.from_mesh(mesh)
+            bpy.data.meshes.remove(mesh)
+        made = _object(name, bm, material, (0, 0, 0), (0, 0, 0), None, False)
+        _combine(made, shell, "INTERSECT")
+    finally:
+        remove(shell.name)
+    # Hollowed from below, so that it doesn't fill what it lies on.
+    core = _offset(on, -sunk)
+    try:
+        _combine(made, core, "DIFFERENCE")
+    finally:
+        remove(core.name)
+    _own_material(made, material)
+    _centre(made)
+    return attach(made, parent or on)
+
+
+def _own_material(part, given):
+    """One material for all of a part that was cut out of another."""
+    if isinstance(given, str):
+        given = bpy.data.materials.get(given) or material(given)
+    part.data.materials.clear()
+    part.data.materials.append(given or material("Main"))
+    part.data.polygons.foreach_set("material_index", [0] * len(part.data.polygons))
+
+
+def _centre(part):
+    """Puts the origin of a part in its middle."""
+    points = [v.co for v in part.data.vertices]
+    middle = Vector([(min(p[i] for p in points) + max(p[i] for p in points)) / 2 for i in range(3)])
+    part.data.transform(Matrix.Translation(-middle))
+    part.location = part.location + middle
+
+
+def surface(on, place, side="top"):
+    """Where a part is hit from a side, and where its surface faces there. `place` is two numbers, as in an outline."""
+    from mathutils.bvhtree import BVHTree
+
+    mesh = _baked(on)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    bpy.data.meshes.remove(mesh)
+    out = Vector(DIRECTIONS[side])
+    a, b = _flat_axes(side)
+    start = out * (_reach(on, side)[1] + 1)
+    start[a], start[b] = place
+    point, normal, *_ = tree.ray_cast(start, -out)
+    if point is None:
+        raise ValueError(f"{on.name} isn't at {tuple(place)} seen from the {side}")
+    return point, normal
+
+
+def place(part, on, at, side="top", sink=0.0, turn=0.0, parent=True):
+    """Stands a part on the surface of another, with its Z pointing out of it: a lamp, a bolt, a turret. `turn` goes
+    around that in degrees, and `sink` pushes it in."""
+    point, normal = surface(on, at, side)
+    forward = Vector((0, -1, 0)) if abs(normal.y) < 0.9 else Vector((0, 0, 1))
+    across = forward.cross(normal).normalized() * -1
+    frame = Matrix((across, normal.cross(across), normal)).transposed()
+    low = min((v.co.z for v in part.data.vertices), default=0) if part.type == "MESH" else 0
+    frame = frame @ Matrix.Rotation(math.radians(turn), 3, "Z")
+    # Into the mesh, so that the part's own rotation stays 0.
+    bpy.context.view_layer.update()
+    part.data.transform(frame.to_4x4() @ Matrix.Translation((0, 0, -low - sink)))
+    part.data.update()
+    held, part.parent = part.parent, None
+    part.matrix_world = Matrix.Translation(point)
+    return attach(part, on) if parent else attach(part, held) if held else part
+
+
+def letters(name, text, height, on=None, at=(0, 0), side="top", turn=0.0, thickness=0.004, font=None, spacing=1.0, align="CENTER", location=(0, 0, 0), material=None, parent=None):
+    """Writing that lies on the surface of the part `on`, or stands by itself at `location`, seen from a `side`.
+
+    `height` is that of a capital letter, `at` the middle of the line (or its start or end, with `align` "LEFT" or
+    "RIGHT") as in an outline, and `turn` goes against the clock in degrees. `font` is a font file.
+    """
+    curve = bpy.data.curves.new(name, "FONT")
+    curve.body, curve.size = text, height / 0.7
+    curve.align_x, curve.align_y = align, "CENTER"
+    curve.space_character = spacing
+    if font:
+        curve.font = bpy.data.fonts.load(font, check_existing=True)
+    curve.extrude = thickness / 2
+    curve.resolution_u = 4
+    frame = _facing(side).to_4x4() @ Matrix.Rotation(math.radians(turn), 4, "Z")
+    if on is not None:
+        middle, end = _reach(on, side)
+        curve.extrude = (end - middle) / 2 + 1
+        centre = Vector(DIRECTIONS[side]) * (middle + curve.extrude)
+        a, b = _flat_axes(side)
+        centre[a], centre[b] = at
+    holder = bpy.data.objects.new("letters", curve)
+    bpy.context.scene.collection.objects.link(holder)
+    holder.matrix_world = Matrix.Translation(centre if on is not None else location) @ frame
+    mesh = _baked(holder)
+    bpy.data.objects.remove(holder)
+    bpy.data.curves.remove(curve)
+    if not mesh.polygons:
+        raise ValueError(f"the font has nothing for {text!r}")
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bpy.data.meshes.remove(mesh)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    made = _object(name, bm, material, (0, 0, 0), (0, 0, 0), None, False)
+    if on is not None:
+        for out, how in ((thickness, "INTERSECT"), (-thickness, "DIFFERENCE")):
+            shell = _offset(on, out)
+            try:
+                _combine(made, shell, how)
+            finally:
+                remove(shell.name)
+    _own_material(made, material)
+    _centre(made)
+    mark(made, lettering=True)
+    above = parent or on
+    return attach(made, above) if above is not None else made
+
+
+def symmetric(part, axis="x"):
+    """Makes the other half of a part: what it has on one side of the model's middle is mirrored to the other side,
+    within the same part."""
+    bpy.context.view_layer.update()
+    flip = Matrix.Diagonal([-1 if a == axis else 1 for a in "xyz"] + [1])
+    bm = bmesh.new()
+    bm.from_mesh(part.data)
+    both = part.matrix_world.inverted() @ flip @ part.matrix_world
+    copy = bmesh.ops.duplicate(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:])["geom"]
+    bmesh.ops.transform(bm, matrix=both, verts=[g for g in copy if isinstance(g, bmesh.types.BMVert)])
+    bmesh.ops.reverse_faces(bm, faces=[g for g in copy if isinstance(g, bmesh.types.BMFace)])
+    bm.to_mesh(part.data)
+    bm.free()
     part.data.update()
     return part

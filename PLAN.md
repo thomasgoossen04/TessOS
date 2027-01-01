@@ -6,12 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Give model scripts hulls, cut-outs, plates and lettering
-A ship such as the Merlin needed hundreds of lines of geometry of its own.
-- **Done when:** `shapes.py` has lofts, cut-outs, plates that follow a surface, placing on a surface,
-  lettering, joining and mirroring, parts can be marked as floating, and a rebuilt Merlin, drawn by the Rust
-  code, stands up beside the drawing it was first made for.
-
 ### Make art in the story chat
 The owner asks for a picture in their own words, and the AI works it out of the pages.
 - **Done when:** every program of the story chat has the model tools with their permission question, the

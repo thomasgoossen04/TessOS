@@ -925,6 +925,62 @@ newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
     }
 
     /// Does nothing where Blender isn't installed.
+    #[test]
+    fn hulls_take_cuts_plates_letters_and_parts_on_their_surface() {
+        if !blender::is_installed() {
+            return;
+        }
+        let scratch = Scratch::new("model-blocks");
+        let desk = desk(&scratch);
+        let run = |script: &str| {
+            let task = ModelTask::Run {
+                script: script.into(),
+            };
+            desk.answer("ship.blend", &task, "", &|| false)
+        };
+        let first = run("grey = shapes.material('Grey', '#8a8f96')
+dark = shapes.material('Dark', '#30343a')
+def ring(y, w, top, low):
+    return [(0, y, top), (w, y, 0), (w * .7, y, low), (-w * .7, y, low), (-w, y, 0)]
+rings = [ring(-3, .2, .1, -.15), ring(-1.5, .9, .5, -.4), ring(1, 1.1, .6, -.45), ring(2.5, .7, .4, -.3)]
+hull = shapes.loft('Hull', rings, location=(0, 0, 2), material=grey)
+shapes.mark(hull, floats=True)
+shapes.cut(hull, shapes.box('Cutter', (.5, .9, .6), location=(0, -.9, 2.6), material=dark))
+plates = shapes.armour('Plates', hull, [[(.3, 0), (.9, 0), (.9, .8), (.3, .8)]], thickness=.04, material=dark)
+shapes.symmetric(plates)
+shapes.letters('Name', 'AB', .2, on=hull, at=(.35, 1.4), material=dark)
+lamp = shapes.place(shapes.prism('Lamp', .08, .1, material=dark), hull, (.5, -1.6))
+shapes.mirror(lamp, 'LampRight')
+egg = [[(math.cos(a) * r, y, math.sin(a) * r) for a in (0, 1.57, 3.14, 4.71)] for y, r in ((-1, .3), (1, .3))]
+shapes.loft('Egg', egg, location=(4, 0, .3), material=grey, smooth=True, around=4, along=3)
+point, normal = shapes.surface(hull, (.5, 1))
+high = max((plates.matrix_world @ v.co).z for v in plates.data.vertices)
+print('plates', [round(v, 2) for v in plates.dimensions], round(high - 2, 2), normal.z > .7)
+print('lamp', round((lamp.matrix_world.translation - shapes.surface(hull, (.5, -1.6))[0]).length, 3))"
+            .replacen("grey", "import math\ngrey", 1)
+            .as_str())
+        .expect("a model")
+        .text;
+        assert!(!first.contains("Problems"), "{first}");
+        for line in ["plates [1.8", "True", "lamp 0.0"] {
+            assert!(first.contains(line), "{line}: {first}");
+        }
+        for (script, error) in [
+            (
+                "shapes.place(shapes.box('Far', (1, 1, 1)), shapes.part('Hull'), (9, 9))",
+                "isn't at (9, 9)",
+            ),
+            ("shapes.loft('Bad', [[(0, 0, 0)]])", "two sections"),
+            (
+                "shapes.mark(shapes.part('Hull'), flies=True)",
+                "marked with floats",
+            ),
+        ] {
+            let said = run(script).expect_err("it is wrong");
+            assert!(said.contains(error), "{error}: {said}");
+        }
+    }
+
     /// Draws `TESS_CODE_MODEL` into the folder `TESS_CODE_SEE` in the styles `TESS_CODE_STYLES`, with
     /// the settings in `TESS_CODE_STILL`, such as `quality=final,from=-40 20`.
     #[test]

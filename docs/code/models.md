@@ -76,7 +76,7 @@ The first picture takes up to a minute longer, while Blender prepares itself for
 
 - **A run changes all or nothing.** When a script fails, the model stays as it was.
 - **A run is checked.** The agent hears which parts and materials changed, and what is wrong: parts that touch
-  nothing, faces that are inside out, holes, points without a face, parts without a name or a material.
+  nothing (unless the agent marked them as floating), faces that are inside out, holes, points without a face, parts without a name or a material.
 - **The last 30 versions** can be undone until the agent closes or starts a new conversation. Undoing is refused
   when you changed the model since, so it never takes away your work.
 - **Scripts can do anything** that you can do on this computer, like the agent's own commands. That is why the

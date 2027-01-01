@@ -41,7 +41,27 @@ shapes.tube("Handle", [(-0.08, 0, 0.3), (0, 0, 0.4), (0.08, 0, 0.3)], 0.008, mat
 
 The round ones take `smooth=True`. `shapes.part(name)`, `remove(name)`, `mirror(part, name, axis="x")`,
 `attach(part, parent)` and `jitter(part, amount, seed=1)` work on parts. `material` again with the same name
-changes it everywhere. What a script prints comes back to you.
+changes it everywhere. Give a screen or a lamp that glows a part of its own, and drawings color it. What a script prints comes back to you.
+
+Larger shapes, and parts that fit each other:
+
+| Call | Does |
+|---|---|
+| `loft(name, sections, smooth=False, around=1, along=1)` | a closed hull through rings of points: a ship, a wing, a shoe. Every ring has as many points, in the same order. Flat facets, or rounded in steps |
+| `cut(part, tools, keep=False)` | takes other parts out of a part: a window, a hatch, a groove. The cut has the tool's material |
+| `join(part, tools)` | makes one closed part out of some that overlap |
+| `merge(name, parts)` | puts small parts in one without changing them: rivets, pipes, the clutter of a machine |
+| `armour(name, on, outlines, thickness=0.03, side="top", chamfer=0.1, through=False)` | plates that follow the surface of `on` and stand out of it |
+| `place(part, on, at, side="top", sink=0, turn=0)` | stands a part on the surface of another, its Z pointing out |
+| `surface(on, at, side="top")` | the point and the direction of a surface there, to place things yourself |
+| `letters(name, text, height, on=None, at=(0, 0), side="top", turn=0, thickness=0.004, font=None, spacing=1, align="CENTER")` | writing on a surface, which drawings keep readable. `font` is a font file |
+| `symmetric(part, axis="x")` | adds the mirrored half to the same part. `mirror` makes it a part of its own |
+| `sharpen(part, degrees=30)` | shades a part smoothly except over its sharp edges |
+| `mark(part, floats=True)` | nothing has to hold it up: a ship in flight, a cloud. It goes for what hangs under it too |
+
+Outlines and `at` are points as a `side` shows them, in the world: (x, y) for `top` and `bottom`, (x, z) for `front` and
+`back`, (y, z) for `left` and `right`. Cut a hull before you put plates and writing on it, since those take its
+shape as it is then.
 
 ## Building
 

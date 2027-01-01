@@ -75,6 +75,7 @@ def describe():
         if part.type not in SHAPES:
             continue
         shown = part.evaluated_get(graph)
+        about["floats"] = bool(above(part, "floats"))
         mesh = shown.to_mesh()
         if mesh is None or not mesh.polygons:
             shown.to_mesh_clear()
@@ -97,6 +98,15 @@ def describe():
         shown.to_mesh_clear()
     problems += loose_parts({n: p for n, p in parts.items() if "low" in p and not p["hidden"]})
     return {"parts": parts, "materials": materials}, problems
+
+
+def above(part, mark):
+    """Whether a part or one that it hangs under has this mark."""
+    while part is not None:
+        if part.get(mark):
+            return True
+        part = part.parent
+    return False
 
 
 def faults(part, mesh):
@@ -152,7 +162,7 @@ def loose_parts(parts):
         return []
     found = []
     for group in groups:
-        if min(parts[n]["low"][2] for n in group) > floor + gap:
+        if min(parts[n]["low"][2] for n in group) > floor + gap and not any(parts[n]["floats"] for n in group):
             names = ", ".join(sorted(group)[:4]) + (" and more" if len(group) > 4 else "")
             found.append(f"{names} touches nothing that stands on the ground")
     return found
