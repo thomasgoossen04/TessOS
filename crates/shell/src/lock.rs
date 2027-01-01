@@ -10,7 +10,14 @@ use tess_ui::Appearance;
 
 const FALLBACK: &str = "/usr/share/tessos/hyprlock.conf";
 const TEMPLATE: &str = include_str!("../files/hyprlock.conf");
+/// The name of the locker's messages in the journal.
+const JOURNAL: &str = "tess-lock";
+/// `systemd-cat` becomes the command after it, with its output in the journal: a shortcut and
+/// Hypridle throw it away. `env` then becomes Hyprlock, so the status is Hyprlock's.
 const LOCK_ARGS: &[&str] = &[
+    "--identifier",
+    JOURNAL,
+    "/usr/bin/env",
     "--block-signal=USR1",
     "/usr/bin/hyprlock",
     "--grace",
@@ -67,16 +74,27 @@ pub(crate) fn lock() -> Result<(), String> {
     } else {
         PathBuf::from(FALLBACK)
     };
-    let status = Command::new("/usr/bin/env")
+    let status = Command::new("/usr/bin/systemd-cat")
         .args(LOCK_ARGS)
         .arg(file)
         .status()
-        .map_err(|e| format!("can't start Hyprlock: {e}"))?;
+        .map_err(|e| report(format!("can't start Hyprlock: {e}")))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("Hyprlock failed: {status}"))
+        Err(report(format!("Hyprlock failed: {status}")))
     }
+}
+
+/// Puts a failure to lock in the journal, and gives it back.
+fn report(problem: String) -> String {
+    let child = Command::new("/usr/bin/systemd-cat")
+        .args(["--identifier", JOURNAL, "--priority", "err", "echo"])
+        .arg(&problem)
+        .status();
+    // There is nowhere else to say it.
+    drop(child);
+    problem
 }
 
 fn run(program: &str, action: &str) -> Result<(), String> {
@@ -160,6 +178,7 @@ mod tests {
         assert!(pam.lines().any(|line| line == "auth required pam_unix.so"));
         assert!(!pam.contains("nullok"));
         assert!(LOCK_ARGS.contains(&"--block-signal=USR1"));
+        assert!(LOCK_ARGS.windows(2).any(|a| a == ["--identifier", JOURNAL]));
         assert!(LOCK_ARGS.windows(2).any(|a| a == ["--grace", "0"]));
     }
 

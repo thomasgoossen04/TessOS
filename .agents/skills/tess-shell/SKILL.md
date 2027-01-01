@@ -16,9 +16,14 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   the fallback `files/hyprlock.conf` and the password-only PAM service in `files/tess-lock.pam`.
   `added` appends the `hyprlock.conf` of each plugin that is on.
   Keep authentication in Hyprlock, block its signal unlock and require a positive lock status
-  before menu suspend. See [locking](../../../docs/shell/index.md#locking-and-idle).
+  before menu suspend. Shortcuts and Hypridle throw output away, so Hyprlock runs through
+  `systemd-cat` and failures go to the journal as `tess-lock`.
+  See [locking](../../../docs/shell/index.md#locking-and-idle).
 - `src/idle.rs`: `tess-shell idle`, which becomes Hypridle in place of a running one, and `Times`,
-  which the settings app reads from and writes to a Hypridle config. The commands in the shipped
+  which the settings app reads from and writes to a Hypridle config. It ends only the Hypridle
+  with its own `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`: a compositor under test runs the same
+  `hyprland.lua`, and must never end the session's, without which nothing locks when idle, before
+  sleep or on `loginctl lock-session`. The commands in the shipped
   `files/hypridle.conf` are how `Times` recognizes its listeners; a test compares them.
 - `src/battery.rs`: the charge of the computer's own batteries, for `suspend-on-battery`,
   `tess-notifications` and `tess-wallpaper`.

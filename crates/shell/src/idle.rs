@@ -1,8 +1,9 @@
 //! When the computer locks, turns its displays off and sleeps while nobody uses it. Hypridle does
 //! it; its config is the owner's file, or the one the package ships when there is none.
 
+use std::ffi::OsStr;
 use std::io;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -182,24 +183,57 @@ fn renew(own: &Path) -> io::Result<()> {
     g1::fs::write_atomic(own, new.as_bytes()).map_err(io::Error::other)
 }
 
-/// Becomes Hypridle, in place of one that runs already. Returns only if that fails.
+/// What tells one session's programs from another's.
+const SESSION: [&str; 2] = ["XDG_RUNTIME_DIR", "WAYLAND_DISPLAY"];
+
+/// Whether a process with this `/proc/<pid>/environ` is in the session with these [`SESSION`] values.
+fn in_session(environ: &[u8], session: &[Option<&OsStr>; 2]) -> bool {
+    SESSION.iter().zip(session).all(|(name, want)| {
+        let value = environ.split(|b| *b == 0).find_map(|entry| {
+            let value = entry.strip_prefix(name.as_bytes())?;
+            value.strip_prefix(b"=")
+        });
+        value == want.map(OsStrExt::as_bytes)
+    })
+}
+
+/// The processes called `name` in that session. Those of other users can't be read.
+fn running(name: &str, session: &[Option<&OsStr>; 2]) -> io::Result<Vec<u32>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        let read = |file| std::fs::read(entry.path().join(file)).unwrap_or_default();
+        if read("comm").strip_suffix(b"\n") == Some(name.as_bytes())
+            && in_session(&read("environ"), session)
+        {
+            found.push(pid);
+        }
+    }
+    Ok(found)
+}
+
+/// Becomes Hypridle, in place of one that runs already in this session. Returns only if that fails.
+/// A compositor inside the session, as one under test, starts its own and leaves the session's alone.
 pub fn start(home: &Path) -> io::Error {
     let own = user_file(home);
     // The old command works too, so a file that can't be written is no reason to stay without.
     drop(renew(&own));
     let config = if own.is_file() { own } else { SYSTEM.into() };
-    let uid = match std::fs::metadata("/proc/self") {
-        Ok(process) => process.uid().to_string(),
-        Err(e) => return e,
-    };
-    // Two of them would both answer the lock and idle events. `pkill` fails once none is left.
+    let values = SESSION.map(std::env::var_os);
+    let session = [values[0].as_deref(), values[1].as_deref()];
+    // Two of them would both answer the lock and idle events.
     for _ in 0..40 {
-        let found = Command::new("pkill")
-            .args(["-u", &uid, "-x", "hypridle"])
-            .status();
-        if !found.is_ok_and(|status| status.success()) {
-            break;
-        }
+        let found = match running("hypridle", &session) {
+            Ok(found) if !found.is_empty() => found,
+            Ok(_) => break,
+            Err(e) => return e,
+        };
+        let pids = found.iter().map(u32::to_string);
+        // Fails for one that has ended since it was found.
+        drop(Command::new("kill").args(pids).status());
         std::thread::sleep(Duration::from_millis(50));
     }
     Command::new("hypridle").arg("-c").arg(config).exec()
@@ -210,6 +244,34 @@ mod tests {
     use super::*;
 
     const SHIPPED: &str = include_str!("../files/hypridle.conf");
+
+    #[test]
+    fn only_processes_of_this_session_are_replaced() {
+        let runtime = std::env::temp_dir().join(format!("tess-session-{}", std::process::id()));
+        let spawn = |runtime: &Path, display: &str| {
+            Command::new("sleep")
+                .arg("60")
+                .env("XDG_RUNTIME_DIR", runtime)
+                .env("WAYLAND_DISPLAY", display)
+                .spawn()
+                .expect("sleep")
+        };
+        // A compositor under test has a runtime folder of its own, a nested one another display.
+        let mut children = [
+            spawn(&runtime, "wayland-1"),
+            spawn(&runtime, "wayland-2"),
+            spawn(&runtime.join("nested"), "wayland-1"),
+        ];
+        let session = [Some(runtime.as_os_str()), Some(OsStr::new("wayland-1"))];
+        let found = running("sleep", &session);
+        for child in &mut children {
+            child.kill().expect("end");
+            child.wait().expect("ended");
+        }
+        assert_eq!(found.expect("processes"), [children[0].id()]);
+        assert!(!in_session(b"WAYLAND_DISPLAY=wayland-1\0", &session));
+        assert!(in_session(b"A=1\0", &[None, None]));
+    }
 
     #[test]
     fn the_shipped_config_has_the_default_times() {

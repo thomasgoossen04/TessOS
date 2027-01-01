@@ -125,7 +125,9 @@ The bar and Spotlight share `tess_shell::windows`. It reads the original workspa
 ## Locking and idle
 
 **Super+L** or `tess-shell lock` locks the session. **Super+P** opens the [power menu](../bar/index.md).
-Hyprland starts Hypridle with `tess-shell idle`, which replaces one that runs already. It reads the
+Hyprland starts Hypridle with `tess-shell idle`, which replaces one that runs already in the same
+session, told by `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`. A compositor run inside the session, as one
+under test, reads the same config and starts a Hypridle of its own; the session's keeps running. It reads the
 owner's `~/.config/tessos/hypridle.conf`, which [Settings → Power](../settings/index.md#power)
 writes, or else `/etc/tessos/hypridle.conf`. It honors idle inhibitors. Unless the owner chose other
 times, it locks after five minutes of inactivity and turns the displays off after ten minutes.
@@ -140,6 +142,8 @@ The shell reads the theme for each lock and writes a Hyprlock palette and layout
 Hyprlock shows the clock, account name and password field on every monitor. It checks the
 account password through `/etc/pam.d/tess-lock`. The shell blocks Hyprlock's signal unlock
 and sets the grace period to zero. The shell never handles the password.
+
+What Hyprlock says, and why a lock failed, is in the journal: `journalctl -t tess-lock`.
 
 The power menu runs `tess-shell suspend`. It asks logind to lock the session and waits up to
 eight seconds for Hypridle to report a lock over `org.freedesktop.ScreenSaver`. A missing
