@@ -836,8 +836,7 @@ fn files_are_dragged_out_of_an_archive() {
     window.ui.push_event(InputEvent::DragOutEnded);
     window.frame();
     assert!(window.app.drag.is_none());
-    let taken = file.parent().and_then(|p| p.ancestors().nth(2));
-    let _ = fs::remove_dir_all(taken.expect("its own folder"));
+    let taken = file.ancestors().nth(3).expect("its own folder").to_owned();
     // A folder let go of at once over the one the archive is in.
     window.act(Act::Go(Where::Archive(zip, "Holiday".into())));
     window.until(|app| !app.here().loading);
@@ -853,6 +852,14 @@ fn files_are_dragged_out_of_an_archive() {
     let copy = dir.at("Rome/plan.txt");
     window.until(|app| app.running.is_empty() && copy.exists());
     assert_eq!(fs::read_to_string(&copy).expect("copied"), "go");
+    // Other tests have folders of their own beside these.
+    let root = taken.parent().expect("the folder of all");
+    for own in fs::read_dir(root).expect("a folder").flatten() {
+        if own.path().join("Holiday/Rome/plan.txt").exists() && !own.path().join("a.txt").exists() {
+            let _ = fs::remove_dir_all(own.path());
+        }
+    }
+    let _ = fs::remove_dir(root);
 }
 
 #[test]
