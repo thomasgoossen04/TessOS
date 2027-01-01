@@ -143,7 +143,8 @@ Hyprlock shows the clock, account name and password field on every monitor. It c
 account password through `/etc/pam.d/tess-lock`. The shell blocks Hyprlock's signal unlock
 and sets the grace period to zero. The shell never handles the password.
 
-What Hyprlock says, and why a lock failed, is in the journal: `journalctl -t tess-lock`.
+What Hyprlock says, and why a lock failed, is in the journal: `journalctl -t tess-lock`. When the
+journal can't be reached, Hyprlock runs without it.
 
 The power menu runs `tess-shell suspend`. It asks logind to lock the session and waits up to
 eight seconds for Hypridle to report a lock over `org.freedesktop.ScreenSaver`. A missing
