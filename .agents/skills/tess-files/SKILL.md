@@ -102,6 +102,8 @@ What it offers and why: `docs/files/index.md`.
   one with layer-shell.
 - A new `Act` that needs tabs, the toolbar or the sidebar goes into `Files::desk_act` too.
 - Text is only sent to a focused element, so the list takes the focus whenever nothing else has it.
+- What is in `Files::running` ends with the process, so every way to close the window goes through
+  `Files::close`, which asks (`Dialog::Close`); `closing` then waits for it.
 - A press on a file is `Drag`; past `START` the system gets it through `Cx::start_drag_out`, and from
   then on (`Drag::out`) this window's own files come back through `cx.files_over` like another
   program's. `holding` covers both that and the drag inside the window that remains without Wayland.
