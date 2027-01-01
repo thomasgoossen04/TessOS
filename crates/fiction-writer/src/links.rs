@@ -1,7 +1,9 @@
 //! References from one page to another by file: links in Markdown and whole paths.
 
 /// The folders of the story chat that hold a page under its own path.
-pub(crate) const COPIES: [&str; 5] = ["Accepted", "Working", "Drafts", "Briefs", "Writer"];
+pub(crate) const COPIES: [&str; 6] = [
+    "Accepted", "Working", "Drafts", "Briefs", "Writer", "Checks",
+];
 
 /// `text` with its references to renamed pages following them, or nothing when it has none. `key` is
 /// the page that the text belongs to, and each page stays in its folder.

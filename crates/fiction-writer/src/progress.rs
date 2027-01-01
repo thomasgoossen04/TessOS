@@ -13,6 +13,8 @@ pub(crate) enum Part {
     #[default]
     Page,
     Review,
+    /// A new session looks for mistakes in a written chapter.
+    Check,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

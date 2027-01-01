@@ -210,6 +210,18 @@ the list and keeps it in `Taken/`.
 Ask the chat to change how the book looks too, such as “wider margins and a larger font, and show me
 a page in the dark colors”. See [Make a book](#make-a-book).
 
+### Check a chapter for mistakes
+
+Tick **Check for mistakes afterwards** before **Write chapter**, or under **Ask the AI** on a chapter, and a new
+session of the writer's AI looks at the chapter once it is written. It compares it with the earlier chapters,
+characters and world, and lists contradictions, characters who act unlike themselves, slips in time or point of view,
+and parts of the brief that were missed, each with the page that shows it. It changes nothing.
+
+Beside the chat, **See the check** below the chapter opens the list, and the chat can read it too, so you can say “correct 1 and 3”.
+On a page it shows below your notes. You can read the chapter while the check runs, and **Stop** ends only the check.
+The check costs about as much usage as another session that reads your series, so it is off until you tick it,
+and off again when the app starts. It can be wrong or miss something.
+
 ### Programs and data
 
 Install and sign in to the CLIs you use. Fiction Writer looks for `pi`, `codex`, `agy` and `claude`
@@ -221,7 +233,7 @@ requests and use a local Tess endpoint with Pi for local conversations.
 
 The chat runs in `~/.local/share/tessos/fiction-writer/<series>/Desk`. This folder persists
 outside the series repository. It contains a copy of the series in `Accepted/`, which the AI edits, shared drafts
-in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/`, `Changes/` and `Pages/`.
+in `Working/`, and agent output in `Drafts/`, `Briefs/`, `Writer/`, `Checks/`, `Changes/` and `Pages/`.
 `Taken/` keeps each proposal as it was when you opened it in the editor, dismissed ones, and the proposals
 and drafts of deleted pages. A file in `Changes/` has a line for each page:
 

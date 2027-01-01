@@ -29,7 +29,7 @@ To show a version that should not go in the series yet, such as alternatives to 
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
 Start the title of every new chapter with its number in two digits and a dash, such as Stories/<book>/Chapters/01 - Chapter One.md and 02 - The Bar.md. Use that same title for its brief and its plan. For a page that exists, use its exact path from Accepted/. The human can rename and delete pages at any time, so list Accepted/ before you add a page and never bring back a path that is gone from there unless they ask.
 To rename pages, or to delete several at once, write a Markdown file under Changes/ with one change on each line: `- rename <path> -> <new title>` or `- delete <path>`, such as `- rename Stories/<book>/Chapters/Chapter One.md -> 01 - Chapter One`. Paths are those under Accepted/. A page stays in its folder. You can say why on other lines. It opens beside us and the human accepts it with Review changes. Then the file leaves Changes/, Accepted/ has the result, and proposals and drafts of a renamed page have its new name. Proposals and drafts of a deleted page move to Taken/. Never rename by moving files or writing copies, and delete only when the human wants it.
-Write a chapter yourself in Accepted/ when the human asks you to. When they want the writer to do it, write a brief with the director's beats, constraints and relevant references as Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
+Write a chapter yourself in Accepted/ when the human asks you to. When they want the writer to do it, write a brief with the director's beats, constraints and relevant references as Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction. Checks/ has, at the path of a chapter, the mistakes that a separate session found in it. Never change it. When the human asks you to correct them, look each one up first, since a check can be wrong.
 Drafts, briefs and changes open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To change it, edit it there.
 The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
 To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. For a book of some chapters of a story add chapters = 33-41, with their numbers. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt.
@@ -185,7 +185,8 @@ impl Master {
         directory(&root)?;
         let root = root.canonicalize()?;
         for dir in [
-            "Writer", "Drafts", "Briefs", "Changes", "Pages", "Working", "Accepted", "Taken",
+            "Writer", "Drafts", "Briefs", "Checks", "Changes", "Pages", "Working", "Accepted",
+            "Taken",
         ] {
             directory(&root.join(dir))?;
         }
@@ -220,7 +221,7 @@ impl Master {
             Err(e) => return Err(e),
         };
         master.bring(pages)?;
-        for dir in ["Writer", "Drafts", "Briefs", "Changes", "Pages"] {
+        for dir in ["Writer", "Drafts", "Briefs", "Checks", "Changes", "Pages"] {
             master.scan(&master.root.join(dir), false)?;
         }
         for (key, text) in pages {
@@ -244,10 +245,22 @@ impl Master {
     }
 
     pub(crate) fn chapter(&mut self, key: &str, text: &str) -> io::Result<()> {
+        // A check of the version before this one says nothing about it.
+        self.dismiss(&format!("Checks/{key}"))?;
         let file = format!("Writer/{key}");
         put(&self.root, &file, text)?;
         put(&self.root, "Active.txt", &file)?;
         self.show(&file)
+    }
+
+    /// Adds to the check of a chapter. It doesn't open by itself, as the owner may be reading.
+    pub(crate) fn check(&mut self, key: &str, text: &str) -> io::Result<()> {
+        let file = format!("Checks/{key}");
+        let before = self.read(&file).unwrap_or_default();
+        put(&self.root, &file, format!("{before}{}\n\n", text.trim()))?;
+        self.owned(&file)?;
+        self.files.insert(file);
+        Ok(())
     }
 
     pub(crate) fn share(&mut self, key: &str, text: &str, accepted: bool) -> io::Result<()> {
@@ -447,7 +460,7 @@ impl Master {
         pages: &Library,
     ) -> io::Result<()> {
         for key in deletes {
-            for dir in ["Working", "Drafts", "Briefs", "Writer"] {
+            for dir in ["Working", "Drafts", "Briefs", "Writer", "Checks"] {
                 self.dismiss(&format!("{dir}/{key}"))?;
             }
         }
@@ -573,7 +586,7 @@ impl Master {
         };
         if !matches!(
             key.split('/').next(),
-            Some("Drafts" | "Briefs" | "Changes" | "Pages" | "Writer")
+            Some("Drafts" | "Briefs" | "Checks" | "Changes" | "Pages" | "Writer")
         ) {
             return Ok(());
         }
@@ -662,7 +675,7 @@ impl Master {
 use crate::{
     Action, Place, Shown, Writer,
     agents::{PROVIDERS, Task},
-    button, pinned, primary,
+    button, check_toggle, pinned, primary,
     series::page_parts,
     sidebar::proposal_name,
 };
@@ -790,6 +803,8 @@ impl Writer {
         let mut edit = None;
         let mut review = None;
         let mut problem = None;
+        let mut show = None;
+        let mut dismiss = None;
         let shown = match &asked {
             Some(_) => Ok(None),
             None => master.tabs.view(cx, "master-pages"),
@@ -842,10 +857,37 @@ impl Writer {
                         right = right
                             .child(row().child(writers))
                             .children(model.take())
-                            .children(prelude.as_deref().map(|note| muted(note).text_size(12.5)));
+                            .children(prelude.as_deref().map(|note| muted(note).text_size(12.5)))
+                            .child(check_toggle(&mut self.check));
                     }
-                    right =
-                        right.child(row().gap(8.).children((!brief).then_some(keep)).child(take));
+                    right = right.child(
+                        row()
+                            .gap(8.)
+                            .children((!brief).then_some(keep))
+                            .child(take)
+                            .children(
+                                Some(format!("Checks/{key}"))
+                                    .filter(|file| !brief && master.files.contains(file))
+                                    .map(|file| {
+                                        let see = button("See the check").id("see-check");
+                                        if see.clicked() {
+                                            show = Some(file);
+                                        }
+                                        see
+                                    }),
+                            ),
+                    );
+                } else if let Some(file) = master.front().filter(|f| f.starts_with("Checks/")) {
+                    let done = button("Dismiss the check").id("dismiss-check");
+                    if done.clicked() {
+                        dismiss = Some(file.to_owned());
+                    }
+                    right = right
+                        .child(
+                            muted("This is what another session found in the chapter. Nothing was changed. Ask the chat to correct what you agree with.")
+                                .text_size(12.5),
+                        )
+                        .child(row().child(done));
                 } else if let Some(file) = master.front().filter(|f| f.starts_with("Changes/")) {
                     let look = primary("Review changes")
                         .id("take-changes")
@@ -894,6 +936,18 @@ impl Writer {
         if let Some(problem) = problem {
             self.fail(problem);
         }
+        if let Some(file) = show {
+            self.show_proposal(&file);
+            cx.request_redraw();
+        }
+        if let Some(file) = dismiss {
+            if let Some(master) = &mut self.master
+                && let Err(e) = master.dismiss(&file)
+            {
+                self.fail(format!("Cannot dismiss the check: {e}"));
+            }
+            cx.request_redraw();
+        }
         if let Some(key) = edit {
             self.open_page(key);
             cx.request_redraw();
@@ -939,6 +993,7 @@ impl Writer {
                     },
                     direction: text,
                     review: false,
+                    check: false,
                     from_master: true,
                     pages: series.pages.clone(),
                     prelude: series.prelude.clone(),

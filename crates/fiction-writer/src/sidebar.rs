@@ -55,6 +55,7 @@ pub(crate) fn proposal_name(file: &str) -> (String, &'static str) {
     let kind = match folder {
         "Briefs" => "Brief",
         "Writer" => "Chapter",
+        "Checks" => "Check",
         "Drafts" => "Proposal",
         "Changes" => "Changes",
         _ => "Preview",

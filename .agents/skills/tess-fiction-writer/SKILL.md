@@ -69,6 +69,8 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   of accepted pages, with the working text and instructions on stdin. That folder has a short name and nothing but the
   pages, since an AI that mistypes its path is refused the file. A remark of the AI comes between `<note>` tags,
   and `notes` takes it out of the page for `take_answer` to show.
+- The check of a chapter is a job of its own after the writer's (`to_check`, `checked`, `Action::Check`), so the chapter
+  is kept when the check fails. Its report goes to `Checks/` in the Desk, or to the feedback of a page. `CHECK` is its prompt.
 - `src/models.rs` holds the model and effort of each role and provider (`Pick`), their menus, and lists
   the models on a thread with `tess_code::program_models`. `Pick::apply` adds the flags of a one-shot CLI.
   The story chat's program takes its own settings. Tests call `Models::sample`, so no program runs.

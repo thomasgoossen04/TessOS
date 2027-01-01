@@ -20,6 +20,7 @@ fn part(now: &Now) -> String {
         Part::Chapter => "is writing the chapter",
         Part::Page => "is writing the page",
         Part::Review => "is reviewing the page",
+        Part::Check => "is checking the chapter for mistakes",
     };
     match now.step {
         (step, steps) if steps > 1 => format!("Step {step} of {steps}: {who} {part}"),
@@ -120,7 +121,7 @@ impl Writer {
         // The page and the feedback show the text themselves.
         let shown = self.place == Place::Page
             && self.reading.is_none()
-            && !matches!(self.action, Action::Chapter);
+            && !matches!(self.action, Action::Chapter | Action::Check);
         let newest = match now.doing {
             Doing::Thinking => tail(&now.thought),
             Doing::Writing if !shown => tail(&now.text),

@@ -31,8 +31,9 @@ use g1::ui::{
     label, row, scroll_y,
 };
 use g1::uic::{
-    Size, TextArea, Tone, Variant, accordion, app_shell, badge, banner, btn, current_theme, field,
-    heading, markdown, muted, ornate, segmented, text_area, tone_surface, tone_text,
+    Size, TextArea, Tone, Variant, accordion, app_shell, badge, banner, btn, checkbox,
+    current_theme, field, heading, markdown, muted, ornate, segmented, text_area, tone_surface,
+    tone_text,
 };
 use progress::Progress;
 use series::{Series, page_parts};
@@ -212,6 +213,12 @@ struct Writer {
     writer: usize,
     models: models::Models,
     choose_ai: bool,
+    /// Whether a new session looks for mistakes once a chapter is written.
+    check: bool,
+    /// What the writer was asked for, while it writes a chapter to check.
+    to_check: Option<String>,
+    /// Whether the checked chapter is a proposal beside the chat, not the text of the page.
+    check_in_chat: bool,
 
     status: String,
     failed: bool,
@@ -244,6 +251,19 @@ enum Action {
     Draft,
     Chapter,
     Review,
+    Check,
+}
+
+/// Turns the check after a chapter on or off.
+fn check_toggle(on: &mut bool) -> Element {
+    column()
+        .id("check-after")
+        .gap(4.)
+        .child(row().child(checkbox("Check for mistakes afterwards", on)))
+        .child(
+            muted("A new session of the same AI looks for continuity errors and characters who act unlike themselves. It costs extra usage and changes nothing.")
+                .text_size(12.),
+        )
 }
 
 /// What to tell the AI, by the kind of page.
@@ -368,6 +388,13 @@ impl Writer {
         let (tx, rx) = mpsc::channel();
         let wake = cx.waker();
         self.job = Some(rx);
+        self.to_check = match action {
+            Action::Chapter | Action::Draft if self.check => {
+                let chapter = page_parts(&task.key).is_some_and(|(mode, ..)| mode == 0);
+                chapter.then(|| task.direction.clone())
+            }
+            _ => None,
+        };
         self.action = action;
         self.progress = Progress::new(cx.waker());
         self.started = Some(Instant::now());
@@ -433,31 +460,98 @@ impl Writer {
         self.job = None;
         if self.cancel.is_cancelled() {
             self.cancel = g1::llm::Cancel::default();
-            self.say("Stopped. Your text is unchanged.");
+            self.to_check = None;
+            self.say(if matches!(self.action, Action::Check) {
+                "Stopped the check. The chapter is as it was written."
+            } else {
+                "Stopped. Your text is unchanged."
+            });
             return;
         }
         match result {
-            Err(e) => self.fail(e),
-            Ok(answer) => self.take_answer(answer),
+            Err(e) if matches!(self.action, Action::Check) => {
+                self.fail(format!(
+                    "The chapter is written, but the check stopped: {e}"
+                ));
+            }
+            Err(e) => {
+                self.to_check = None;
+                self.fail(e);
+            }
+            Ok(answer) => {
+                if let Some(task) = self.take_answer(answer) {
+                    self.start(cx, Action::Check, task);
+                }
+            }
         }
     }
 
-    /// Puts what the AI wrote where it belongs, and shows its notes beside the page, not in it.
-    fn take_answer(&mut self, answer: String) {
+    /// The check of a chapter that was just written, in a session of its own.
+    fn checked(&self, text: String, direction: String) -> Option<Task> {
+        let series = self.series.as_ref()?;
+        let mut pages = series.pages.clone();
+        pages.insert(self.key.clone(), text.clone());
+        Some(Task {
+            editor: self.editor,
+            writer: self.writer,
+            picks: self.picks(),
+            key: self.key.clone(),
+            draft: text,
+            direction,
+            review: false,
+            check: true,
+            from_master: false,
+            pages,
+            prelude: series.prelude.clone(),
+        })
+    }
+
+    /// Shows what a check found beside the chapter.
+    fn take_check(&mut self, report: &str) {
+        if agents::no_mistakes(report) {
+            self.say("The chapter is written, and the check found no mistakes.");
+        } else if self.check_in_chat
+            && let Some(master) = &mut self.master
+        {
+            match master.check(&self.key, report) {
+                Ok(()) => self.say("The check found something. See the check below the chapter, or under From the story chat."),
+                Err(e) => self.fail(format!("Cannot show what the check found: {e}")),
+            }
+        } else {
+            if !self.feedback.is_empty() {
+                self.feedback += "\n\n";
+            }
+            self.feedback += report;
+            self.say("The check found something. It is below your notes on the right.");
+        }
+    }
+
+    /// Puts what the AI wrote where it belongs, and shows its notes beside the page, not in it. Returns
+    /// the check to start, when the owner wants one.
+    fn take_answer(&mut self, answer: String) -> Option<Task> {
+        let brief = self.to_check.take();
         let (answer, note) = match self.action {
-            Action::Review => (answer, String::new()),
+            Action::Review | Action::Check => (answer, String::new()),
             _ => agents::notes(&answer),
         };
         if answer.trim().is_empty() {
             self.fail(format!("The AI wrote no text. It says: {note}"));
-            return;
+            return None;
         }
         match self.action {
             Action::Chapter => {
-                let Some(master) = &mut self.master else {
-                    return;
-                };
-                match master.chapter(&self.key, &answer) {
+                let master = self.master.as_mut()?;
+                let written = master.chapter(&self.key, &answer);
+                self.check_in_chat = written.is_ok();
+                if written.is_ok() && brief.is_some() && !note.is_empty() {
+                    // The bar shows the check next.
+                    let note = format!("**Note from the writer:** {note}");
+                    if let Err(e) = master.check(&self.key, &note) {
+                        self.fail(format!("Cannot show the note of the writer: {e}"));
+                        return None;
+                    }
+                }
+                match written {
                     Ok(()) if !note.is_empty() => {
                         self.fail(format!("The chapter is written, with a note from the AI: {note}"));
                     }
@@ -474,6 +568,7 @@ impl Writer {
                 }
             }
             Action::Draft => {
+                self.check_in_chat = false;
                 self.previous = Some(self.draft.text.clone());
                 self.draft.set_text(&answer);
                 if note.is_empty() {
@@ -490,8 +585,14 @@ impl Writer {
             Action::Review => {
                 self.feedback = answer;
                 self.say("The feedback is ready, below your notes on the right.");
+                return None;
+            }
+            Action::Check => {
+                self.take_check(&answer);
+                return None;
             }
         }
+        self.checked(answer, brief?)
     }
 
     fn discard(&mut self) {
@@ -564,6 +665,7 @@ impl Writer {
                 draft: self.draft.text.clone(),
                 direction: self.direction.text.clone(),
                 review,
+                check: false,
                 from_master: false,
                 pages: series.pages.clone(),
                 prelude: series.prelude.clone(),
@@ -603,7 +705,9 @@ impl Writer {
                 text_area(&mut self.direction, 144.),
             ));
         let reviewing = busy && matches!(self.action, Action::Review);
-        let draft = primary(if busy && !reviewing {
+        let draft = primary(if busy && matches!(self.action, Action::Check) {
+            "Checking…"
+        } else if busy && !reviewing {
             "Writing…"
         } else if written {
             "Revise page"
@@ -624,6 +728,7 @@ impl Writer {
         }
         tools = tools
             .child(row().gap(8.).child(draft).child(review))
+            .children((mode == 0).then(|| check_toggle(&mut self.check)))
             .child(
                 muted("Feedback leaves your text alone. A draft or revision replaces it, and you can undo that.")
                     .text_size(12.),
@@ -1851,6 +1956,98 @@ mod tests {
                 .expect("applied");
             self.0.render(cx)
         }
+    }
+
+    #[test]
+    fn a_written_chapter_is_checked_when_the_owner_wants_it() -> io::Result<()> {
+        let (_dir, mut app) = long_series("check")?;
+        let key = "Stories/Rain/Chapters/01 - Chapter.md";
+        app.select(key.into());
+        app.action = Action::Chapter;
+        assert!(app.take_answer("It poured.".into()).is_none(), "it is off");
+
+        app.to_check = Some("Make it pour".into());
+        let task = app.take_answer("<note>87 is gone.</note>It poured.".into());
+        let task = task.expect("a check");
+        assert!(task.check && task.direction == "Make it pour");
+        assert!(task.draft == "It poured." && task.pages[key] == "It poured.");
+        assert_eq!(
+            app.series.as_ref().expect("series").pages[key],
+            "It rained."
+        );
+        app.action = Action::Check;
+        assert!(app.take_answer("1. It was dry.".into()).is_none());
+        let desk = app.store.join("Night/Desk");
+        let check = desk.join("Checks").join(key);
+        let report = fs::read_to_string(&check)?;
+        assert!(report.contains("87 is gone.") && report.contains("1. It was dry."));
+        assert_eq!(
+            fs::read_to_string(desk.join("Writer").join(key))?,
+            "It poured."
+        );
+
+        let mut ui = Ui::new(Theme::dark());
+        app.place = Place::Chat;
+        click(&mut ui, &mut app, "see-check");
+        click(&mut ui, &mut app, "dismiss-check");
+        assert!(!check.exists() && desk.join("Taken/Checks").join(key).exists());
+
+        app.action = Action::Draft;
+        app.to_check = Some(String::new());
+        assert!(app.take_answer("It poured.".into()).is_some());
+        app.action = Action::Check;
+        app.take_answer("No mistakes found.".into());
+        assert!(app.status.contains("no mistakes") && app.feedback.is_empty());
+        app.take_answer("1. It was dry.".into());
+        assert_eq!(app.feedback, "1. It was dry.");
+        assert_eq!(app.draft.text, "It poured.");
+        Ok(())
+    }
+
+    #[test]
+    fn the_check_is_turned_on_beside_a_brief_and_a_page() -> io::Result<()> {
+        let (_dir, mut app) = long_series("toggle")?;
+        let key = "Stories/Rain/Chapters/01 - Chapter.md";
+        let brief = format!("Briefs/{key}");
+        let file = app.store.join("Night/Desk").join(&brief);
+        fs::create_dir_all(file.parent().expect("folder"))?;
+        fs::write(&file, "She swings.")?;
+        app.show_proposal(&brief);
+        app.writer = 1;
+        app.models.sample();
+        let mut ui = Ui::new(Theme::dark());
+        let toggle = |ui: &mut Ui, app: &mut Writer| {
+            let zoom = frames(ui, app);
+            let r = rect(ui, "check-after", "the toggle");
+            let at = Point::new((r.x + 9.) * zoom, (r.y + 9.) * zoom);
+            ui.push_event(InputEvent::MouseMoved(at));
+            frames(ui, app);
+            ui.push_event(InputEvent::MouseDown(MouseButton::Left));
+            ui.push_event(InputEvent::MouseUp(MouseButton::Left));
+            frames(ui, app);
+        };
+        toggle(&mut ui, &mut app);
+        assert!(app.check);
+        for preset in g1::uic::ThemePreset::ALL {
+            app.look.preset = preset;
+            let zoom = frames(&mut ui, &mut app);
+            let r = rect(&ui, "take-proposal", "Write chapter");
+            let fits = r.x + r.width <= SMALLEST.width / zoom;
+            assert!(
+                fits && r.y + r.height <= SMALLEST.height / zoom,
+                "{preset:?}: {r:?}"
+            );
+        }
+        app.select(key.into());
+        toggle(&mut ui, &mut app);
+        assert!(!app.check);
+        app.select("World/Planet 1.md".into());
+        frames(&mut ui, &mut app);
+        assert!(
+            ui.rect_of("check-after").is_none(),
+            "only chapters are checked"
+        );
+        Ok(())
     }
 
     #[test]
