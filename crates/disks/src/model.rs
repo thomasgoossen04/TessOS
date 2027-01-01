@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use g1::dbus::Value;
+use g1::uic::tr;
 use tess_disks::udisks::{Object, Objects, Props, bytes, flag, number, paths, string};
 
 pub(crate) const MIB: u64 = 1 << 20;
@@ -149,43 +150,46 @@ impl Volume {
         self.holds == Holds::Secret && self.inner.is_none()
     }
 
+    /// The name it was given, if any.
+    pub(crate) fn own_name(&self) -> Option<&str> {
+        [&self.content().label, &self.label, &self.title]
+            .into_iter()
+            .map(String::as_str)
+            .find(|name| !name.trim().is_empty())
+    }
+
     pub(crate) fn name(&self) -> String {
         let content = self.content();
         if content.mounts.iter().any(|m| m == Path::new("/")) {
             return "TessOS".into();
         }
-        [&content.label, &self.label, &self.title]
-            .into_iter()
-            .find(|name| !name.trim().is_empty())
-            .cloned()
-            .unwrap_or_else(|| {
-                match self.holds {
-                    Holds::Secret => "Encrypted volume",
-                    Holds::Swap => "Swap",
-                    Holds::Files => "Volume",
-                    Holds::Other => "Used by the system",
-                    Holds::Nothing => "Unformatted",
-                }
-                .into()
+        self.own_name()
+            .map(str::to_owned)
+            .unwrap_or_else(|| match self.holds {
+                Holds::Secret => tr!("Encrypted volume"),
+                Holds::Swap => tr!("Swap"),
+                Holds::Files => tr!("Volume"),
+                Holds::Other => tr!("Used by the system"),
+                Holds::Nothing => tr!("Unformatted"),
             })
     }
 
     pub(crate) fn fs_name(&self) -> String {
         let content = self.content();
         let name = match (content.holds, content.fs.as_str()) {
-            (Holds::Nothing, "") => "Unformatted".into(),
-            (Holds::Secret, _) => "Encrypted".into(),
-            (Holds::Swap, _) => "Swap".into(),
+            (Holds::Nothing, "") => tr!("Unformatted"),
+            (Holds::Secret, _) => tr!("Encrypted"),
+            (Holds::Swap, _) => tr!("Swap"),
             (_, "vfat") => "FAT32".into(),
             (_, "ntfs") => "NTFS".into(),
             (_, "exfat") => "exFAT".into(),
             (_, "LVM2_member") => "LVM".into(),
             (_, "linux_raid_member") => "RAID".into(),
-            (_, "") => "Unknown".into(),
+            (_, "") => tr!("Unknown"),
             (_, fs) => fs.to_owned(),
         };
         if self.inner.is_some() {
-            format!("{name}, encrypted")
+            tr!("{name}, encrypted", name = name)
         } else {
             name
         }
@@ -311,7 +315,7 @@ impl Reader<'_> {
         if let Some((drives, all)) = self.btrfs.get(&uuid).filter(|_| fs == "btrfs")
             && *drives > 1
         {
-            protected = "It is part of a volume that is on several drives.".into();
+            protected = tr!("It is part of a volume that is on several drives.");
             mounts.clone_from(all);
         }
         // The shortest is the one that stands for the volume, such as / beside /home.
@@ -333,11 +337,11 @@ impl Reader<'_> {
             .iter()
             .any(|holder| Some(holder.as_str()) != known);
         if mounts.iter().any(|m| is_system(m)) {
-            protected = "TessOS runs from it.".into();
+            protected = tr!("TessOS runs from it.");
         } else if swap_on {
-            protected = "It is in use as swap.".into();
+            protected = tr!("It is in use as swap.");
         } else if foreign {
-            protected = "Another volume is built on it, such as LVM or RAID.".into();
+            protected = tr!("Another volume is built on it, such as LVM or RAID.");
         }
         if let Some(inner) = inner.as_ref().filter(|i| !i.protected.is_empty()) {
             protected.clone_from(&inner.protected);

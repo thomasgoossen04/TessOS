@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use g1::dbus::{Connection, Error, Value};
+use g1::uic::tr;
 
 pub const UDISKS: &str = "org.freedesktop.UDisks2";
 const ROOT: &str = "/org/freedesktop/UDisks2";
@@ -169,15 +170,15 @@ pub fn call(
 
 fn explain(name: &str, message: &str) -> String {
     match name.rsplit('.').next().unwrap_or_default() {
-        "DeviceBusy" => "It is in use. Close the programs using it and try again.".into(),
+        "DeviceBusy" => tr!("It is in use. Close the programs using it and try again."),
         "NotAuthorized" | "NotAuthorizedCanObtain" | "NotAuthorizedDismissed" => {
-            "Only an administrator can do this with an internal drive.".into()
+            tr!("Only an administrator can do this with an internal drive.")
         }
         _ if message.contains("target is busy") => {
-            "It is in use. Close the programs using it and try again.".into()
+            tr!("It is in use. Close the programs using it and try again.")
         }
         _ if message.contains("No key available") || message.contains("Failed to activate") => {
-            "That passphrase is wrong.".into()
+            tr!("That passphrase is wrong.")
         }
         _ => message.trim_start_matches("Error ").to_owned(),
     }

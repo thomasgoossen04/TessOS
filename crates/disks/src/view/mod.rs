@@ -49,6 +49,8 @@ pub(crate) struct Disks {
     part: Option<u64>,
     dialog: Option<Dialog>,
     running: Option<(String, Receiver<Result<String, String>>)>,
+    /// The window closes once nothing is running.
+    closing: bool,
     problem: Option<String>,
     space: Space,
     toasts: Toasts,
@@ -131,6 +133,7 @@ impl Disks {
             part: None,
             dialog: None,
             running: None,
+            closing: false,
             problem: None,
             space: Space::default(),
             toasts: Toasts::default(),
@@ -194,6 +197,10 @@ impl Disks {
         };
         if let Some(result) = result {
             self.running = None;
+            // It stays to say what went wrong.
+            if std::mem::take(&mut self.closing) && result.is_ok() {
+                cx.close();
+            }
             match result {
                 Ok(said) => self.toasts.push(tr!("Done"), said, Tone::Success),
                 Err(why) => self.problem = Some(why),
@@ -307,6 +314,11 @@ impl Disks {
         let mut page = column().padding(24.0).gap(18.0).full_width();
         if let Some((doing, _)) = &self.running {
             page = page.child(callout(&tr!("One moment"), doing, Tone::Accent));
+            if self.closing {
+                let text = tr!("A change to a drive isn't left halfway.");
+                let title = tr!("The window closes when this is done");
+                page = page.child(callout(&title, &text, Tone::Warning));
+            }
         }
         if let Some(problem) = &self.problem {
             page = page.child(callout(&tr!("That didn't work"), problem, Tone::Danger));
@@ -345,6 +357,12 @@ fn mounted(disks: &[Disk]) -> Vec<(String, Volume)> {
 }
 
 impl View for Disks {
+    /// A change ends with the window, so it waits for that.
+    fn on_close(&mut self) -> bool {
+        self.closing = self.running.is_some();
+        !self.closing
+    }
+
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.poll(cx);
         tess_ui::use_theme(cx, self.look.theme());

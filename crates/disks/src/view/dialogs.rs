@@ -154,7 +154,7 @@ impl Form {
             .full_width()
             .gap(12.0)
             .child(field(&tr!("Name"), "", text_field(&mut self.label)))
-            .child(field(&tr!("File system"), self.fs().hint(), kinds))
+            .child(field(&tr!("File system"), &self.fs().hint(), kinds))
             .child(checkbox(
                 &tr!("Encrypt it with a passphrase"),
                 &mut self.encrypt,
