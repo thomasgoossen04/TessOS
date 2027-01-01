@@ -378,14 +378,7 @@ impl Files {
         for at in touched {
             tab.selected.insert(tab.shown[at].path.clone());
         }
-        let accent = current_theme().palette.accent;
-        Some(
-            div()
-                .absolute(area.x, area.y)
-                .size(area.width, area.height)
-                .background(accent.with_alpha(0.14))
-                .border(1.0, accent.with_alpha(0.6)),
-        )
+        Some(super::across::band_element(area))
     }
 
     pub(super) fn item_clicks(&mut self, item: &Element, entry: &Entry, at: usize, cx: &Cx) {

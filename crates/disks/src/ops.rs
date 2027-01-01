@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use g1::dbus::{Connection, Value};
+use g1::uic::tr;
 use tess_disks::udisks::{self, Objects, call, options};
 
 use crate::model::{self, Disk, Holds, MIB, Real, Volume};
@@ -31,13 +32,13 @@ impl Fs {
         }
     }
 
-    pub(crate) fn hint(self) -> &'static str {
+    pub(crate) fn hint(self) -> String {
         match self {
-            Fs::Btrfs => "For Linux. Notices damaged files, as on the system drive.",
-            Fs::Ext4 => "For Linux. Simple and proven.",
-            Fs::Exfat => "For sticks and cards. Works on Windows, macOS, cameras and TVs.",
-            Fs::Ntfs => "For drives that Windows uses too.",
-            Fs::Fat => "For old devices. No file can be larger than 4 GB.",
+            Fs::Btrfs => tr!("For Linux. Notices damaged files, as on the system drive."),
+            Fs::Ext4 => tr!("For Linux. Simple and proven."),
+            Fs::Exfat => tr!("For sticks and cards. Works on Windows, macOS, cameras and TVs."),
+            Fs::Ntfs => tr!("For drives that Windows uses too."),
+            Fs::Fat => tr!("For old devices. No file can be larger than 4 GB."),
         }
     }
 
@@ -75,11 +76,11 @@ pub(crate) fn label_problem(fs: &str, label: &str) -> Option<String> {
         _ => (255, label.len()),
     };
     if length > most {
-        return Some(format!("The name can have {most} characters."));
+        return Some(tr!("The name can have {most} characters.", most = most));
     }
     let forbidden = |c: char| c.is_control() || "/\\\"*:<>?|".contains(c);
     if label.contains(forbidden) || fs == "vfat" && !label.is_ascii() {
-        return Some("The name has a character that isn't allowed.".into());
+        return Some(tr!("The name has a character that isn't allowed."));
     }
     None
 }
@@ -138,26 +139,29 @@ impl Op {
     /// What it is doing, while it runs.
     pub(crate) fn doing(&self) -> String {
         match self {
-            Op::Mount(v) => format!("Mounting {}…", v.name()),
-            Op::Unmount(v) => format!("Unmounting {}…", v.name()),
-            Op::Unlock(v, _) => format!("Unlocking {}…", v.name()),
-            Op::Lock(v) => format!("Locking {}…", v.name()),
-            Op::Swap(v, _) => format!("Switching {}…", v.name()),
-            Op::Label(v, _) => format!("Renaming {}…", v.name()),
-            Op::Check(v) => format!("Checking {}…", v.name()),
-            Op::Repair(v) => format!("Repairing {}…", v.name()),
+            Op::Mount(v) => tr!("Mounting {name}…", name = v.name()),
+            Op::Unmount(v) => tr!("Unmounting {name}…", name = v.name()),
+            Op::Unlock(v, _) => tr!("Unlocking {name}…", name = v.name()),
+            Op::Lock(v) => tr!("Locking {name}…", name = v.name()),
+            Op::Swap(v, _) => tr!("Switching {name}…", name = v.name()),
+            Op::Label(v, _) => tr!("Renaming {name}…", name = v.name()),
+            Op::Check(v) => tr!("Checking {name}…", name = v.name()),
+            Op::Repair(v) => tr!("Repairing {name}…", name = v.name()),
             Op::Passphrase { volume, .. } => {
-                format!("Changing the passphrase of {}…", volume.name())
+                tr!("Changing the passphrase of {name}…", name = volume.name())
             }
-            Op::AtStart(v, _) => format!("Changing when {} is mounted…", v.name()),
-            Op::Create { disk, .. } => format!("Making a partition on {}…", disk.name),
-            Op::Format(_, v, _) => format!("Formatting {}…", v.name()),
-            Op::Delete(_, v) => format!("Deleting {}…", v.name()),
+            Op::AtStart(v, _) => tr!("Changing when {name} is mounted…", name = v.name()),
+            Op::Create { disk, .. } => tr!("Making a partition on {name}…", name = disk.name),
+            Op::Format(_, v, _) => tr!("Formatting {name}…", name = v.name()),
+            Op::Delete(_, v) => tr!("Deleting {name}…", name = v.name()),
             Op::Resize { volume, .. } => {
-                format!("Resizing {}. Don't turn the computer off…", volume.name())
+                tr!(
+                    "Resizing {name}. Don't turn the computer off…",
+                    name = volume.name()
+                )
             }
-            Op::Erase(disk, ..) => format!("Erasing {}…", disk.name),
-            Op::Eject(disk) => format!("Ejecting {}…", disk.name),
+            Op::Erase(disk, ..) => tr!("Erasing {name}…", name = disk.name),
+            Op::Eject(disk) => tr!("Ejecting {name}…", name = disk.name),
         }
     }
 }
@@ -179,7 +183,9 @@ fn disks() -> Result<Vec<Disk>, String> {
     Ok(model::disks(&objects()?, &Real))
 }
 
-const CHANGED: &str = "The drive has changed. Look at it again and retry.";
+fn changed() -> String {
+    tr!("The drive has changed. Look at it again and retry.")
+}
 
 /// The drive as it is now, if it still is the one that was `seen`.
 fn current_disk(seen: &Disk) -> Result<Disk, String> {
@@ -191,17 +197,14 @@ fn current_disk(seen: &Disk) -> Result<Disk, String> {
                 && d.size == seen.size
                 && d.table == seen.table
         })
-        .ok_or_else(|| CHANGED.into())
+        .ok_or_else(changed)
 }
 
 /// The volume as it is now, if it still is the one that was `seen`.
 fn current(seen: &Volume) -> Result<Volume, String> {
     let disks = disks()?;
     let mut volumes = disks.iter().flat_map(Disk::volumes);
-    volumes
-        .find(|v| v.same(seen))
-        .cloned()
-        .ok_or_else(|| CHANGED.into())
+    volumes.find(|v| v.same(seen)).cloned().ok_or_else(changed)
 }
 
 /// The volume as it is now, if it may be taken away from the system.
@@ -217,7 +220,7 @@ fn free_to_change(seen: &Volume) -> Result<Volume, String> {
 fn mount(object: &str) -> Result<String, String> {
     match call(object, "Filesystem", "Mount", &[none()])?.as_slice() {
         [Value::String(path)] => Ok(path.clone()),
-        _ => Err("udisks gave no folder.".into()),
+        _ => Err(tr!("udisks gave no folder.")),
     }
 }
 
@@ -303,12 +306,12 @@ fn create(table: &str, offset: u64, size: u64, format: &Format) -> Result<String
     ];
     let reply = call(table, "PartitionTable", "CreatePartitionAndFormat", &body)?;
     let [Value::Path(made)] = reply.as_slice() else {
-        return Err("udisks gave no partition.".into());
+        return Err(tr!("udisks gave no partition."));
     };
     Ok(match show(made) {
-        Ok(at) => format!("It is ready at {at}."),
+        Ok(at) => tr!("It is ready at {at}.", at = at),
         // The volume is there, and the owner can mount it.
-        Err(_) => "It is ready.".into(),
+        Err(_) => tr!("It is ready."),
     })
 }
 
@@ -316,7 +319,7 @@ fn create(table: &str, offset: u64, size: u64, format: &Format) -> Result<String
 fn show(object: &str) -> Result<String, String> {
     let inside = soon(|| {
         let all = objects()?;
-        let made = all.get(object).ok_or("It isn't there.")?;
+        let made = all.get(object).ok_or_else(|| tr!("It isn't there."))?;
         if !made.contains_key("Encrypted") {
             return Ok(object.to_owned());
         }
@@ -326,7 +329,7 @@ fn show(object: &str) -> Result<String, String> {
                     .is_some_and(|b| udisks::string(b, "CryptoBackingDevice") == object)
             })
             .map(|(path, _)| path.clone())
-            .ok_or_else(|| "It is locked.".into())
+            .ok_or_else(|| tr!("It is locked."))
     })?;
     mount_soon(&inside)
 }
@@ -346,14 +349,16 @@ impl Modes {
 
 fn modes(fs: &str) -> Result<Modes, String> {
     let manager = "/org/freedesktop/UDisks2/Manager";
-    let cannot = || format!("{fs} can't be resized.");
+    let cannot = || tr!("{fs} can't be resized.", fs = fs);
     let reply = call(manager, "Manager", "CanResize", &[s(fs)]).map_err(|_| cannot())?;
     match reply.as_slice() {
         [Value::Struct(can)] => match can.as_slice() {
             [Value::Bool(true), Value::U64(modes), _] => Ok(Modes(*modes)),
-            [_, _, Value::String(tool)] if !tool.is_empty() => {
-                Err(format!("Resizing {fs} needs the program {tool}."))
-            }
+            [_, _, Value::String(tool)] if !tool.is_empty() => Err(tr!(
+                "Resizing {fs} needs the program {tool}.",
+                fs = fs,
+                tool = tool
+            )),
             _ => Err(cannot()),
         },
         _ => Err(cannot()),
@@ -386,13 +391,13 @@ fn resize(volume: &Volume, size: u64, passphrase: &str) -> Result<(), String> {
     let now = !content.mounts.is_empty();
     let mounted = modes(&content.fs)?
         .mounted(grow, now)
-        .ok_or_else(|| format!("{} can only grow.", content.fs))?;
+        .ok_or_else(|| tr!("{fs} can only grow.", fs = content.fs))?;
     // Linux only mounts an NTFS that Windows left in order, so this keeps one that is damaged or
     // hibernated as it is.
     if content.fs == "ntfs" && !now {
-        mount(&content.object).map_err(
-            |_| "Windows has to check this drive first. Start Windows, and shut it down fully.",
-        )?;
+        mount(&content.object).map_err(|_| {
+            tr!("Windows has to check this drive first. Start Windows, and shut it down fully.")
+        })?;
         call(&content.object, "Filesystem", "Unmount", &[none()])?;
     }
     if mounted != now {
@@ -485,8 +490,10 @@ fn free_folder(volume: &Volume, fstab: &str) -> String {
         })
         .collect();
     let free = |folder: &str| !taken.contains(&format!("/mnt/{folder}").as_str());
+    // Not in the owner's language, as the folder stays.
     let safe: String = volume
-        .name()
+        .own_name()
+        .unwrap_or("Volume")
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect();
@@ -533,26 +540,26 @@ fn fstab_line(volume: &Volume, fstab: &str) -> Value {
 fn at_start(volume: &Volume, on: bool) -> Result<String, String> {
     if on {
         if volume.uuid.is_empty() {
-            return Err("It has no id to find it by at the next start.".into());
+            return Err(tr!("It has no id to find it by at the next start."));
         }
         let was = !volume.mounts.is_empty();
         // Drives that aren't plugged in have their lines there too.
         let fstab = std::fs::read_to_string("/etc/fstab")
-            .map_err(|e| format!("Can't read /etc/fstab: {e}"))?;
+            .map_err(|e| tr!("Can't read /etc/fstab: {e}", e = e))?;
         let body = [fstab_line(volume, &fstab), none()];
         call(&volume.object, "Block", "AddConfigurationItem", &body)?;
         // Mounted in its new place right away, if nothing uses the old one.
         if was && unmount(volume).is_err() {
-            return Ok("It is mounted at each start from the next one on.".into());
+            return Ok(tr!("It is mounted at each start from the next one on."));
         }
         let at = mount_soon(&volume.object)?;
-        return Ok(format!("It is mounted at {at} now and at each start."));
+        return Ok(tr!("It is mounted at {at} now and at each start.", at = at));
     }
     for line in &volume.configured {
         let body = [line.clone(), none()];
         call(&volume.object, "Block", "RemoveConfigurationItem", &body)?;
     }
-    Ok("It is no longer mounted when the computer starts.".into())
+    Ok(tr!("It is no longer mounted when the computer starts."))
 }
 
 fn erase(disk: &Disk, table: NewTable, format: Option<&Format>) -> Result<String, String> {
@@ -570,7 +577,7 @@ fn erase(disk: &Disk, table: NewTable, format: Option<&Format>) -> Result<String
     let tear_down = options(vec![("tear-down", Value::Bool(true))]);
     call(&now.object, "Block", "Format", &[s(kind), tear_down])?;
     let Some(format) = format else {
-        return Ok(format!("{} is empty.", now.name));
+        return Ok(tr!("{name} is empty.", name = now.name));
     };
     soon(|| {
         let all = objects()?;
@@ -579,7 +586,7 @@ fn erase(disk: &Disk, table: NewTable, format: Option<&Format>) -> Result<String
             .is_some_and(|o| o.contains_key("PartitionTable"));
         ready
             .then_some(())
-            .ok_or_else(|| "The new partition table didn't appear.".into())
+            .ok_or_else(|| tr!("The new partition table didn't appear."))
     })?;
     create(&now.object, MIB, 0, format)
 }
@@ -599,7 +606,7 @@ fn eject(disk: &Disk) -> Result<String, String> {
     if now.can_power_off {
         drop(call(&now.drive, "Drive", "PowerOff", &[none()]));
     }
-    Ok(format!("You can unplug {} now.", now.name))
+    Ok(tr!("You can unplug {name} now.", name = now.name))
 }
 
 /// Does it, and says what came of it.
@@ -607,38 +614,37 @@ pub(crate) fn run(op: Op) -> Result<String, String> {
     match op {
         Op::Mount(volume) => {
             let now = current(&volume)?;
-            mount(&now.content().object).map(|at| format!("It is mounted at {at}."))
+            mount(&now.content().object).map(|at| tr!("It is mounted at {at}.", at = at))
         }
         Op::Unmount(volume) => {
             let now = free_to_change(&volume)?;
             unmount(now.content())?;
-            Ok(format!("{} is unmounted.", now.name()))
+            Ok(tr!("{name} is unmounted.", name = now.name()))
         }
         Op::Unlock(volume, passphrase) => {
             let body = [s(&passphrase), none()];
             match call(&current(&volume)?.object, "Encrypted", "Unlock", &body)?.as_slice() {
                 [Value::Path(inside)] => Ok(match mount_soon(inside) {
-                    Ok(at) => format!("It is open at {at}."),
-                    Err(_) => "It is unlocked.".into(),
+                    Ok(at) => tr!("It is open at {at}.", at = at),
+                    Err(_) => tr!("It is unlocked."),
                 }),
-                _ => Err("udisks gave no volume.".into()),
+                _ => Err(tr!("udisks gave no volume.")),
             }
         }
         Op::Lock(volume) => {
             let now = free_to_change(&volume)?;
             release(&now)?;
-            Ok(format!("{} is locked.", now.name()))
+            Ok(tr!("{name} is locked.", name = now.name()))
         }
         Op::Swap(volume, on) => {
             let now = current(&volume)?;
             let member = if on { "Start" } else { "Stop" };
             call(&now.object, "Swapspace", member, &[none()])?;
             Ok(if on {
-                "It is in use as swap."
+                tr!("It is in use as swap.")
             } else {
-                "It is no longer in use as swap."
-            }
-            .into())
+                tr!("It is no longer in use as swap.")
+            })
         }
         Op::Label(volume, label) => {
             let now = current(&volume)?;
@@ -659,29 +665,31 @@ pub(crate) fn run(op: Op) -> Result<String, String> {
             } else {
                 rename()?;
             }
-            Ok("The name is changed.".into())
+            Ok(tr!("The name is changed."))
         }
         Op::Check(volume) => {
             let now = current(&volume)?;
             let check = || call(&now.content().object, "Filesystem", "Check", &[none()]);
             match offline(&now, check)?.as_slice() {
-                [Value::Bool(true)] => Ok("There is nothing wrong with it.".into()),
-                _ => Err("It is damaged. Copy what you need from it, then use Repair.".into()),
+                [Value::Bool(true)] => Ok(tr!("There is nothing wrong with it.")),
+                _ => Err(tr!(
+                    "It is damaged. Copy what you need from it, then use Repair."
+                )),
             }
         }
         Op::Repair(volume) => {
             let now = current(&volume)?;
             let repair = || call(&now.content().object, "Filesystem", "Repair", &[none()]);
             match offline(&now, repair)?.as_slice() {
-                [Value::Bool(true)] => Ok("It is in order.".into()),
-                _ => Err("It couldn't be repaired.".into()),
+                [Value::Bool(true)] => Ok(tr!("It is in order.")),
+                _ => Err(tr!("It couldn't be repaired.")),
             }
         }
         Op::Passphrase { volume, old, new } => {
             let body = [s(&old), s(&new), none()];
             let now = current(&volume)?;
             call(&now.object, "Encrypted", "ChangePassphrase", &body)?;
-            Ok("The passphrase is changed.".into())
+            Ok(tr!("The passphrase is changed."))
         }
         Op::AtStart(volume, on) => at_start(&free_to_change(&volume)?, on),
         Op::Create {
@@ -697,7 +705,7 @@ pub(crate) fn run(op: Op) -> Result<String, String> {
                     && offset + size <= part.offset + part.size
             });
             if !fits {
-                return Err(CHANGED.into());
+                return Err(changed());
             }
             create(&now.object, offset, size, &format)
         }
@@ -709,8 +717,8 @@ pub(crate) fn run(op: Op) -> Result<String, String> {
             let body = [s(format.fs.id()), options(all)];
             call(&now.object, "Block", "Format", &body)?;
             Ok(match show(&now.object) {
-                Ok(at) => format!("It is empty and ready at {at}."),
-                Err(_) => "It is empty and ready.".into(),
+                Ok(at) => tr!("It is empty and ready at {at}.", at = at),
+                Err(_) => tr!("It is empty and ready."),
             })
         }
         Op::Delete(_, volume) => {
@@ -718,7 +726,7 @@ pub(crate) fn run(op: Op) -> Result<String, String> {
             release(&now)?;
             let tear_down = options(vec![("tear-down", Value::Bool(true))]);
             call(&now.object, "Partition", "Delete", &[tear_down])?;
-            Ok(format!("{} is deleted.", now.name()))
+            Ok(tr!("{name} is deleted.", name = now.name()))
         }
         Op::Resize {
             disk,
@@ -732,10 +740,10 @@ pub(crate) fn run(op: Op) -> Result<String, String> {
                 return Err(now.protected);
             }
             if grow && size - now.size > current_disk(&disk)?.room_behind(&now) {
-                return Err(CHANGED.into());
+                return Err(changed());
             }
             resize(&now, size, &passphrase)?;
-            Ok(format!("{} has its new size.", now.name()))
+            Ok(tr!("{name} has its new size.", name = now.name()))
         }
         Op::Erase(disk, table, format) => erase(&disk, table, format.as_ref()),
         Op::Eject(disk) => eject(&disk),
@@ -908,7 +916,7 @@ mod tests {
         step("delete", Op::Delete(now, old.clone()));
         let fstab = std::fs::read_to_string("/etc/fstab").expect("fstab");
         assert!(!fstab.contains("/mnt/"), "{fstab}");
-        assert_eq!(run(Op::Mount(old)), Err(CHANGED.into()));
+        assert_eq!(run(Op::Mount(old)), Err(changed()));
         for fs in [Fs::Exfat, Fs::Btrfs] {
             let now = disk();
             let free = now

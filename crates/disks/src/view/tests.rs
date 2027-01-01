@@ -205,3 +205,22 @@ fn the_longest_dialog_keeps_its_buttons_in_the_smallest_window() {
     let yes = window.ui.rect_of(ElementId::new("disks-yes")).expect("it");
     assert!(yes.y + yes.height <= small.height, "{yes:?}");
 }
+
+#[test]
+fn closing_waits_for_a_change_and_stays_when_it_failed() {
+    let mut window = Window::new(false, "");
+    assert!(window.app.on_close());
+    let change = |window: &mut Window, result: Result<String, String>| {
+        let (send, done) = std::sync::mpsc::channel();
+        window.app.running = Some(("Resizing".into(), done));
+        assert!(!window.app.on_close());
+        window.frames(1);
+        assert!(!window.ui.close_requested());
+        send.send(result).expect("open");
+        window.frames(1);
+    };
+    change(&mut window, Err("It is in use.".into()));
+    assert!(!window.ui.close_requested() && window.app.problem.is_some());
+    change(&mut window, Ok("Done".into()));
+    assert!(window.ui.close_requested());
+}

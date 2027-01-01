@@ -70,6 +70,8 @@ pub(crate) enum Dialog {
         no_trash: bool,
     },
     Empty,
+    /// The window is to close while it still copies or moves.
+    Close,
     Overwrite(PathBuf),
     /// A shortcut that came from elsewhere, and the program it starts.
     Launch(PathBuf, App),
@@ -580,6 +582,28 @@ impl Files {
                 *open &= !told.no;
                 let text = tr!("Everything in it is deleted and can't be brought back.");
                 dialog_card(&tr!("Empty the trash?"), &text, div(), footer)
+            }
+            Dialog::Close => {
+                let (answers, told) = buttons(&tr!("Close when done"), Variant::Primary, true);
+                let stop =
+                    btn(&tr!("Stop and close"), Variant::Danger, Size::Md).id("files-dialog-stop");
+                if stop.clicked() {
+                    for work in &self.running {
+                        work.progress.stop.store(true, Ordering::Relaxed);
+                    }
+                }
+                self.closing = told.yes || stop.clicked();
+                if told.no {
+                    self.answer = Default::default();
+                }
+                *open = !(self.closing || told.no || self.running.is_empty());
+                let doing: Vec<&str> = self.running.iter().map(|r| r.title.as_str()).collect();
+                let text = tr!(
+                    "{doing}. This stops when the window closes, and what is done so far stays.",
+                    doing = doing.join(", ")
+                );
+                let footer = row().gap(8.0).child(stop).child(answers);
+                dialog_card(&tr!("Close while this is under way?"), &text, div(), footer)
             }
             Dialog::Overwrite(path) => {
                 let (footer, told) = buttons(&tr!("Replace"), Variant::Danger, true);

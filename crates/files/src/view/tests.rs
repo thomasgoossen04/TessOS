@@ -14,7 +14,7 @@ use tess_ui::Appearance;
 use super::archive::Then;
 use super::dialogs::Dialog;
 use super::menu::Menu;
-use super::{Act, Files, Where, list};
+use super::{Act, Files, Running, Where, list};
 use crate::archive::Secret;
 use crate::ops::{self, Op, Progress};
 use crate::paths;
@@ -478,6 +478,54 @@ fn the_picture_of_dragged_files_shows_them() {
     assert_eq!((at(30, 20)[3], at(out.hotspot.x as u32, 4)[3]), (255, 0));
     assert!(colors(36, 24, 40, 40) > 4, "no icon");
     assert!(colors(26, 94, 30, 16) > 4, "no name");
+}
+
+#[test]
+fn closing_while_files_are_copied_asks() {
+    let dir = Dir::new("closing");
+    let mut window = Window::open(&dir.0, None);
+    assert!(window.app.on_close());
+    let busy = |window: &mut Window| {
+        let progress = std::sync::Arc::new(Progress::default());
+        window.app.running.push(Running {
+            id: 7,
+            title: "Copying".into(),
+            progress: std::sync::Arc::clone(&progress),
+            since: std::time::Instant::now(),
+        });
+        assert!(!window.app.on_close());
+        window.frame();
+        progress
+    };
+    // Not after all, and the last tab asks like the window.
+    busy(&mut window);
+    window.click(ElementId::new("files-dialog-no"));
+    assert!(window.app.dialog.is_none() && !window.app.closing);
+    window.act(Act::CloseTab(0));
+    assert!(matches!(window.app.dialog, Some(Dialog::Close)));
+    // Done before there was an answer.
+    window.app.running.clear();
+    window.frame();
+    assert!(window.app.dialog.is_none() && !window.ui.close_requested());
+    // Once it is done, but not when it failed.
+    busy(&mut window);
+    window.click(ElementId::new("files-dialog-yes"));
+    assert!(window.app.closing && !window.ui.close_requested());
+    window.app.running.clear();
+    let failed = ops::Done {
+        failed: vec!["No space".into()],
+        ..Default::default()
+    };
+    window.app.finished(failed, false);
+    window.frame();
+    assert!(!window.ui.close_requested());
+    let progress = busy(&mut window);
+    window.click(ElementId::new("files-dialog-stop"));
+    assert!(progress.stop.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(!window.ui.close_requested());
+    window.app.running.clear();
+    window.frame();
+    assert!(window.ui.close_requested());
 }
 
 #[test]
@@ -961,4 +1009,77 @@ fn the_questions_of_archives_are_drawn_in_every_theme() {
         window.act(Act::Menu(Menu::Folder));
         assert!(window.ui.rect_of("files-menu-extract-all").is_some());
     }
+}
+
+#[test]
+fn one_selection_and_one_box_go_over_two_desktops() {
+    let dir = Dir::new("two-desks");
+    let sockets = dir.at(".desks");
+    // The secondary screen is to the right, and has b.txt.
+    let areas: super::across::Areas = [
+        (
+            "DP-6".to_owned(),
+            Rect::new(0.0, 0.0, SIZE.width, SIZE.height),
+        ),
+        (
+            "DP-5".to_owned(),
+            Rect::new(SIZE.width, 0.0, SIZE.width, SIZE.height),
+        ),
+    ]
+    .into();
+    let open = |monitor: &str| {
+        let mut window = Window::desktop(&dir.0);
+        window.app.desk = Some(super::desk::Desk::for_monitor(
+            monitor,
+            &["DP-6", "DP-5"],
+            "@DP-5 0 0 b.txt\n",
+        ));
+        window.app.across.areas = areas.clone();
+        let reply = window.app.work.reply.clone();
+        window.app.across.out = super::across::join(&sockets, monitor, reply).ok();
+        assert!(window.app.across.out.is_some());
+        window.app.arrange(0);
+        window.frame();
+        window.frame();
+        window
+    };
+    let mut primary = open("DP-6");
+    let mut secondary = open("DP-5");
+    let selects = |app: &Files, names: &[&str]| {
+        let mut selected: Vec<String> = app.here().chosen().map(|e| e.name.clone()).collect();
+        selected.sort();
+        selected == names
+    };
+
+    // A box from the primary screen onto the other one takes the icons of both.
+    primary.press(Point::new(500.0, 500.0));
+    primary.move_to(Point::new(SIZE.width + 200.0, 5.0));
+    primary.frame();
+    assert!(primary.app.across.band.is_some());
+    secondary.until(|app| app.across.theirs().is_some() && selects(app, &["b.txt"]));
+    primary.move_to(Point::new(5.0, 5.0));
+    primary.frame();
+    primary.move_to(Point::new(SIZE.width + 200.0, 5.0));
+    primary.frame();
+    primary.mouse(InputEvent::MouseUp(MouseButton::Left));
+    secondary.until(|app| app.across.theirs().is_none() && selects(app, &["b.txt"]));
+
+    // All are selected everywhere, so a key or a menu on either screen acts on all.
+    secondary.act(Act::SelectAll);
+    let all = ["Holiday", "a.txt", "b.txt", "notes.md"];
+    primary.until(|app| selects(app, &all));
+
+    // A click beside the icons on one screen clears both.
+    secondary.press(Point::new(500.0, 500.0));
+    secondary.mouse(InputEvent::MouseUp(MouseButton::Left));
+    primary.until(|app| selects(app, &[]));
+
+    // A desktop that goes in the middle of a box leaves neither box nor selection.
+    primary.press(Point::new(500.0, 500.0));
+    primary.move_to(Point::new(SIZE.width + 200.0, 5.0));
+    primary.frame();
+    secondary.until(|app| app.across.theirs().is_some());
+    primary.app.across = Default::default();
+    drop(primary);
+    secondary.until(|app| app.across.theirs().is_none() && app.here().selected.is_empty());
 }

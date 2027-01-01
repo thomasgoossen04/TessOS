@@ -26,6 +26,12 @@ What it offers and why: `docs/files/index.md`.
   locked packing. `bsdtar`, `7z` and the compressors do the work.
 - `src/view/archive.rs`: looking into an archive (`Where::Archive`), the *Extract all* and password
   dialogs, and `archive_act`, which every `Act` goes through while an archive is open.
+- `src/view/across.rs`: the one selection over the desktops of all monitors. Each instance listens
+  on a socket named after its monitor and tells the others (`g1::ipc`) the selected paths and what of
+  the box is theirs to draw; `Files::share` sends what changed in a frame, and what is `heard` is not
+  sent on. The instance that draws the box works out the icons under it on every monitor
+  (`Desk::under_on`), so `selected` holds files of all of them, and `Tab::chosen` reads all entries
+  on the desktop. Monitor places come from Hyprland's `j/monitors`, less what bars reserve.
 - `src/trash.rs`, `src/places.rs`, `src/clipboard.rs`: the freedesktop trash, the bookmarks GTK
   programs share, and files on the clipboard through `wl-clipboard`.
 - `src/lib.rs`: the library `apps`, `paths` and `picker` are in, which `tess-settings` uses too.
@@ -102,6 +108,8 @@ What it offers and why: `docs/files/index.md`.
   one with layer-shell.
 - A new `Act` that needs tabs, the toolbar or the sidebar goes into `Files::desk_act` too.
 - Text is only sent to a focused element, so the list takes the focus whenever nothing else has it.
+- What is in `Files::running` ends with the process, so every way to close the window goes through
+  `Files::close`, which asks (`Dialog::Close`); `closing` then waits for it.
 - A press on a file is `Drag`; past `START` the system gets it through `Cx::start_drag_out`, and from
   then on (`Drag::out`) this window's own files come back through `cx.files_over` like another
   program's. `holding` covers both that and the drag inside the window that remains without Wayland.

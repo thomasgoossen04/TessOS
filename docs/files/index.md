@@ -31,6 +31,9 @@ makes a file of it.
 The window has the theme's background color without its decorative backdrop, and is frosted glass in
 Glass, [like Settings](../settings/index.md).
 
+A window that is closed while it copies, moves or extracts asks first: it can close once that is done,
+or stop it and close.
+
 View, order, hidden files, preview and sidebar are kept in `~/.config/tessos/files.conf`.
 
 ## The desktop
@@ -57,9 +60,18 @@ Icons are opened, selected, renamed, copied, pasted and thrown away as in the wi
 keys and menus. A folder opens in a window. Dragging an icon puts it in another place on its
 monitor, or into the folder it is dropped on. Each file appears on one monitor: files added to
 `~/Desktop` from elsewhere land on the primary monitor (the one closest to `0, 0`), while folders,
-files and pasted items created on a monitor land on that monitor. Icons move between monitors by
-dragging them there, with *Move to `<monitor>`* in the file menu or by cutting and pasting (`Ctrl+X`, `Ctrl+V`). Places and
-monitors are kept by name in `~/.local/state/tessos/desktop-icons`; when a monitor is unplugged its
+files and pasted items created on a monitor land on that monitor.
+
+There is one selection over all monitors. A rectangle can be started on any of them and drawn on over
+an edge onto the next, and opening, copying, dragging, deleting and the menu act on all that is
+selected, whichever monitor the key or click is on. A click beside the icons of one monitor clears the
+selection on all. The monitors' processes tell each other what is selected over sockets in
+`$XDG_RUNTIME_DIR/tess-desktop-<display>/`, and Hyprland says where each monitor's icons start, beside
+its bars. Dragging icons within a monitor moves only that monitor's icons; on another monitor or in a
+folder, all selected ones go.
+
+Icons move between monitors by dragging them there, with *Move to `<monitor>`* in the file menu or by
+cutting and pasting (`Ctrl+X`, `Ctrl+V`). Places and monitors are kept by name in `~/.local/state/tessos/desktop-icons`; when a monitor is unplugged its
 icons appear on the primary monitor and return when it comes back, and places off a smaller monitor
 return when a larger one comes back. New files take the first free place, down and then to the
 right, and *Arrange by name* puts the icons on that monitor in order. Files move between the

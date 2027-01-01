@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use g1::dbus::Connection;
 use g1::ui::Waker;
+use g1::uic::tr;
 use tess_disks::udisks::{UDISKS, call, number, options, props, read};
 
 use crate::model::{self, Disk, Real};
@@ -61,7 +62,7 @@ pub(crate) fn watch(waker: &Waker) -> Receiver<Drives> {
 }
 
 fn follow(wear: &mut Wear, changed: &mut dyn FnMut(Vec<Disk>) -> bool) -> Result<(), String> {
-    let text = |e: g1::dbus::Error| format!("The disk service (udisks2) doesn't answer: {e}");
+    let text = |e: g1::dbus::Error| tr!("The disk service (udisks2) doesn't answer: {e}", e = e);
     let mut bus = Connection::system().map_err(text)?;
     bus.add_match(&format!("type='signal',sender='{UDISKS}'"))
         .map_err(text)?;
