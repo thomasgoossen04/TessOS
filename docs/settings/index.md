@@ -157,7 +157,7 @@ running setup again starts from it.
 ### Displays
 
 **Apply** gives the running session the new settings and shows a banner. **Keep changes** saves
-them; **Revert**, or 15 seconds without an answer, goes back, so a mode the screen can't show
+them; **Revert**, closing the window or 15 seconds without an answer goes back, so a mode the screen can't show
 undoes itself. Kept settings are `hl.monitor` lines between the markers
 `-- tess-settings: displays` and `-- tess-settings: end of displays` at the end of `desktop.lua`,
 after the catch-all monitor rule of `hyprland.lua`. Desktop setup keeps the block when it writes

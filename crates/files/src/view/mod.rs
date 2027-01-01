@@ -274,6 +274,8 @@ pub(crate) struct Files {
     drives: Vec<Drive>,
     shares: Vec<Share>,
     running: Vec<Running>,
+    /// The window closes once nothing is running.
+    closing: bool,
     undo: Vec<Vec<Step>>,
     meaning: Meaning,
     browsing: Browsing,
@@ -347,6 +349,7 @@ impl Files {
             drives: Vec::new(),
             shares: Vec::new(),
             running: Vec::new(),
+            closing: false,
             undo: Vec::new(),
             meaning: Meaning {
                 on: index::enabled(),
@@ -807,6 +810,7 @@ impl Files {
         let id = self.next;
         self.next += 1;
         let progress = Arc::new(Progress::default());
+        self.closing = false;
         self.running.push(Running {
             id,
             title: op.doing(),
@@ -829,6 +833,8 @@ impl Files {
 
     fn finished(&mut self, done: Done, undoing: bool) {
         if let Some(first) = done.failed.first() {
+            // The window stays to say so.
+            self.closing = false;
             let more = done.failed.len() - 1;
             let text = if more > 0 {
                 tr!("{first} And {more} more.", first = first, more = more)
@@ -854,6 +860,7 @@ impl Files {
             }
         }
         if !done.no_trash.is_empty() {
+            self.closing = false;
             self.ask_delete(done.no_trash, true);
         }
         let folder = self.here().folder().map(Path::to_owned);
@@ -1044,7 +1051,7 @@ impl Files {
             Act::ShowTab(n) => self.show_tab(n),
             Act::CloseTab(n) => {
                 if self.tabs.len() == 1 {
-                    return cx.close();
+                    return self.close(cx);
                 }
                 self.tabs.remove(n);
                 let next = if n < self.tab { self.tab - 1 } else { self.tab };
@@ -1245,7 +1252,10 @@ impl Files {
             Act::Wallpaper => self.attempt(tr!("The settings didn't open"), apps::wallpaper),
             Act::Menu(menu) => self.menu = Some((menu, cx.mouse_position())),
             Act::Accept => self.accept(cx),
-            Act::Cancel => cx.close(),
+            Act::Cancel => {
+                self.answer = pick::Answer::default();
+                self.close(cx);
+            }
             // The rest needs a selection.
             _ => {}
         }
@@ -1349,7 +1359,14 @@ impl Files {
                 })
                 .collect(),
         };
-        cx.close();
+        self.close(cx);
+    }
+
+    /// Closes the window, unless it has to ask first.
+    fn close(&mut self, cx: &mut Cx) {
+        if self.on_close() {
+            cx.close();
+        }
     }
 
     /// Whether the keys belong to the list and not to a text field, a dialog or a menu.
@@ -1454,7 +1471,7 @@ impl Files {
         } else if !self.here().selected.is_empty() {
             self.here_mut().selected.clear();
         } else if self.picker.is_some() {
-            cx.close();
+            self.close(cx);
         }
     }
 
@@ -1669,6 +1686,15 @@ fn selection(t: &UicTheme) -> Color {
 }
 
 impl View for Files {
+    /// What runs ends with the window, so that is asked about.
+    fn on_close(&mut self) -> bool {
+        if self.running.is_empty() || self.desk.is_some() {
+            return true;
+        }
+        self.show_dialog(Dialog::Close, None);
+        false
+    }
+
     fn render(&mut self, cx: &mut Cx) -> Element {
         if !self.started {
             self.start();
@@ -1676,6 +1702,12 @@ impl View for Files {
         for change in self.work.take(cx) {
             change(self, cx);
             cx.request_redraw();
+        }
+        let asks = matches!(self.dialog, Some(Dialog::Close));
+        if self.closing && self.running.is_empty() {
+            cx.close();
+        } else if asks && self.running.is_empty() {
+            self.dialog = None;
         }
         self.thumbs.poll();
         let selected = self.desk.is_some().then(|| self.here().selected.clone());

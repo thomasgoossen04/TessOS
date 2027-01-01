@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "tess-compositor"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bitflags",
  "drm-ffi",
@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "tess-disks"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "g1",
  "tess-ui",

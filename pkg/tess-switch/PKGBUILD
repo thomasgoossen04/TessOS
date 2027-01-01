@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="The window switcher (Alt+Tab)"
 arch=('x86_64')
 license=('MIT')
-depends=('gcc-libs' 'glibc' 'hyprland' 'imagemagick' 'libglvnd' 'libxkbcommon' 'vulkan-icd-loader' 'wayland')
+depends=('coreutils' 'gcc-libs' 'glibc' 'grim' 'hyprland' 'imagemagick' 'libglvnd' 'libxkbcommon' 'vulkan-icd-loader' 'wayland')
 options=('!debug' '!lto')
 
 build() {

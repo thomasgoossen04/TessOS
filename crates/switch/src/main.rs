@@ -4,6 +4,7 @@
 
 #![allow(clippy::print_stderr)]
 
+mod previews;
 mod view;
 mod windows;
 
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 use tess_bar::icons::IconCache;
 use tess_ui::Appearance;
 
+use previews::Previews;
 use view::{SIZE, Switcher};
 use windows::Window;
 
@@ -214,7 +216,9 @@ fn switch(
         selected = step(order, selected, windows.len());
     }
     tess_ui::i18n::init();
-    let mut view = Switcher::new(windows, selected, Appearance::load(), icons, orders, wake);
+    let previews = Previews::start(&windows, selected, wake);
+    let look = Appearance::load();
+    let mut view = Switcher::new(windows, selected, look, icons, previews, orders, wake);
     let window = WindowOptions {
         title: "tess-switch".into(),
         size: SIZE,
@@ -254,7 +258,9 @@ fn simulate() -> Result<(), String> {
     let wake = Wake::default();
     let mut icons = icons(&wake);
     let look = Appearance::load();
-    let mut view = Switcher::new(windows::samples(), 1, look, &mut icons, &orders, &wake);
+    let windows = windows::samples();
+    let previews = Previews::samples(&windows);
+    let mut view = Switcher::new(windows, 1, look, &mut icons, previews, &orders, &wake);
     show(
         &mut view,
         WindowOptions {

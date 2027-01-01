@@ -27,6 +27,9 @@ part, with what can be done with it:
 | Erase drive | A new partition table, with one partition for everything or none |
 | Eject | Unmounts and locks everything on the drive and turns it off |
 
+A window that is closed while it changes a drive stays until that is done, and longer if it failed, to
+say why.
+
 The file systems on offer are btrfs, ext4, exFAT, NTFS and FAT32. A removable drive starts at exFAT,
 which other systems read too, and an internal one at btrfs. Encryption is LUKS2, which only Linux opens.
 exFAT can't be resized; XFS and F2FS only grow.

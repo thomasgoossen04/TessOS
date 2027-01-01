@@ -372,6 +372,22 @@ impl DisplaysPage {
         }
     }
 
+    /// Puts back what wasn't kept before the window closes, as nobody is left to do it after.
+    pub(crate) fn leave(&mut self, work: &Work) {
+        if matches!(self.stage, Stage::Confirming { .. }) {
+            self.finish_job();
+            self.revert(work);
+        }
+        // Also one that reverts or saves already.
+        self.finish_job();
+    }
+
+    fn finish_job(&mut self) {
+        if let Some(job) = self.job.take() {
+            drop(job.recv_timeout(Duration::from_secs(5)));
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn menu_open(&self) -> bool {
         self.open.iter().flatten().any(|open| *open) || self.oled.menu_open()
@@ -584,6 +600,36 @@ mod tests {
         assert_eq!(d.modes, ["3840x2160@60.00", "1920x1080@60.00"]);
         assert_eq!((d.scale, d.transform), (1.5, 0));
         assert_eq!(d.position, (-1920, 40));
+    }
+
+    #[test]
+    fn closing_puts_back_what_was_not_kept() {
+        let work = Work {
+            home: None,
+            waker: Default::default(),
+        };
+        let mut page = DisplaysPage::new();
+        page.set(sample());
+        let before = page.displays.clone();
+        page.edits[0].scale = 2.0;
+        page.try_out(&work);
+        assert!(page.displays != before);
+        // The change may still be on its way, and must not come last.
+        let (send, job) = std::sync::mpsc::channel();
+        page.job = Some(job);
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            send.send(Ok(())).is_ok()
+        });
+        page.leave(&work);
+        assert!(slow.join().expect("applied"), "it was waited for");
+        assert!(page.displays == before && matches!(page.stage, Stage::Idle));
+        // What was kept stays.
+        page.edits[0].scale = 2.0;
+        page.try_out(&work);
+        page.keep(&work);
+        page.leave(&work);
+        assert_eq!(page.displays[0].scale, 2.0);
     }
 
     #[test]

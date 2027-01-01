@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use g1::ui::{
-    Cx, DropAction, Element, ElementId, FilesDropped, FilesOver, InputEvent, Key, MouseButton,
-    Point, Rect, Size, Theme, Ui, View,
+    Cx, DropAction, Element, ElementId, FilesDropped, FilesOver, ImageRenderer, InputEvent, Key,
+    MouseButton, Point, Rect, Size, Theme, Ui, View,
 };
 use g1::uic::ThemePreset;
 use tess_ui::Appearance;
@@ -14,7 +14,7 @@ use tess_ui::Appearance;
 use super::archive::Then;
 use super::dialogs::Dialog;
 use super::menu::Menu;
-use super::{Act, Files, Where, list};
+use super::{Act, Files, Running, Where, list};
 use crate::archive::Secret;
 use crate::ops::{self, Op, Progress};
 use crate::paths;
@@ -441,6 +441,93 @@ fn icons_the_system_carries_are_moved_on_the_desktop() {
     assert!(!other.at("new.txt").exists());
 }
 
+/// Skips itself without Vulkan.
+#[test]
+fn the_picture_of_dragged_files_shows_them() {
+    let Ok(mut renderer) = ImageRenderer::new() else {
+        return;
+    };
+    let dir = Dir::new("picture");
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("a.txt");
+    let from = window.point(file);
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    let out = window.ui.take_drag_out().expect("a drag");
+    struct Picture(Element);
+    impl View for Picture {
+        fn render(&mut self, _: &mut Cx) -> Element {
+            self.0.clone()
+        }
+    }
+    let mut ui = Ui::new(window.ui.theme());
+    let mut picture = Picture(out.icon.expect("a picture"));
+    let image = renderer
+        .render(&mut ui, &mut picture, out.icon_size, 1.0)
+        .expect("drawn");
+    let at = |x: u32, y: u32| {
+        let start = ((y * image.width() + x) * 4) as usize;
+        &image.pixels()[start..start + 4]
+    };
+    let colors = |left: u32, top: u32, width: u32, height: u32| {
+        let all = (top..top + height).flat_map(|y| (left..left + width).map(move |x| (x, y)));
+        let all: std::collections::HashSet<_> = all.map(|(x, y)| at(x, y).to_vec()).collect();
+        all.len()
+    };
+    // The sheet with an icon on it and the name below, and nothing where the mouse is.
+    assert_eq!((at(30, 20)[3], at(out.hotspot.x as u32, 4)[3]), (255, 0));
+    assert!(colors(36, 24, 40, 40) > 4, "no icon");
+    assert!(colors(26, 94, 30, 16) > 4, "no name");
+}
+
+#[test]
+fn closing_while_files_are_copied_asks() {
+    let dir = Dir::new("closing");
+    let mut window = Window::open(&dir.0, None);
+    assert!(window.app.on_close());
+    let busy = |window: &mut Window| {
+        let progress = std::sync::Arc::new(Progress::default());
+        window.app.running.push(Running {
+            id: 7,
+            title: "Copying".into(),
+            progress: std::sync::Arc::clone(&progress),
+            since: std::time::Instant::now(),
+        });
+        assert!(!window.app.on_close());
+        window.frame();
+        progress
+    };
+    // Not after all, and the last tab asks like the window.
+    busy(&mut window);
+    window.click(ElementId::new("files-dialog-no"));
+    assert!(window.app.dialog.is_none() && !window.app.closing);
+    window.act(Act::CloseTab(0));
+    assert!(matches!(window.app.dialog, Some(Dialog::Close)));
+    // Done before there was an answer.
+    window.app.running.clear();
+    window.frame();
+    assert!(window.app.dialog.is_none() && !window.ui.close_requested());
+    // Once it is done, but not when it failed.
+    busy(&mut window);
+    window.click(ElementId::new("files-dialog-yes"));
+    assert!(window.app.closing && !window.ui.close_requested());
+    window.app.running.clear();
+    let failed = ops::Done {
+        failed: vec!["No space".into()],
+        ..Default::default()
+    };
+    window.app.finished(failed, false);
+    window.frame();
+    assert!(!window.ui.close_requested());
+    let progress = busy(&mut window);
+    window.click(ElementId::new("files-dialog-stop"));
+    assert!(progress.stop.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(!window.ui.close_requested());
+    window.app.running.clear();
+    window.frame();
+    assert!(window.ui.close_requested());
+}
+
 #[test]
 fn files_held_over_a_tab_open_it() {
     let dir = Dir::new("spring");
@@ -836,8 +923,7 @@ fn files_are_dragged_out_of_an_archive() {
     window.ui.push_event(InputEvent::DragOutEnded);
     window.frame();
     assert!(window.app.drag.is_none());
-    let taken = file.parent().and_then(|p| p.ancestors().nth(2));
-    let _ = fs::remove_dir_all(taken.expect("its own folder"));
+    let taken = file.ancestors().nth(3).expect("its own folder").to_owned();
     // A folder let go of at once over the one the archive is in.
     window.act(Act::Go(Where::Archive(zip, "Holiday".into())));
     window.until(|app| !app.here().loading);
@@ -853,6 +939,14 @@ fn files_are_dragged_out_of_an_archive() {
     let copy = dir.at("Rome/plan.txt");
     window.until(|app| app.running.is_empty() && copy.exists());
     assert_eq!(fs::read_to_string(&copy).expect("copied"), "go");
+    // Other tests have folders of their own beside these.
+    let root = taken.parent().expect("the folder of all");
+    for own in fs::read_dir(root).expect("a folder").flatten() {
+        if own.path().join("Holiday/Rome/plan.txt").exists() && !own.path().join("a.txt").exists() {
+            let _ = fs::remove_dir_all(own.path());
+        }
+    }
+    let _ = fs::remove_dir(root);
 }
 
 #[test]
