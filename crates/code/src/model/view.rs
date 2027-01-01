@@ -9,7 +9,7 @@ use g1::uic::{Size, UiIcon, Variant, btn, empty_state, muted, tr, ui_icon_button
 
 use tess_preview::model::{Scene, Stage, summary};
 
-use super::{Stamp, blender, stamp};
+use super::{Stamp, blender, making, stamp};
 use crate::changes::tip;
 use crate::loaded::Loaded;
 use crate::plugin::{Link, Page, Viewer};
@@ -122,6 +122,18 @@ impl ModelView {
             .padding_xy(10.0, 5.0)
             .align_center()
             .shrink(0.0);
+        let path = self.page.as_ref().map(|page| &page.path);
+        let busy = making().into_iter().find(|made| Some(&made.model) == path);
+        if let Some(made) = busy {
+            let stop = btn(&tr!("Stop"), Variant::Outline, Size::Sm)
+                .id(ElementId::new(&format!("model stop {id}")));
+            if stop.clicked() {
+                made.stop();
+            }
+            let says = made.says();
+            let says = row().grow(1.0).clip().child(label(says).nowrap());
+            return bar.child(says).child(stop);
+        }
         let chosen = self.stage.chosen.clone();
         let of = chosen.as_ref().and_then(|name| {
             let scene = self.stage.scene()?;

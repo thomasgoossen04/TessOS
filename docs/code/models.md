@@ -39,6 +39,29 @@ shaders add. It is drawn on the processor, so it looks the same on every compute
 Metal that is set only for Blender's solid view counts as metal, since models for games often leave the rest
 to the game.
 
+## Pictures of a model
+
+Ask for a picture, such as “draw it in ink from the front left, with a wide lens”. The agent makes quick drafts first
+and a final one when you like the view. The page of the model says how far a picture is and has **Stop**, and the picture
+opens beside it when the [Preview plugin](index.md#plugins) is on.
+
+| Style | What it is |
+|---|---|
+| `render` | The model with light and shadow, before a light wall |
+| `ink` | Ink and white chalk on toned paper, with the lines it was constructed on |
+| `pencil` | Graphite on white paper |
+| `wash` | Thin ink lines and watered ink |
+| `silhouette` | Its shape alone, to choose between rough ideas |
+
+Blender renders with its Cycles engine, on the graphics card when it can and otherwise on the processor. For a drawing it also
+tells for each pixel which way the surface faces, how far away it is and which part it belongs to. Code draws from that
+by itself: lines where parts, folds and edges are, and hatching that runs along the surfaces. A model is drawn with its own
+range of light and dark, so a black and a white one both get shade and highlights. The same model and settings give the same
+drawing each time.
+
+A draft takes seconds on a graphics card. Blender is stopped after 5 minutes for a draft and after an hour for a final picture.
+The first picture takes up to a minute longer, while Blender prepares itself for the card.
+
 ## Tools
 
 | Tool | Command | What it does |
@@ -47,7 +70,8 @@ to the game.
 | `model_run` | `tess-code model-run FILE SCRIPT` | Runs a Python script on a model, or starts one |
 | `model_info` | `tess-code model-info FILE` | Lists parts and materials, and the part you chose |
 | `model_look` | `tess-code model-look FILE [--part NAME] [--from SIDE]` | Makes a picture for the agent |
-| `model_undo` | `tess-code model-undo FILE` | Takes back the last run |
+| `model_undo` | `tess-code model-undo FILE` | Takes back the last run, or the last version of a picture |
+| `model_render` | `tess-code model-render FILE [--to FILE] [--style STYLE] …` | Makes a [picture](#pictures-of-a-model) as a JPEG or PNG file |
 | `model_export` | `tess-code model-export FILE TO` | Writes a GLB, glTF, FBX, OBJ or STL file |
 
 - **A run changes all or nothing.** When a script fails, the model stays as it was.
@@ -56,8 +80,9 @@ to the game.
 - **The last 30 versions** can be undone until the agent closes or starts a new conversation. Undoing is refused
   when you changed the model since, so it never takes away your work.
 - **Scripts can do anything** that you can do on this computer, like the agent's own commands. That is why the
-  agent's program asks before it runs one, undoes or exports, as it does for commands.
-- Models and exports have to be in the project's folders.
+  agent's program asks before it runs one, undoes, exports or makes a picture, as it does for commands.
+- Models, exports and pictures have to be in the project's folders. A picture never replaces a file that the agent
+  didn't make.
 
 **Agents see their models**, a switch under the plugin, gives the agent pictures of what it made, so that it
 notices bad proportions before you do. Turn it off where agents shouldn't judge looks. They work from numbers

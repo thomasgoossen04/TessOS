@@ -5,7 +5,7 @@
 use g1::ipc::Message;
 
 /// Raised with any change to the messages. Their fields go by position, so both sides have to agree.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// The most bytes of a stream in one message.
 pub const CHUNK: usize = 256 << 10;
@@ -68,6 +68,119 @@ pub enum ModelTask {
     Export {
         to: String,
     },
+    /// Makes a picture of it for people to look at.
+    Render(Still),
+}
+
+/// How a picture of a model is made. What is empty or 0 is left to what suits the model.
+#[derive(Debug, Clone, Default, PartialEq, Message)]
+pub struct Still {
+    pub to: String,
+    pub style: String,
+    /// `draft` or `final`.
+    pub quality: String,
+    pub from: String,
+    pub part: String,
+    pub lights: String,
+    /// In millimeters, for film that is 36 wide.
+    pub lens: f64,
+    /// In degrees.
+    pub roll: f64,
+    pub zoom: f64,
+    pub width: u32,
+    pub height: u32,
+    pub seed: u64,
+    /// Whether it throws a shadow on the ground.
+    pub ground: bool,
+}
+
+impl Still {
+    /// What can be set, as an agent reads it.
+    pub const INPUTS: [(&str, &str); 12] = [
+        (
+            "to",
+            "The .jpg or .png file to write; beside the model with its name if left out",
+        ),
+        (
+            "style",
+            "render, ink (ink and chalk on toned paper), pencil, wash (ink wash) or silhouette; \
+             render if left out",
+        ),
+        (
+            "quality",
+            "draft, which is quick, or final; draft if left out",
+        ),
+        (
+            "from",
+            "front, back, left, right, top, bottom, corner, camera (the one in the model), or two \
+             numbers such as `-40 25`: degrees around it, where 90 is its left, and degrees up. The model's \
+             camera if left out and it has one",
+        ),
+        (
+            "part",
+            "Fills the picture with this part and what hangs under it",
+        ),
+        (
+            "lights",
+            "studio, day, evening, lamp, moon, or own (the ones in the model)",
+        ),
+        ("lens", "In mm: 24 is wide and dramatic, 50 usual, 100 flat"),
+        ("roll", "Tilts the camera, in degrees"),
+        (
+            "zoom",
+            "Above 1 comes closer and cuts off, below 1 leaves room around it",
+        ),
+        ("size", "In pixels, such as 1600x1100"),
+        ("seed", "Another whole number gives another hand"),
+        ("ground", "yes for a shadow on the ground it stands on"),
+    ];
+
+    pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Ok(());
+        }
+        let number = |low: f64, high: f64| match value.parse::<f64>() {
+            Ok(number) if (low..=high).contains(&number) => Ok(number),
+            _ => Err(format!("`{name}` is a number from {low} to {high}.")),
+        };
+        let one_of = |all: &[&str]| {
+            if all.contains(&value) {
+                return Ok(value.to_owned());
+            }
+            Err(format!("`{name}` is one of: {}.", all.join(", ")))
+        };
+        match name {
+            "to" => self.to = value.into(),
+            "style" => self.style = one_of(&["render", "ink", "pencil", "wash", "silhouette"])?,
+            "quality" => self.quality = one_of(&["draft", "final"])?,
+            "from" => self.from = value.into(),
+            "part" => self.part = value.into(),
+            "lights" => {
+                self.lights = one_of(&["studio", "day", "evening", "lamp", "moon", "own"])?;
+            }
+            "lens" => self.lens = number(10.0, 400.0)?,
+            "roll" => self.roll = number(-180.0, 180.0)?,
+            "zoom" => self.zoom = number(0.1, 50.0)?,
+            "size" => {
+                let sides = value.split_once(['x', '×']);
+                let side = |text: &str| text.trim().parse::<u32>().ok();
+                let sides = sides.and_then(|(a, b)| Some((side(a)?, side(b)?)));
+                let (width, height) = sides
+                    .filter(|(a, b)| (64..=5000).contains(a) && (64..=5000).contains(b))
+                    .filter(|(a, b)| a * b <= 14_000_000)
+                    .ok_or("`size` is such as 1600x1100, with sides from 64 to 5000 and 14 million pixels.")?;
+                (self.width, self.height) = (width, height);
+            }
+            "seed" => self.seed = value.parse().map_err(|_| "`seed` is a whole number.")?,
+            "ground" => {
+                self.ground =
+                    one_of(&["yes", "no", "true", "false"]).is_ok_and(|v| v == "yes" || v == "true")
+            }
+            _ => return Err(format!("There is no `{name}`.")),
+        }
+        Ok(())
+    }
 }
 
 /// A question of the agent that `token` stands for.

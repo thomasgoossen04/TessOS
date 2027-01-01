@@ -163,7 +163,7 @@ def export(path):
     show_metal()
     if kind in {".glb", ".gltf"}:
         form = "GLB" if kind == ".glb" else "GLTF_SEPARATE"
-        bpy.ops.export_scene.gltf(filepath=path, export_format=form, use_visible=True, export_apply=True, export_animations=not job.get("still", False))
+        bpy.ops.export_scene.gltf(filepath=path, export_format=form, use_visible=True, export_apply=True, export_animations=not job.get("calm", False))
     elif kind == ".fbx":
         bpy.ops.export_scene.fbx(filepath=path, use_visible=True, use_mesh_modifiers=True, add_leaf_bones=False)
     elif kind == ".obj":
@@ -212,6 +212,11 @@ def run_script(code):
     exec(compile(code, "script", "exec"), names)
 
 
+def step(what):
+    """Tells the owner how far it is."""
+    print(f"step: {what}", flush=True)
+
+
 def work():
     source = job["model"]
     if source and os.path.exists(source):
@@ -235,6 +240,10 @@ def work():
         bpy.ops.wm.save_as_mainfile(filepath=job["save"], compress=True, copy=True)
     if job.get("export"):
         export(job["export"])
+    if job.get("still"):
+        still = types.ModuleType("still")
+        exec(compile(job["still_code"], "still.py", "exec"), still.__dict__)
+        still.work(job["still"], report, step)
 
 
 try:

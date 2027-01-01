@@ -11,7 +11,7 @@ use g1::ui::Waker;
 use crate::git;
 pub(crate) use tess_code_executor::AGENT;
 use tess_code_executor::mcp::Opened;
-pub(crate) use tess_code_executor::protocol::{Ask, Question};
+pub(crate) use tess_code_executor::protocol::{Ask, ModelTask, Question};
 
 use crate::away;
 use crate::devices::{Devices, Job, Running, State};
@@ -561,13 +561,30 @@ impl Office {
                     .find(|open| page.as_ref().is_some_and(|page| page.path == open.path));
                 let chosen = open.map(Page::noted).unwrap_or_default();
                 drop(team);
-                let done = desk.answer(&file, &task, &chosen)?;
-                if let Some(path) = done.show {
+                let show = |path: &str| {
                     let mut team = self.team();
-                    let page = team.find_page(&me, &path.to_string_lossy())?;
+                    let page = team.find_page(&me, path)?;
                     team.pages_mut(&me.project, &me.name).show(page);
                     drop(team);
                     self.wake();
+                    Ok::<(), String>(())
+                };
+                let is_picture = matches!(task, ModelTask::Render(_));
+                if is_picture {
+                    // The page of the model says how far its picture is.
+                    drop(show(&file));
+                }
+                let done = desk.answer(&file, &task, &chosen, is_cancelled)?;
+                if let Some(path) = done.show {
+                    let shown = show(&path.to_string_lossy());
+                    if is_picture && shown.is_err() {
+                        return Ok(format!(
+                            "{}The owner doesn't see it: that takes the Preview plugin, which is off in this \
+                             project.\n",
+                            done.text
+                        ));
+                    }
+                    shown?;
                 }
                 Ok(done.text)
             }

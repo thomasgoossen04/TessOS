@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use g1::ipc::Conn;
 use g1::llm::JsonValue;
 
-use crate::protocol::{ModelTask, Question};
+use crate::protocol::{ModelTask, Question, Still};
 
 /// The version that is offered to a client that names none.
 const VERSION: &str = "2025-06-18";
@@ -157,7 +157,7 @@ fn tools(offer: Offer) -> JsonValue {
     JsonValue::Array(tools)
 }
 
-fn model_tools() -> [JsonValue; 6] {
+fn model_tools() -> [JsonValue; 7] {
     const FILE: (&str, &str) = (
         "file",
         "The model: absolute, or relative to your first folder",
@@ -208,9 +208,17 @@ fn model_tools() -> [JsonValue; 6] {
         ),
         tool(
             "model_undo",
-            "Take back your last model_run on a model.",
-            &[FILE],
+            "Take back your last model_run on a model, or your last model_render of a picture.",
+            &[("file", "The model or the picture")],
             0,
+        ),
+        tool(
+            "model_render",
+            "Make a picture of a 3D model for people: rendered with light and shadow, or drawn by hand \
+             from the model in ink, pencil or wash. It is shown to the owner, who can stop it. \
+             A draft takes seconds and a final one can take many minutes.",
+            &[&[FILE], &Still::INPUTS[..]].concat(),
+            Still::INPUTS.len(),
         ),
         tool(
             "model_export",
@@ -280,6 +288,19 @@ fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> 
                 },
                 "model_undo" => ModelTask::Undo,
                 "model_export" => ModelTask::Export { to: input("to")? },
+                "model_render" => {
+                    let mut still = Still::default();
+                    for (name, _) in Still::INPUTS {
+                        let value = params.get("arguments").and_then(|a| a.get(name));
+                        // Some programs send numbers as they are and some as text.
+                        let value = value.filter(|value| !value.is_null()).map(|value| {
+                            let text = value.as_str().map(str::to_owned);
+                            text.unwrap_or_else(|| value.to_string())
+                        });
+                        still.set(name, &value.unwrap_or_default())?;
+                    }
+                    ModelTask::Render(still)
+                }
                 _ => return Err("There is no such tool.".into()),
             },
         },
@@ -441,7 +462,7 @@ mod tests {
         assert!(talk(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
         let list = talk(r#"{"id":1,"method":"tools/list"}"#).expect("reply");
         let tools = list.get("result").and_then(|r| r.get("tools"));
-        assert_eq!(tools.expect("tools").items().len(), FREE.len() + 4);
+        assert_eq!(tools.expect("tools").items().len(), FREE.len() + 5);
         let unknown = talk(r#"{"id":2,"method":"server/discover"}"#).expect("reply");
         assert!(unknown.get("error").is_some());
     }
@@ -482,6 +503,23 @@ mod tests {
             call(r#"{"name":"model_run","arguments":{"file":"a.blend"}}"#).1,
             Some(true)
         );
+        let render = r#"{"name":"model_render","arguments":{"file":"a.blend","style":"ink","lens":35,"size":"800x600","ground":true,"seed":null}}"#;
+        let still = Still {
+            style: "ink".into(),
+            lens: 35.0,
+            width: 800,
+            height: 600,
+            ground: true,
+            ..Still::default()
+        };
+        let wanted = format!("a.blend {:?}", ModelTask::Render(still));
+        assert_eq!(call(render).0, Some(wanted));
+        for wrong in [r#""style":"oil""#, r#""size":"9x9""#, r#""lens":1"#] {
+            let call = call(&format!(
+                r#"{{"name":"model_render","arguments":{{"file":"a.blend",{wrong}}}}}"#
+            ));
+            assert_eq!(call.1, Some(true), "{wrong}");
+        }
         for minutes in ["3", "\"3\"", "2.5"] {
             let run = format!(
                 r#"{{"name":"run_on_device","arguments":{{"device":"mac","command":"ls","minutes":{minutes}}}}}"#

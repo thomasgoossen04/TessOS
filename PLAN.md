@@ -6,18 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Render stills of models
-Agents only see the quick view of a model, without shadows or lights of its own.
-- **Done when:** `model_render` and `tess-code model-render` make a draft or final picture with a chosen
-  camera, lens, lights and size, on the graphics card when Blender can use it. The owner sees that it works
-  and can stop it.
-
-### Draw models in ink, pencil and wash
-A novel wants drawings more than renders.
-- **Done when:** `model_render` makes ink and chalk on toned paper, pencil, ink wash and the plain render of
-  any model and camera, the same each time for the same seed, with lettering that can be read.
-- **Needs:** Render stills of models.
-
 ### Give model scripts hulls, cut-outs, plates and lettering
 A ship such as the Merlin needed hundreds of lines of geometry of its own.
 - **Done when:** `shapes.py` has lofts, cut-outs, plates that follow a surface, placing on a surface,

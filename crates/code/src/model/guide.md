@@ -12,7 +12,8 @@ owner may edit it in Blender between any two of your runs.
 - `model_info(file)` lists its parts and materials, and the part the owner clicked. Use it when they say "this".
 - `model_look(file, part, from)` makes a picture of the whole model or one part, from `front`, `back`, `left`,
   `right`, `top`, `bottom` or `corner`. The sides are the model's own.
-- `model_undo(file)` takes back your last run.
+- `model_undo(file)` takes back your last run, or the last picture when the file is one.
+- `model_render(file, to, style, ...)` makes a picture for people, and shows it to the owner.
 - `model_export(file, to)` writes a .glb, .gltf, .fbx, .obj or .stl file. Do it when the owner is happy or asks.
 
 ## Scripts
@@ -51,6 +52,25 @@ changes it everywhere. What a script prints comes back to you.
   where they meet instead of only touching.
 - Materials carry much of the look. Give metal `metallic=1.0` and a roughness, and don't use one gray for all.
 - Follow the project's own rules for style, size, names and triangles when it has any.
+
+## Pictures
+
+`model_render` renders the model with light and shadow (`render`), or draws it by hand from that: `ink` is ink and
+white chalk on toned paper, `pencil` graphite on white paper, `wash` thin ink lines with watered ink, and
+`silhouette` a dark shape alone. Strokes follow the surfaces, and outlines are heavier than what is within them.
+
+- Make drafts until the owner likes the view and the light. Then make one with `quality="final"`, which is larger
+  (2400x1700 unless you say) and has less noise. The first picture on a computer takes a minute longer, while Blender
+  prepares the graphics card.
+- `from` is a side, or degrees around the model and up: `"-35 20"` is its front right from a little above, `"35 20"`
+  its front left, `"180 0"` its back. The camera comes as close as it can with all of it, or all of `part`, in the
+  picture. `lens=24` from nearby makes it large and dramatic, `lens=100` calm and flat.
+- `lights`: `studio` shows every surface, `day` and `evening` have a high and a low sun, `lamp` one lamp in the dark,
+  and `moon` moonlight. They stand around the model as the camera sees it.
+- Without `from` and `lights`, the camera and lights in the model are used when it has them.
+- `ground="yes"` puts a shadow under what stands. Leave it out for what flies.
+- The same model, settings and `seed` give the same drawing. Another `seed` is another try of the same hand.
+- Materials that let through light, with `alpha` up to 0.6, are glass: drawings show what is behind them.
 
 ## Working together
 

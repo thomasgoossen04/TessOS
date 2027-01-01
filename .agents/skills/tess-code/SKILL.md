@@ -42,6 +42,10 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - `src/model/`: the plugin for 3D models (`docs/code/models.md`). `mod.rs` answers agents (`Desk`) and keeps
   `Versions`; `blender.rs` runs `run.py` in Blender with a `Job`; `shapes.py` is what scripts import and
   `guide.md` what agents read about it all; `view.rs` is the page; `png.rs` writes the pictures for agents.
+  `still.rs` makes pictures: `still.py` renders and writes the shape of each pixel, and `sketch/` draws from that
+  (`lines.rs` finds lines, `hatch.rs` lays strokes, `pen.rs` puts them on paper, `mod.rs` has the styles). `making.rs`
+  lists what Blender is busy with, for a page or another app to show and stop.
+  Fiction Writer uses all of this through `tess_code::models`.
   Reading and drawing a `Scene`, and the `Stage` to turn it on, are in [`tess_preview::model`](../tess-preview/SKILL.md).
 - `src/tidy.rs`: `survey` measures build folders and worktrees of closed agents, `clean` and `empty` delete
   them. `Code::poll_survey` has when.
@@ -118,6 +122,16 @@ switch, the tools, the tabs and what agents are told about it follow from that.
 and `guide.md`. The studio in `crates/preview/src/model/draw.rs` lights metal by what it mirrors; a test turns steel around to see that it
 stands out from the backdrop. `a_model_is_made_changed_and_exported` needs Blender and passes without doing
 anything where it isn't installed.
+
+Lengths in `sketch/` are in pixels of a picture of 2600×1840 and go through `Shape::pixels`, so that a draft looks like
+the final one. Chance comes from the seed and the place alone, never from a thread, or the same picture would
+come out differently. Nothing there may fit one model: take directions and light from `Shape`. After a change look at a model
+with large planes and one with round parts, in each style:
+
+```sh
+TESS_CODE_MODEL=ship.blend TESS_CODE_SEE=/tmp/see TESS_CODE_STYLES=ink,pencil,wash TESS_CODE_STILL="from=-35 20,size=1600x1100" \
+    cargo test --release -p tess-code pictures_to_look_at -- --ignored --nocapture
+```
 
 ## Changing it
 

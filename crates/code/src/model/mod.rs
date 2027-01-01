@@ -2,7 +2,10 @@
 //! owner turns them around beside the agent.
 
 mod blender;
+mod making;
 mod png;
+mod sketch;
+mod still;
 mod view;
 
 use std::collections::hash_map::DefaultHasher;
@@ -14,11 +17,13 @@ use std::time::SystemTime;
 
 use g1::llm::JsonValue;
 use g1::uic::tr;
-use tess_code_executor::protocol::ModelTask;
+use tess_code_executor::protocol::{ModelTask, Still};
 use tess_preview::model::{CORNER, Camera, Drawn, Look, Scene, count, draw, scene, sizes, summary};
 
 use crate::plugin::{Page, Plugin};
-use blender::Job;
+use blender::{Job, Watch};
+use making::Busy;
+pub use making::{Making, Step, making};
 pub(crate) use view::ModelView;
 
 /// Reads a model from a checkout or one revision of it.
@@ -66,6 +71,8 @@ pub(crate) const PLUGIN: Plugin = Plugin {
 const GUIDE: &str = include_str!("guide.md");
 /// How many earlier versions of a model are kept.
 const VERSIONS: usize = 30;
+/// Among the versions of a picture, the model that it was made from.
+const SOURCE: &str = "source.blend";
 /// How many parts are listed by name.
 const LISTED: usize = 150;
 
@@ -73,7 +80,7 @@ const LISTED: usize = 150;
 static WORKING: Mutex<()> = Mutex::new(());
 
 /// Who asks, and what it may use.
-pub(crate) struct Desk {
+pub struct Desk {
     /// The folders that models can be in; the first is where new ones go.
     pub roots: Vec<PathBuf>,
     /// Where versions and pictures are kept until the agent closes.
@@ -84,7 +91,7 @@ pub(crate) struct Desk {
 
 /// What an agent hears, and the file to show to the owner.
 #[derive(Debug, Default)]
-pub(crate) struct Answer {
+pub struct Answer {
     pub text: String,
     pub show: Option<PathBuf>,
 }
@@ -143,11 +150,12 @@ impl Desk {
         Ok(Versions { folder })
     }
 
-    pub(crate) fn answer(
+    pub fn answer(
         &self,
         file: &str,
         task: &ModelTask,
         chosen: &str,
+        is_gone: &(dyn Fn() -> bool + Sync),
     ) -> Result<Answer, String> {
         if *task == ModelTask::Guide {
             let mut text = GUIDE.to_owned();
@@ -165,11 +173,14 @@ impl Desk {
         if is_new && !matches!(task, ModelTask::Run { .. }) {
             return Err(format!("There is no file {file}."));
         }
+        if let ModelTask::Render(still) = task {
+            return self.render(&path, still, is_gone);
+        }
         let _one = WORKING.lock().unwrap_or_else(PoisonError::into_inner);
         let text = match task {
-            ModelTask::Guide => String::new(),
+            ModelTask::Guide | ModelTask::Render(_) => String::new(),
             ModelTask::Run { script } => {
-                let text = self.run(&path, script)?;
+                let text = self.run(&path, script, is_gone)?;
                 return Ok(Answer {
                     text,
                     show: Some(path),
@@ -177,8 +188,13 @@ impl Desk {
             }
             ModelTask::Undo => {
                 self.versions(&path)?.undo(&path)?;
+                let text = if is_picture(&path) {
+                    "The picture is the one from before."
+                } else {
+                    "The model is as it was before your last run."
+                };
                 return Ok(Answer {
-                    text: "The model is as it was before your last run.".into(),
+                    text: text.into(),
                     show: Some(path),
                 });
             }
@@ -198,7 +214,95 @@ impl Desk {
         Ok(Answer { text, show: None })
     }
 
-    fn run(&self, path: &Path, script: &str) -> Result<String, String> {
+    /// Makes a picture of a model, and keeps the one it replaces.
+    fn render(
+        &self,
+        path: &Path,
+        still: &Still,
+        is_gone: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Answer, String> {
+        if scene::extension(path) != "blend" {
+            return Err("Pictures are made of .blend files only.".into());
+        }
+        let target = if still.to.is_empty() {
+            path.with_extension("jpg")
+        } else {
+            self.find(&still.to)?
+        };
+        if !is_picture(&target) {
+            return Err("Write to a .jpg or .png file.".into());
+        }
+        let versions = self.versions(&target)?;
+        if target.exists() && versions.noted().is_none() {
+            return Err(format!(
+                "{} is there already and not from you. Choose another name.",
+                target.display()
+            ));
+        }
+        let folder = target.parent().ok_or("It has no folder.")?;
+        std::fs::create_dir_all(folder).map_err(|e| format!("can't make its folder: {e}"))?;
+        let since = std::time::Instant::now();
+        let busy = Busy::new(path, Some(&target), Step::Preparing);
+        let is_stopped = || busy.is_stopped() || is_gone();
+        let own = blender::Folder::new()?;
+        let source = own.0.join("source.blend");
+        let made = still::make(path, still, &source, &busy, &is_stopped)?;
+        let (width, height) = (made.image.width(), made.image.height());
+        let bytes = if scene::extension(&target) == "png" {
+            png::encode(width as usize, height as usize, made.image.pixels())
+        } else {
+            g1::doc::encode_jpeg(&made.image, 92).ok_or("The picture is too large.")?
+        };
+        let failed = |e: &dyn std::fmt::Display| format!("can't write the picture: {e}");
+        {
+            let _one = WORKING.lock().unwrap_or_else(PoisonError::into_inner);
+            versions.keep(&target, &JsonValue::Null)?;
+            g1::fs::write_atomic(&target, &bytes).map_err(|e| failed(&e))?;
+            std::fs::copy(&source, versions.folder.join(SOURCE)).map_err(|e| failed(&e))?;
+            versions.note(&JsonValue::Null, &target)?;
+        }
+        let style = if still.style.is_empty() {
+            "render"
+        } else {
+            &still.style
+        };
+        let quality = if still.quality == "final" {
+            "final"
+        } else {
+            "draft"
+        };
+        let mut text = format!(
+            "Made {} and showed it to the owner: {style}, {quality}, {width} × {height}, in {} seconds, \
+             rendered by {}.\n",
+            target.display(),
+            since.elapsed().as_secs().max(1),
+            made.device,
+        );
+        text += if self.sees {
+            "Look at it before you say anything about it. model_undo on the picture brings back the one \
+             from before.\n"
+        } else {
+            "The owner turned pictures off for you here, so don't look at it and ask how it looks.\n"
+        };
+        Ok(Answer {
+            text,
+            show: Some(target),
+        })
+    }
+
+    /// The model that a picture of this session was made from, as it was then.
+    pub fn source(&self, picture: &Path) -> Option<PathBuf> {
+        let versions = self.versions(&picture.canonicalize().ok()?).ok()?;
+        let source = versions.folder.join(SOURCE);
+        source.is_file().then_some(source)
+    }
+
+    fn run(
+        &self,
+        path: &Path,
+        script: &str,
+        is_gone: &(dyn Fn() -> bool + Sync),
+    ) -> Result<String, String> {
         if scene::extension(path) != "blend" {
             return Err(
                 "Scripts change .blend files only. To go on with another one, start a .blend and \
@@ -222,7 +326,12 @@ impl Desk {
             show: Some(&shown),
             ..Job::default()
         };
-        let done = blender::run(&job).and_then(|report| {
+        let busy = Busy::new(path, None, Step::Building);
+        let watch = Watch {
+            is_stopped: &|| busy.is_stopped() || is_gone(),
+            ..Watch::default()
+        };
+        let done = blender::run_watched(&job, &watch).and_then(|report| {
             if !made.is_file() {
                 return Err("Blender saved nothing.".into());
             }
@@ -315,8 +424,13 @@ impl Desk {
     }
 }
 
+fn is_picture(path: &Path) -> bool {
+    ["jpg", "jpeg", "png"].contains(&scene::extension(path).as_str())
+}
+
 /// The versions of one model: `N.blend` is what it was before a run, with its parts in `N.json`, and
-/// `last.json` has the parts after the last run.
+/// `last.json` has the parts after the last run. A picture has `N.jpg` or `N.png` and what it was made
+/// from in `N.blend`.
 struct Versions {
     folder: PathBuf,
 }
@@ -330,7 +444,7 @@ impl Versions {
         let mut numbers: Vec<u32> = files
             .filter_map(|file| {
                 let name = file.file_name().into_string().ok()?;
-                name.strip_suffix(".blend")?.parse().ok()
+                name.strip_suffix(".json")?.parse().ok()
             })
             .collect();
         numbers.sort_unstable();
@@ -345,7 +459,12 @@ impl Versions {
         let failed = |e| format!("can't keep the version before it: {e}");
         let numbers = self.numbers();
         let next = numbers.last().map_or(1, |last| last + 1);
-        std::fs::copy(model, self.folder.join(format!("{next}.blend"))).map_err(failed)?;
+        let kind = scene::extension(model);
+        std::fs::copy(model, self.folder.join(format!("{next}.{kind}"))).map_err(failed)?;
+        let source = self.folder.join(SOURCE);
+        if source.is_file() {
+            std::fs::copy(source, self.folder.join(format!("{next}.blend"))).map_err(failed)?;
+        }
         std::fs::write(self.folder.join(format!("{next}.json")), parts.to_string())
             .map_err(failed)?;
         for old in numbers.iter().rev().skip(VERSIONS - 1) {
@@ -355,7 +474,7 @@ impl Versions {
     }
 
     fn forget(&self, number: u32) {
-        for kind in ["blend", "json"] {
+        for kind in ["blend", "json", "jpg", "jpeg", "png"] {
             drop(std::fs::remove_file(
                 self.folder.join(format!("{number}.{kind}")),
             ));
@@ -390,15 +509,20 @@ impl Versions {
         let noted = noted.as_ref().and_then(|n| n.get("stamp")?.as_str());
         if noted != Some(&now) {
             return Err(
-                "The model was changed since your last run, and undoing would lose that. Change \
+                "It was changed since your last run, and undoing would lose that. Change \
                         back what you did with a script, or ask the owner."
                     .into(),
             );
         }
         let version = |kind: &str| self.folder.join(format!("{last}.{kind}"));
         let parts = std::fs::read_to_string(version("json")).unwrap_or_default();
-        let bytes = std::fs::read(version("blend")).map_err(|e| format!("can't read it: {e}"))?;
+        let kind = scene::extension(model);
+        let bytes = std::fs::read(version(&kind)).map_err(|e| format!("can't read it: {e}"))?;
         g1::fs::write_atomic(model, &bytes).map_err(|e| format!("can't write it: {e}"))?;
+        if is_picture(model) {
+            std::fs::rename(version("blend"), self.folder.join(SOURCE))
+                .map_err(|e| format!("can't bring back its model: {e}"))?;
+        }
         self.note(&JsonValue::parse(&parts).unwrap_or_default(), model)?;
         self.forget(last);
         Ok(())
@@ -674,6 +798,7 @@ fn pose(scene: &Scene, part: &str, from: &str) -> Result<Drawn, String> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::sketch::Style;
     use super::*;
     use crate::git::tests::Scratch;
 
@@ -777,14 +902,14 @@ newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
                 part: part.into(),
                 from: from.into(),
             };
-            desk.answer("boxes.obj", &task, "")
+            desk.answer("boxes.obj", &task, "", &|| false)
         };
         assert!(look(&desk, "Lid", "top").is_ok() && look(&desk, "", "").is_ok());
         assert!(look(&desk, "Leg", "").is_err() && look(&desk, "", "above").is_err());
         desk.sees = false;
         assert!(look(&desk, "", "").is_err());
         let info = desk
-            .answer("boxes.obj", &ModelTask::Info, "Lid")
+            .answer("boxes.obj", &ModelTask::Info, "Lid", &|| false)
             .expect("info");
         assert!(
             info.text.contains("Lid chosen")
@@ -794,12 +919,132 @@ newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
             script: String::new(),
         };
         assert!(
-            desk.answer("boxes.obj", &run, "").is_err(),
+            desk.answer("boxes.obj", &run, "", &|| false).is_err(),
             "it isn't a .blend"
         );
     }
 
     /// Does nothing where Blender isn't installed.
+    /// Draws `TESS_CODE_MODEL` into the folder `TESS_CODE_SEE` in the styles `TESS_CODE_STYLES`, with
+    /// the settings in `TESS_CODE_STILL`, such as `quality=final,from=-40 20`.
+    #[test]
+    #[ignore = "makes pictures to look at"]
+    #[expect(clippy::print_stdout, reason = "for who looks at them")]
+    fn pictures_to_look_at() {
+        let get = |name: &str| std::env::var(name).unwrap_or_default();
+        let (model, see) = (
+            PathBuf::from(get("TESS_CODE_MODEL")),
+            PathBuf::from(get("TESS_CODE_SEE")),
+        );
+        let kept = Scratch::new("model-see");
+        let desk = Desk {
+            roots: vec![see.clone(), model.parent().expect("a folder").into()],
+            kept: kept.0.clone(),
+            sees: true,
+        };
+        for style in get("TESS_CODE_STYLES").split(',') {
+            let mut still = Still::default();
+            still.set("style", style).expect("a style");
+            let name = model.file_stem().expect("a name").to_string_lossy();
+            still.to = format!("{name}-{style}.jpg");
+            drop(std::fs::remove_file(see.join(&still.to)));
+            for setting in get("TESS_CODE_STILL").split(',').filter(|s| !s.is_empty()) {
+                let (name, value) = setting.split_once('=').expect("name=value");
+                still.set(name, value).expect("a setting");
+            }
+            let task = ModelTask::Render(still);
+            let made = desk.answer(&model.to_string_lossy(), &task, "", &|| false);
+            println!("{}", made.expect("a picture").text);
+        }
+    }
+
+    #[test]
+    fn a_picture_is_rendered_drawn_stopped_and_undone() {
+        if !blender::is_installed() {
+            return;
+        }
+        let scratch = Scratch::new("model-render");
+        let desk = desk(&scratch);
+        let ask = |file: &str, task: &ModelTask| desk.answer(file, task, "", &|| false);
+        let script = "red = shapes.material('Red', '#b03020')
+shapes.box('Block', (1, 1, 1), location=(0, 0, 0.5), material=red)
+shapes.sphere('Ball', 0.4, segments=24, rings=16, location=(1.2, 0, 0.4), material=red, smooth=True)";
+        let script = ModelTask::Run {
+            script: script.into(),
+        };
+        ask("toys.blend", &script).expect("a model");
+        let still = |style: &str, to: &str| {
+            let mut still = Still::default();
+            for (name, value) in [
+                ("style", style),
+                ("to", to),
+                ("size", "320x200"),
+                ("ground", "yes"),
+            ] {
+                still.set(name, value).expect("a setting");
+            }
+            ModelTask::Render(still)
+        };
+        let root = desk.roots[0].clone();
+        let mut seen = Vec::new();
+        for (name, _) in Style::ALL {
+            let to = format!("art/{name}.jpg");
+            let made = ask("toys.blend", &still(name, &to)).expect("a picture");
+            assert!(made.text.contains("320 × 200"), "{}", made.text);
+            let bytes = std::fs::read(root.join(&to)).expect("the file");
+            let image = g1::doc::decode_image(&bytes).expect("a picture");
+            assert_eq!((image.width(), image.height()), (320, 200));
+            assert!(!seen.contains(&bytes), "{name} differs from the others");
+            seen.push(bytes);
+            assert!(desk.source(&root.join(&to)).is_some());
+        }
+        assert!(
+            making()
+                .iter()
+                .all(|made| made.model != root.join("toys.blend"))
+        );
+
+        // Another one in its place, and back.
+        ask("toys.blend", &still("pencil", "art/ink.jpg")).expect("a picture");
+        assert_eq!(
+            std::fs::read(root.join("art/ink.jpg")).expect("file"),
+            seen[2]
+        );
+        ask("art/ink.jpg", &ModelTask::Undo).expect("undo");
+        assert_eq!(
+            std::fs::read(root.join("art/ink.jpg")).expect("file"),
+            seen[1]
+        );
+
+        std::fs::write(root.join("mine.jpg"), "x").expect("write");
+        let refused = |task: &ModelTask| ask("toys.blend", task).expect_err("no");
+        assert!(refused(&still("ink", "mine.jpg")).contains("not from you"));
+        assert!(refused(&still("ink", "a.gif")).contains(".jpg"));
+        assert!(refused(&still("ink", "../a.jpg")).contains(".."));
+        let mut of = Still::default();
+        of.set("part", "Gone").expect("a part");
+        assert!(refused(&ModelTask::Render(of)).contains("no part Gone"));
+
+        // The program that asked is gone, or the owner stops it.
+        let gone = desk.answer("toys.blend", &still("ink", "art/gone.jpg"), "", &|| true);
+        assert!(gone.expect_err("stopped").contains("stopped"));
+        let stopped = std::thread::scope(|scope| {
+            let work = scope.spawn(|| ask("toys.blend", &still("ink", "art/gone.jpg")));
+            let to = root.join("art/gone.jpg");
+            loop {
+                if let Some(made) = making().iter().find(|made| made.is_of(&to)) {
+                    made.stop();
+                    break;
+                }
+                assert!(!work.is_finished());
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            work.join().expect("no panic")
+        });
+        assert!(stopped.expect_err("stopped").contains("stopped"));
+        assert!(!root.join("art/gone.jpg").exists());
+    }
+
     #[test]
     fn a_model_is_made_changed_and_exported() {
         if !blender::is_installed() {
@@ -807,7 +1052,7 @@ newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
         }
         let scratch = Scratch::new("model-make");
         let desk = desk(&scratch);
-        let ask = |task: &ModelTask| desk.answer("lamp/lamp.blend", task, "");
+        let ask = |task: &ModelTask| desk.answer("lamp/lamp.blend", task, "", &|| false);
         let run = |script: &str| {
             ask(&ModelTask::Run {
                 script: script.into(),

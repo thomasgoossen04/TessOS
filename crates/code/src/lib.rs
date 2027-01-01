@@ -32,7 +32,7 @@ use tess_ui::Appearance;
 
 use team::Question;
 use tess_code_executor::mcp;
-use tess_code_executor::protocol::ModelTask;
+use tess_code_executor::protocol::{ModelTask, Still};
 
 /// Run coding agents side by side. The commands are for the agents, which run them to reach each
 /// other.
@@ -44,6 +44,7 @@ struct Cli {
     command: Option<Action>,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is one, for a moment")]
 #[derive(Commands)]
 enum Action {
     /// Show the agents of this project.
@@ -106,6 +107,33 @@ enum Action {
         file: String,
         #[arg(positional)]
         to: String,
+    },
+    /// Make a picture of a model, rendered or drawn.
+    ModelRender {
+        #[arg(positional)]
+        file: String,
+        /// The .jpg or .png file to write.
+        to: Option<String>,
+        /// render, ink, pencil, wash or silhouette.
+        style: Option<String>,
+        /// draft or final.
+        quality: Option<String>,
+        /// A side, camera, or degrees around it and up, such as "-40 25".
+        from: Option<String>,
+        /// Fill the picture with this part.
+        part: Option<String>,
+        /// studio, day, evening, lamp, moon or own.
+        lights: Option<String>,
+        /// In mm.
+        lens: Option<String>,
+        /// In degrees.
+        roll: Option<String>,
+        zoom: Option<String>,
+        /// In pixels, such as 1600x1100.
+        size: Option<String>,
+        seed: Option<String>,
+        /// Add a shadow on the ground.
+        ground: bool,
     },
     /// Show the owner's other devices this project may use.
     Devices,
@@ -238,6 +266,43 @@ fn command(action: Action) -> Result<(), String> {
             file: here(file),
             task: ModelTask::Export { to: placed(&to) },
         },
+        Action::ModelRender {
+            file,
+            to,
+            style,
+            quality,
+            from,
+            part,
+            lights,
+            lens,
+            roll,
+            zoom,
+            size,
+            seed,
+            ground,
+        } => {
+            let mut still = Still::default();
+            for (name, value) in [
+                ("to", to.map(|to| placed(&to))),
+                ("style", style),
+                ("quality", quality),
+                ("from", from),
+                ("part", part),
+                ("lights", lights),
+                ("lens", lens),
+                ("roll", roll),
+                ("zoom", zoom),
+                ("size", size),
+                ("seed", seed),
+                ("ground", ground.then(|| "yes".to_owned())),
+            ] {
+                still.set(name, &value.unwrap_or_default())?;
+            }
+            Question::Model {
+                file: here(file),
+                task: ModelTask::Render(still),
+            }
+        }
         Action::Devices => Question::Devices,
         Action::Run {
             device,
@@ -340,6 +405,12 @@ pub use about::{Model, program_models};
 pub use kind::{find as find_program, write_antigravity_rules};
 pub use pane::options as terminal_options;
 pub use plugin::PreviewTabs;
+
+/// What makes 3D models and pictures of them, for apps with a chat of their own.
+pub mod models {
+    pub use crate::model::{Answer, Desk, Making, Step, making};
+    pub use tess_code_executor::protocol::{ModelTask, Still};
+}
 
 /// Whether the program that makes and draws 3D models is on this computer.
 pub fn has_blender() -> bool {
