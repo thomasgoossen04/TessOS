@@ -1,6 +1,7 @@
 //! The window: tabs of folders, what the owner does with the files in them, and the state its
 //! parts draw. Anything that touches a disk or another program runs through [`Work`].
 
+mod across;
 pub(crate) mod archive;
 mod bars;
 mod desk;
@@ -39,6 +40,7 @@ use crate::{apps, clipboard, drives, paths, search};
 
 use archive::Browsing;
 
+use across::Across;
 use desk::Desk;
 use dialogs::Dialog;
 use drag::{Drag, Landing, Target};
@@ -125,6 +127,8 @@ pub(crate) struct Tab {
     trashed: Vec<Trashed>,
     /// What is on screen, in order.
     pub(crate) shown: Vec<Entry>,
+    /// Set on the desktop, where the icons of other monitors can be selected too.
+    whole: bool,
     /// Where the files found by meaning start in `shown`.
     split: Option<usize>,
     pub(crate) selected: HashSet<PathBuf>,
@@ -156,6 +160,7 @@ impl Tab {
             entries: Vec::new(),
             trashed: Vec::new(),
             shown: Vec::new(),
+            whole: false,
             split: None,
             selected: HashSet::new(),
             cursor: None,
@@ -194,9 +199,18 @@ impl Tab {
         !self.query.text.trim().is_empty()
     }
 
+    /// What can be selected: what the list shows, and on the desktop the icons of every monitor.
+    fn choices(&self) -> &[Entry] {
+        if self.whole {
+            &self.entries
+        } else {
+            &self.shown
+        }
+    }
+
     /// The selected entries, in the order of the list.
     pub(crate) fn chosen(&self) -> impl Iterator<Item = &Entry> {
-        self.shown
+        self.choices()
             .iter()
             .filter(|e| self.selected.contains(&e.path))
     }
@@ -291,6 +305,8 @@ pub(crate) struct Files {
     started: bool,
     /// Set when this is the desktop and not a window.
     desk: Option<Desk>,
+    /// What the desktop shares with those of other monitors.
+    across: Across,
 }
 
 impl Files {
@@ -373,6 +389,7 @@ impl Files {
             watched: Arc::default(),
             started: false,
             desk: None,
+            across: Across::default(),
         }
     }
 
@@ -439,6 +456,7 @@ impl Files {
             }
             if self.desk.as_ref().is_some_and(|d| d.monitor.is_some()) {
                 self.work.run(watch_desk_monitors);
+                self.join_desktops();
             }
             return;
         }
@@ -558,6 +576,7 @@ impl Files {
             tab.shown = shown;
         } else {
             let words = search::words(&tab.query.text);
+            tab.whole = desk.is_some();
             tab.shown = tab
                 .entries
                 .iter()
@@ -568,13 +587,19 @@ impl Files {
                 .collect();
             entry::sort(&mut tab.shown, settings.sort, settings.descending);
         }
-        let there: HashSet<&PathBuf> = tab.shown.iter().map(|e| &e.path).collect();
+        let there: HashSet<PathBuf> = tab
+            .choices()
+            .iter()
+            .filter(|e| !tab.whole || settings.hidden || !e.hidden())
+            .map(|e| e.path.clone())
+            .collect();
         tab.selected.retain(|p| there.contains(p));
         let wanted = std::mem::take(&mut tab.select);
         if wanted.iter().any(|p| there.contains(p)) {
+            self.across.changed = true;
             tab.selected = wanted
                 .iter()
-                .filter(|p| there.contains(p))
+                .filter(|p| there.contains(*p))
                 .cloned()
                 .collect();
             tab.cursor = tab
@@ -1111,12 +1136,18 @@ impl Files {
                 });
             }),
             Act::SelectAll => {
+                let hidden = self.settings.hidden;
                 let tab = self.here_mut();
-                tab.selected = tab.shown.iter().map(|e| e.path.clone()).collect();
+                let all = tab.choices().iter();
+                let all = all.filter(|e| !tab.whole || hidden || !e.hidden());
+                tab.selected = all.map(|e| e.path.clone()).collect();
             }
             Act::Invert => {
+                let hidden = self.settings.hidden;
                 let tab = self.here_mut();
-                let all = tab.shown.iter().map(|e| e.path.clone());
+                let all = tab.choices().iter();
+                let all = all.filter(|e| !tab.whole || hidden || !e.hidden());
+                let all = all.map(|e| e.path.clone());
                 tab.selected = all.filter(|p| !tab.selected.contains(p)).collect();
             }
             Act::Undo => {
@@ -1647,6 +1678,7 @@ impl View for Files {
             cx.request_redraw();
         }
         self.thumbs.poll();
+        let selected = self.desk.is_some().then(|| self.here().selected.clone());
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         self.keys(cx);
@@ -1687,6 +1719,9 @@ impl View for Files {
         }
         for act in acts {
             self.act(act, cx);
+        }
+        if let Some(before) = &selected {
+            self.share(before);
         }
         if let Some(id) = self.focus.take() {
             cx.focus(id);

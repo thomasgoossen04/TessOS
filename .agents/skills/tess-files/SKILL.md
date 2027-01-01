@@ -26,6 +26,12 @@ What it offers and why: `docs/files/index.md`.
   locked packing. `bsdtar`, `7z` and the compressors do the work.
 - `src/view/archive.rs`: looking into an archive (`Where::Archive`), the *Extract all* and password
   dialogs, and `archive_act`, which every `Act` goes through while an archive is open.
+- `src/view/across.rs`: the one selection over the desktops of all monitors. Each instance listens
+  on a socket named after its monitor and tells the others (`g1::ipc`) the selected paths and what of
+  the box is theirs to draw; `Files::share` sends what changed in a frame, and what is `heard` is not
+  sent on. The instance that draws the box works out the icons under it on every monitor
+  (`Desk::under_on`), so `selected` holds files of all of them, and `Tab::chosen` reads all entries
+  on the desktop. Monitor places come from Hyprland's `j/monitors`, less what bars reserve.
 - `src/trash.rs`, `src/places.rs`, `src/clipboard.rs`: the freedesktop trash, the bookmarks GTK
   programs share, and files on the clipboard through `wl-clipboard`.
 - `src/lib.rs`: the library `apps`, `paths` and `picker` are in, which `tess-settings` uses too.

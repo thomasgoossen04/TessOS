@@ -184,12 +184,16 @@ impl Desk {
 
     /// Whether this surface shows `name`.
     pub(super) fn owns(&self, name: &str) -> bool {
+        self.monitor
+            .as_deref()
+            .is_none_or(|me| self.owns_on(me, name))
+    }
+
+    /// Whether the surface of the monitor `me` shows `name`.
+    pub(super) fn owns_on(&self, me: &str, name: &str) -> bool {
         if self.solo {
             return true;
         }
-        let Some(me) = self.monitor.as_deref() else {
-            return true;
-        };
         match self.spots.get(name).and_then(|p| p.monitor.as_deref()) {
             Some(owner) if owner == me => true,
             Some(owner) if self.monitors.iter().any(|m| m == owner) => false,
@@ -197,15 +201,34 @@ impl Desk {
         }
     }
 
-    /// Whether `name` has its own saved place on this monitor (not visiting from an unplugged one).
-    fn is_native(&self, name: &str) -> bool {
-        let Some(me) = self.monitor.as_deref() else {
+    /// Whether `name` has its own saved place on the monitor `me` (not visiting from an unplugged
+    /// one).
+    fn is_native(&self, me: Option<&str>, name: &str) -> bool {
+        let Some(me) = me else {
             return true;
         };
         match self.spots.get(name).and_then(|p| p.monitor.as_deref()) {
             Some(owner) => owner == me,
             None => self.solo || self.primary() == Some(me),
         }
+    }
+
+    /// Whether the icons of `monitor` are others than this one's.
+    pub(super) fn shares(&self, monitor: &str) -> bool {
+        !self.solo && self.monitors.iter().any(|m| m == monitor)
+    }
+
+    /// Which of `names`, the icons of `monitor`, whose surface is this large, are under `area` of it.
+    pub(super) fn under_on(
+        &self,
+        monitor: &str,
+        names: &[&str],
+        width: f32,
+        height: f32,
+        area: Rect,
+    ) -> Vec<usize> {
+        let size = Size::new(width, height);
+        touched(&self.places_on(Some(monitor), names, cells(size)), area)
     }
 
     /// Other connected monitors icons can be moved to.
@@ -226,12 +249,16 @@ impl Desk {
     /// A place for each of `names`. One without a place of its own, or whose place is taken or off
     /// this monitor, gets the first free one, down and then to the right. What doesn't fit at all
     /// lies on the last place.
-    fn places(&self, names: &[&str], (cols, rows): Spot) -> Vec<Spot> {
+    fn places(&self, names: &[&str], cells: Spot) -> Vec<Spot> {
+        self.places_on(self.monitor.as_deref(), names, cells)
+    }
+
+    fn places_on(&self, me: Option<&str>, names: &[&str], (cols, rows): Spot) -> Vec<Spot> {
         let mut taken = HashSet::new();
         let mut places: Vec<Option<Spot>> = names
             .iter()
             .map(|name| {
-                if !self.is_native(name) {
+                if !self.is_native(me, name) {
                     return None;
                 }
                 let spot = self.spots.get(*name)?.spot?;
@@ -364,6 +391,14 @@ fn rect(spot: Spot) -> Rect {
     )
 }
 
+/// The places under `area`.
+fn touched(places: &[Spot], area: Rect) -> Vec<usize> {
+    let all = places.iter().enumerate();
+    all.filter(|(_, spot)| !rect(**spot).intersect(area).is_empty())
+        .map(|(at, _)| at)
+        .collect()
+}
+
 /// The place next to `from` in the direction of an arrow, looking straight ahead first.
 fn beside(places: &[Spot], from: usize, key: Key) -> Option<usize> {
     let (x, y) = places[from];
@@ -436,6 +471,12 @@ impl Files {
             && desk.monitors != monitors
         {
             desk.monitors = monitors;
+            // A box over a monitor that is gone ends, with what it selected.
+            if self.band.take().is_some() {
+                self.here_mut().selected.clear();
+                self.across.band = None;
+                self.across.changed = true;
+            }
             self.arrange(self.tab);
         }
     }
@@ -474,7 +515,12 @@ impl Files {
                 && let Some(file) = desk.file.clone()
             {
                 let keep = prune.then(|| all.iter().map(|n| (*n).to_owned()).collect());
-                self.work.run(move |_| save_changes(&file, changes, keep));
+                // A test removes its folder at the end, which a thread would make again.
+                if cfg!(test) {
+                    save_changes(&file, changes, keep);
+                } else {
+                    self.work.run(move |_| save_changes(&file, changes, keep));
+                }
             }
         }
         self.here_mut().shown = shown;
@@ -639,17 +685,24 @@ impl Files {
             self.item_clicks(&icon, &entry, at, cx);
             icons = icons.child(icon);
         }
+        let boxed = std::cell::Cell::new(None);
         let under = |area: Rect| {
-            let all = places.iter().enumerate();
-            all.filter(|(_, spot)| !rect(**spot).intersect(area).is_empty())
-                .map(|(at, _)| at)
-                .collect()
+            boxed.set(Some(area));
+            self::touched(&places, area)
         };
         if let Some(band) = self.band(under, view, 0.0, cx) {
             icons = icons.child(band);
         }
+        self.box_across(boxed.get());
+        if let Some(band) = self.their_box() {
+            icons = icons.child(band);
+        }
         if !touched {
+            let drawing = self.band.is_some();
             self.empty_clicks(&area, view, 0.0, cx);
+            if !drawing && self.band.is_some() {
+                self.find_monitors();
+            }
         }
         area.child(icons)
     }

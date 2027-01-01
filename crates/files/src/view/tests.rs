@@ -916,3 +916,76 @@ fn the_questions_of_archives_are_drawn_in_every_theme() {
         assert!(window.ui.rect_of("files-menu-extract-all").is_some());
     }
 }
+
+#[test]
+fn one_selection_and_one_box_go_over_two_desktops() {
+    let dir = Dir::new("two-desks");
+    let sockets = dir.at(".desks");
+    // The secondary screen is to the right, and has b.txt.
+    let areas: super::across::Areas = [
+        (
+            "DP-6".to_owned(),
+            Rect::new(0.0, 0.0, SIZE.width, SIZE.height),
+        ),
+        (
+            "DP-5".to_owned(),
+            Rect::new(SIZE.width, 0.0, SIZE.width, SIZE.height),
+        ),
+    ]
+    .into();
+    let open = |monitor: &str| {
+        let mut window = Window::desktop(&dir.0);
+        window.app.desk = Some(super::desk::Desk::for_monitor(
+            monitor,
+            &["DP-6", "DP-5"],
+            "@DP-5 0 0 b.txt\n",
+        ));
+        window.app.across.areas = areas.clone();
+        let reply = window.app.work.reply.clone();
+        window.app.across.out = super::across::join(&sockets, monitor, reply).ok();
+        assert!(window.app.across.out.is_some());
+        window.app.arrange(0);
+        window.frame();
+        window.frame();
+        window
+    };
+    let mut primary = open("DP-6");
+    let mut secondary = open("DP-5");
+    let selects = |app: &Files, names: &[&str]| {
+        let mut selected: Vec<String> = app.here().chosen().map(|e| e.name.clone()).collect();
+        selected.sort();
+        selected == names
+    };
+
+    // A box from the primary screen onto the other one takes the icons of both.
+    primary.press(Point::new(500.0, 500.0));
+    primary.move_to(Point::new(SIZE.width + 200.0, 5.0));
+    primary.frame();
+    assert!(primary.app.across.band.is_some());
+    secondary.until(|app| app.across.theirs().is_some() && selects(app, &["b.txt"]));
+    primary.move_to(Point::new(5.0, 5.0));
+    primary.frame();
+    primary.move_to(Point::new(SIZE.width + 200.0, 5.0));
+    primary.frame();
+    primary.mouse(InputEvent::MouseUp(MouseButton::Left));
+    secondary.until(|app| app.across.theirs().is_none() && selects(app, &["b.txt"]));
+
+    // All are selected everywhere, so a key or a menu on either screen acts on all.
+    secondary.act(Act::SelectAll);
+    let all = ["Holiday", "a.txt", "b.txt", "notes.md"];
+    primary.until(|app| selects(app, &all));
+
+    // A click beside the icons on one screen clears both.
+    secondary.press(Point::new(500.0, 500.0));
+    secondary.mouse(InputEvent::MouseUp(MouseButton::Left));
+    primary.until(|app| selects(app, &[]));
+
+    // A desktop that goes in the middle of a box leaves neither box nor selection.
+    primary.press(Point::new(500.0, 500.0));
+    primary.move_to(Point::new(SIZE.width + 200.0, 5.0));
+    primary.frame();
+    secondary.until(|app| app.across.theirs().is_some());
+    primary.app.across = Default::default();
+    drop(primary);
+    secondary.until(|app| app.across.theirs().is_none() && app.here().selected.is_empty());
+}
