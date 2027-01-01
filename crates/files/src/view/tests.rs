@@ -14,7 +14,7 @@ use tess_ui::Appearance;
 use super::archive::Then;
 use super::dialogs::Dialog;
 use super::menu::Menu;
-use super::{Act, Files, Where, list};
+use super::{Act, Files, Running, Where, list};
 use crate::archive::Secret;
 use crate::ops::{self, Op, Progress};
 use crate::paths;
@@ -478,6 +478,54 @@ fn the_picture_of_dragged_files_shows_them() {
     assert_eq!((at(30, 20)[3], at(out.hotspot.x as u32, 4)[3]), (255, 0));
     assert!(colors(36, 24, 40, 40) > 4, "no icon");
     assert!(colors(26, 94, 30, 16) > 4, "no name");
+}
+
+#[test]
+fn closing_while_files_are_copied_asks() {
+    let dir = Dir::new("closing");
+    let mut window = Window::open(&dir.0, None);
+    assert!(window.app.on_close());
+    let busy = |window: &mut Window| {
+        let progress = std::sync::Arc::new(Progress::default());
+        window.app.running.push(Running {
+            id: 7,
+            title: "Copying".into(),
+            progress: std::sync::Arc::clone(&progress),
+            since: std::time::Instant::now(),
+        });
+        assert!(!window.app.on_close());
+        window.frame();
+        progress
+    };
+    // Not after all, and the last tab asks like the window.
+    busy(&mut window);
+    window.click(ElementId::new("files-dialog-no"));
+    assert!(window.app.dialog.is_none() && !window.app.closing);
+    window.act(Act::CloseTab(0));
+    assert!(matches!(window.app.dialog, Some(Dialog::Close)));
+    // Done before there was an answer.
+    window.app.running.clear();
+    window.frame();
+    assert!(window.app.dialog.is_none() && !window.ui.close_requested());
+    // Once it is done, but not when it failed.
+    busy(&mut window);
+    window.click(ElementId::new("files-dialog-yes"));
+    assert!(window.app.closing && !window.ui.close_requested());
+    window.app.running.clear();
+    let failed = ops::Done {
+        failed: vec!["No space".into()],
+        ..Default::default()
+    };
+    window.app.finished(failed, false);
+    window.frame();
+    assert!(!window.ui.close_requested());
+    let progress = busy(&mut window);
+    window.click(ElementId::new("files-dialog-stop"));
+    assert!(progress.stop.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(!window.ui.close_requested());
+    window.app.running.clear();
+    window.frame();
+    assert!(window.ui.close_requested());
 }
 
 #[test]

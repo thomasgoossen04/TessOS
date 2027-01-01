@@ -31,6 +31,9 @@ makes a file of it.
 The window has the theme's background color without its decorative backdrop, and is frosted glass in
 Glass, [like Settings](../settings/index.md).
 
+A window that is closed while it copies, moves or extracts asks first: it can close once that is done,
+or stop it and close.
+
 View, order, hidden files, preview and sidebar are kept in `~/.config/tessos/files.conf`.
 
 ## The desktop
