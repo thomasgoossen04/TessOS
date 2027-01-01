@@ -12,7 +12,10 @@ What it does and its keys: [the docs](../../../docs/switch/index.md).
   on to a process of `show`; and that process, which gets them on its standard input.
 - `src/windows.rs`: Hyprland's windows in the order they were used, and going to one through
   `tess_shell::windows`, which restores minimized ones.
-- `src/view.rs`: the tiles. The icons are `tess_bar::icons`, which come from its cache on
+- `src/previews.rs`: the pictures of the windows, from `grim -T` with the id of
+  `ext_foreign_toplevel_list_v1`, which is `stableId` in Hyprland's `clients` and `toplevel` in Tess
+  Compositor's. Threads scale them down; `grim -s` is ten times slower.
+- `src/view.rs`: the tiles, in the `Grid` for `FEW` or for `MANY` windows. The icons are `tess_bar::icons`, which come from its cache on
   disk and load while a tap is waited for.
 
 ## Invariants
@@ -26,6 +29,8 @@ What it does and its keys: [the docs](../../../docs/switch/index.md).
   the key event of the modifier as well. Whichever comes first clears the flag. The view's own `KeyUp`
   only comes once it has the keyboard, which is too late for a quick press.
 - That release bind needs `transparent`, or Hyprland drops it after `Alt+Tab` was pressed.
+- Pictures are only taken once `TAP` is over. A window that isn't drawn may never answer, so each
+  `grim` has `timeout` around it.
 - `done` can come before anything is shown: `TAP` waits for it before the window opens.
 - Each order is a process of its own, so `send` waits for the socket of a process that just started.
 - A window is activated after the switcher closed, as Hyprland gives the keyboard back to the old one

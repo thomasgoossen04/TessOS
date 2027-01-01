@@ -6,7 +6,9 @@ use tess_shell::windows::{activate_window, minimized_from};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Window {
-    address: String,
+    pub(crate) address: String,
+    /// What `ext_foreign_toplevel_list_v1` calls it, to take its picture.
+    pub(crate) toplevel: String,
     pub(crate) class: String,
     pub(crate) title: String,
     /// What its workspace is called.
@@ -40,6 +42,11 @@ struct Client {
     workspace: Workspace,
     #[nserde(default, rename = "focusHistoryID")]
     focused: i64,
+    #[nserde(default, rename = "stableId")]
+    stable_id: String,
+    /// Only from Tess Compositor, where it isn't the stable id.
+    #[nserde(default)]
+    toplevel: String,
 }
 
 fn hyprctl(args: &[&str]) -> String {
@@ -85,6 +92,11 @@ fn parse(clients: &str) -> Vec<Window> {
                 } else {
                     c.title
                 },
+                toplevel: if c.toplevel.is_empty() {
+                    c.stable_id
+                } else {
+                    c.toplevel
+                },
                 address: c.address,
                 class: c.class,
             }
@@ -114,7 +126,8 @@ pub(crate) fn samples() -> Vec<Window> {
         ("org.gnome.Loupe", "mountains.jpg", "1", true),
     ]
     .map(|(class, title, workspace, minimized)| Window {
-        address: "0x0".into(),
+        address: title.into(),
+        toplevel: String::new(),
         class: class.into(),
         title: title.into(),
         workspace: workspace.into(),
@@ -132,7 +145,7 @@ mod tests {
         let client = |address: &str, title: &str, workspace: &str, focused: i64, mapped: bool| {
             format!(
                 r#"{{"address": "{address}", "mapped": {mapped}, "hidden": false, "at": [0, 0],
-                "class": "app", "title": "{title}", "pinned": false,
+                "class": "app", "title": "{title}", "pinned": false, "stableId": "18{address}",
                 "workspace": {{"id": 2, "name": "{workspace}"}}, "focusHistoryID": {focused}}}"#
             )
         };
