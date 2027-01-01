@@ -223,7 +223,7 @@ impl UpdatesPage {
             if let Some(home) = &work.home {
                 let mut problems = Vec::new();
                 match migrate::set_automatic(home, on) {
-                    Ok(()) => problems = migrate::run(home),
+                    Ok(()) => problems = migrate::run(home).problems,
                     Err(e) => problems.push(e.to_string()),
                 }
                 if !problems.is_empty() {

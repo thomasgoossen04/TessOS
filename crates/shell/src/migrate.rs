@@ -2,7 +2,7 @@
 //! it changes. The owner can turn this off.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// One change to a file in `~/.config/tessos`.
@@ -54,23 +54,41 @@ pub fn set_automatic(home: &Path, on: bool) -> io::Result<()> {
     write(&setting(home), &text)
 }
 
-/// Carries out what is still to do, unless the owner turned it off, and gives what failed.
-pub fn run(home: &Path) -> Vec<String> {
+/// What [`run`] did, for the log.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub changed: Vec<String>,
+    pub problems: Vec<String>,
+}
+
+/// Carries out what is still to do, unless the owner turned it off.
+pub fn run(home: &Path) -> Report {
+    let mut report = Report::default();
     if !automatic(home) {
-        return Vec::new();
+        return report;
     }
     let list = done(home);
     let mut had = fs::read_to_string(&list).unwrap_or_default();
-    let mut problems = Vec::new();
     let before = had.len();
     for migration in &MIGRATIONS {
         if had.lines().any(|id| id == migration.id) {
             continue;
         }
         match carry_out(migration, &config(home)) {
-            Ok(()) => had.push_str(&format!("{}\n", migration.id)),
-            Err(e) => problems.push(format!("{}: {e}", migration.file)),
+            Ok(copy) => {
+                had.push_str(&format!("{}\n", migration.id));
+                report.changed.extend(copy.map(|copy| {
+                    let (id, file) = (migration.id, migration.file);
+                    format!("{id}: changed {file}, kept as {}", copy.display())
+                }));
+            }
+            Err(e) => report.problems.push(format!("{}: {e}", migration.file)),
         }
+    }
+    if !report.changed.is_empty()
+        && let Err(e) = log(home, &report.changed)
+    {
+        report.problems.push(format!("the log: {e}"));
     }
     if had.len() != before {
         let kept = list
@@ -78,29 +96,41 @@ pub fn run(home: &Path) -> Vec<String> {
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| write(&list, &had));
         if let Err(e) = kept {
-            problems.push(format!("{}: {e}", list.display()));
+            report.problems.push(format!("{}: {e}", list.display()));
         }
     }
-    problems
+    report
 }
 
-fn carry_out(migration: &Migration, folder: &Path) -> io::Result<()> {
+/// Adds what was changed to `migrations.log` beside the list of those done.
+fn log(home: &Path, changes: &[String]) -> io::Result<()> {
+    let file = done(home).with_extension("log");
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut log = fs::File::options().create(true).append(true).open(file)?;
+    changes.iter().try_for_each(|line| writeln!(log, "{line}"))
+}
+
+/// Where the file as it was is kept, if it was changed.
+fn carry_out(migration: &Migration, folder: &Path) -> io::Result<Option<PathBuf>> {
     // Through a link, which stays a link to the owner's own file.
     let file = match folder.join(migration.file).canonicalize() {
         Ok(file) => file,
         // One that is written later is written as it should be.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
     let old = fs::read_to_string(&file)?;
     let Some(new) = (migration.apply)(&old) else {
-        return Ok(());
+        return Ok(None);
     };
     let copy = folder.join(format!("{}.before-{}", migration.file, migration.id));
     if !copy.exists() {
         write(&copy, &old)?;
     }
-    write(&file, &new)
+    write(&file, &new)?;
+    Ok(Some(copy))
 }
 
 /// `monitor = any` of the desktop's icons, which the first setups wrote, put them on one monitor
@@ -184,16 +214,35 @@ mod tests {
     }
 
     #[test]
+    fn everything_else_in_the_file_stays() {
+        let old = "# [desktop]\n# monitor = any\n\n[desktop]\r\n# monitor = any\nmonitor=any\r\n\
+                   unknown = any\nextensions = true\n\n[clock]\nmonitor = any\n";
+        let new = old.replace("monitor=any", "monitor=all");
+        assert_eq!(desktop_on_every_monitor(old).as_deref(), Some(&*new));
+        for none in [
+            "",
+            "[clock]\nmonitor = any\n",
+            "monitor = any\n",
+            "[desktop]\n",
+        ] {
+            assert_eq!(desktop_on_every_monitor(none), None, "{none:?}");
+        }
+    }
+
+    #[test]
     fn it_happens_once_and_keeps_a_copy() {
         let home = Home::new("once");
         home.write(OLD);
-        assert!(run(&home.0).is_empty());
+        let report = run(&home.0);
+        assert_eq!((report.changed.len(), report.problems.len()), (1, 0));
         assert_eq!(home.conf(), NEW);
+        let log = fs::read_to_string(home.0.join(".local/state/tessos/migrations.log"));
+        assert!(log.expect("log").contains("changed shell.conf"));
         let copy = config(&home.0).join("shell.conf.before-desktop-icons-on-every-monitor");
         assert_eq!(fs::read_to_string(copy).expect("copy"), OLD);
         // The owner's choice afterwards stays.
         home.write(OLD);
-        assert!(run(&home.0).is_empty());
+        assert!(run(&home.0).changed.is_empty());
         assert_eq!(home.conf(), OLD);
     }
 
@@ -204,10 +253,10 @@ mod tests {
         assert!(automatic(&home.0));
         set_automatic(&home.0, false).expect("kept");
         assert!(!automatic(&home.0));
-        assert!(run(&home.0).is_empty());
+        assert!(run(&home.0).problems.is_empty());
         assert_eq!(home.conf(), OLD);
         set_automatic(&home.0, true).expect("kept");
-        assert!(run(&home.0).is_empty());
+        assert!(run(&home.0).problems.is_empty());
         assert_eq!(home.conf(), NEW);
     }
 
@@ -218,7 +267,7 @@ mod tests {
         fs::write(&own, OLD).expect("file");
         let link = config(&home.0).join("shell.conf");
         std::os::unix::fs::symlink(&own, &link).expect("link");
-        assert!(run(&home.0).is_empty());
+        assert!(run(&home.0).problems.is_empty());
         assert!(link.is_symlink());
         assert_eq!(fs::read_to_string(own).expect("file"), NEW);
     }
