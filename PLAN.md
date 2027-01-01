@@ -6,6 +6,50 @@ is in `docs/architecture.md`.
 
 ## Queue
 
+### Put pictures on the pages of Fiction Writer
+A novel has illustrations, and pages, the book preview and the exports hold text only.
+- **Done when:** a picture with a caption, a description and a size (in the text, full page or chapter
+  opener) is added to a page, shows on the formatted page, in the preview, in both PDFs and in an EPUB, and
+  is renamed, deleted, imported and synced with its series. A conflict between two devices keeps both
+  versions, and a missing or broken picture is named without stopping the export.
+
+### Render stills of models
+Agents only see the quick view of a model, without shadows or lights of its own.
+- **Done when:** `model_render` and `tess-code model-render` make a draft or final picture with a chosen
+  camera, lens, lights and size, on the graphics card when Blender can use it. The owner sees that it works
+  and can stop it.
+
+### Draw models in ink, pencil and wash
+A novel wants drawings more than renders.
+- **Done when:** `model_render` makes ink and chalk on toned paper, pencil, ink wash and the plain render of
+  any model and camera, the same each time for the same seed, with lettering that can be read.
+- **Needs:** Render stills of models.
+
+### Give model scripts hulls, cut-outs, plates and lettering
+A ship such as the Merlin needed hundreds of lines of geometry of its own.
+- **Done when:** `shapes.py` has lofts, cut-outs, plates that follow a surface, placing on a surface,
+  lettering, joining and mirroring, parts can be marked as floating, and a rebuilt Merlin, drawn by the Rust
+  code, stands up beside the drawing it was first made for.
+
+### Make art in the story chat
+The owner asks for a picture in their own words, and the AI works it out of the pages.
+- **Done when:** every program of the story chat has the model tools with their permission question, the
+  rules and guide say how to go from the text to silhouettes to detail, the model and the picture show beside the chat and
+  follow each round, and nothing enters the series until the owner saves it.
+- **Needs:** the items above.
+
+### Keep a cast of models in the series
+Later pictures should show the same ship and the same people.
+- **Done when:** a model is saved with a world or character page, follows it when it is renamed or deleted, is
+  in the backup, and is replaced only when the owner chooses that. Pictures made earlier stay as they are.
+- **Needs:** Make art in the story chat.
+
+### Combine models in a scene
+Illustrations show people and things together, such as somebody touching a ship in a hangar.
+- **Done when:** a script brings saved models into a scene without changing their files, poses simple
+  figures, sets a camera and lights, and the picture goes through every style to a page, a PDF and an EPUB.
+- **Needs:** Keep a cast of models in the series.
+
 ### Keep each monitor's OLED protection when its connector changes
 `oled.conf` and what follows from it (Hypridle, the title bars, the window rules) name monitors by
 connector, which can change with each start on a computer with two graphics cards. An OLED monitor then
