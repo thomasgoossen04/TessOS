@@ -170,7 +170,8 @@ impl PowerMenuView {
         PowerMenuView {
             look: Appearance::load(),
             actions: if simulate { &ACTIONS } else { actions() },
-            selected: 4,
+            // Lock: Enter pressed without looking loses nothing.
+            selected: 0,
             simulate,
             status: None,
             running: None,
@@ -433,6 +434,20 @@ mod tests {
         ui.push_event(key_down(Key::Escape));
         ui.frame(&mut view, size, 1.0, 0.016);
         assert!(ui.close_requested());
+    }
+
+    #[test]
+    fn enter_on_a_new_menu_only_locks() {
+        let mut view = PowerMenuView::new(true);
+        let mut ui = Ui::new(Theme::default());
+        let size = Size::new(700.0, 176.0);
+        ui.frame(&mut view, size, 1.0, 0.0);
+        ui.push_event(key_down(Key::Enter));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert_eq!(
+            view.status.as_deref(),
+            Some("Simulated: Lock (tess-shell lock)")
+        );
     }
 
     #[test]
