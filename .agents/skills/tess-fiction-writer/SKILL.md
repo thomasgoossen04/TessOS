@@ -8,7 +8,7 @@ description: Direct fiction drafts, review chapters and keep a Markdown series i
 Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout, providers and backup workflow.
 
 - `src/main.rs` owns the themed window, the page editor, local recovery and background agent and push jobs.
-  An agent job locks the other pages, since its answer goes to the open page. A push locks nothing.
+  An agent job makes the other pages read only, since its answer goes to the edited page, `key`. A push locks nothing.
   Report results with `say` and `fail`, which show in the bar at the bottom.
   `Shown` is how a page shows: formatted (a `DocumentView`), as text, or as its changes. A saved page
   without changes opens formatted.
@@ -18,6 +18,11 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/sidebar.rs` lists every page by what it is. It collects one `Go` per frame and follows it after
   the elements are built. A click on a page opens the editor from everywhere. `Shelves` draws the parts that
   fold, and `reveal` unfolds and scrolls to a page once when it opens.
+- `src/tabs.rs` draws the strip of tabs above pages and the chat. `follow_tabs` derives it each frame from the
+  open files of `Master` and the page that shows, so opening something needs no call. `Accepted/` and `Working/`
+  copies share the tab of their page. Open pages with `open_page`: while a job runs it sets `reading`, a page
+  shown in place of `key`, and never touches the draft. Use `open_key` for what shows and `key` for what is edited.
+  `tabs_height` is part of every height that a page works out.
 - `src/groups.rs` reads and checks `Groups.txt`, sorts the pages of a folder into a tree of `Shelf` and makes blocks
   for a long story without groups. `HELP` is the format as the agent sees it, above its copy in the Desk. The series
   repository has the file without `HELP`. Only `Series` writes it: `set_groups` for the agent, and `change`
@@ -37,7 +42,7 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   (`pull`). `src/dialogs.rs` holds the new page, import, backup and discard dialogs, and calls the ones of `changes.rs`.
 - `src/master.rs` runs the story chat, an interactive CLI called the master in the code, in a per-series Desk outside the Git checkout. Keep Pi's
   provider config separate from the owner's global settings. Use `tess_code::PreviewTabs` for live
-  pages. `take` copies a proposal to `Taken/` when the owner opens it, and `saved`
+  pages. `save_proposal` saves one without the editor, through `Series::accept`. `take` copies a proposal to `Taken/` when the owner opens it, and `saved`
   removes it once its page is saved, unless the agent changed it in between. `carry` moves a file with its
   tab, and `own` notes files the app moved itself, so the watcher doesn't open them as new. Watch the Desk for proposals and Open.txt or Close.txt requests. Match the rules given to
   the agents to the folder names, validated page keys, the names of the buttons and the writer handoff. The working folder is

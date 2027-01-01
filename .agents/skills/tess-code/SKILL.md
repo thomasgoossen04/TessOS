@@ -11,7 +11,7 @@ What it does and why: `docs/code/index.md`. It is installed by the
 ## Modules
 
 - `src/main.rs` starts `tess_code::run` in `src/lib.rs`, which owns the commands and window startup.
-  The library exports program lookup, agy rules, terminal options and `plugin.rs`'s `PreviewTabs`
+  The library exports program lookup, agy rules, terminal options and `plugin.rs`'s `PreviewTabs`, whose app draws the tabs itself,
   for [Fiction Writer](../tess-fiction-writer/SKILL.md). Test both apps when changing them.
 
 - `src/kind.rs`: the programs. `Kind::command` has each one's flags for folders, tools and resuming.

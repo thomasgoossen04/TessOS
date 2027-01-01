@@ -1874,7 +1874,7 @@ impl Code {
         let sample = self.system.is_none();
         let pane = self.panes.get_mut(id)?.get_mut(index)?;
         let name = page_id(id, &agent);
-        let (page, act) = pane.beside.view(cx, &name, &pages, sample)?;
+        let (page, act) = pane.beside.view(cx, &name, &pages, sample, true)?;
         if let Some(act) = act {
             self.act_on_page(id, &agent, act);
             cx.request_redraw();

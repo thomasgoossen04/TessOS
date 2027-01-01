@@ -32,6 +32,16 @@ switch between that and its Markdown text. **Changes** joins them once a saved p
 changes](#see-what-changed). *Unsaved* marks a page with changes that
 are not in the series. A search field appears once a series has eight pages.
 
+### Switch between tabs
+
+Everything you open gets a tab at the top: pages of the series, and briefs, proposals and previews of the
+story chat. Click a tab to go from a brief to a world page and back. A page has one tab, also when the chat
+shows it. Turn the wheel over the tabs or drag the bar below them to see the rest. A formatted page stays
+where you scrolled.
+
+The cross closes a tab and nothing else: the page or file stays in the sidebar, with its unsaved text.
+When more than 64 files of the chat are open, the oldest closes.
+
 ### Fold long lists
 
 Click a story, a group or a heading to fold it or open it. The number beside it says how many pages it
@@ -75,7 +85,8 @@ to dismiss it. See [Rename, number and delete pages](#rename-number-and-delete-p
 
 While the AI works, a bar at the bottom shows who is doing what, for how long, and has a **Stop** button.
 It says when the AI thinks, which page it reads and how many words it has written. A chapter takes two
-steps: the editor prepares the scene, then the writer writes it. Other pages open when it is done.
+steps: the editor prepares the scene, then the writer writes it. Meanwhile you can open every other page to
+read. **Edit** on such a page works once the AI is done.
 
 The text appears on the page as the AI writes it, and feedback below your notes. The page follows the newest
 line until you scroll up. Your own text stays until the AI is done, and **Stop** keeps it. Elsewhere, such
@@ -176,14 +187,15 @@ chat can ask for its own permission too, before it writes a file. That one is ab
 
 The AI can also show a version that isn't meant for the series yet, such as two openings to choose from.
 It opens beside the chat and changes while the AI works. Drag the divider for more room.
-The [Code Preview plugin](../code/index.md#plugins) shows up to four live tabs.
-**Open in editor** takes a proposal to its page, where you can change and save it.
+Each one has a [tab](#switch-between-tabs), and the [Code Preview plugin](../code/index.md#plugins) shows it.
+**Save to series** saves a proposal or a written chapter as it is. Unsaved text of yours in that page stays.
+**Open in editor** takes it to its page, where you can change it first.
 Saving clears the proposal, unless the AI has changed it since you opened it.
 **Discuss in chat** in the editor lets the AI read that page with its unsaved changes.
 
 To have the writer write a chapter, say what happens and ask for a brief. Read it beside the chat, choose who writes it
 and choose **Write chapter**. The writer gets that brief directly, and its chapter opens in
-another tab. Ask the chat to review it, or change the brief and write it again.
+another tab, where **Save to series** keeps it at once. Ask the chat to review it, or change the brief and write it again.
 
 A new chapter that the AI proposes gets a number in front of its name when it has none.
 

@@ -229,10 +229,9 @@ impl Writer {
             } else {
                 "New"
             };
-            let active = self.place == Place::Page && self.key == key;
+            let active = self.place == Place::Page && self.open_key() == key;
             let item =
-                sidebar_item_ui_icon(&format!("page-{key}"), ICONS[mode], title, active, badge)
-                    .disabled(locked);
+                sidebar_item_ui_icon(&format!("page-{key}"), ICONS[mode], title, active, badge);
             if item.clicked() {
                 *go = Some(Go::Page(key.to_owned()));
             } else if item.right_clicked() && !locked {
@@ -344,7 +343,7 @@ impl Writer {
         for (story, pages) in stories {
             let folder = format!("Stories/{story}");
             let shelf = series.groups.shelf(&folder, story, story, pages);
-            around = around.or_else(|| shelf.path(&self.key));
+            around = around.or_else(|| shelf.path(self.open_key()));
             let open = searching || self.folds.is_open(story, true);
             let fold = shelves.fold(&shelf, open, &mut go).grow(1.);
             if fold.right_clicked() && !locked {
@@ -403,7 +402,7 @@ impl Writer {
             }
             let pages = std::mem::take(&mut shared[mode]);
             let shelf = series.groups.shelf(FOLDERS[mode], &id, title, pages);
-            around = around.or_else(|| shelf.path(&self.key));
+            around = around.or_else(|| shelf.path(self.open_key()));
             let open = searching || self.folds.is_open(&id, shelf.count() <= SHORT);
             let t = current_theme();
             let name = row()
@@ -448,7 +447,8 @@ impl Writer {
         }
         side = side.child(backup);
         if locked {
-            side = side.child(muted("Other pages open once the AI is done.").text_size(11.5));
+            side = side
+                .child(muted("Other pages are read only until the AI is done.").text_size(11.5));
         }
 
         if let Some(go) = go {
@@ -462,15 +462,15 @@ impl Writer {
 
     /// Unfolds what the open page is in and scrolls to it, once for each page that opens.
     fn reveal(&mut self, cx: &mut Cx, around: Option<Vec<String>>) {
-        if self.revealed != self.key {
+        if self.revealed != self.open_key() {
             let Some(around) = around else { return };
-            self.revealed.clone_from(&self.key);
+            self.revealed = self.open_key().to_owned();
             self.scroll_to_page = true;
             self.fold(around.into_iter().map(|id| (id, true)).collect());
             cx.request_redraw();
         } else if self.scroll_to_page
             && let Some(list) = cx.rect_of("library")
-            && let Some(item) = cx.rect_of(&*format!("page-{}", self.key))
+            && let Some(item) = cx.rect_of(&*format!("page-{}", self.open_key()))
         {
             // The row is there a frame after its group opened.
             self.scroll_to_page = false;
@@ -507,6 +507,10 @@ impl Writer {
                 self.place = Place::Chat;
                 self.asked = Some(key);
             }
+            Go::Page(key) => {
+                self.status.clear();
+                self.open_page(key);
+            }
             Go::Menu(menu, at) => self.open_menu(menu, at),
             Go::Backup => {
                 self.problem.clear();
@@ -518,7 +522,6 @@ impl Writer {
                 self.status.clear();
                 self.place = Place::Home;
             }
-            Go::Page(key) => self.select(key),
             Go::New(mode, story) => self.ask_new(mode, &story),
         }
     }

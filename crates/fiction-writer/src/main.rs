@@ -21,6 +21,7 @@ mod pinned;
 mod progress;
 mod series;
 mod sidebar;
+mod tabs;
 mod working;
 
 use agents::{PROVIDERS, Task};
@@ -189,8 +190,15 @@ struct Writer {
     key: String,
     draft: TextArea,
     shown: Shown,
-    /// The formatted page and the text it was made from.
-    formatted: Option<(String, DocumentView)>,
+    /// The open pages and files of the chat, in the order of their tabs.
+    tabs: Vec<tabs::Tab>,
+    /// The tab that showed in the last frame, and whether the strip still has to scroll to it.
+    front: Option<tabs::Tab>,
+    scroll_to_front: bool,
+    /// The page that shows in place of the edited one, to read only.
+    reading: Option<String>,
+    /// The formatted pages of the open tabs, and the text each was made from.
+    formatted: BTreeMap<String, (String, DocumentView)>,
     compared: Option<Compared>,
     /// What the story chat wants pages of the series to say, or nothing for one to delete.
     wants: BTreeMap<String, Option<String>>,
@@ -320,6 +328,7 @@ impl Writer {
     fn select(&mut self, key: String) {
         if self.remember() {
             self.load(key);
+            self.reading = None;
             self.revealed.clear();
             self.place = Place::Page;
         }
@@ -340,7 +349,6 @@ impl Writer {
         } else {
             Shown::Edit
         };
-        self.formatted = None;
         self.compared = None;
         self.key = key;
         self.previous = None;
@@ -437,11 +445,12 @@ impl Writer {
                     };
                     match master.chapter(&self.key, &answer) {
                         Ok(()) => self.say(
-                            "The chapter is written. Read it beside the chat, then open it in the editor to save it.",
+                            "The chapter is written and has a tab. Read it there, then save it or open it in the editor.",
                         ),
                         Err(e) => {
                             self.previous = Some(self.draft.text.clone());
                             self.draft.set_text(&answer);
+                            self.reading = None;
                             self.place = Place::Page;
                             self.fail(format!("The chapter is here because its preview failed: {e}"));
                         }
@@ -647,27 +656,6 @@ impl Writer {
         tools.child(accordion("choose-ai", &title, &mut self.choose_ai, roles))
     }
 
-    /// The page as it reads, with its Markdown formatted.
-    fn formatted(&mut self, cx: &mut Cx, height: f32) -> Element {
-        let text = &self.draft.text;
-        if self.formatted.as_ref().is_none_or(|(of, _)| of != text) {
-            let document = Document::html(&g1::doc::markdown(text));
-            if let Some((of, view)) = &mut self.formatted {
-                of.clone_from(text);
-                view.update_document(document);
-            } else {
-                let mut view = DocumentView::new(document);
-                view.look = Look::Reader;
-                self.formatted = Some((text.clone(), view));
-            }
-        }
-        let page = document_panel("formatted", height);
-        match &mut self.formatted {
-            Some((_, view)) => page.child(view.view(cx, "formatted-page")),
-            None => page,
-        }
-    }
-
     /// What differs from the saved page, as its Markdown text.
     fn compared(&mut self, cx: &mut Cx, height: f32) -> Element {
         let saved = self
@@ -780,11 +768,13 @@ impl Writer {
         };
         // The header, the line of words, the padding and the notice around the text.
         let around = if narrow { 252. } else { 176. };
-        let height = (cx.viewport().height - around - self.notice_height()).max(240.);
+        let around = around + self.tabs_height() + self.notice_height();
+        let height = (cx.viewport().height - around).max(240.);
         let text = if self.live() {
             self.writing(cx, height)
         } else if shown == Shown::Read {
-            self.formatted(cx, height)
+            let (key, text) = (self.key.clone(), self.draft.text.clone());
+            self.formatted(cx, &key, &text, height)
         } else if shown == Shown::Changes {
             self.compared(cx, height)
         } else if busy {
@@ -842,7 +832,10 @@ impl Writer {
         let page = match self.place {
             Place::Home => self.overview(cx),
             Place::Chat => return self.chat(cx),
-            Place::Page => self.page(cx),
+            Place::Page => match self.reading.clone() {
+                Some(key) => self.reading(cx, key),
+                None => self.page(cx),
+            },
             Place::Book => self.book_page(cx),
         };
         if self.chat_beside() {
@@ -921,10 +914,11 @@ impl View for Writer {
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         let sidebar = self.series.is_some().then(|| ornate(|| self.sidebar(cx)));
+        let tabs = ornate(|| self.tab_strip(cx));
         let content = ornate(|| self.content(cx));
         let notice = ornate(|| self.notice(cx));
         let overlay = ornate(|| self.overlay(cx).or_else(|| self.menu_layer(cx)));
-        app_shell(sidebar, None, content, notice, overlay).background(self.look.window_fill())
+        app_shell(sidebar, tabs, content, notice, overlay).background(self.look.window_fill())
     }
 }
 
@@ -1451,6 +1445,178 @@ mod tests {
             .args(["status", "--porcelain"])
             .output()?;
         assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+        Ok(())
+    }
+
+    #[test]
+    fn pages_and_files_of_the_chat_share_one_strip_of_tabs() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-tabs-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let planet = |n: usize| format!("World/Planet {n}.md");
+        for n in 0..12 {
+            let series = app.series.as_mut().expect("series");
+            series.save(&planet(n), "Dark")?;
+        }
+        let mut ui = Ui::new(Theme::dark());
+        for n in 0..12 {
+            app.open_page(planet(n));
+            frames(&mut ui, &mut app);
+        }
+        let desk = app.store.join("Night/Desk");
+        let brief = "Briefs/Stories/Rain/Chapters/01 - The Bar.md";
+        fs::create_dir_all(desk.join("Briefs/Stories/Rain/Chapters"))?;
+        fs::write(desk.join(brief), "Mara enters.")?;
+        until(&mut ui, &mut app, "the brief", |app| app.tabs.len() == 13);
+        assert!(
+            app.place == Place::Page,
+            "a brief doesn't take the page away"
+        );
+
+        // The tab of what shows is in sight, from either end.
+        let in_sight = |ui: &Ui, id: &str| {
+            let (strip, tab) = (rect(ui, "open-tabs", "tabs"), rect(ui, id, id));
+            tab.x >= strip.x && tab.x + tab.width <= strip.x + strip.width
+        };
+        let last = format!("tab-{}", planet(11));
+        let first = format!("tab-{}", planet(0));
+        assert!(in_sight(&ui, &last) && !in_sight(&ui, &first));
+        let strip = rect(&ui, "open-tabs", "tabs");
+        let zoom = frames(&mut ui, &mut app);
+        ui.push_event(InputEvent::MouseMoved(Point::new(
+            (strip.x + 60.) * zoom,
+            (strip.y + 15.) * zoom,
+        )));
+        ui.push_event(InputEvent::Scroll { x: 0., y: 100. });
+        frames(&mut ui, &mut app);
+        assert!(in_sight(&ui, &first) && !in_sight(&ui, &last));
+        click(&mut ui, &mut app, &first);
+        assert!(app.key == planet(0) && in_sight(&ui, &first));
+
+        // From a page to the brief and back.
+        app.show_proposal(brief);
+        frames(&mut ui, &mut app);
+        let file = format!("file-tab-{brief}");
+        assert!(app.place == Place::Chat && in_sight(&ui, &file));
+        click(&mut ui, &mut app, &format!("close-{file}"));
+        assert!(app.place == Place::Page && app.tabs.len() == 12);
+        assert!(desk.join(brief).is_file(), "closing deletes nothing");
+
+        // A page that the chat shows too has one tab. Closing keeps unsaved text.
+        app.open_page(planet(3));
+        app.draft.set_text("Darker");
+        frames(&mut ui, &mut app);
+        click(&mut ui, &mut app, "discuss");
+        assert!(app.place == Place::Chat && app.tabs.len() == 12);
+        assert_eq!(app.front_tab(), Some(tabs::Tab::Page(planet(3))));
+        click(&mut ui, &mut app, &format!("close-tab-{}", planet(3)));
+        assert!(app.place == Place::Page && app.key == planet(4));
+        assert_eq!(app.tabs.len(), 11);
+        let series = app.series.as_ref().expect("series");
+        assert_eq!(series.drafts[&planet(3)].text, "Darker");
+        while !app.tabs.is_empty() {
+            let id = format!("close-tab-{}", app.key);
+            click(&mut ui, &mut app, &id);
+        }
+        assert!(app.place == Place::Home);
+        Ok(())
+    }
+
+    #[test]
+    fn other_pages_can_be_read_while_an_ai_writes() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-read-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let (abc, mara) = ("World/ABC.md", "Characters/Mara.md");
+        let series = app.series.as_mut().expect("series");
+        series.save(abc, "Dark")?;
+        series.save(mara, "A boxer")?;
+        app.open_page(mara.into());
+        app.draft.set_text("A retired boxer");
+        let (tx, rx) = mpsc::channel();
+        (app.job, app.action) = (Some(rx), Action::Draft);
+        let mut ui = Ui::new(Theme::dark());
+        for preset in g1::uic::ThemePreset::ALL {
+            app.look.preset = preset;
+            click(&mut ui, &mut app, &format!("page-{abc}"));
+            assert_eq!((app.open_key(), &*app.key), (abc, mara));
+            let (page, bar) = (
+                rect(&ui, "formatted", "the page"),
+                rect(&ui, "working", "the bar"),
+            );
+            assert!(
+                page.y + page.height <= bar.y,
+                "{preset:?}: {page:?} {bar:?}"
+            );
+            assert!(ui.rect_of(app.draft.id()).is_none());
+            click(&mut ui, &mut app, "edit-page");
+            assert_eq!(app.open_key(), abc);
+            assert!(ui.rect_of(&*format!("close-tab-{mara}")).is_none());
+            click(&mut ui, &mut app, &format!("tab-{mara}"));
+            assert!(app.reading.is_none());
+            rect(&ui, "live-text", "the text as it is written");
+        }
+        click(&mut ui, &mut app, &format!("page-{abc}"));
+        tx.send(Ok("A champion".into())).expect("send");
+        frames(&mut ui, &mut app);
+        assert_eq!((app.open_key(), &*app.draft.text), (abc, "A champion"));
+        click(&mut ui, &mut app, &format!("tab-{mara}"));
+        assert_eq!(app.previous.as_deref(), Some("A retired boxer"));
+        click(&mut ui, &mut app, &format!("page-{abc}"));
+        assert!(app.reading.is_none() && app.key == abc);
+        let series = app.series.as_ref().expect("series");
+        assert_eq!(series.drafts[mara].text, "A champion");
+        Ok(())
+    }
+
+    #[test]
+    fn a_written_chapter_is_saved_without_the_editor() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-keep-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let chapter = "Stories/Rain/Chapters/01 - The Bar.md";
+        app.place = Place::Chat;
+        app.master
+            .as_mut()
+            .expect("chat")
+            .chapter(chapter, "She swung.")?;
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut app, "save-proposal");
+        assert!(!app.failed && app.place == Place::Chat, "{}", app.status);
+        let series = app.series.as_ref().expect("series");
+        assert_eq!(series.pages[chapter], "She swung.");
+        assert_eq!(app.tabs, [tabs::Tab::Page(chapter.into())]);
+        assert!(app.master.as_ref().expect("chat").files.is_empty());
+
+        // Unsaved text of the owner stays.
+        app.open_page(chapter.into());
+        app.draft.set_text("She ducked.");
+        app.place = Place::Chat;
+        app.master
+            .as_mut()
+            .expect("chat")
+            .chapter(chapter, "She ran.")?;
+        click(&mut ui, &mut app, "save-proposal");
+        assert!(app.failed && app.draft.text == "She ducked.");
+        assert_eq!(
+            app.series.as_ref().expect("series").pages[chapter],
+            "She ran."
+        );
         Ok(())
     }
 

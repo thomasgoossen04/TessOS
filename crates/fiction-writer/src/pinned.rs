@@ -59,7 +59,7 @@ impl Writer {
     /// The open page with the chat on its left, where the chat's own view has it too.
     pub(crate) fn with_chat(&mut self, cx: &mut Cx, page: Element) -> Element {
         let mode = page_parts(&self.key)
-            .filter(|_| self.place == Place::Page)
+            .filter(|_| self.place == Place::Page && self.reading.is_none())
             .map(|(mode, ..)| mode);
         let asks = !self.wants.is_empty();
         let full = button(if asks { "Answer the AI" } else { "Full view" }).id("chat-full");
@@ -82,7 +82,8 @@ impl Writer {
         };
         head = head.child(spacer()).child(full.clone()).child(pin.clone());
         let width = (cx.viewport().width - 272.) * self.share() - 24.;
-        let height = (cx.viewport().height - 72. - self.notice_height()).max(240.);
+        let height =
+            (cx.viewport().height - 72. - self.tabs_height() - self.notice_height()).max(240.);
         let body = match mode {
             Some(mode) if self.ask_beside => self.assistant(cx, mode, height, width.max(240.)),
             _ => match self.master.as_mut().and_then(|m| m.terminal.as_mut()) {

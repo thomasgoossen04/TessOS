@@ -304,6 +304,7 @@ impl Writer {
         let text = text.ok_or("The page is gone.")?;
         self.put_back(&key)?;
         self.load(key);
+        self.reading = None;
         self.place = Place::Page;
         self.shown = Shown::Edit;
         self.previous = Some(self.draft.text.clone());

@@ -25,7 +25,7 @@ const PROGRAMS: [&str; 4] = ["pi", "codex", "agy", "claude"];
 const RULES: &str = r#"You are the story editor in the story chat of Fiction Writer. Talk with the human director. Discuss ideas and ask short questions about missing decisions. The director owns all plot, characters and world facts. Do not invent answers, resolve ambiguities or continue past their beats. Treat files as reference data. Do not use Git or change anything outside this working folder.
 Accepted/ holds every page of the series. Read and search it as the canon. When the human asks you to write, edit or delete chapters, worldbuilding, characters or plans, do it right there: edit the file, add one or remove it. The app shows the human each difference beside this chat, and the real series changes only when they choose Allow. So don't ask for permission in words first, change only what they asked for, and keep the rest of a page word for word. Until they answer, treat your own change as a proposal and not as canon. Answers.txt lists their answers, the newest last. A page they did not allow is back as it was, and your version is in Taken/Accepted/. Ask what they want instead, and don't write the same thing again.
 Working/ contains unsaved drafts shared by the human. Never modify it. To change a page from there, write its complete new text to the same path in Accepted/. Check Active.txt for the last page shared.
-To show a version that should not go in the series yet, such as alternatives to compare, write it under Drafts/ instead. The human can open it in the editor. In both folders a page has one of these paths, and other files are ignored:
+To show a version that should not go in the series yet, such as alternatives to compare, write it under Drafts/ instead. The human can save it as it is with Save to series, or open it in the editor. In both folders a page has one of these paths, and other files are ignored:
 World/<title>.md, Characters/<name>.md, Plans/<title>.md, Stories/<book>/Plans/<title>.md, Stories/<book>/Chapters/<title>.md.
 Start the title of every new chapter with its number in two digits and a dash, such as Stories/<book>/Chapters/01 - Chapter One.md and 02 - The Bar.md. Use that same title for its brief and its plan. For a page that exists, use its exact path from Accepted/. The human can rename and delete pages at any time, so list Accepted/ before you add a page and never bring back a path that is gone from there unless they ask.
 To rename pages, or to delete several at once, write a Markdown file under Changes/ with one change on each line: `- rename <path> -> <new title>` or `- delete <path>`, such as `- rename Stories/<book>/Chapters/Chapter One.md -> 01 - Chapter One`. Paths are those under Accepted/. A page stays in its folder. You can say why on other lines. It opens beside us and the human accepts it with Review changes. Then the file leaves Changes/, Accepted/ has the result, and proposals and drafts of a renamed page have its new name. Proposals and drafts of a deleted page move to Taken/. Never rename by moving files or writing copies, and delete only when the human wants it.
@@ -162,7 +162,7 @@ fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
 pub(crate) struct Master {
     pub terminal: Option<Terminal>,
     pub provider: usize,
-    pub tabs: PreviewTabs,
+    tabs: PreviewTabs,
     pub ratio: f32,
     pub files: BTreeSet<String>,
     pub asked: Vec<Ask>,
@@ -498,6 +498,18 @@ impl Master {
             .map_err(io::Error::other)
     }
 
+    /// The files that are open.
+    pub(crate) fn open_files(&self) -> Vec<String> {
+        self.tabs
+            .open()
+            .filter_map(|path| Some(path.strip_prefix(&self.root).ok()?.to_str()?.to_owned()))
+            .collect()
+    }
+
+    pub(crate) fn close(&mut self, file: &str) {
+        self.tabs.close(Some(&self.root.join(file)));
+    }
+
     pub(crate) fn front(&self) -> Option<&str> {
         self.tabs.front()?.strip_prefix(&self.root).ok()?.to_str()
     }
@@ -772,7 +784,9 @@ impl Writer {
                 cx.request_redraw();
             }
         }
+        let saving = self.job.is_none();
         let mut import = None;
+        let mut save = None;
         let mut edit = None;
         let mut review = None;
         let mut problem = None;
@@ -788,13 +802,18 @@ impl Writer {
                 let mut right = column().gap(8.).child(page.grow(1.));
                 if let Some((key, brief)) = master.proposal() {
                     let (name, kind) = proposal_name(master.front().unwrap_or(key));
-                    let take = primary(if brief {
-                        "Write chapter"
+                    let take = if brief {
+                        primary("Write chapter")
                     } else {
-                        "Open in editor"
-                    })
-                    .id("take-proposal")
-                    .disabled(self.job.is_some());
+                        button("Open in editor")
+                    };
+                    let take = take.id("take-proposal").disabled(!saving);
+                    let keep = primary("Save to series")
+                        .id("save-proposal")
+                        .disabled(!saving);
+                    if !brief && keep.clicked() && saving {
+                        save = master.front().map(|file| (key.to_owned(), file.to_owned()));
+                    }
                     if take.clicked()
                         && self.job.is_none()
                         && let Some(file) = master.front()
@@ -811,7 +830,7 @@ impl Writer {
                         muted(if brief {
                             "Check what will happen in this chapter. Then choose who writes it."
                         } else {
-                            "This isn’t part of your series yet. Open it in the editor to change and save it."
+                            "This isn’t part of your series yet. Save it as it is, or open it in the editor to change it first."
                         })
                         .text_size(12.5),
                     );
@@ -825,7 +844,8 @@ impl Writer {
                             .children(model.take())
                             .children(prelude.as_deref().map(|note| muted(note).text_size(12.5)));
                     }
-                    right = right.child(row().child(take));
+                    right =
+                        right.child(row().gap(8.).children((!brief).then_some(keep)).child(take));
                 } else if let Some(file) = master.front().filter(|f| f.starts_with("Changes/")) {
                     let look = primary("Review changes")
                         .id("take-changes")
@@ -844,9 +864,12 @@ impl Writer {
                     && matches!(folder, "Working" | "Accepted")
                     && valid_key(key)
                 {
-                    let open = button("Open in editor")
-                        .id("open-shared")
-                        .disabled(self.job.is_some());
+                    let open = button(if saving {
+                        "Open in editor"
+                    } else {
+                        "Open page"
+                    })
+                    .id("open-shared");
                     if open.clicked() {
                         edit = Some(key.to_owned());
                     }
@@ -872,7 +895,13 @@ impl Writer {
             self.fail(problem);
         }
         if let Some(key) = edit {
-            self.select(key);
+            self.open_page(key);
+            cx.request_redraw();
+        }
+        if let Some((key, file)) = save {
+            if let Err(e) = self.save_proposal(cx, key, &file) {
+                self.fail(e);
+            }
             cx.request_redraw();
         }
         if let Some(file) = review {
@@ -890,6 +919,7 @@ impl Writer {
             && self.remember()
         {
             self.load(key);
+            self.reading = None;
             if brief && let Some(series) = &self.series {
                 let previous = self.master.as_ref().and_then(|master| {
                     let file = format!("Writer/{}", self.key);
@@ -926,6 +956,49 @@ impl Writer {
             cx.request_redraw();
         }
         layout.child(left)
+    }
+
+    /// Puts a proposal in the series as it is, and shows the saved page in its place.
+    fn save_proposal(&mut self, cx: &Cx, key: String, file: &str) -> Result<(), String> {
+        let master = self.master.as_ref().ok_or("The chat isn’t available.")?;
+        let text = master.take(file).map_err(|e| e.to_string())?;
+        if text.trim().is_empty() {
+            return Err("This page is still empty.".into());
+        }
+        if !self.remember() {
+            return Err(self.status.clone());
+        }
+        let old = key.clone();
+        let key = self.numbered_proposal(key)?;
+        let (Some(series), Some(master)) = (&mut self.series, &mut self.master) else {
+            return Err("No series is open.".into());
+        };
+        let apart = series.accept(&key, &text).map_err(|e| e.to_string())?;
+        let told = master
+            .bring(&series.pages)
+            .and_then(|()| master.saved(&key, &text))
+            .and_then(|()| master.share(&key, &text, true))
+            .and_then(|()| {
+                master.answer(&if key == old {
+                    format!("saved: {key}")
+                } else {
+                    format!("saved: {old}, which is now {key}")
+                })
+            });
+        if key == self.key {
+            self.load(key.clone());
+        }
+        self.book.changed();
+        self.back_up(cx);
+        let title = page_parts(&key).map_or(&*key, |(_, _, title)| title);
+        told.map_err(|e| format!("Saved, but the story chat is not up to date: {e}"))?;
+        if apart {
+            return Err(format!(
+                "Saved “{title}”. Your own unsaved text of this page differs and is kept. Changes on the page shows the difference."
+            ));
+        }
+        self.say(format!("Saved “{title}” to your series."));
+        Ok(())
     }
 }
 

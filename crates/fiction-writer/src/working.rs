@@ -118,7 +118,9 @@ impl Writer {
         let time = self.started.map_or(0, |at| at.elapsed().as_secs());
         let mut about = format!("{}:{:02} · {}", time / 60, time % 60, doing(&now));
         // The page and the feedback show the text themselves.
-        let shown = self.place == Place::Page && !matches!(self.action, Action::Chapter);
+        let shown = self.place == Place::Page
+            && self.reading.is_none()
+            && !matches!(self.action, Action::Chapter);
         let newest = match now.doing {
             Doing::Thinking => tail(&now.thought),
             Doing::Writing if !shown => tail(&now.text),

@@ -317,6 +317,9 @@ impl Writer {
             return;
         }
         self.load(String::new());
+        self.reading = None;
+        self.tabs.clear();
+        self.formatted.clear();
         self.name.set_text("");
         self.remote.set_text("");
         self.find.set_text("");

@@ -383,6 +383,7 @@ impl Writer {
                 .and_then(|()| master.tell_groups(&series.grouping)),
             None => Ok(()),
         };
+        self.rename_tabs(&renames);
         if deletes.contains(&self.key) {
             self.load(String::new());
             if self.place == Place::Page {
@@ -641,6 +642,7 @@ impl Writer {
         master
             .changed(&[], &renames, &series.pages)
             .map_err(|e| e.to_string())?;
+        self.rename_tabs(&renames);
         Ok(to)
     }
 }

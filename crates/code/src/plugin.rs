@@ -13,6 +13,8 @@ use crate::{model, preview};
 
 /// How many pages an agent has open at most; another one closes the oldest.
 const MOST: usize = 4;
+/// The same for an app that draws the tabs itself.
+const MOST_TABS: usize = 64;
 /// How much of a file's name a tab shows.
 const NAME: usize = 24;
 
@@ -128,11 +130,16 @@ pub(crate) struct Pages {
 
 impl Pages {
     pub(crate) fn show(&mut self, page: Page) {
+        self.show_among(page, MOST);
+    }
+
+    /// Opens a page, or brings it to the front. With `most` open it closes the oldest.
+    fn show_among(&mut self, page: Page, most: usize) {
         if let Some(at) = self.open.iter().position(|open| open.path == page.path) {
             self.front = at;
             return;
         }
-        if self.open.len() == MOST {
+        if self.open.len() >= most {
             self.open.remove(0);
         }
         self.open.push(page);
@@ -192,13 +199,15 @@ impl Default for Beside {
 }
 
 impl Beside {
-    /// The page in front with its tabs above it, or nothing when none is open.
+    /// The page in front, or nothing when none is open. Above it are the tabs and what closes it,
+    /// unless the app around it has those.
     pub(crate) fn view(
         &mut self,
         cx: &mut Cx,
         id: &str,
         pages: &Pages,
         sample: bool,
+        tabs: bool,
     ) -> Option<(Element, Option<Act>)> {
         self.viewers
             .retain(|(path, _)| pages.open.iter().any(|page| page.path == *path));
@@ -229,7 +238,7 @@ impl Beside {
             .padding_xy(10.0, 4.0)
             .align_center()
             .shrink(0.0);
-        let head = if pages.open.len() > 1 {
+        let head = if tabs && pages.open.len() > 1 {
             let names: Vec<String> = pages.open.iter().map(Page::name).collect();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let tabs = segmented(&format!("tabs {id}"), &names, pages.front);
@@ -248,11 +257,10 @@ impl Beside {
                 &tr!("Open the file in its own program"),
                 outside,
             ))
-            .child(tip(
-                &format!("close tip {id}"),
-                &tr!("Close this page"),
-                close,
-            ));
+            .children(tabs.then(|| {
+                let id = format!("close tip {id}");
+                tip(&id, &tr!("Close this page"), close)
+            }));
         let whole = column()
             .child(head)
             .child(column().grow(1.0).full_width().child(body));
@@ -260,7 +268,8 @@ impl Beside {
     }
 }
 
-/// The Preview plugin and its tabs for apps embedding a conversation beside a folder.
+/// The pages of the Preview plugin for apps embedding a conversation beside a folder, which draw the
+/// tabs themselves.
 #[derive(Default)]
 pub struct PreviewTabs {
     pages: Pages,
@@ -274,13 +283,19 @@ impl PreviewTabs {
         if !path.starts_with(&root) || !path.is_file() || !(preview::PLUGIN.takes)(&path) {
             return Err("Choose a Markdown, HTML or image file in the conversation folder.".into());
         }
-        self.pages.show(Page {
+        let page = Page {
             plugin: &PLUGINS[0],
             root,
             path,
             noted: Arc::default(),
-        });
+        };
+        self.pages.show_among(page, MOST_TABS);
         Ok(())
+    }
+
+    /// The open files, oldest first.
+    pub fn open(&self) -> impl Iterator<Item = &Path> {
+        self.pages.open.iter().map(|page| page.path.as_path())
     }
 
     pub fn front(&self) -> Option<&Path> {
@@ -301,7 +316,7 @@ impl PreviewTabs {
     }
 
     pub fn view(&mut self, cx: &mut Cx, id: &str) -> Result<Option<Element>, String> {
-        let Some((view, action)) = self.beside.view(cx, id, &self.pages, false) else {
+        let Some((view, action)) = self.beside.view(cx, id, &self.pages, false, false) else {
             return Ok(None);
         };
         if let Some(action) = action {
