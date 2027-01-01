@@ -6,6 +6,7 @@ mod bmp;
 mod gif;
 mod inflate;
 mod jpeg;
+mod jpeg_write;
 mod png;
 
 use std::sync::Arc;
@@ -17,6 +18,8 @@ use crate::Error;
 use crate::document::decode_text;
 use crate::html::NodeId;
 use crate::svg::{self, Drawing};
+
+pub use jpeg_write::encode_jpeg;
 
 const MOST_PIXELS: usize = 1 << 26;
 

@@ -1,6 +1,6 @@
 ---
 name: g1-doc
-description: Working with g1-doc - shows documents in a g1-ui view with its own HTML and CSS engine (parser, cascade, layout, painting), image decoders, links, selection and a reader look - Document, DocumentView, Look, Resource, markdown, decode_image. Use when using g1::doc or changing anything in crates/doc.
+description: Working with g1-doc - shows documents in a g1-ui view with its own HTML and CSS engine (parser, cascade, layout, painting), image decoders, links, selection and a reader look - Document, DocumentView, Look, Resource, markdown, decode_image, encode_jpeg. Use when using g1::doc or changing anything in crates/doc.
 ---
 
 # g1-doc
@@ -16,6 +16,7 @@ User-facing docs: `docs/doc/index.md`. Example: `examples/doc` (an HTML viewer).
 | `markdown` | Markdown into the HTML of a page | `src/markdown.rs` |
 | `DocumentView`, `Look` | the widget: scrolling, links, selection, zoom | `src/view.rs` |
 | `decode_image` | PNG, JPEG, GIF, BMP and SVG bytes into an `Image` | `src/image/` |
+| `encode_jpeg` | an `Image` into a JPEG file, such as to keep or send a picture | `src/image/jpeg_write.rs` |
 | (private) SVG | drawings from elements, paths and strokes, the rasterizer | `src/svg/` |
 | (private) HTML | parser, tree, entities, quirks | `src/html/` |
 | (private) CSS | sheets, selectors, values, colors, media queries | `src/css/` |

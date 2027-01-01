@@ -17,7 +17,7 @@ mod sys;
 mod view;
 
 pub use document::{Document, Resource, ResourceKind};
-pub use image::decode_image;
+pub use image::{decode_image, encode_jpeg};
 pub use markdown::markdown;
 pub use view::{DocumentView, Look};
 

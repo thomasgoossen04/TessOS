@@ -112,7 +112,7 @@ The app's theme decides what a page's `prefers-color-scheme` rules see, in eithe
   borders, rounded corners and shadows; backgrounds in layers of images and of linear and radial
   gradients, with their position, size, repeat, origin and clip; `::before` and `::after`.
 - **Images**: PNG, JPEG, GIF (its first frame), BMP and SVG, in `<img>` and as backgrounds.
-  `decode_image` reads one by itself.
+  `decode_image` reads one by itself, and `encode_jpeg` writes one as a JPEG file.
 - **SVG**: files and `<svg>` in the page, drawn at the size they are shown at so they stay sharp when
   zoomed. Shapes, paths, text, `<use>` and `<symbol>`, gradients, patterns, markers, clip paths, masks
   and opacity, styled by attributes and by the page's CSS. An SVG file shows only the images inside
