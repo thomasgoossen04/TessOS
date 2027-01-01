@@ -7,6 +7,8 @@ use std::{fmt::Write, fs, io, path::Path};
 
 pub(crate) const PICTURES: &str = "Pictures";
 pub(crate) const MODELS: &str = "Models";
+/// The endings of what a picture is made from.
+const SOURCES: [&str; 2] = ["blend", "svg"];
 /// The largest file that is read from a series or taken from elsewhere.
 pub(crate) const LARGEST: u64 = 64 << 20;
 /// Files up to these sizes are kept as they are.
@@ -166,25 +168,46 @@ pub(crate) fn page_of(model: &str) -> Option<String> {
     Some(format!("{}.md", stem.strip_suffix(".blend")?))
 }
 
-/// The model that a picture was made from, which is saved beside it.
-pub(crate) fn scene_of(picture: &str) -> Option<String> {
-    let (stem, _) = picture.rsplit_once('.')?;
-    is_picture(picture).then(|| format!("{stem}.blend"))
+/// What a picture can be made from, a model or a drawing, which is saved beside it.
+pub(crate) fn sources_of(picture: &str) -> Vec<String> {
+    match picture.rsplit_once('.') {
+        Some((stem, _)) if is_picture(picture) => {
+            SOURCES.map(|end| format!("{stem}.{end}")).to_vec()
+        }
+        _ => Vec::new(),
+    }
 }
 
-/// Where a file that the chat made is saved, unless it is a try or the scene of a picture.
+/// A drawing with the models and pictures that the series has now by where those are saved.
+pub(crate) fn settled(drawing: &str, art: &std::collections::BTreeSet<String>) -> String {
+    let mut text = drawing.to_owned();
+    for name in tess_code::models::named_in(drawing) {
+        let plain = name.strip_prefix("./").unwrap_or(&name);
+        if let Some(key) = plain.strip_prefix("Art/").filter(|key| art.contains(*key)) {
+            for quote in ['"', '\''] {
+                text = text.replace(
+                    &format!("{quote}{name}{quote}"),
+                    &format!("{quote}Accepted/{key}{quote}"),
+                );
+            }
+        }
+    }
+    text
+}
+
+/// Where a file that the chat made is saved, unless it is a try or what a picture is made from.
 pub(crate) fn saved_as(file: &str) -> Option<&str> {
     let key = file.strip_prefix("Art/")?;
     (is_picture(key) || page_of(key).is_some() && valid(key)).then_some(key)
 }
 
 pub(crate) fn is_picture(key: &str) -> bool {
-    valid(key) && !key.ends_with(".blend")
+    valid(key) && !SOURCES.iter().any(|end| key.ends_with(end))
 }
 
-/// Whether the file goes along with this page or picture when it is renamed or deleted.
-pub(crate) fn companion(key: &str) -> Option<String> {
-    model_of(key).or_else(|| scene_of(key))
+/// The files that go along with this page or picture when it is renamed or deleted.
+pub(crate) fn companions(key: &str) -> Vec<String> {
+    model_of(key).map_or_else(|| sources_of(key), |model| vec![model])
 }
 
 /// Whether a path is one of a picture or a model in a series.
@@ -195,7 +218,7 @@ pub(crate) fn valid(key: &str) -> bool {
             .is_some_and(|(stem, end)| !stem.ends_with('/') && ends.contains(&end))
     };
     let fits = match parts.as_slice() {
-        [PICTURES, _] => ends(&["jpg", "jpeg", "png", "blend"]),
+        [PICTURES, _] => ends(&["jpg", "jpeg", "png", "blend", "svg"]),
         [MODELS, "World" | "Characters", _] => ends(&["blend"]),
         _ => false,
     };

@@ -36,12 +36,12 @@ Drafts, briefs and changes open automatically beside us. For other previews writ
 The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
 To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. For a book of some chapters of a story add chapters = 33-41, with their numbers. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt.
 The sidebar shows the pages in groups that fold, such as phases with the arcs inside them. They are in Groups.txt, and the comments in it say how to write them. When the human asks you to group pages, read the chapters and plans to find where each phase or arc starts and ends, ask where that is unclear, and edit Groups.txt. It is used at once and changes no page. Result.txt then says what to correct, or which pages are in no group. Give the arc that is being written an open end, such as `- 120-`, so that new chapters join it, and close it when the next one starts.
-You can also illustrate the series: 3D models that you build with scripts in Blender, and pictures of them, rendered or drawn in ink, pencil or wash. When the human wants to see something, use the tools for models and start with model_guide, which says how to work. In short: read every page about it first and say what the text tells, where it says nothing, where it contradicts itself and what you made up; show two or three rough silhouettes before any detail; change only what they mean; and work in Art/, where models and pictures open beside us. They enter the series when the human clicks Save to series. Accepted/Models/ and Accepted/Pictures/ have the saved ones. Never change those."#;
+You can also illustrate the series: 3D models that you build with scripts in Blender, pictures of them, rendered or drawn in ink, pencil or wash, and flat drawings such as maps, emblems, diagrams and blueprints, as SVG files that can have views of the models with labels and measurements. When the human wants to see something, use the tools for models and start with model_guide, which says how to work. In short: read every page about it first and say what the text tells, where it says nothing, where it contradicts itself and what you made up; show two or three rough silhouettes before any detail; change only what they mean; and work in Art/, where models and pictures open beside us. They enter the series when the human clicks Save to series. Accepted/Models/ and Accepted/Pictures/ have the saved ones. Never change those."#;
 
 /// What an agent whose program takes no tools is told about them.
 const COMMANDS: &str = "The tools for models are commands here, run from this folder: `PROGRAM art model_guide`, and \
 `PROGRAM art <tool> <file> <name>=<value> ...` for the others, such as `PROGRAM art model_render \"Art/Ideas/Ship.blend\" \
-style=ink quality=draft`. For model_run, write the script to a file in Pages/ and name it: \
+style=ink quality=draft`. model_render also makes a picture of an .svg drawing. For model_run, write the script to a file in Pages/ and name it: \
 `PROGRAM art model_run \"Art/Ideas/Ship.blend\" script=Pages/ship.py`.";
 
 /// How long a tool may take: a final picture after another one.
@@ -738,7 +738,9 @@ impl Master {
             }
         } else if meta.is_file() && tess_code::can_preview(path) {
             self.files.insert(key.into());
-            if show && self.own.get(key).copied() != meta.modified().ok() {
+            // A drawing lacks its models until a picture is made of it, which opens then.
+            let is_source = key.starts_with(studio::WORK) && key.ends_with(".svg");
+            if show && !is_source && self.own.get(key).copied() != meta.modified().ok() {
                 self.show(key)?;
             }
         }

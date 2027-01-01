@@ -324,6 +324,7 @@ start with their number, such as `01 - Chapter One.md`, so other programs list t
 | Story plan | `Stories/<story>/Plans/<title>.md` |
 | Chapter | `Stories/<story>/Chapters/<title>.md` |
 | Picture | `Pictures/<name>.jpg` or `.png` |
+| What a picture was made from | `Pictures/<name>.blend` or `.svg` |
 | 3D model of a page | `Models/World/<title>.blend` or `Models/Characters/<title>.blend` |
 
 Saving a changed page commits just that page. For a backup, choose **Set up a backup** at the bottom

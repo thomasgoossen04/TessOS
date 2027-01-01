@@ -727,6 +727,7 @@ impl Writer {
         });
         let page = key.and_then(art::page_of);
         let about = match (key, &page) {
+            (None, _) if kind == "Drawing" => "What a picture is drawn from. Ask the chat to make the picture. They are saved together.".to_owned(),
             (None, _) if kind == "Scene" => "The scene of a picture. It is saved together with that picture.".to_owned(),
             (None, _) => "A try, which stays out of your series. Tell the chat what you like about it.".to_owned(),
             (_, Some(page)) if !series.pages.contains_key(page) => {
@@ -830,10 +831,21 @@ impl Writer {
                 let small = source
                     .metadata()
                     .is_ok_and(|info| info.len() <= art::LARGEST);
-                small.then(|| fs::read(source).ok()).flatten()
+                let bytes = small.then(|| fs::read(&source).ok()).flatten()?;
+                let end = source.extension()?.to_str()?.to_owned();
+                let bytes = match String::from_utf8(bytes) {
+                    Ok(text) if end == "svg" => art::settled(&text, &series.art).into_bytes(),
+                    Ok(text) => text.into_bytes(),
+                    Err(e) => e.into_bytes(),
+                };
+                Some((end, bytes))
             });
             alone = scene.is_none();
-            let name = art::scene_of(&saved).unwrap_or_default();
+            let stem = saved.rsplit_once('.').map_or(&*saved, |(stem, _)| stem);
+            let (name, scene) = match scene {
+                Some((end, bytes)) => (format!("{stem}.{end}"), Some(bytes)),
+                None => (String::new(), None),
+            };
             let mut files = vec![(&*saved, &*bytes)];
             files.extend(scene.as_deref().map(|scene| (&*name, scene)));
             self.save_art(cx, &files, true)?;
@@ -845,9 +857,9 @@ impl Writer {
         // The chat goes on from what is saved.
         let told = master
             .dismiss(file)
-            .and_then(|()| match art::scene_of(key) {
-                Some(scene) => master.dismiss(&format!("{}/{scene}", studio::WORK)),
-                None => Ok(()),
+            .and_then(|()| {
+                let mut sources = art::sources_of(key).into_iter();
+                sources.try_for_each(|file| master.dismiss(&format!("{}/{file}", studio::WORK)))
             })
             .and_then(|()| master.show(&format!("Accepted/{saved}")))
             .and_then(|()| master.answer(&format!("saved: {saved}")));
@@ -858,7 +870,7 @@ impl Writer {
         }
         told.map_err(|e| format!("Saved, but the story chat is not up to date: {e}"))?;
         self.say(if alone {
-            format!("Saved “{title}” to your series. The model it was made from is gone or too large, so it isn’t with it.")
+            format!("Saved “{title}” to your series. What it was made from is gone or too large, so it isn’t with it.")
         } else {
             format!("Saved “{title}” to your series.")
         });

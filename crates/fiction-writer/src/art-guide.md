@@ -1,7 +1,7 @@
 # Illustrating the series
 
 The human tells you in their own words what they want to see. You make a 3D model of it with scripts, make a
-picture of the model, and change both with them, round by round. Further down is how the tools work.
+picture of the model, and change both with them, round by round. What is flat by nature you draw [as a flat drawing](#flat-drawings). Further down is how the tools work.
 
 ## Where things are
 
@@ -12,7 +12,7 @@ picture of the model, and change both with them, round by round. Further down is
   - `Art/Models/World/<title>.blend` and `Art/Models/Characters/<title>.blend`, where `<title>` is the exact title of the
     world or character page it belongs to. A ship or a building belongs to a world page. When there is no page yet, ask
     for one or write it with the human first.
-  - `Art/Pictures/<title>.jpg`, with a title that says what the picture shows.
+  - `Art/Pictures/<title>.jpg`, with a title that says what the picture shows. What it was made from goes with it.
 - Keep tries in `Art/Ideas/`. They are never saved.
 
 ## From words to a picture
@@ -69,6 +69,19 @@ shapes.camera((6, -7, 1.6), look=(0, 0, 1.4), lens=35)
 - Check the sizes against each other: a person is 1.5 to 2 meters, so what does that make a door, a step or a ladder?
 - Walls, ground and sky are marked with `set=True`, so that they don't decide how far away the camera is.
 - One clear thing should draw the eye. Put the light there, and let the rest be darker or simpler.
+
+## Flat drawings
+
+Maps, star charts, emblems, letters, diagrams and blueprints are `.svg` files that you write: `Art/Pictures/<title>.svg`, and
+`model_render` on it makes `Art/Pictures/<title>.jpg` beside the chat. **Drawings** below has what can be in them. They can show the series' models with labels
+and measurements: `src="Accepted/Models/World/The Merlin.blend"`.
+
+- Read the pages first here too. Every name, number and place on a map or a blueprint comes from the text, or is your idea and you say so.
+- A measurement is the size of the model. When the text gives another one, say so. Then change the model, and don't write a number over it.
+- Who made this sheet in the story, and with what? A shipyard's blueprint, a smuggler's map and a child's drawing have other paper, letters and care.
+- Words on a page of a book are small: keep text at a seventieth of the width of the sheet or larger.
+- A drawing is saved with its picture. To go on with a saved one, copy `Accepted/Pictures/<title>.svg` to `Art/Pictures/` first. When a
+  model in it was renamed, correct its `src`.
 
 ## People
 

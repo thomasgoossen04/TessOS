@@ -64,7 +64,7 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   `src/pdf.rs` turns that into typst source, with all text as escaped strings, and runs `typst` in a
   private folder. `src/epub.rs` writes the EPUB and its ZIP file. Keep it valid for `epubcheck`.
 - `src/art.rs` knows the files of pictures and models: their paths (`valid`), the Markdown of a picture (`Figure`,
-  `markdown`), what belongs together (`companion`) and how a picture is made small (`compact`). Read them only with
+  `markdown`), what belongs together (`companions`) and how a picture is made small (`compact`). Read them only with
   `art::read` or `art::file`, which refuse links and paths elsewhere. `Series::save_art` writes them, `Series::change`
   renames and deletes them like pages, and `settle` keeps both versions of one that two devices changed.
 - `src/gallery.rs` has Art and the dialog that adds a picture. `document` makes a formatted page with its pictures, for
@@ -77,7 +77,8 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - The way of working is in `src/art-guide.md`, which `model_guide` gives with Code's guide of the tools, and in short in `RULES`.
   Keep it in step with the buttons and with `shapes.py`.
 - `art_actions`, `save_draft` and `undo_draft` in `gallery.rs` are what the owner does with a file in `Art/`. `art::saved_as` says where it
-  goes. A picture is saved with the model it was made from, so a later model doesn't change it.
+  goes. A picture is saved with the model (`.blend`) or the drawing (`.svg`) it was made from, and `Series::save_art` removes
+  the one of the picture it replaces. `art::settled` points a saved drawing to the saved models.
 - A `Book` has the pictures that `Book::load` could read, and its notes name the others. `pdf::set` leaves out one that
   typst refuses. An export must not fail because of a picture.
 - `src/export.rs` holds the book page, its threads and the agent's requests. `Master` reports

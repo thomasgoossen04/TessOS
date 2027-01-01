@@ -371,7 +371,7 @@ pub(crate) fn undo(root: &Path, file: &str) -> Result<(), String> {
         .map(drop)
 }
 
-/// The model that a picture of the agent was made from.
+/// The model or the drawing that a picture of the agent was made from.
 pub(crate) fn source(root: &Path, picture: &str) -> Option<PathBuf> {
     desk(root).source(&root.join(picture))
 }

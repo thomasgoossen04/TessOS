@@ -320,12 +320,23 @@ impl Series {
                 Err(e) => return Err(e),
             }
         }
+        // What a replaced picture was made from goes, unless it is replaced too.
+        let left = keys.iter().flat_map(|key| art::sources_of(key));
+        let left = left.filter(|file| self.art.contains(file) && !keys.contains(&&**file));
+        let left = left.collect::<Vec<_>>();
         let old = keys.iter().copied().filter(|key| self.art.contains(*key));
+        let old = old.chain(left.iter().map(String::as_str));
         self.record(&old.collect::<Vec<_>>())?;
         for (key, bytes) in files {
             write_atomic(self.root.join(key), bytes).map_err(io::Error::other)?;
             self.art.insert((*key).to_owned());
         }
+        for file in &left {
+            fs::remove_file(self.root.join(file))?;
+            self.art.remove(file);
+        }
+        let mut keys = keys;
+        keys.extend(left.iter().map(String::as_str));
         self.git_on(&["add"], &keys)?;
         let names = keys
             .iter()
@@ -341,12 +352,17 @@ impl Series {
         deletes: &[String],
         renames: &[(String, String)],
     ) -> (Vec<String>, Vec<(String, String)>) {
-        let own = |key: &String| art::companion(key).filter(|model| self.art.contains(model));
+        let own = |key: &String| {
+            let own = art::companions(key).into_iter();
+            own.filter(|file| self.art.contains(file))
+                .collect::<Vec<_>>()
+        };
         let (mut deletes, mut renames) = (deletes.to_vec(), renames.to_vec());
-        deletes.extend(deletes.iter().filter_map(own).collect::<Vec<_>>());
+        deletes.extend(deletes.iter().flat_map(own).collect::<Vec<_>>());
         let models = renames
             .iter()
-            .filter_map(|(old, new)| Some((own(old)?, art::companion(new)?)));
+            .flat_map(|(old, new)| art::companions(old).into_iter().zip(art::companions(new)))
+            .filter(|(old, _)| self.art.contains(old));
         renames.extend(models.collect::<Vec<_>>());
         (deletes, renames)
     }

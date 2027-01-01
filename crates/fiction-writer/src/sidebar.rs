@@ -47,6 +47,7 @@ pub(crate) fn proposal_name(file: &str) -> (String, &'static str) {
         let kind = match key.ends_with(".blend") {
             true if key.starts_with(crate::art::PICTURES) => "Scene",
             true => "Model",
+            false if key.ends_with(".svg") => "Drawing",
             false => "Picture",
         };
         return (crate::art::title(key).to_owned(), kind);

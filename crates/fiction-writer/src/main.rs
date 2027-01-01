@@ -3023,7 +3023,7 @@ shapes.sphere('Glass', .07, segments=24, rings=14, location=(0, 0, .29), materia
             click(&mut ui, &mut app, "art-save");
             assert!(!app.failed, "{}", app.status);
             let key = format!("Pictures/Lamp in {style}.jpg");
-            let scene = art::scene_of(&key).expect("a scene");
+            let scene = art::sources_of(&key).swap_remove(0);
             assert!(has(&app, &key) && has(&app, &scene), "{style}");
         }
         let root = app.series.as_ref().expect("series").root.clone();
@@ -3089,6 +3089,37 @@ shapes.camera((3, -2, 1.5), look=(0, -.3, .9))";
         assert!(!app.failed, "{}", app.status);
         assert!(has(&app, "Pictures/The hall.jpg") && has(&app, "Pictures/The hall.blend"));
         assert!(!desk.join(scene).exists() && !desk.join(hall).exists());
+
+        // A flat drawing with a view of a model in it, which is saved with what it was drawn from.
+        let sheet = "Art/Pictures/The plan.svg";
+        let drawing = "<svg viewBox='0 0 400 300' color='#123'>
+<paper/><model src='Art/Models/World/The Crate.blend' x='40' y='40' width='200' height='200'/>
+<measure/><image href='Accepted/Pictures/The hall.jpg' x='260' y='40' width='120' height='90'/>
+<label part='Box' x='270' y='200'>Wood</label></svg>";
+        ask(&app, crate_, run("print('once more')")).map_err(io::Error::other)?;
+        fs::write(desk.join(sheet), drawing)?;
+        ask(&app, sheet, render(&[("size", "400x300")])).map_err(io::Error::other)?;
+        let plan = "Art/Pictures/The plan.jpg";
+        until(&mut ui, &mut app, "the drawing", |app| {
+            app.master.as_ref().and_then(|m| m.front()) == Some(plan)
+        });
+        click(&mut ui, &mut app, "art-save");
+        assert!(!app.failed, "{}", app.status);
+        let kept = fs::read_to_string(root.join("Pictures/The plan.svg"))?;
+        assert_eq!(kept, drawing.replace("Art/Models", "Accepted/Models"));
+        assert!(has(&app, "Pictures/The plan.jpg") && !has(&app, "Pictures/The plan.blend"));
+        assert!(!desk.join(sheet).exists() && !desk.join(plan).exists());
+
+        // The same picture from a model takes the drawing away, and the history keeps it.
+        ask(&app, scene, run("print('again')")).map_err(io::Error::other)?;
+        ask(&app, scene, render(&[("to", plan), ("size", "320x240")])).map_err(io::Error::other)?;
+        until(&mut ui, &mut app, "the other picture", |app| {
+            app.master.as_ref().and_then(|m| m.front()) == Some(plan)
+        });
+        click(&mut ui, &mut app, "art-save");
+        assert!(!app.failed, "{}", app.status);
+        assert!(has(&app, "Pictures/The plan.blend") && !has(&app, "Pictures/The plan.svg"));
+        assert!(!root.join("Pictures/The plan.svg").exists());
 
         // On pages, and in the books.
         let series = app.series.as_mut().expect("series");

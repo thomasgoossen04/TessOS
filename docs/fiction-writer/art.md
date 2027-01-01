@@ -61,13 +61,28 @@ A model belongs to the world or character page with its title, such as `World/Th
 choose **Show its model**. The chat uses the saved model in every later picture, so a ship looks the same each time.
 
 To change one, ask the chat. It works on a copy, and **Replace in series** puts that in the place of the saved one. Pictures that you
-have stay as they are, since each keeps the model it was made from. The earlier model stays in the series history.
+have stay as they are. The earlier model stays in the series history.
 
 ## Scenes
 
 Ask for several things together: “Tessa touches the Merlin in the hangar”. The chat puts copies of the saved models in one
 scene, with a room, lights and a camera. People are simple figures without a face, which it can pose. They work small in a
 picture, from behind or in shadow. Portraits and recognizable faces are beyond this method. For those, add a picture from elsewhere.
+
+## Maps, emblems and blueprints
+
+Ask for what is flat in the same way: “a star chart of the route”, “the emblem of the harbor guard”, “a blueprint of the Merlin with the engine and
+the cockpit labeled”. The chat draws it as an SVG file and makes a picture of that. It needs no Blender unless it shows a model.
+
+Flat drawings and models mix. A sheet can have views of your models from any side at one scale, as lines or in one of the
+drawing styles, cut open to show the inside, with:
+
+- labels whose lines end on the part they name,
+- measurements and a ruler that come from the model, so they are right for it,
+- other pictures of the series, text, frames and paper of any color.
+
+A blueprint shows the same ship as your other pictures. After a change of the model, ask for the blueprint again: views, lines and numbers follow it.
+Text in a drawing is small in a book, so look at the book preview before you export.
 
 ## Rename and delete
 
@@ -83,7 +98,8 @@ pictures become a JPEG with a longest side of at most 3600 pixels, over white wh
 version stays in the history for good. What a camera writes into a photo, such as where it was taken, is left out.
 
 `Models/World/` and `Models/Characters/` have the 3D model of the page with the same name. A model is renamed and
-deleted with its page. `Pictures/<name>.blend` is the model that a picture was made from, and goes along with it.
+deleted with its page. `Pictures/<name>.blend` is the model that a picture was made from, or `Pictures/<name>.svg` the
+drawing, and goes along with it. A drawing uses the saved models themselves, and the picture stays as it is when they change.
 
 Everything is in the backup and on your other devices. When two devices changed the same picture or model, the
 series uses the one that was backed up first, and the other is kept as *<name> - other version*. Delete the one
