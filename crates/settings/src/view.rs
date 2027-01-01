@@ -684,6 +684,11 @@ impl Settings {
 }
 
 impl View for Settings {
+    fn on_close(&mut self) -> bool {
+        self.displays.leave(&self.work);
+        true
+    }
+
     fn render(&mut self, cx: &mut Cx) -> Element {
         self.work.waker = cx.waker();
         let theme = self.appearance.look.theme();
