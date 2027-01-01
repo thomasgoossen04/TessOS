@@ -96,7 +96,7 @@ pub enum Overflow {
     Visible,
     /// Children outside the element's box are cut off.
     Clip,
-    /// Clipped, and the content scrolls vertically with the mouse wheel.
+    /// Clipped, and the content scrolls with the mouse wheel: sideways in a row, vertically in a column.
     Scroll,
 }
 

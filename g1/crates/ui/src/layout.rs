@@ -260,15 +260,21 @@ fn place(el: &mut Element, rect: Rect, scroll: &Kept<f32>) {
         }
     }
 
-    let scrolls = !row && el.style.overflow == Overflow::Scroll;
+    let scrolls = el.style.overflow == Overflow::Scroll;
     let mut offset = 0.0;
     if scrolls {
-        el.content_height = used + gaps + el.style.padding.vertical();
-        let max = (el.content_height - rect.height).max(0.0);
+        let (padding, length) = if row {
+            (el.style.padding.horizontal(), rect.width)
+        } else {
+            (el.style.padding.vertical(), rect.height)
+        };
+        el.content_length = used + gaps + padding;
+        let max = (el.content_length - length).max(0.0);
         offset = scroll.peek(el.id).unwrap_or(0.0).clamp(0.0, max);
         el.scroll_offset = offset;
     }
 
+    let (across, down) = if row { (offset, 0.0) } else { (0.0, offset) };
     let align_items = el.style.align_items;
     for child in &mut el.children {
         if child.overlay.is_some() {
@@ -312,7 +318,7 @@ fn place(el: &mut Element, rect: Rect, scroll: &Kept<f32>) {
                 (None, Some(b)) => content.bottom() - h - b,
                 (None, None) => content.y,
             };
-            place(child, Rect::new(x, y - offset, w, h), scroll);
+            place(child, Rect::new(x - across, y - down, w, h), scroll);
             continue;
         }
 
@@ -376,7 +382,7 @@ fn place(el: &mut Element, rect: Rect, scroll: &Kept<f32>) {
 
         let child_rect = if row {
             Rect::new(
-                content.x + cursor + m.left,
+                content.x + cursor + m.left - across,
                 content.y + cross_offset + m.top,
                 main,
                 cross,
@@ -384,7 +390,7 @@ fn place(el: &mut Element, rect: Rect, scroll: &Kept<f32>) {
         } else {
             Rect::new(
                 content.x + cross_offset + m.left,
-                content.y + cursor + m.top - offset,
+                content.y + cursor + m.top - down,
                 cross,
                 main,
             )
@@ -674,9 +680,22 @@ mod tests {
             .overflow(Overflow::Scroll)
             .children((0..10).map(|_| div().height(30.0).shrink(0.0)));
         layout(&mut root, Size::new(100.0, 300.0), text(), &scroll);
-        assert_eq!(root.content_height, 300.0);
+        assert_eq!(root.content_length, 300.0);
         assert_eq!(root.scroll_offset, 200.0);
         assert_eq!(root.children[9].rect.y, 70.0);
+    }
+
+    #[test]
+    fn a_row_scrolls_sideways_and_its_children_keep_their_width() {
+        let mut scroll = Kept::default();
+        scroll.insert(ElementId::new("tabs"), 1000.0, 0);
+        let mut root = crate::scroll_x("tabs")
+            .width(100.0)
+            .children((0..10).map(|_| div().width(30.0)));
+        layout(&mut root, Size::new(100.0, 40.0), text(), &scroll);
+        assert_eq!((root.content_length, root.scroll_offset), (300.0, 200.0));
+        let last = root.children[9].rect;
+        assert_eq!((last.x, last.y, last.width), (70.0, 0.0, 30.0));
     }
 
     #[test]

@@ -48,6 +48,8 @@ pub(crate) struct Hit {
     pub(crate) parent: Option<usize>,
     /// How far a scroll container can scroll; `None` for other elements.
     pub(crate) scroll_max: Option<f32>,
+    /// Whether it, or the container of this thumb, scrolls sideways.
+    pub(crate) sideways: bool,
     /// Keeps keys such as Tab and the wheel for itself.
     pub(crate) captures: bool,
     /// Set for a scrollbar's thumb.
@@ -80,14 +82,15 @@ pub(crate) struct Thumb {
     pub(crate) max: f32,
 }
 
-/// A thumb held by the mouse: its hit id and where the mouse was when `scroll` was last set.
+/// A thumb held by the mouse: its hit id and where along the scrollbar the mouse was when
+/// `scroll` was last set.
 #[derive(Clone, Copy, Debug)]
 struct ThumbDrag {
     id: ElementId,
     /// Where in the content the drag is, unclamped, so the thumb stays under the mouse when it
     /// comes back from past an end.
     offset: f32,
-    mouse_y: f32,
+    mouse: f32,
 }
 
 /// Keyboard input of the current frame, in the order it arrived.
@@ -314,7 +317,7 @@ impl State {
                 self.dragging_out = false;
                 self.mouse_up(button);
             }
-            InputEvent::Scroll { y, .. } => self.scroll_by(y * LINE_SCROLL),
+            InputEvent::Scroll { x, y } => self.scroll_by(x * LINE_SCROLL, y * LINE_SCROLL),
             InputEvent::KeyDown { key, repeat } => self.key_down(key, repeat),
             InputEvent::KeyUp(key) => self.set_modifier(key, false),
             // A pasted text lands where a typed one would.
@@ -343,7 +346,9 @@ impl State {
 
     fn mouse_down(&mut self, button: MouseButton) {
         let under = self.hit_at(self.mouse);
-        if let Some((id, thumb)) = under.and_then(|h| h.thumb.map(|t| (h.id, t))) {
+        if let Some((id, thumb, sideways)) =
+            under.and_then(|h| h.thumb.map(|t| (h.id, t, h.sideways)))
+        {
             // Holding a scrollbar leaves the focus where it is.
             if button == MouseButton::Left {
                 self.mouse_down = true;
@@ -352,7 +357,7 @@ impl State {
                 self.thumb_drag = Some(ThumbDrag {
                     id,
                     offset: self.scroll.peek(thumb.scroller).unwrap_or(0.0),
-                    mouse_y: self.mouse.y,
+                    mouse: self.mouse_along(sideways),
                 });
             }
             return;
@@ -378,17 +383,23 @@ impl State {
         }
     }
 
+    fn mouse_along(&self, sideways: bool) -> f32 {
+        if sideways { self.mouse.x } else { self.mouse.y }
+    }
+
     /// Scrolls by how far the mouse moved the thumb it holds.
     fn drag_thumb(&mut self) {
         let Some(mut drag) = self.thumb_drag else {
             return;
         };
-        let Some(thumb) = self.hit(drag.id).and_then(|h| h.thumb) else {
+        let held = self.hit(drag.id);
+        let Some((thumb, sideways)) = held.and_then(|h| h.thumb.map(|t| (t, h.sideways))) else {
             self.thumb_drag = None;
             return;
         };
-        drag.offset += (self.mouse.y - drag.mouse_y) * thumb.ratio;
-        drag.mouse_y = self.mouse.y;
+        let mouse = self.mouse_along(sideways);
+        drag.offset += (mouse - drag.mouse) * thumb.ratio;
+        drag.mouse = mouse;
         let offset = drag.offset.clamp(0.0, thumb.max);
         self.scroll.insert(thumb.scroller, offset, self.frame);
         self.thumb_drag = Some(drag);
@@ -417,15 +428,20 @@ impl State {
         }
     }
 
-    fn scroll_by(&mut self, delta: f32) {
+    fn scroll_by(&mut self, x: f32, y: f32) {
         let mouse = self.mouse;
         let top = self.hit_at(mouse);
         if top.is_some_and(|h| h.captures) {
             return;
         }
-        let target = std::iter::successors(top, |h| h.parent.map(|i| &self.hits[i]))
-            .find_map(|h| h.scroll_max.filter(|&max| max > 0.0).map(|max| (h.id, max)));
-        if let Some((id, max)) = target {
+        let target =
+            std::iter::successors(top, |h| h.parent.map(|i| &self.hits[i])).find_map(|h| {
+                let max = h.scroll_max.filter(|&max| max > 0.0)?;
+                // A wheel that only turns one way scrolls a row too.
+                let delta = if h.sideways && x != 0.0 { x } else { y };
+                (h.sideways || y != 0.0).then_some((h.id, max, delta))
+            });
+        if let Some((id, max, delta)) = target {
             let offset = self.scroll.peek(id).unwrap_or(0.0);
             let offset = (offset - delta).clamp(0.0, max);
             self.scroll.insert(id, offset, self.frame);
@@ -915,13 +931,13 @@ impl Cx {
         !id.is_none() && self.state(|s| s.ids.pressed == id)
     }
 
-    /// Vertical scroll offset stored for `id`.
+    /// Scroll offset stored for `id`.
     pub fn scroll_offset(&self, id: impl Into<ElementId>) -> f32 {
         let id = id.into();
         self.state(|s| s.scroll.peek(id).unwrap_or(0.0))
     }
 
-    /// Sets the vertical scroll offset stored for `id`.
+    /// Sets the scroll offset stored for `id`.
     pub fn set_scroll_offset(&mut self, id: impl Into<ElementId>, offset: f32) {
         let id = id.into();
         self.state(|s| {
@@ -1032,6 +1048,7 @@ mod tests {
             disabled: false,
             parent: None,
             scroll_max: None,
+            sideways: false,
             captures: false,
             thumb: None,
             cursor: None,
@@ -1217,6 +1234,31 @@ mod tests {
         assert_eq!(s.scroll.peek(ElementId::new("list")), Some(40.0));
         s.handle(InputEvent::Scroll { x: 0.0, y: -1.0 });
         assert_eq!(s.scroll.peek(ElementId::new("list")), Some(50.0));
+    }
+
+    #[test]
+    fn either_direction_of_the_wheel_scrolls_a_row_and_only_one_a_column() {
+        let list = hit("list", Rect::new(0.0, 0.0, 100.0, 100.0));
+        let tabs = Hit {
+            parent: Some(0),
+            sideways: true,
+            scroll_max: Some(500.0),
+            ..hit("tabs", Rect::new(0.0, 0.0, 100.0, 20.0))
+        };
+        let list = Hit {
+            scroll_max: Some(500.0),
+            ..list
+        };
+        let mut s = state_with(vec![list, tabs]);
+        let at = |s: &State| ["tabs", "list"].map(|id| s.scroll.peek(ElementId::new(id)));
+        s.handle(InputEvent::MouseMoved(Point::new(10.0, 10.0)));
+        s.handle(InputEvent::Scroll { x: 0.0, y: -1.0 });
+        s.handle(InputEvent::Scroll { x: -1.0, y: 0.0 });
+        assert_eq!(at(&s), [Some(80.0), None]);
+        s.handle(InputEvent::MouseMoved(Point::new(10.0, 50.0)));
+        s.handle(InputEvent::Scroll { x: -1.0, y: 0.0 });
+        s.handle(InputEvent::Scroll { x: 0.0, y: -1.0 });
+        assert_eq!(at(&s), [Some(80.0), Some(40.0)]);
     }
 
     #[test]

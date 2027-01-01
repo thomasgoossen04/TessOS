@@ -299,6 +299,8 @@ impl Painter<'_> {
         let text = parent_text.inherit(&text_style);
 
         let scrolls = el.style.overflow == Overflow::Scroll;
+        let sideways = el.style.direction == crate::Direction::Row;
+        let length = if sideways { rect.width } else { rect.height };
         let mut inner_scroll_parent = scroll_parent;
         if el.interactive || scrolls {
             inner_scroll_parent = Some(self.state.hits.len());
@@ -311,7 +313,8 @@ impl Painter<'_> {
                 takes_text: el.takes_text,
                 disabled: el.disabled,
                 captures: el.captures,
-                scroll_max: scrolls.then(|| (el.content_height - rect.height).max(0.0)),
+                scroll_max: scrolls.then(|| (el.content_length - length).max(0.0)),
+                sideways,
                 thumb: None,
                 cursor: el.cursor.or(el.takes_text.then_some(Cursor::Text)),
             });
@@ -359,7 +362,7 @@ impl Painter<'_> {
                 );
             }
         }
-        if scrolls && el.content_height > rect.height {
+        if scrolls && el.content_length > length {
             self.scrollbar(el, child_clip, opacity, inner_scroll_parent);
         }
         if rounds {
@@ -587,23 +590,33 @@ impl Painter<'_> {
 
     fn scrollbar(&mut self, el: &Element, clip: Rect, opacity: f32, container: Option<usize>) {
         let rect = el.rect;
-        let thumb = (rect.height * rect.height / el.content_height).max(24.0);
-        let travel = rect.height - thumb;
-        let max = el.content_height - rect.height;
-        let y = rect.y + travel * (el.scroll_offset / max);
+        let sideways = el.style.direction == crate::Direction::Row;
+        let length = if sideways { rect.width } else { rect.height };
+        let thumb = (length * length / el.content_length).max(24.0);
+        let travel = length - thumb;
+        let max = el.content_length - length;
+        let at = travel * (el.scroll_offset / max);
+        // The thumb in a strip `wide` across that starts `from_edge` before the container's edge.
+        let strip = |from_edge: f32, wide: f32| {
+            if sideways {
+                Rect::new(rect.x + at, rect.bottom() - from_edge, thumb, wide)
+            } else {
+                Rect::new(rect.right() - from_edge, rect.y + at, wide, thumb)
+            }
+        };
         // Pushed after the children, so the thumb is on top of them.
         if travel > 0.0 {
             self.state.hits.push(Hit {
                 parent: container,
                 id: el.id.child(THUMB),
-                rect: Rect::new(rect.right() - SCROLLBAR_GRAB, y, SCROLLBAR_GRAB, thumb)
-                    .intersect(clip),
+                rect: strip(SCROLLBAR_GRAB, SCROLLBAR_GRAB).intersect(clip),
                 on_click: None,
                 focusable: false,
                 takes_text: false,
                 disabled: false,
                 captures: el.captures,
                 scroll_max: None,
+                sideways,
                 thumb: Some(Thumb {
                     scroller: el.id,
                     ratio: max / travel,
@@ -614,12 +627,7 @@ impl Painter<'_> {
         }
         let color = self.state.theme.text_muted;
         self.out.commands.push(DrawCommand::Rect {
-            rect: Rect::new(
-                rect.right() - SCROLLBAR_WIDTH - 2.0,
-                y,
-                SCROLLBAR_WIDTH,
-                thumb,
-            ),
+            rect: strip(SCROLLBAR_WIDTH + 2.0, SCROLLBAR_WIDTH),
             clip,
             color: color.with_alpha(color.a * 0.6 * opacity),
             corner_radius: SCROLLBAR_WIDTH * 0.5,

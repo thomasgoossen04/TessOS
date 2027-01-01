@@ -38,6 +38,7 @@ assert!(!tree.clicked());
 | `label(text)` | text; it breaks into lines at spaces when it doesn't fit |
 | `spacer()` | empty space that takes the free room (`div().grow(1.0)`) |
 | `scroll_y(id)` | a column that scrolls with the mouse wheel or by dragging its scrollbar; its id keeps the position |
+| `scroll_x(id)` | a row that scrolls sideways, with either direction of the wheel or its scrollbar along the bottom |
 | `scroll_rows(id, count, height, row)` | a `scroll_y` of equally high rows that builds only the ones that show |
 | `image(&Image)` | an image, sized to its pixels unless given a size |
 

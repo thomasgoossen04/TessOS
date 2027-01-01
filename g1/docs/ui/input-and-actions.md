@@ -69,7 +69,7 @@ it hides elements below it from the mouse. A label inside a button is not intera
 it reach the button. A disabled element (`disabled(true)`) takes the mouse but never reports clicks.
 
 The wheel scrolls the nearest scroll container around the element under the mouse, so an overlay
-keeps it from the content it covers. The thumb of a scroll container's scrollbar can be dragged with
+keeps it from the content it covers. A `scroll_x` takes both directions of the wheel. The thumb of a scroll container's scrollbar can be dragged with
 the left button; it takes the mouse from what is under it and leaves keyboard focus where it is.
 
 ## Dragging and the pointer

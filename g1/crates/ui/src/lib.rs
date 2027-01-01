@@ -37,8 +37,8 @@ pub use desktop::{AppOptions, ImageRenderer, LockOptions, run, run_lock};
 #[cfg(feature = "dialog")]
 pub use dialog::{DialogError, FileDialog, FileDialogHandle, FileDialogKind, FileFilter};
 pub use element::{
-    Element, canvas, canvas_with, column, div, image, label, row, scroll_rows, scroll_y, shader,
-    shader_static, spacer,
+    Element, canvas, canvas_with, column, div, image, label, row, scroll_rows, scroll_x, scroll_y,
+    shader, shader_static, spacer,
 };
 pub use event::{
     Action, ClipboardEdit, Cursor, Drag, DropAction, ElementId, FilesDropped, FilesOver,

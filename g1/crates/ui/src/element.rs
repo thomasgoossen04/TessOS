@@ -74,7 +74,7 @@ pub struct Element {
     pub(crate) selected: Option<usize>,
     pub(crate) rect: Rect,
     pub(crate) measured: Size,
-    pub(crate) content_height: f32,
+    pub(crate) content_length: f32,
     pub(crate) scroll_offset: f32,
     pub(crate) overlay: Option<Overlay>,
 }
@@ -585,6 +585,12 @@ pub fn spacer() -> Element {
 /// A vertically scrolling column. The id keeps its scroll position from frame to frame.
 pub fn scroll_y(id: impl Into<ElementId>) -> Element {
     column().id(id).overflow(Overflow::Scroll)
+}
+
+/// A row that scrolls sideways, with either direction of the wheel. The id keeps its scroll position
+/// from frame to frame.
+pub fn scroll_x(id: impl Into<ElementId>) -> Element {
+    row().id(id).overflow(Overflow::Scroll)
 }
 
 /// Rows built above and below the ones that show.

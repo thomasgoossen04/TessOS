@@ -13,7 +13,7 @@ User-facing docs live in `docs/ui/` (start at `index.md`); this skill is for cha
 |---|---|---|---|
 | `View`, `Ui` | a view's `render`/`on_action`/`on_close`; running frames: events in, `DrawList` out | `src/ui.rs` | `frames.md` |
 | `Cx`, `with_cx` | the frame handle (and scoped ambient access for custom controls): theme, dispatch, redraw, animate, focus, rects, persistent scalar state, typed inputs, scroll offsets, time, scale, close | `src/cx.rs` | `input-and-actions.md` |
-| `Element`, `div` `row` `column` `label` `canvas` `canvas_with` `spacer` `scroll_y` `scroll_rows` `image` `shader` `shader_static` | the tree, builder styling (incl. `backdrop_blur`, `overlay`), input queries | `src/element.rs` | `elements-and-layout.md` |
+| `Element`, `div` `row` `column` `label` `canvas` `canvas_with` `spacer` `scroll_y` `scroll_x` `scroll_rows` `image` `shader` `shader_static` | the tree, builder styling (incl. `backdrop_blur`, `overlay`), input queries | `src/element.rs` | `elements-and-layout.md` |
 | `Style`, `TextStyle`, `Length`, `Align`, `Justify`, `Direction`, `Overflow`, `Position`, `Side`, `OverlayOptions`, `Shadow`, `Visual` | plain style and overlay data | `src/style.rs` | `elements-and-layout.md` |
 | controls, `TextField` | `button`, `primary_button`, `checkbox`, `switch`, `slider`, `progress`, `tabs`, `text_input`, `divider` | `src/controls.rs` | `controls.md` |
 | `Cursor`, `Drag` | the pointer over an element (`Element::cursor`), and a mouse drag of one (`Cx::drag`) | `src/event.rs` | `input-and-actions.md` |

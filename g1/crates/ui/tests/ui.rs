@@ -391,6 +391,27 @@ fn dragging_the_scrollbar_scrolls_until_the_button_is_released() {
 }
 
 #[test]
+fn a_row_scrolls_sideways_by_its_scrollbar() {
+    struct Tabs;
+    impl View for Tabs {
+        fn render(&mut self, _: &mut Cx) -> Element {
+            let tab = |i| div().id(&*format!("tab {i}")).width(50.0);
+            g1_ui::scroll_x("tabs")
+                .width(100.0)
+                .height(40.0)
+                .children((0..10).map(tab))
+        }
+    }
+    let mut ui = Ui::new(Theme::light());
+    let size = Size::new(100.0, 40.0);
+    ui.frame(&mut Tabs, size, 1.0, 0.016);
+    let points = [Point::new(5.0, 36.0), Point::new(90.0, 36.0)];
+    drag(&mut ui, &mut Tabs, size, &points);
+    let last = ui.rect_of("tab 9").expect("laid out");
+    assert!((last.right() - 100.0).abs() < 0.01, "{last:?}");
+}
+
+#[test]
 fn dragging_beside_the_thumb_does_not_scroll() {
     let mut ui = Ui::new(Theme::light());
     let mut view = List;
