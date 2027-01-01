@@ -9,7 +9,7 @@ use g1::ui::{
     Action, Anchor, AppOptions, Color, Cx, Element, Font, Image, ImageRenderer, Justify,
     LayerOptions, LinuxOptions, LockOptions, Monitor, MonitorEvent, Monitors, Size, TextField,
     Theme, Ui, View, WindowOptions, button, checkbox, column, divider, image, label,
-    primary_button, progress, row, scroll_rows, slider, spacer, switch, tabs, text_input,
+    primary_button, progress, row, scroll_rows, scroll_x, slider, spacer, switch, tabs, text_input,
 };
 
 const RESET: Action = Action::new(1);
@@ -99,8 +99,24 @@ impl App {
                 )
         })
         .height(220.0);
+        let moods = scroll_x("moods").height(40.0).gap(6.0).children(
+            [
+                "Calm", "Tense", "Bright", "Stormy", "Quiet", "Festive", "Eerie",
+            ]
+            .iter()
+            .cycle()
+            .take(28)
+            .map(|mood| {
+                label(*mood)
+                    .padding_xy(10.0, 4.0)
+                    .rounded(6.0)
+                    .background(t.control)
+                    .shrink(0.0)
+                    .nowrap()
+            }),
+        );
         row().gap(16.0).children([
-            column().grow(1.0).child(list),
+            column().grow(1.0).gap(10.0).child(moods).child(list),
             column()
                 .gap(8.0)
                 .child(image(&self.swatch).rounded(8.0))

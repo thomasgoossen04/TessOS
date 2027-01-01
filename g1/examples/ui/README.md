@@ -9,7 +9,8 @@ This example demonstrates:
 - a `View` with `render` and `on_action`, `Action`s from `on_click` and a `Ctrl+R` shortcut;
 - layout with `row`, `column`, `gap`, `padding`, `grow`, `spacer` and `justify`;
 - `tabs`, `button`, `primary_button`, `text_input`, `switch`, `checkbox`, `slider` and `progress`;
-- a scrolling list of thousands of rows (`scroll_rows`) with hover highlights, an `Image`, a drop shadow;
+- a scrolling list of thousands of rows (`scroll_rows`) with hover highlights, a row that scrolls
+  sideways (`scroll_x`), an `Image`, a drop shadow;
 - a monochrome 👍 in the Ready message when a fallback font covers it;
 - switching between the dark and light `Theme` at runtime;
 - a transparent window for a desktop widget, with the wallpaper between its cards (`--widget`), and
