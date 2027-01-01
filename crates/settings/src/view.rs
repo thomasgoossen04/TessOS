@@ -347,7 +347,8 @@ impl Page {
                 "vpn wireguard mesh remote devices exit node private network ssh headscale"
             }
             Page::Updates => {
-                "update upgrade packages pacman aur software store nightly release channel version"
+                "update upgrade packages pacman aur software store nightly release channel version \
+                 config files migrate"
             }
             Page::Snapshots => {
                 "rollback roll back restore undo update backup snapper btrfs recovery"

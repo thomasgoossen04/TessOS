@@ -143,7 +143,7 @@ What each page does and the files it writes: [the docs](../../../docs/settings/i
   password dialog.
 - `src/startup.rs`: the Startup page over `tess-boot report`, `enroll` and `tpm` of `tess-setup`. The
   passphrase and PIN go through `Sudo::feed`.
-- `src/updates.rs`: the Updates page: shares `tess_store::pacman` and `tess_store::updates_ui`
+- `src/updates.rs`: the Updates page, with the switch of `tess_shell::migrate`: shares `tess_store::pacman` and `tess_store::updates_ui`
   with `tess-store`, runs `pacman -Syu` (and optional `yay -Sua`) through `Admin`, and offers a
   button to open `tess-store`. The update and its progress are `tess_store::progress`, which gets the
   lines of pacman from `Sudo::follow`; yay runs sudo itself, so it gets `Sudo::password`. `src/channel.rs`: `Channel`, release or nightly builds, read from

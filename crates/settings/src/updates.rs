@@ -7,7 +7,11 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use g1::ui::{Element, column, row, spacer};
-use g1::uic::{Size, Tone, Variant, badge, btn, muted, segmented, settings_row, settings_section};
+use g1::uic::{
+    Size, Tone, Variant, badge, btn, muted, segmented, settings_row, settings_section,
+    switch_toggle,
+};
+use tess_shell::migrate;
 use tess_store::pacman::{self, PendingUpdate, PkgSource, UpdateReport};
 use tess_store::progress::{self, Event, Progress};
 use tess_store::updates_ui::render_update_report;
@@ -25,6 +29,8 @@ pub(crate) struct UpdatesPage {
     /// The channel being switched to, while `applying` is that.
     switching: Option<Channel>,
     events: Option<Receiver<Event>>,
+    /// Whether old config files are brought up to date.
+    migrates: bool,
     /// There once the password was accepted.
     progress: Option<Progress>,
 }
@@ -39,6 +45,7 @@ impl UpdatesPage {
             channel: None,
             switching: None,
             events: None,
+            migrates: true,
             progress: None,
         }
     }
@@ -48,6 +55,9 @@ impl UpdatesPage {
             return;
         }
         let simulated = work.simulated();
+        if let Some(home) = &work.home {
+            self.migrates = migrate::automatic(home);
+        }
         self.channel = if simulated {
             self.channel.or(Some(Channel::Release))
         } else {
@@ -156,6 +166,7 @@ impl UpdatesPage {
             page = page.child(progress.draw());
         }
         page.child(self.channel_section(admin, checking || busy))
+            .child(self.config_section(work))
             .child(render_update_report(&self.report, checking, None))
     }
 
@@ -201,6 +212,33 @@ impl UpdatesPage {
             &tr!("TessOS version"),
             "",
             vec![settings_row(&tr!("Channel"), &hint, control)],
+        )
+    }
+
+    fn config_section(&mut self, work: &Work) -> Element {
+        let mut on = self.migrates;
+        let switch = switch_toggle(&tr!("Automatic"), &mut on);
+        if switch.changed() {
+            self.migrates = on;
+            if let Some(home) = &work.home {
+                let mut problems = Vec::new();
+                match migrate::set_automatic(home, on) {
+                    Ok(()) => problems = migrate::run(home),
+                    Err(e) => problems.push(e.to_string()),
+                }
+                if !problems.is_empty() {
+                    self.status = Some((false, problems.join(" ")));
+                }
+            }
+        }
+        let hint = tr!(
+            "Updates old settings in your config files, and keeps a copy of each file it changes. \
+             Turn it off if you edit them yourself."
+        );
+        settings_section(
+            &tr!("Config files"),
+            "",
+            vec![settings_row(&tr!("Keep them up to date"), &hint, switch)],
         )
     }
 

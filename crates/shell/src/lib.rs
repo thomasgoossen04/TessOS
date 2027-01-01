@@ -3,6 +3,7 @@
 
 pub mod battery;
 pub mod idle;
+pub mod migrate;
 mod theme;
 pub mod windows;
 pub use theme::ThemeWatch;

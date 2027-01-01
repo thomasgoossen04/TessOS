@@ -29,6 +29,22 @@ margin = 48 48
 Any other key is a setting of the widget. A line that is wrong is left out, and the shell says which
 on its standard error. `hyprctl monitors` lists the monitors' names.
 
+### Bringing old configs up to date
+
+A later version of TessOS can need a setting that an earlier one wrote to change, since a config
+file that is there is never written over. At login `tess-shell` makes each such change once, before
+it reads the config, and keeps the file as it was beside it, as
+`shell.conf.before-<change>`. The list of those made is in `~/.local/state/tessos/migrations`, so a
+setting the owner sets back stays.
+
+| Change | What it does |
+|--------|--------------|
+| `desktop-icons-on-every-monitor` | `monitor = any` of the desktop's icons becomes `all` |
+
+*Keep them up to date* on the Updates page of [Settings](../settings/index.md) turns this off, for an
+owner who edits the files; it is `automatic = false` in `~/.config/tessos/migrations.conf`. Turning it
+on again makes the changes that are still to do.
+
 ## Which window is in front
 
 Moving the mouse over a floating window focuses it and leaves the order alone. It comes to the front,

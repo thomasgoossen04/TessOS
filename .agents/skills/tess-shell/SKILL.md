@@ -49,6 +49,11 @@ The config, the toggle command and what a widget is: [the docs](../../../docs/sh
   [dead keys work in GTK](../../../docs/desktop/index.md#dead-keys), with `files/gtk-compose`.
 - `src/config.rs`: `shell.conf` (including `persistent = true` for widgets that stay running when
   hidden, the default of `search`, and `enabled = false`, which `parse` leaves out) and the template written when there is none.
+- `src/migrate.rs`: [the changes to config files that older versions
+  wrote](../../../docs/shell/index.md#bringing-old-configs-up-to-date), which `serve` runs and the
+  Updates page of `tess-settings` turns off. When a change here needs an existing file changed, add a
+  `Migration` with a new id and a row in the docs; `apply` gives `None` for a file that is fine, and
+  keeps everything it doesn't have to change, comments included.
 - `src/supervisor.rs`: which widgets should run (`wanted`), and starting, stopping and restarting.
 - `src/x11_scale.rs`: tells [X11 programs the scale](../../../docs/desktop/x11.md) of the first monitor:
   the X resources, the XSETTINGS manager, `hl.env` and the file launchers read (`tess_gpu::x11_scale`).
