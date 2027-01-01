@@ -13,9 +13,11 @@ See [Notifications](../../../docs/notifications/index.md) for keys, commands and
 - `src/bus.rs` owns the session bus connection. Keep its standard methods and signatures aligned
   with `src/notifications.xml`. Wait for the next deadline or message and send close signals
   from that same connection.
-  The private interface `org.tessos.Notifications` has `Quiet` (toggle), `SetQuiet(b)` and
+  The private interface `org.tessos.Notifications` has `Activate(u)`, [a click](../../../docs/notifications/index.md)
+  on a notification, `Quiet` (toggle), `SetQuiet(b)` and
   `IsQuiet() -> b`, which `tess_bar::quiet` calls for quick settings, and `Battery`, which
   `src/battery.rs` calls.
+- `src/open.rs` finds the sender's window with `hyprctl` and goes to it.
 - `src/battery.rs` follows `tess_shell::battery` on a thread of its own and shows the
   [battery warnings](../../../docs/notifications/index.md#battery). `Watch::step` decides and
   touches nothing, so tests drive it with made-up batteries and instants. It suspends through
@@ -29,5 +31,5 @@ See [Notifications](../../../docs/notifications/index.md) for keys, commands and
   the bus thread and leave keyboard focus with the owner's app.
 
 Run `cargo test -p tess-notifications` and `cargo test -p tess-notifications -- --ignored`
-for the private bus test with dbus-run-session and notify-send. Test the actual controls in the
+for the private bus tests with dbus-run-session and notify-send (a click uses a fake `hyprctl`). Test the actual controls in the
 VM. On the installed system, use `tess fork notifications` and start a fresh session.

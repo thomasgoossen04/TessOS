@@ -13,6 +13,7 @@
       <arg name="id" type="u" direction="out"/>
     </method>
     <method name="CloseNotification"><arg name="id" type="u"/></method>
+    <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
     <signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal>
   </interface>
   <interface name="org.freedesktop.DBus.Introspectable">

@@ -5,6 +5,7 @@
 mod battery;
 mod bus;
 mod media;
+mod open;
 mod state;
 mod view;
 

@@ -1,5 +1,6 @@
 //! Session history, notification lifetimes and the short-lived media display.
 
+use crate::open::Program;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,11 @@ pub(crate) struct Notice {
     pub(crate) active: bool,
     /// Shown even with Do not disturb on.
     pub(crate) urgent: bool,
+    /// It has an action that a click on it asks for.
+    pub(crate) clickable_action: bool,
+    pub(crate) program: Program,
+    /// The sender's name on the bus.
+    pub(crate) sender: String,
     deadline: Option<Instant>,
 }
 
@@ -84,6 +90,22 @@ impl State {
             self.notices.retain(|n| n.id != id);
         }
         true
+    }
+
+    /// Keeps who sent a notification, by the name the bus gave them.
+    pub(crate) fn sent_by(&mut self, id: u32, sender: &str) {
+        if let Some(n) = self.notices.iter_mut().find(|n| n.id == id) {
+            n.sender = sender.to_owned();
+        }
+    }
+
+    /// A click on a notification, on the screen or in history: closes it and the history, and
+    /// gives what it was.
+    pub(crate) fn activate(&mut self, id: u32) -> Option<Notice> {
+        let notice = self.notices.iter().find(|n| n.id == id)?.clone();
+        self.history = false;
+        self.close(id, 2);
+        Some(notice)
     }
 
     pub(crate) fn dismiss_all(&mut self) {
@@ -167,6 +189,12 @@ impl Notice {
             transient,
             active: true,
             urgent: false,
+            clickable_action: false,
+            program: Program {
+                name: app.to_owned(),
+                ..Program::default()
+            },
+            sender: String::new(),
             deadline: (millis != 0).then(|| now + Duration::from_millis(millis)),
         }
     }
@@ -175,6 +203,25 @@ impl Notice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_closes_the_notification_and_the_history() {
+        let now = Instant::now();
+        let mut state = State::default();
+        let id = state.notify(Notice::new(0, "app", "message", "", false, 0, now));
+        assert_eq!(
+            state.activate(id).map(|n| n.summary).as_deref(),
+            Some("message")
+        );
+        assert!(state.panel().is_none());
+        assert_eq!(state.closed, [(id, 2)]);
+        // Again from history, where it stays.
+        state.history = true;
+        assert!(state.activate(id).is_some());
+        assert!(!state.history);
+        assert_eq!(state.closed, [(id, 2)]);
+        assert!(state.activate(id + 1).is_none());
+    }
 
     #[test]
     fn replacement_resets_deadline_and_preserves_id() {

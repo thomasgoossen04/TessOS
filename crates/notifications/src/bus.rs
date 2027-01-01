@@ -1,5 +1,6 @@
 //! Notification service and the desktop's private controls on the session bus.
 
+use crate::open;
 use crate::state::{Notice, Osd, Panel, State};
 use g1::dbus::{Connection, Error, Kind, Result, Value};
 use g1::uic::tr;
@@ -42,6 +43,53 @@ fn transient(hints: &[Value]) -> bool {
     })
 }
 
+fn hint<'a>(hints: &'a [Value], name: &str) -> Option<&'a Value> {
+    hints.iter().find_map(|entry| {
+        let Value::Entry(pair) = entry else {
+            return None;
+        };
+        match &**pair {
+            (Value::String(key), Value::Variant(value)) if key == name => Some(&**value),
+            _ => None,
+        }
+    })
+}
+
+/// Actions are pairs of a key and its label; a click on the notification asks for `default`.
+fn has_default(actions: &[Value]) -> bool {
+    let default = Value::String("default".into());
+    actions.iter().step_by(2).any(|key| *key == default)
+}
+
+/// A click: the program is told of its default action, and its window comes to the front, which
+/// it can't ask for itself without an activation token.
+fn activate(bus: &mut Connection, state: &mut State, id: u32) -> Result<()> {
+    let Some(notice) = state.activate(id) else {
+        return Ok(());
+    };
+    if notice.clickable_action {
+        let args = [Value::U32(id), Value::String("default".into())];
+        bus.signal(PATH, NAME, "ActionInvoked", &args)?;
+    }
+    let mut program = notice.program;
+    if program.pid.is_none() {
+        // Fails once the sender is gone.
+        let asked = bus.call(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetConnectionUnixProcessID",
+            &[Value::String(notice.sender)],
+        );
+        program.pid = match asked.as_deref() {
+            Ok([Value::U32(pid)]) => Some((*pid).into()),
+            _ => None,
+        };
+    }
+    std::thread::spawn(move || open::go_to(&program));
+    Ok(())
+}
+
 fn dispatch(
     state: &mut State,
     interface: &str,
@@ -57,7 +105,8 @@ fn dispatch(
                 .into());
         }
         (NAME, "GetCapabilities", []) => {
-            return Ok(vec![Array("s".into(), vec![Text("body".into())])]);
+            let can = ["actions", "body"].map(|s| Text(s.into()));
+            return Ok(vec![Array("s".into(), can.into())]);
         }
         (
             NAME,
@@ -68,12 +117,19 @@ fn dispatch(
                 Text(_),
                 Text(summary),
                 Text(body),
-                Array(actions, _),
+                Array(actions, list),
                 Array(dict, hints),
                 I32(timeout),
             ],
         ) if actions == "s" && dict == "{sv}" => {
-            let notice = Notice::new(*id, app, summary, body, transient(hints), *timeout, now);
+            let mut notice = Notice::new(*id, app, summary, body, transient(hints), *timeout, now);
+            notice.clickable_action = has_default(list);
+            if let Some(Value::I64(pid)) = hint(hints, "sender-pid") {
+                notice.program.pid = Some(*pid);
+            }
+            if let Some(Text(entry)) = hint(hints, "desktop-entry") {
+                notice.program.entry = entry.clone();
+            }
             return Ok(vec![U32(state.notify(notice))]);
         }
         (NAME, "CloseNotification", [U32(id)]) => {
@@ -146,13 +202,29 @@ pub(crate) fn serve(mut bus: Connection, mut publish: impl FnMut(Option<Panel>))
         if msg.kind != Kind::Call {
             continue;
         }
+        if msg.path == PATH
+            && msg.interface == CONTROL
+            && msg.member == "Activate"
+            && let [Value::U32(id)] = msg.body[..]
+        {
+            activate(&mut bus, &mut state, id)?;
+            bus.reply(&msg, &[])?;
+            continue;
+        }
         let result = if msg.path == PATH {
             dispatch(&mut state, &msg.interface, &msg.member, &msg.body)
         } else {
             Err("UnknownObject")
         };
         match result {
-            Ok(reply) => bus.reply(&msg, &reply)?,
+            Ok(reply) => {
+                if msg.member == "Notify"
+                    && let [Value::U32(id)] = reply[..]
+                {
+                    state.sent_by(id, &msg.sender);
+                }
+                bus.reply(&msg, &reply)?;
+            }
             Err(name) => {
                 bus.reply_error(&msg, &format!("org.freedesktop.DBus.Error.{name}"), name)?
             }
@@ -202,6 +274,94 @@ mod tests {
         assert!(matches!(state.panel(), Some(Panel::Popup(n)) if n.urgent));
         dispatch(&mut state, CONTROL, "Quiet", &[]).expect("toggle");
         assert_eq!(quiet(&mut state), Ok(vec![Value::Bool(false)]));
+    }
+
+    #[test]
+    fn only_a_default_action_answers_a_click() {
+        let keys = |keys: &[&str]| {
+            let list: Vec<_> = keys.iter().map(|k| Value::String((*k).into())).collect();
+            has_default(&list)
+        };
+        assert!(keys(&["reply", "Reply", "default", "Open"]));
+        // A label is not a key.
+        assert!(!keys(&["reply", "default"]));
+        assert!(!keys(&[]));
+    }
+
+    #[test]
+    #[ignore = "requires dbus-run-session"]
+    fn a_click_on_private_bus() {
+        if std::env::var_os("TESS_TEST_PRIVATE_BUS").is_none() {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = std::env::temp_dir().join(format!("tess-click-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("folder");
+            let asked = dir.join("asked");
+            let script = format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\n\
+                 echo '[{{\"address\":\"0xabc\",\"class\":\"mail\"}}]'\n",
+                asked.display()
+            );
+            let hyprctl = dir.join("hyprctl");
+            std::fs::write(&hyprctl, script).expect("script");
+            std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755))
+                .expect("mode");
+            let path = std::env::var("PATH").expect("PATH");
+            let status = Command::new("dbus-run-session")
+                .arg("--")
+                .arg(std::env::current_exe().expect("test binary"))
+                .args(["--ignored", "--exact", "bus::tests::a_click_on_private_bus"])
+                .env("TESS_TEST_PRIVATE_BUS", "1")
+                .env("PATH", format!("{}:{path}", dir.display()))
+                .status()
+                .expect("session");
+            assert!(status.success());
+            let asked = std::fs::read_to_string(asked).expect("hyprctl");
+            assert!(asked.contains("address:0xabc"), "{asked}");
+            std::fs::remove_dir_all(dir).expect("remove");
+            return;
+        }
+        let connection = connect().expect("own name");
+        std::thread::spawn(move || serve(connection, |_| {}).expect("serve"));
+        let mut client = Connection::session().expect("client");
+        client
+            .add_match("type='signal',interface='org.freedesktop.Notifications'")
+            .expect("match");
+        let text = |s: &str| Value::String(s.into());
+        let list = |of: &str, items| Value::Array(of.into(), items);
+        let args = [
+            text("Mail"),
+            Value::U32(0),
+            text(""),
+            text("New message"),
+            text(""),
+            list("s", vec![text("default"), text("Open")]),
+            list("{sv}", Vec::new()),
+            Value::I32(0),
+        ];
+        let reply = client
+            .call(NAME, PATH, NAME, "Notify", &args)
+            .expect("notify");
+        let [Value::U32(id)] = reply[..] else {
+            panic!("{reply:?}");
+        };
+        control("Activate", &[Value::U32(id)]).expect("click");
+        let mut next = || loop {
+            let msg = client
+                .receive_timeout(Duration::from_secs(2))
+                .expect("signal");
+            if msg.interface == NAME {
+                break (msg.member, msg.body);
+            }
+        };
+        let invoked = (
+            "ActionInvoked".to_owned(),
+            vec![Value::U32(id), text("default")],
+        );
+        assert_eq!(next(), invoked);
+        let closed = vec![Value::U32(id), Value::U32(2)];
+        assert_eq!(next(), ("NotificationClosed".to_owned(), closed));
+        // The window is looked up on a thread.
+        std::thread::sleep(Duration::from_millis(500));
     }
 
     #[test]

@@ -12,6 +12,12 @@ A popup lasts five seconds unless the sender specifies a timeout. A zero timeout
 open until dismissed. The close button leaves a copy in history. Transient messages and
 messages withdrawn by their sender leave no copy.
 
+A click on a notification, on the screen or in history, closes it and the history. One that has a
+`default` action sends it to the program (`ActionInvoked`), and the program's window comes to the
+front: the one of the sending process, or else of the desktop entry or program name it gave. Without
+a window to go to, the notification just closes. The service gives no activation token, so it brings
+the window forward itself. Other actions have no buttons.
+
 ## Battery
 
 On a computer with a battery the service warns while the charger is not connected:

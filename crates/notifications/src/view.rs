@@ -2,7 +2,9 @@
 
 use crate::state::{Notice, Osd, Panel};
 use g1::dbus::Value;
-use g1::ui::{Cx, Element, Justify, Shadows, View, Waker, column, label, row, scroll_y, spacer};
+use g1::ui::{
+    Cx, Element, ElementId, Justify, Shadows, View, Waker, column, label, row, scroll_y, spacer,
+};
 use g1::uic::{
     Size, Tone, UiIcon, Variant, btn, card, current_theme, ornate, progress_bar, separator,
     switch_toggle, tr, ui_icon, ui_icon_button,
@@ -79,6 +81,18 @@ struct Overlay {
     look: Appearance,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What the views asked for. A test must not reach the owner's own service.
+    static SENT: std::cell::RefCell<Vec<(&'static str, Vec<Value>)>> = Default::default();
+}
+
+#[cfg(test)]
+fn send(member: &'static str, args: Vec<Value>) {
+    SENT.with_borrow_mut(|sent| sent.push((member, args)));
+}
+
+#[cfg(not(test))]
 fn send(member: &'static str, args: Vec<Value>) {
     std::thread::spawn(move || {
         if let Err(e) = crate::bus::control(member, &args) {
@@ -115,14 +129,24 @@ fn notice(n: &Notice, popup: bool) -> Element {
         }
         header = header.child(close);
     }
-    let mut content = column().full_width().gap(4.0).child(header).child(
-        label(n.summary.clone())
-            .medium()
-            .text_color(c.text)
-            .truncate(),
-    );
+    let id = ElementId::new("notice").child(u64::from(n.id));
+    let mut content = column()
+        .id(id)
+        .interactive()
+        .full_width()
+        .gap(4.0)
+        .child(header)
+        .child(
+            label(n.summary.clone())
+                .medium()
+                .text_color(c.text)
+                .truncate(),
+        );
     if !n.body.is_empty() {
         content = content.child(label(n.body.clone()).text_color(c.muted).text_size(13.0));
+    }
+    if content.clicked() {
+        send("Activate", vec![Value::U32(n.id)]);
     }
     content
 }
@@ -224,7 +248,51 @@ impl View for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use g1::ui::{Theme, Ui};
+    use g1::ui::{InputEvent, MouseButton, Theme, Ui};
+
+    /// What a click in the middle of `target` asks of the service.
+    fn click(panel: Panel, target: ElementId) -> Vec<(&'static str, Vec<Value>)> {
+        let size = panel.size();
+        let screen = Arc::new(Screen::default());
+        screen.publish(Some(panel));
+        let mut view = Overlay {
+            screen,
+            size,
+            theme: ThemeWatch::default(),
+            look: Appearance::default(),
+        };
+        let mut ui = Ui::new(Theme::default());
+        let viewport = g1::ui::Size::new(size.0 as f32, size.1 as f32);
+        ui.frame(&mut view, viewport, 1.0, 0.0);
+        let rect = ui.rect_of(target).expect("target");
+        let at = g1::ui::Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        SENT.take();
+        for event in [
+            InputEvent::MouseMoved(at),
+            InputEvent::MouseDown(MouseButton::Left),
+            InputEvent::MouseUp(MouseButton::Left),
+        ] {
+            ui.push_event(event);
+            ui.frame(&mut view, viewport, 1.0, 0.016);
+        }
+        SENT.take()
+    }
+
+    #[test]
+    fn a_click_asks_for_the_notification_and_the_close_button_only_closes() {
+        let now = std::time::Instant::now();
+        let item = Notice::new(7, "Example", "A message", "Text", false, 0, now);
+        let id = vec![Value::U32(7)];
+        let notice = ElementId::new("notice").child(7);
+        for panel in [
+            Panel::Popup(item.clone()),
+            Panel::History(vec![item.clone()], false),
+        ] {
+            assert_eq!(click(panel, notice), [("Activate", id.clone())]);
+        }
+        let close = ElementId::new("close").child(1);
+        assert_eq!(click(Panel::Popup(item), close), [("Dismiss", id)]);
+    }
 
     #[test]
     fn panels_render_and_release_the_surface_when_hidden() {
