@@ -15,12 +15,12 @@ use std::time::{Duration, Instant};
 use super::keys::key_from_evdev;
 use super::monitors::Outputs;
 use super::xkb;
-use super::{close, wait_readable};
+use super::{Waker, close, wait_readable};
 use crate::error::{Error, Result};
 use crate::sys::Library;
 use crate::window::{
-    Cursor, Event, FocusGrab, Key, KeyboardInteractivity, Layer, LayerOptions, MouseButton,
-    NativeHandle, NativeWindow, WindowOptions,
+    Cursor, DropAction, Event, FileDrag, FocusGrab, Key, KeyboardInteractivity, Layer,
+    LayerOptions, MouseButton, NativeHandle, NativeWindow, WindowOptions,
 };
 
 mod clipboard;
@@ -73,6 +73,9 @@ pub(super) struct Lib {
     data_device_manager: *const WlInterface,
     data_device: *const WlInterface,
     data_source: *const WlInterface,
+    shm: *const WlInterface,
+    shm_pool: *const WlInterface,
+    buffer: *const WlInterface,
 }
 
 impl Lib {
@@ -131,6 +134,9 @@ impl Lib {
             data_device_manager: interface!(c"wl_data_device_manager_interface"),
             data_device: interface!(c"wl_data_device_interface"),
             data_source: interface!(c"wl_data_source_interface"),
+            shm: interface!(c"wl_shm_interface"),
+            shm_pool: interface!(c"wl_shm_pool_interface"),
+            buffer: interface!(c"wl_buffer_interface"),
             _library: library,
         })
     }
@@ -776,6 +782,7 @@ unsafe extern "C" fn registry_global(
         b"xdg_wm_base" => inner.wm_base = Some((name, 1)),
         b"wl_seat" => inner.seat = Some((name, version.min(5))),
         b"wl_data_device_manager" => inner.clipboard.manager = Some((name, version.min(3))),
+        b"wl_shm" => inner.clipboard.shm = Some((name, 1)),
         b"zxdg_decoration_manager_v1" => inner.decoration_manager = Some((name, 1)),
         b"wp_viewporter" => inner.viewporter = Some((name, 1)),
         b"wp_fractional_scale_manager_v1" => inner.scale_manager = Some((name, 1)),
@@ -1136,6 +1143,9 @@ unsafe extern "C" fn pointer_button_event(
     // SAFETY: `data` is our `Inner`.
     let inner = unsafe { &mut *data.cast::<Inner>() };
     inner.clipboard.serial = serial;
+    if state == 1 {
+        inner.clipboard.press = serial;
+    }
     let button = pointer_button(button);
     inner.events.push(if state == 1 {
         Event::MouseDown(button)
@@ -1618,16 +1628,41 @@ impl Window {
         unsafe { (connection.lib.flush)(connection.display) };
     }
 
-    pub(crate) fn start_drag(&mut self, uri_list: &str) {
+    pub(crate) fn start_drag(&mut self, drag: &FileDrag) -> bool {
         let connection = &self.connection;
         // SAFETY: see `poll_events`.
-        clipboard::start_drag(
+        let started = clipboard::start_drag(
             unsafe { &mut *connection.inner },
+            connection.compositor,
             connection.surface,
-            uri_list,
+            drag,
         );
         // SAFETY: the display is connected.
         unsafe { (connection.lib.flush)(connection.display) };
+        started
+    }
+
+    pub(crate) fn accept_files(&mut self, action: Option<DropAction>) {
+        let connection = &self.connection;
+        // SAFETY: see `poll_events`.
+        clipboard::accept(unsafe { &mut *connection.inner }, action);
+        // SAFETY: the display is connected.
+        unsafe { (connection.lib.flush)(connection.display) };
+    }
+
+    /// Files whose list arrived on another thread, which wakes the window with `waker`.
+    pub(crate) fn take_dropped(&mut self) -> Option<Event> {
+        let connection = &self.connection;
+        // SAFETY: see `poll_events`.
+        let event = clipboard::take_dropped(unsafe { &mut *connection.inner })?;
+        // SAFETY: the display is connected.
+        unsafe { (connection.lib.flush)(connection.display) };
+        Some(event)
+    }
+
+    pub(crate) fn set_waker(&mut self, waker: Waker) {
+        // SAFETY: see `poll_events`.
+        unsafe { (*self.connection.inner).clipboard.waker = Some(waker) };
     }
 
     pub(crate) fn clipboard(&mut self) -> Option<String> {

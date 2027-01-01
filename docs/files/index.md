@@ -17,7 +17,14 @@ file in a window. They are kept in `~/.cache/tessos/thumbnails`, so files whose 
 passwords have none.
 
 Files are selected with clicks, `Ctrl`, `Shift`, the arrows or a rectangle drawn beside them.
-Dragging moves them to a folder, a tab's path or the sidebar, and copies them with `Ctrl` held.
+
+Dragged files follow the mouse as a picture, over every window. They can be let go of on a folder, a
+tab's path, the sidebar, the trash, the list of another window, the desktop and any program that takes
+files; files from other programs can be dropped in the same places. Dragging moves them, and copies
+them with `Ctrl` held or where the program they come from doesn't let them go. A label says which,
+and where to. Held over a tab, files open it, and at the edge of the list they scroll it. On
+compositors without drag and drop files can only be dragged inside the window.
+
 Files can be cut, copied and pasted between `tess-files` and other programs; pasting a picture
 makes a file of it.
 
@@ -50,8 +57,8 @@ Icons are opened, selected, renamed, copied, pasted and thrown away as in the wi
 keys and menus. A folder opens in a window. Dragging an icon puts it in another place on its
 monitor, or into the folder it is dropped on. Each file appears on one monitor: files added to
 `~/Desktop` from elsewhere land on the primary monitor (the one closest to `0, 0`), while folders,
-files and pasted items created on a monitor land on that monitor. Icons move between monitors with
-*Move to `<monitor>`* in the file menu or by cutting and pasting (`Ctrl+X`, `Ctrl+V`). Places and
+files and pasted items created on a monitor land on that monitor. Icons move between monitors by
+dragging them there, with *Move to `<monitor>`* in the file menu or by cutting and pasting (`Ctrl+X`, `Ctrl+V`). Places and
 monitors are kept by name in `~/.local/state/tessos/desktop-icons`; when a monitor is unplugged its
 icons appear on the primary monitor and return when it comes back, and places off a smaller monitor
 return when a larger one comes back. New files take the first free place, down and then to the
@@ -87,6 +94,8 @@ what is inside, with the archive in the path. Files in it open in their programs
 that is read-only, and `Ctrl+C` there and `Ctrl+V` in a folder takes out just the chosen files and
 folders. Nothing inside can be changed.
 
+- **Dragging** takes files out to a folder, another window, the desktop or another program. They are
+  unpacked as the drag starts, and a large one is carried over once it is ready.
 - **Extract all**, in the toolbar and the menu, asks for the folder, which starts as one named after
   the archive beside it, and whether to show the files when done. Names that are taken there are
   asked about like those of a copy. Several archives each get a folder of their own in the one chosen.

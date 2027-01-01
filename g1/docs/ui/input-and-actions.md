@@ -104,6 +104,53 @@ without a cursor of its own. A held element keeps its cursor while the mouse is 
 inputs have `Cursor::Text`, and disabled elements the default. `Cursor::Hidden` shows no pointer, for
 a video or a presentation. `Ui::cursor` tells a driver which one to show.
 
+## Dragging files in and out
+
+Files can be dragged between windows of any program. A view that takes them looks at `Cx::files_over`
+each frame, says with `Cx::accept_files` what letting go would do where the mouse is, and gets the
+list from `Cx::files_dropped` in the frame they are dropped. `Cx::mouse_position` follows held files,
+so `rect_of` and hovering work as with the mouse alone. Without `accept_files` they are refused.
+
+`Cx::start_drag_out` drags files out with the held button. Its `icon` is an element, drawn once and
+carried by the system over every window. From the next frame on `Cx::dragging_out` is true, no
+button is held anymore, and over the view's own window the files come back through `files_over`:
+
+```rust
+use g1_ui::{Cx, DragOut, DropAction, Element, Size, View, div, label};
+
+#[derive(Default)]
+struct Shelf {
+    file: String,
+    asked: bool,
+}
+
+impl View for Shelf {
+    fn render(&mut self, cx: &mut Cx) -> Element {
+        if cx.files_over().is_some() {
+            cx.accept_files(DropAction::Copy);
+        }
+        if let Some(files) = cx.files_dropped() {
+            self.file = files.uri_list.lines().next().unwrap_or_default().into();
+        }
+        let drag = cx.drag("file").filter(|d| d.moved().x.hypot(d.moved().y) > 8.0);
+        if drag.is_some() && !self.asked {
+            cx.start_drag_out(DragOut {
+                uri_list: format!("{}\r\n", self.file),
+                icon: Some(label("1 file")),
+                icon_size: Size::new(60.0, 20.0),
+                ..DragOut::default()
+            });
+        }
+        self.asked = drag.is_some();
+        div().id("file").interactive().child(label(&self.file))
+    }
+}
+```
+
+Only Wayland does this. Elsewhere `dragging_out` stays false and the view keeps the mouse, so it can
+go on with a drag inside its own window. Without a window, tests push `InputEvent::FilesOver`,
+`FilesDropped` and `DragOutStarted` and read `Ui::take_drag_out` and `Ui::accepted_files`.
+
 ## Focus and keyboard
 
 Clicking a `focusable()` element focuses it; clicking anything else clears focus. Tab and Shift+Tab

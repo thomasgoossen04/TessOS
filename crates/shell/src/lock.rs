@@ -2,14 +2,21 @@
 
 use g1::dbus::{Connection, Kind, Value};
 use g1::fs::{FileLock, write_atomic};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 use tess_plugins::Owner;
 use tess_ui::Appearance;
 
 const FALLBACK: &str = "/usr/share/tessos/hyprlock.conf";
 const TEMPLATE: &str = include_str!("../files/hyprlock.conf");
+/// The name of the locker's messages in the journal.
+const JOURNAL: &str = "tess-lock";
+/// `systemd-cat` becomes the command after it, with its output in the journal: a shortcut and
+/// Hypridle throw it away.
+const SYSTEMD_CAT: &[&str] = &["/usr/bin/systemd-cat"];
+const ENV: &[&str] = &["/usr/bin/env"];
 const LOCK_ARGS: &[&str] = &[
     "--block-signal=USR1",
     "/usr/bin/hyprlock",
@@ -67,16 +74,48 @@ pub(crate) fn lock() -> Result<(), String> {
     } else {
         PathBuf::from(FALLBACK)
     };
-    let status = Command::new("/usr/bin/env")
-        .args(LOCK_ARGS)
-        .arg(file)
-        .status()
-        .map_err(|e| format!("can't start Hyprlock: {e}"))?;
+    let status = hyprlock(SYSTEMD_CAT, ENV, &file)
+        .map_err(|e| report(format!("can't start Hyprlock: {e}")))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("Hyprlock failed: {status}"))
+        Err(report(format!("Hyprlock failed: {status}")))
     }
+}
+
+fn command(words: &[&str]) -> Command {
+    let mut command = Command::new(words[0]);
+    command.args(&words[1..]);
+    command
+}
+
+/// Runs Hyprlock until it ends, with its output in the journal, and without that when the journal
+/// is what fails: locking must not depend on it. A Hyprlock that failed with a working journal is
+/// not run again, as it may have unlocked first, and the owner would be locked out once more.
+fn hyprlock(journal: &[&str], env: &[&str], config: &Path) -> io::Result<ExitStatus> {
+    let logged = || {
+        let mut logged = command(journal);
+        logged.args(["--identifier", JOURNAL]);
+        logged
+    };
+    let status = logged().args(env).args(LOCK_ARGS).arg(config).status();
+    if status.as_ref().is_ok_and(ExitStatus::success)
+        || logged().arg("true").status().is_ok_and(|s| s.success())
+    {
+        return status;
+    }
+    command(env).args(LOCK_ARGS).arg(config).status()
+}
+
+/// Puts a failure to lock in the journal, and gives it back.
+fn report(problem: String) -> String {
+    let child = Command::new("/usr/bin/systemd-cat")
+        .args(["--identifier", JOURNAL, "--priority", "err", "echo"])
+        .arg(&problem)
+        .status();
+    // There is nowhere else to say it.
+    drop(child);
+    problem
 }
 
 fn run(program: &str, action: &str) -> Result<(), String> {
@@ -161,6 +200,33 @@ mod tests {
         assert!(!pam.contains("nullok"));
         assert!(LOCK_ARGS.contains(&"--block-signal=USR1"));
         assert!(LOCK_ARGS.windows(2).any(|a| a == ["--grace", "0"]));
+    }
+
+    #[test]
+    fn the_journal_is_not_needed_to_lock() {
+        let runs = std::env::temp_dir().join(format!("tess-locker-{}", std::process::id()));
+        let path = runs.to_str().expect("path");
+        let working = ["sh", "-c", r#"shift 2; exec "$@""#, "sh"];
+        let down = ["sh", "-c", "exit 1", "sh"];
+        let missing = ["/nonexistent/systemd-cat"];
+        // Stands for `env` and Hyprlock: notes that it ran, and ends with `code`.
+        let run = |journal: &[&str], code: i32| {
+            std::fs::write(&runs, "").expect("scratch");
+            let script = format!(r#"echo run >> "$0"; exit {code}"#);
+            let locker = ["sh", "-c", &script, path];
+            let status = hyprlock(journal, &locker, Path::new("config")).expect("run");
+            let count = std::fs::read_to_string(&runs)
+                .expect("runs")
+                .lines()
+                .count();
+            (status.code(), count)
+        };
+        assert_eq!(run(&working, 0), (Some(0), 1));
+        assert_eq!(run(&working, 3), (Some(3), 1));
+        assert_eq!(run(&down, 0), (Some(0), 1));
+        assert_eq!(run(&down, 3), (Some(3), 1));
+        assert_eq!(run(&missing, 0), (Some(0), 1));
+        std::fs::remove_file(runs).expect("remove scratch");
     }
 
     #[test]

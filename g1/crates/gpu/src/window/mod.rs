@@ -310,6 +310,61 @@ pub enum Event {
         x: f32,
         y: f32,
     },
+    /// Files dragged from this or another program are over the window, or moved there. The position is
+    /// as in `MouseMoved`, which doesn't come meanwhile. [`Window::accept_files`] answers it.
+    FilesOver {
+        x: f64,
+        y: f64,
+        /// What the program they come from allows.
+        actions: DropActions,
+    },
+    /// The files went elsewhere, or were let go of without being accepted.
+    FilesLeft,
+    /// The files were let go of where the latest `FilesOver` was. Moving them is up to this program.
+    FilesDropped {
+        /// A `text/uri-list`: one URI per line, and comments after `#`.
+        uri_list: String,
+        action: DropAction,
+    },
+    /// The button of a drag that [`Window::start_drag`] began came up, wherever that was.
+    DragEnded,
+}
+
+/// What becomes of files that are dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropAction {
+    Copy,
+    Move,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DropActions {
+    pub copy: bool,
+    pub moves: bool,
+}
+
+/// Files to drag out of a window; see [`Window::start_drag`].
+#[derive(Clone, Debug, Default)]
+pub struct FileDrag {
+    /// A `text/uri-list`: one URI per line, CRLF-ended.
+    pub uri_list: String,
+    /// What the program that gets them may do. One that moves them does so itself.
+    pub actions: DropActions,
+    /// What is drawn at the pointer, over every window.
+    pub icon: Option<DragIcon>,
+}
+
+/// The picture at the pointer during a drag.
+#[derive(Clone, Debug, Default)]
+pub struct DragIcon {
+    /// RGBA with straight alpha, row by row from the top.
+    pub pixels: Vec<u8>,
+    /// In pixels, each a multiple of `scale`.
+    pub size: (u32, u32),
+    /// Pixels per logical pixel.
+    pub scale: u32,
+    /// The point of the picture that is at the pointer, in logical pixels.
+    pub hotspot: (i32, i32),
 }
 
 /// The platform handles a graphics API needs to draw into a window. The handles stay valid while
@@ -430,11 +485,19 @@ impl Window {
         self.sys.set_clipboard(text);
     }
 
-    /// Starts dragging files out of this window to other programs. `uri_list` is a `text/uri-list`:
-    /// one URI per line, CRLF-ended. Wayland only, and only while the button that began the drag
-    /// is still held; elsewhere it does nothing. The drag ends when the button comes up.
-    pub fn start_drag(&mut self, uri_list: &str) {
-        self.sys.start_drag(uri_list);
+    /// Starts dragging files out of this window, to other programs and to its own parts. From then on
+    /// the mouse belongs to the drag: the window hears of it through [`Event::FilesOver`] while it
+    /// is over the window, and [`Event::DragEnded`] says that the button came up. Call it while the
+    /// button that began the drag is held. False where it can't be done, which is everywhere but on
+    /// Wayland; the window then keeps the mouse.
+    pub fn start_drag(&mut self, drag: &FileDrag) -> bool {
+        self.sys.start_drag(drag)
+    }
+
+    /// Answers [`Event::FilesOver`]: what letting go of the files where they are would do, which the
+    /// pointer shows. `None`, as after they entered, refuses them.
+    pub fn accept_files(&mut self, action: Option<DropAction>) {
+        self.sys.accept_files(action);
     }
 
     /// The text on the system clipboard, if it holds any.

@@ -249,6 +249,9 @@ which is how `TextField` and g1-uic's `TextArea` paste. `run` gives
   validation and checks pixels (skips without Vulkan). Run it after any shader or renderer change.
 - A new `DrawCommand` needs a case in `paint.rs`, `renderer::build` and, if it needs a new shape
   kind, the shader. Keep `DrawList` free of GPU types.
+- A drag of files out (`Cx::start_drag_out`) waits in `State::drag_out` until `run` has drawn its icon
+  with an `ImageRenderer` on the window's device and started it; `DragOutStarted` then ends the press
+  without a click. `State::accepts` is cleared each frame, so a view that stops accepting refuses.
 - A new `InputEvent` or key: `cx.rs::State::handle` and `desktop::translate`/`key_of`.
 - A new control: build it from elements in `controls.rs`, fix its id before reading input, set
   `frame`, `changed` and friends on the returned element, and add it to `docs/ui/controls.md` and

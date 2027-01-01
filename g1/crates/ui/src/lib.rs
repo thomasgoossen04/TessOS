@@ -32,7 +32,7 @@ pub use controls::{
     TextField, button, checkbox, divider, primary_button, progress, slider, switch, tabs,
     text_input,
 };
-pub use cx::{Cx, Waker, with_cx};
+pub use cx::{Cx, DragOut, Waker, with_cx};
 pub use desktop::{AppOptions, ImageRenderer, LockOptions, run, run_lock};
 #[cfg(feature = "dialog")]
 pub use dialog::{DialogError, FileDialog, FileDialogHandle, FileDialogKind, FileFilter};
@@ -41,8 +41,8 @@ pub use element::{
     shader_static, spacer,
 };
 pub use event::{
-    Action, ClipboardEdit, Cursor, Drag, ElementId, InputEvent, Key, KeyPress, Modifiers,
-    MouseButton, Shortcut,
+    Action, ClipboardEdit, Cursor, Drag, DropAction, ElementId, FilesDropped, FilesOver,
+    InputEvent, Key, KeyPress, Modifiers, MouseButton, Shortcut,
 };
 pub use g1_gpu::{
     Anchor, FocusGrab, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, Margin, Monitor,

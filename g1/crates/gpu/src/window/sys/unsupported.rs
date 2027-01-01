@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::error::{Error, Result};
-use crate::window::{Cursor, Event, NativeWindow, WindowOptions};
+use crate::window::{Cursor, DropAction, Event, FileDrag, NativeWindow, WindowOptions};
 
 pub(crate) struct Window;
 
@@ -51,7 +51,10 @@ impl Window {
 
     pub(crate) fn set_clipboard(&mut self, _: &str) {}
 
-    pub(crate) fn start_drag(&mut self, _: &str) {}
+    pub(crate) fn start_drag(&mut self, _: &FileDrag) -> bool {
+        false
+    }
+    pub(crate) fn accept_files(&mut self, _: Option<DropAction>) {}
 
     pub(crate) fn clipboard(&mut self) -> Option<String> {
         None

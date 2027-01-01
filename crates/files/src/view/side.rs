@@ -155,7 +155,10 @@ impl Files {
     ) -> Element {
         let t = current_theme();
         let id = ElementId::new(&item.id);
-        let dropping = item.path.is_some_and(|p| self.drop_here(cx, id, p));
+        let dropping = match item.path {
+            Some(path) => self.drop_here(cx, id, path),
+            None => matches!(go, Act::Go(Where::Trash)) && self.trash_here(cx, id),
+        };
         let fill = if item.open || dropping {
             selection(&t)
         } else {

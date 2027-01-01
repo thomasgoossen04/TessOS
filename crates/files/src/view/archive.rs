@@ -33,6 +33,8 @@ pub(crate) enum Use {
     Open,
     Preview,
     Copy,
+    /// To be dragged out with the mouse.
+    Drag,
 }
 
 /// Archives to extract, which are gone through one by one for their passwords.
@@ -168,6 +170,7 @@ impl Files {
                     }
                     let needs = read.2.locked() && password.is_none();
                     if needs && !matches!(then, Then::Show(_)) {
+                        app.put_back(&then);
                         app.ask_password(archive, then, String::new());
                     } else {
                         app.proceed(archive, read, then, cx);
@@ -176,10 +179,12 @@ impl Files {
                 Err(why @ (Problem::Locked | Problem::Wrong)) => {
                     app.browsing.passwords.remove(&archive);
                     app.unreadable(&then, why.text());
+                    app.put_back(&then);
                     let said = (why == Problem::Wrong).then(|| why.text());
                     app.ask_password(archive, then, said.unwrap_or_default());
                 }
                 Err(why) => {
+                    app.put_back(&then);
                     if !app.unreadable(&then, why.text()) {
                         app.fail(&tr!("It can't be extracted"), why.text());
                     }
@@ -229,6 +234,8 @@ impl Files {
                 tab.space = None;
                 self.arrange(n);
             }
+            // Let go of before it was known what is inside, such as to type the password.
+            Then::Take(_, Use::Drag) if !self.taking() => {}
             Then::Take(names, what) => self.take(archive, names, what),
             Then::Extract(mut plan) => {
                 let to = plan.to.as_ref().map(|to| {
@@ -297,11 +304,15 @@ impl Files {
             id,
             title: match what {
                 Use::Copy => tr!("Copying {items}", items = items),
+                Use::Drag => tr!("Taking out {items}", items = items),
                 _ => tr!("Opening {items}", items = items),
             },
             progress: Arc::clone(&progress),
             since: Instant::now(),
         });
+        if what == Use::Drag {
+            self.unpacking(Arc::clone(&progress));
+        }
         self.work.run(move |reply| {
             let result = archive::unpack_temp(&archive, &names, password.as_ref(), &progress);
             let result = result.and_then(|files| {
@@ -311,7 +322,7 @@ impl Files {
                         files: files.clone(),
                     };
                     clipboard::set(&clip).map_err(Problem::Failed)?;
-                } else {
+                } else if what != Use::Drag {
                     // Changes would be lost, and a shortcut must not start unasked.
                     for file in files.iter().filter(|f| f.is_file()) {
                         use std::os::unix::fs::PermissionsExt;
@@ -332,12 +343,31 @@ impl Files {
                             }
                         }
                         Use::Copy => {}
+                        Use::Drag => app.unpacked(files, &progress),
                     },
-                    Err(Problem::Stopped) => {}
+                    Err(Problem::Stopped) => {
+                        app.drag.take_if(|d| d.waits());
+                    }
                     Err(why) => app.fail(&tr!("It couldn't be taken out"), why.text()),
                 }
             });
         });
+    }
+
+    /// Lets go of files that can't be dragged out of the archive.
+    fn put_back(&mut self, then: &Then) {
+        if matches!(then, Then::Take(_, Use::Drag)) {
+            self.drag = None;
+            self.landing = None;
+        }
+    }
+
+    /// Starts to unpack files that the mouse drags out of the open archive.
+    pub(super) fn take_out(&mut self, files: &[PathBuf]) {
+        if let Some((archive, _)) = self.in_archive() {
+            let names = self.names(files);
+            self.unlocked(archive, Then::Take(names, Use::Drag));
+        }
     }
 
     /// The names in the archive of `paths` as the list has them.

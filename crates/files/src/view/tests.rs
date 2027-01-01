@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use g1::ui::{
-    Cx, Element, ElementId, InputEvent, Key, MouseButton, Point, Rect, Size, Theme, Ui, View,
+    Cx, DropAction, Element, ElementId, FilesDropped, FilesOver, InputEvent, Key, MouseButton,
+    Point, Rect, Size, Theme, Ui, View,
 };
 use g1::uic::ThemePreset;
 use tess_ui::Appearance;
@@ -16,6 +17,7 @@ use super::menu::Menu;
 use super::{Act, Files, Where, list};
 use crate::archive::Secret;
 use crate::ops::{self, Op, Progress};
+use crate::paths;
 use crate::pick::{Filter, Pick, Request};
 use crate::settings::Settings;
 
@@ -319,6 +321,137 @@ fn files_are_dragged_into_folders() {
     window.until(|app| app.here().shown.len() == 2);
     assert!(dir.at("Holiday/a.txt").exists() && dir.at("Holiday/b.txt").exists());
     assert!(!dir.at("a.txt").exists());
+}
+
+impl Window {
+    /// Files of another program, or of this one once the system has them, over `at`.
+    fn files_over(&mut self, at: Point, can_move: bool) {
+        let at = Point::new(at.x * self.zoom, at.y * self.zoom);
+        self.ui.push_event(InputEvent::FilesOver(FilesOver {
+            at,
+            can_copy: true,
+            can_move,
+        }));
+        self.frame();
+        self.frame();
+    }
+
+    fn files_dropped(&mut self, files: &[PathBuf], action: DropAction) {
+        let uris = files.iter().map(|f| format!("{}\r\n", paths::uri(f)));
+        self.ui.push_event(InputEvent::FilesDropped(FilesDropped {
+            uri_list: uris.collect(),
+            action,
+        }));
+        self.frame();
+        self.frame();
+    }
+}
+
+#[test]
+fn files_of_another_window_are_taken_by_the_list_and_its_folders() {
+    let (dir, other) = (Dir::new("taken"), Dir::new("taken-from"));
+    for name in ["x.txt", "y.txt"] {
+        fs::write(other.at(name), name).expect("a file");
+    }
+    let mut window = Window::open(&dir.0, None);
+    let area = window.rect(ElementId::new(list::SCROLL));
+    let empty = Point::new(area.x + 200.0, area.bottom() - 30.0);
+    window.files_over(empty, true);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Move));
+    window.hold(Key::Ctrl);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Copy));
+    window.release(Key::Ctrl);
+    window.files_dropped(&[other.at("x.txt")], DropAction::Move);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "x.txt"));
+    assert!(dir.at("x.txt").exists() && !other.at("x.txt").exists());
+    // What can't be moved is copied, here into a folder.
+    let folder = window.file("Holiday");
+    let at = window.point(folder);
+    window.files_over(at, false);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Copy));
+    window.files_dropped(&[other.at("y.txt")], DropAction::Copy);
+    window.until(|app| app.running.is_empty() && dir.at("Holiday/y.txt").exists());
+    assert!(other.at("y.txt").exists());
+    // Nothing is taken once they are gone, or where nothing can be.
+    window.ui.push_event(InputEvent::FilesLeft);
+    window.frame();
+    assert_eq!(window.ui.accepted_files(), None);
+    window.files_over(Point::new(area.x + 200.0, 5.0), true);
+    assert_eq!(window.ui.accepted_files(), None);
+}
+
+#[test]
+fn files_the_system_carries_come_back_into_a_folder() {
+    let dir = Dir::new("carried");
+    let mut window = Window::open(&dir.0, None);
+    let (file, folder) = (window.file("a.txt"), window.file("Holiday"));
+    let (from, to) = (window.point(file), window.point(folder));
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    let drag = window.ui.take_drag_out().expect("the system is asked");
+    assert_eq!(
+        drag.uri_list,
+        format!("{}\r\n", paths::uri(&dir.at("a.txt")))
+    );
+    assert!(drag.icon.is_some() && drag.can_move);
+    window.ui.push_event(InputEvent::DragOutStarted);
+    // Beside the folders is where the file is already.
+    let area = window.rect(ElementId::new(list::SCROLL));
+    window.files_over(Point::new(from.x, area.bottom() - 30.0), true);
+    assert_eq!(window.ui.accepted_files(), None);
+    window.files_over(to, true);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Move));
+    // The button comes up before the list of files arrives.
+    window.mouse(InputEvent::DragOutEnded);
+    window.files_dropped(&[dir.at("a.txt")], DropAction::Move);
+    window.until(|app| app.here().shown.len() == 3);
+    assert!(dir.at("Holiday/a.txt").exists());
+    // One that ends elsewhere leaves nothing held.
+    let file = window.file("b.txt");
+    let from = window.point(file);
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    window.ui.push_event(InputEvent::DragOutStarted);
+    window.frame();
+    window.mouse(InputEvent::DragOutEnded);
+    assert!(window.app.drag.is_none() && dir.at("b.txt").exists());
+}
+
+#[test]
+fn icons_the_system_carries_are_moved_on_the_desktop() {
+    let dir = Dir::new("desktop-carried");
+    let other = Dir::new("desktop-other");
+    let mut window = Window::desktop(&dir.0);
+    let file = window.file("a.txt");
+    let (before, from) = (window.rect(file), window.point(file));
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    window.ui.push_event(InputEvent::DragOutStarted);
+    let to = Point::new(from.x + 300.0, from.y);
+    window.files_over(to, true);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Move));
+    window.ui.push_event(InputEvent::DragOutEnded);
+    window.files_dropped(&[dir.at("a.txt")], DropAction::Move);
+    assert!(window.rect(file).x > before.x + 200.0);
+    // Files of a window go into the desktop's folder.
+    fs::write(other.at("new.txt"), "").expect("a file");
+    window.files_over(to, true);
+    window.files_dropped(&[other.at("new.txt")], DropAction::Move);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "new.txt"));
+    assert!(!other.at("new.txt").exists());
+}
+
+#[test]
+fn files_held_over_a_tab_open_it() {
+    let dir = Dir::new("spring");
+    let mut window = Window::open(&dir.0, None);
+    window.act(Act::Tab(dir.at("Holiday")));
+    window.until(|app| app.tabs.len() == 2 && app.tab == 1 && !app.here().loading);
+    let first = ElementId::new(&format!("files-tab-{}", window.app.tabs[0].id));
+    let at = window.point(first);
+    window.files_over(at, true);
+    assert_eq!(window.app.tab, 1);
+    window.until(|app| app.tab == 0);
 }
 
 #[test]
@@ -672,6 +805,54 @@ fn extract_all_asks_where_and_shows_the_files() {
         shown(&window),
         ["Holiday", "Holiday (2)", "a (2).txt", "a.txt"]
     );
+}
+
+#[test]
+fn files_are_dragged_out_of_an_archive() {
+    let dir = Dir::new("drag-archive");
+    let zip = pack(&dir, "pack.zip", None);
+    let mut window = Window::open(&dir.0, None);
+    let rome = Where::Archive(zip.clone(), "Holiday/Rome".into());
+    window.act(Act::Go(rome));
+    window.until(|app| !app.here().loading);
+    let plan = window.file("plan.txt");
+    let from = window.point(plan);
+    // The system gets them once they are unpacked.
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    window.until(|app| app.drag.as_ref().is_some_and(|d| !d.waits()));
+    window.frame();
+    let out = window.ui.take_drag_out().expect("a drag");
+    assert!(!out.can_move);
+    let file = paths::from_uri(out.uri_list.trim_end()).expect("a path");
+    assert_eq!(fs::read_to_string(&file).expect("unpacked"), "go");
+    window.frame();
+    assert!(window.ui.take_drag_out().is_none());
+    window.ui.push_event(InputEvent::DragOutStarted);
+    // The archive itself takes nothing.
+    window.files_over(from, false);
+    assert_eq!(window.ui.accepted_files(), None);
+    window.ui.push_event(InputEvent::FilesLeft);
+    window.ui.push_event(InputEvent::DragOutEnded);
+    window.frame();
+    assert!(window.app.drag.is_none());
+    let taken = file.parent().and_then(|p| p.ancestors().nth(2));
+    let _ = fs::remove_dir_all(taken.expect("its own folder"));
+    // A folder let go of at once over the one the archive is in.
+    window.act(Act::Go(Where::Archive(zip, "Holiday".into())));
+    window.until(|app| !app.here().loading);
+    let rome = window.file("Rome");
+    let from = window.point(rome);
+    let crumb = |n: usize| ElementId::new(&format!("files-crumb-{n}"));
+    let crumbs = (0..30).filter(|n| window.ui.rect_of(crumb(*n)).is_some());
+    let folder = crumb(crumbs.max().expect("crumbs") - 2);
+    let to = window.point(folder);
+    window.press(from);
+    window.move_to(to);
+    window.mouse(InputEvent::MouseUp(MouseButton::Left));
+    let copy = dir.at("Rome/plan.txt");
+    window.until(|app| app.running.is_empty() && copy.exists());
+    assert_eq!(fs::read_to_string(&copy).expect("copied"), "go");
 }
 
 #[test]

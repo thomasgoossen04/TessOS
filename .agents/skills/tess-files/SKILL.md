@@ -14,7 +14,7 @@ What it offers and why: `docs/files/index.md`.
 - `src/view/mod.rs`: `Files`, the window's state: tabs, `Act` (everything the owner can do, whether
   from a button, menu or key), keys, opening, searching, dropping.
 - `src/view/`: `list.rs` (rows, tiles, selecting), `bars.rs` (tabs, toolbar, search, preview,
-  status, picker), `side.rs` (sidebar, running operations), `menu.rs`, `dialogs.rs`, `tests.rs`.
+  status, picker), `side.rs` (sidebar, running operations), `drag.rs` (files held by the mouse), `menu.rs`, `dialogs.rs`, `tests.rs`.
 - `src/view/desk.rs`: the desktop: `Desk` holds each icon's monitor and place (merged into
   `~/.local/state/tessos/desktop-icons` under a `FileLock` across per-monitor instances), `desk_part`
   draws this monitor's icons and `desk_act` turns or drops the `Act`s that need tabs. `Files::desk`
@@ -102,9 +102,14 @@ What it offers and why: `docs/files/index.md`.
   one with layer-shell.
 - A new `Act` that needs tabs, the toolbar or the sidebar goes into `Files::desk_act` too.
 - Text is only sent to a focused element, so the list takes the focus whenever nothing else has it.
-- Files held by the mouse that leave the window (outside `cx.viewport()`, not on the desktop) go to
-  other programs through `Cx::start_drag_out` with a `text/uri-list`, which is how a file is dragged
-  into a browser to upload it.
+- A press on a file is `Drag`; past `START` the system gets it through `Cx::start_drag_out`, and from
+  then on (`Drag::out`) this window's own files come back through `cx.files_over` like another
+  program's. `holding` covers both that and the drag inside the window that remains without Wayland.
+  A new place to drop on calls `drop_here` while it is built, or adds a `Target`.
+- Files dragged out of an archive have `Drag::packed`: `take_out` unpacks them when the mouse moves, and
+  the system gets the drag when they are `ready`. Let go of before that, they wait in `landing`.
+- Real drags are tested in `tess-compositor --headless` with a virtual pointer, always with `-c` and
+  an `XDG_RUNTIME_DIR` and `HOME` of its own.
 - `ui_icon_button` gives its element an id of its own; add `.id(..)` to find it in a test.
 - Don't pass `llama-server` flags that only some versions have. Unknown flags stop it from starting.
 - `Super+F` is bound in `crates/installer/files/hyprland.lua` and listed in

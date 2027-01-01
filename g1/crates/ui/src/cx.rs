@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use g1_core::HashMap;
 
+use crate::element::Element;
 use crate::event::{
-    Action, Cursor, Drag, ElementId, InputEvent, Key, KeyPress, Modifiers, MouseButton, Shortcut,
-    mix,
+    Action, Cursor, Drag, DropAction, ElementId, FilesDropped, FilesOver, InputEvent, Key,
+    KeyPress, Modifiers, MouseButton, Shortcut, mix,
 };
 use crate::geom::{Point, Rect, Size};
 use crate::kept::Kept;
@@ -53,6 +54,21 @@ pub(crate) struct Hit {
     pub(crate) thumb: Option<Thumb>,
     /// `None` shows that of the nearest ancestor with one.
     pub(crate) cursor: Option<Cursor>,
+}
+
+/// Files to drag out of the window, for [`Cx::start_drag_out`].
+#[derive(Clone, Default)]
+pub struct DragOut {
+    /// A `text/uri-list`: one URI per line, CRLF-ended.
+    pub uri_list: String,
+    /// Whether the program that gets them may move them, which it then does itself, or only copy.
+    pub can_move: bool,
+    /// What the mouse carries over every window, drawn once as the drag starts.
+    pub icon: Option<Element>,
+    /// The size of the icon. It may be see-through.
+    pub icon_size: Size,
+    /// The point of the icon that is at the mouse.
+    pub hotspot: Point,
 }
 
 /// How a scrollbar's thumb moves its container.
@@ -115,7 +131,13 @@ pub(crate) struct State {
     /// This frame's events as they arrived, without those shortcuts took.
     events: Vec<InputEvent>,
     pub(crate) clipboard: Option<String>,
-    pub(crate) drag_out: Option<String>,
+    pub(crate) drag_out: Option<DragOut>,
+    /// The system moves files of this window with the mouse.
+    dragging_out: bool,
+    files_over: Option<FilesOver>,
+    files_dropped: Option<FilesDropped>,
+    /// What the view does with the files that are held over it.
+    pub(crate) accepts: Option<DropAction>,
     pub(crate) paste_requested: bool,
     pub(crate) title: Option<String>,
     window_title: String,
@@ -171,6 +193,7 @@ impl State {
         self.redraw = false;
         self.animating = false;
         self.wake_in = None;
+        self.accepts = None;
     }
 
     /// After this frame's events: the element under the mouse, and no redraw owed for the input
@@ -186,6 +209,9 @@ impl State {
         self.ids.just_pressed = ElementId::NONE;
         self.mouse_pressed = false;
         self.drag = self.drag.filter(|(_, drag)| !drag.released);
+        if self.files_dropped.take().is_some() {
+            self.files_over = None;
+        }
         self.input.clear();
         self.events.clear();
     }
@@ -261,6 +287,17 @@ impl State {
             self.events.push(event.clone());
         }
         match event {
+            InputEvent::FilesOver(over) => {
+                self.mouse = over.at;
+                self.files_over = Some(over);
+            }
+            InputEvent::FilesLeft => self.files_over = None,
+            InputEvent::FilesDropped(files) => self.files_dropped = Some(files),
+            InputEvent::DragOutStarted => {
+                self.let_go();
+                self.dragging_out = true;
+            }
+            InputEvent::DragOutEnded => self.dragging_out = false,
             InputEvent::MouseMoved(p) => {
                 self.mouse = p;
                 if let Some((_, drag)) = self.drag.as_mut().filter(|(_, d)| !d.released) {
@@ -268,8 +305,15 @@ impl State {
                 }
                 self.drag_thumb();
             }
-            InputEvent::MouseDown(button) => self.mouse_down(button),
-            InputEvent::MouseUp(button) => self.mouse_up(button),
+            InputEvent::MouseDown(button) => {
+                self.dragging_out = false;
+                self.mouse_down(button);
+            }
+            InputEvent::MouseUp(button) => {
+                // The button can come up before the system has taken the drag over.
+                self.dragging_out = false;
+                self.mouse_up(button);
+            }
             InputEvent::Scroll { y, .. } => self.scroll_by(y * LINE_SCROLL),
             InputEvent::KeyDown { key, repeat } => self.key_down(key, repeat),
             InputEvent::KeyUp(key) => self.set_modifier(key, false),
@@ -282,14 +326,19 @@ impl State {
             InputEvent::Focused(focused) => {
                 self.unfocused = !focused;
                 if !focused {
-                    self.mouse_down = false;
-                    self.thumb_drag = None;
-                    self.drag = None;
-                    self.ids.pressed = ElementId::NONE;
+                    self.let_go();
                     self.modifiers = Modifiers::default();
                 }
             }
         }
+    }
+
+    /// Forgets the held mouse button without a click.
+    fn let_go(&mut self) {
+        self.mouse_down = false;
+        self.thumb_drag = None;
+        self.drag = None;
+        self.ids.pressed = ElementId::NONE;
     }
 
     fn mouse_down(&mut self, button: MouseButton) {
@@ -897,13 +946,37 @@ impl Cx {
         self.state(|s| s.clipboard = Some(text));
     }
 
-    /// Hands the held mouse button's drag to other programs after this frame, offering `uri_list`
-    /// (a `text/uri-list`: one URI per line, CRLF-ended) as files. It works on Wayland while the
-    /// button that began the drag is down. Use it once the mouse has left the window with a drag
-    /// of your own going.
-    pub fn start_drag_out(&mut self, uri_list: impl Into<String>) {
-        let list = uri_list.into();
-        self.state(|s| s.drag_out = Some(list));
+    /// Starts dragging files with the held mouse button after this frame, to any window, this one
+    /// too. Call it once, when the mouse has moved far enough from the press. From the next frame on
+    /// [`Cx::dragging_out`] is true and the mouse belongs to the drag: no button is held, and what is
+    /// over this window comes through [`Cx::files_over`]. Only Wayland does this; elsewhere nothing
+    /// changes, and the view can go on with the mouse it holds.
+    pub fn start_drag_out(&mut self, drag: DragOut) {
+        self.state(|s| s.drag_out = Some(drag));
+    }
+
+    /// Whether files of this window are being dragged, over this window or elsewhere.
+    pub fn dragging_out(&self) -> bool {
+        self.state(|s| s.dragging_out)
+    }
+
+    /// The files that are held over the window, from this or another program. [`Cx::mouse_position`]
+    /// follows them.
+    pub fn files_over(&self) -> Option<FilesOver> {
+        self.state(|s| s.files_over)
+    }
+
+    /// Says what letting go of the files over the window would do in this place, which the system
+    /// shows at the pointer. Call it in every frame that takes them: without it they are refused.
+    /// Files that can't be moved are copied instead.
+    pub fn accept_files(&mut self, action: DropAction) {
+        self.state(|s| s.accepts = Some(action));
+    }
+
+    /// The files that were let go of over the window, in one frame, at [`Cx::mouse_position`]. The
+    /// view moves or copies them itself.
+    pub fn files_dropped(&self) -> Option<FilesDropped> {
+        self.state(|s| s.files_dropped.clone())
     }
 
     /// Asks for the system clipboard's text, which arrives as `InputEvent::Paste` in a later
@@ -980,6 +1053,47 @@ mod tests {
         s.handle(InputEvent::MouseUp(MouseButton::Left));
         assert_eq!(s.ids.clicked, ElementId::new("a"));
         assert_eq!(s.ids.focused, ElementId::new("a"));
+    }
+
+    #[test]
+    fn a_drag_the_system_takes_over_ends_the_press_without_a_click() {
+        let mut s = state_with(vec![hit("a", Rect::new(0.0, 0.0, 10.0, 10.0))]);
+        s.handle(InputEvent::MouseMoved(Point::new(5.0, 5.0)));
+        s.handle(InputEvent::MouseDown(MouseButton::Left));
+        s.handle(InputEvent::DragOutStarted);
+        assert!(s.dragging_out && !s.mouse_down);
+        s.handle(InputEvent::DragOutEnded);
+        s.handle(InputEvent::MouseUp(MouseButton::Left));
+        assert!(!s.dragging_out && s.ids.clicked.is_none());
+        // Let go of before the system took it: nothing is dragged anymore.
+        s.handle(InputEvent::DragOutStarted);
+        s.handle(InputEvent::MouseUp(MouseButton::Left));
+        assert!(!s.dragging_out);
+    }
+
+    #[test]
+    fn files_over_the_window_move_the_mouse_until_they_are_dropped() {
+        let mut s = state_with(Vec::new());
+        let over = FilesOver {
+            at: Point::new(7.0, 8.0),
+            can_copy: true,
+            can_move: false,
+        };
+        s.handle(InputEvent::FilesOver(over));
+        assert_eq!((s.mouse, s.files_over), (over.at, Some(over)));
+        s.end_frame();
+        s.accepts = Some(DropAction::Copy);
+        s.begin_frame(Size::new(100.0, 100.0), 1.0, 0.1);
+        assert!(s.accepts.is_none() && s.files_over.is_some());
+        let files = FilesDropped {
+            uri_list: "file:///a\r\n".into(),
+            action: DropAction::Copy,
+        };
+        s.handle(InputEvent::FilesDropped(files.clone()));
+        assert_eq!(s.files_dropped, Some(files));
+        assert!(s.files_over.is_some());
+        s.end_frame();
+        assert!(s.files_dropped.is_none() && s.files_over.is_none());
     }
 
     #[test]

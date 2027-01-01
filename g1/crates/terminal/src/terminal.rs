@@ -12,8 +12,8 @@ use std::time::Duration;
 use g1_core::Mutex;
 use g1_proc::{Pty, PtySize, spawn_pty};
 use g1_ui::{
-    Cx, DrawCommand, Element, ElementId, Font, InputEvent, Key, Modifiers, MouseButton, Point,
-    Rect, Waker, canvas,
+    Cx, DrawCommand, DropAction, Element, ElementId, Font, InputEvent, Key, Modifiers, MouseButton,
+    Point, Rect, Waker, canvas,
 };
 
 use crate::Error;
@@ -451,6 +451,10 @@ impl Terminal {
     }
 
     fn handle_input(&mut self, cx: &mut Cx, id: ElementId, grid: &Grid, emulator: &mut Emulator) {
+        let over = grid.area.contains(cx.mouse_position());
+        if over && cx.files_over().is_some() {
+            cx.accept_files(DropAction::Copy);
+        }
         let mut events = cx.events().into_iter().peekable();
         while let Some(event) = events.next() {
             match event {
@@ -480,6 +484,17 @@ impl Terminal {
                         self.typed(emulator, bytes);
                     }
                 }
+                InputEvent::FilesDropped(files) => {
+                    if over {
+                        let bytes = emulator.paste(&dropped_names(&files.uri_list));
+                        self.typed(emulator, bytes);
+                        cx.focus(id);
+                    }
+                }
+                InputEvent::FilesOver(_)
+                | InputEvent::FilesLeft
+                | InputEvent::DragOutStarted
+                | InputEvent::DragOutEnded => {}
                 InputEvent::Focused(false) => {
                     self.held.modifiers = Modifiers::default();
                     self.held.anchor = None;
@@ -679,5 +694,55 @@ impl Terminal {
         } else {
             self.send(keys);
         }
+    }
+}
+/// Dropped files as a shell takes them: their paths, quoted where they have to be.
+fn dropped_names(uri_list: &str) -> String {
+    let mut out = String::new();
+    for uri in uri_list.lines().map(str::trim) {
+        if uri.is_empty() || uri.starts_with('#') {
+            continue;
+        }
+        let path = uri.strip_prefix("file://").and_then(|rest| {
+            // A host may stand before the path.
+            Some(unescaped(&rest[rest.find('/')?..]))
+        });
+        let name = path.unwrap_or_else(|| uri.to_owned());
+        let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%".contains(c);
+        if name.chars().all(plain) {
+            out.push_str(&name);
+        } else {
+            out.push_str(&format!("'{}'", name.replace('\'', r"'\''")));
+        }
+        out.push(' ');
+    }
+    out
+}
+
+/// Text of a URI with its `%20`s and the like as what they stand for.
+fn unescaped(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let hex = after
+            .get(..2)
+            .filter(|_| first == b'%')
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        bytes.push(hex.unwrap_or(first));
+        rest = if hex.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_files_are_typed_as_paths_a_shell_takes() {
+        let list = "file:///home/a/b.txt\r\n#no\r\nfile://host/it%27s%20here\r\nhttps://x.y/z\r\n";
+        let names = r"/home/a/b.txt '/it'\''s here' https://x.y/z ";
+        assert_eq!(dropped_names(list), names);
+        assert_eq!(unescaped("100%"), "100%");
     }
 }

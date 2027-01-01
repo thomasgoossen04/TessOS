@@ -11,7 +11,12 @@ use g1::uic::{
     ui_icon, ui_icon_styled,
 };
 
-use super::{Act, Drag, Files, Where, menu::Menu, selection};
+use super::{
+    Act, Files, Where,
+    drag::{Drag, Packed},
+    menu::Menu,
+    selection,
+};
 use crate::entry::{self, Entry, Kind, SortBy};
 use crate::sys;
 
@@ -106,7 +111,7 @@ pub(super) fn item_id(entry: &Entry) -> ElementId {
     ElementId::new(&format!("file:{}", entry.path.display()))
 }
 
-fn tint(t: &UicTheme, kind: Kind) -> Color {
+pub(super) fn tint(t: &UicTheme, kind: Kind) -> Color {
     let p = &t.palette;
     match kind {
         Kind::Folder => p.accent,
@@ -261,14 +266,19 @@ impl Files {
             );
         }
 
+        self.scroll_held(cx, view, layout.total());
         let mut rows = div().height(layout.total()).full_width().shrink(0.0);
         let mut touched = false;
+        // Nothing can be put into an archive.
+        let packed = self.in_archive().is_some();
         for at in layout.between(top - layout.height, top + view.height + layout.height) {
             let entry = self.here().shown[at].clone();
             let rect = layout.rect(at);
             let id = item_id(&entry);
-            let dropping =
-                entry.dir && self.over_list(view, cx) && self.drop_here(cx, id, &entry.path);
+            let dropping = entry.dir
+                && !packed
+                && self.over_list(view, cx)
+                && self.drop_here(cx, id, &entry.path);
             let item = if self.settings.grid {
                 self.tile(&entry, at, dropping)
             } else {
@@ -629,6 +639,8 @@ fn cx_grab(app: &mut Files, entry: &Entry, picked: bool, cx: &Cx) {
         files,
         from: cx.mouse_position(),
         moving: false,
+        out: false,
+        packed: app.in_archive().is_some().then(Packed::default),
     });
 }
 

@@ -5,13 +5,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use g1_gpu::{Device, DeviceOptions, Event, FocusGrab, PowerPreference, SurfaceOptions, Window};
+use g1_gpu::{
+    Device, DeviceOptions, DragIcon, DropActions, Event, FileDrag, FocusGrab, PowerPreference,
+    SurfaceOptions, Window,
+};
 
 use crate::Error;
+use crate::cx::{Cx, DragOut};
 use crate::desktop::renderer::Renderer;
 use crate::desktop::shown::Shown;
-use crate::desktop::{AppOptions, forced_scale, translate};
-use crate::event::{Cursor, InputEvent};
+use crate::desktop::{AppOptions, ImageRenderer, forced_scale, translate};
+use crate::element::Element;
+use crate::event::{Cursor, DropAction, InputEvent};
 use crate::geom::{Rect, Size};
 use crate::ui::{Ui, View};
 
@@ -164,8 +169,23 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
         if let Some(text) = ui.take_clipboard() {
             window.set_clipboard(&text);
         }
-        if let Some(list) = ui.take_drag_out() {
-            window.start_drag(&list);
+        window.accept_files(ui.accepted_files().map(|action| match action {
+            DropAction::Copy => g1_gpu::DropAction::Copy,
+            DropAction::Move => g1_gpu::DropAction::Move,
+        }));
+        if let Some(drag) = ui.take_drag_out() {
+            let icon = drag_icon(&device, &ui, &drag, scale, window.scale());
+            let started = window.start_drag(&FileDrag {
+                uri_list: drag.uri_list,
+                actions: DropActions {
+                    copy: true,
+                    moves: drag.can_move,
+                },
+                icon,
+            });
+            if started {
+                ui.push_event(InputEvent::DragOutStarted);
+            }
         }
         if ui.take_paste_request()
             && let Some(text) = window.clipboard()
@@ -178,6 +198,47 @@ pub(crate) fn run(view: &mut dyn View, options: AppOptions) -> Result<(), Error>
             return finish(&device);
         }
     }
+}
+
+/// The picture of a drag, drawn apart from the window. A drag goes on without one that can't be.
+/// `scale` is that of the view and `system` that of the window's monitor.
+fn drag_icon(
+    device: &Device,
+    ui: &Ui,
+    drag: &DragOut,
+    scale: f32,
+    system: f32,
+) -> Option<DragIcon> {
+    struct Icon(Element);
+    impl View for Icon {
+        fn render(&mut self, _: &mut Cx) -> Element {
+            self.0.clone()
+        }
+    }
+    let icon = drag.icon.clone()?;
+    // The system's logical pixels for each of the view's, and the pixels drawn for each of those, of
+    // which a drag's picture has a whole number.
+    let zoom = scale * ui.zoom() / system;
+    let whole = system.ceil().max(1.0);
+    let size = Size::new(
+        (drag.icon_size.width * zoom).ceil() / zoom,
+        (drag.icon_size.height * zoom).ceil() / zoom,
+    );
+    let image = ImageRenderer::with_device(device)
+        .and_then(|mut renderer| {
+            let mut own = Ui::new(ui.theme());
+            renderer.render(&mut own, &mut Icon(icon), size, zoom * whole)
+        })
+        .ok()?;
+    Some(DragIcon {
+        pixels: image.pixels().to_vec(),
+        size: (image.width(), image.height()),
+        scale: whole as u32,
+        hotspot: (
+            (drag.hotspot.x * zoom).round() as i32,
+            (drag.hotspot.y * zoom).round() as i32,
+        ),
+    })
 }
 
 /// Layer surfaces without `FocusGrab::CloseOnClick` close on `Event::CloseRequested` without

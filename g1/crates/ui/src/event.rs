@@ -373,6 +373,42 @@ pub enum InputEvent {
     Focused(bool),
     /// The clipboard's text, in answer to `Cx::request_paste`.
     Paste(String),
+    /// Files dragged from this or another window are over the window, or moved there.
+    FilesOver(FilesOver),
+    /// The files went elsewhere, or were let go of without being accepted.
+    FilesLeft,
+    /// The files were let go of where they were last.
+    FilesDropped(FilesDropped),
+    /// The system took over a drag of files that `Cx::start_drag_out` asked for, and the mouse
+    /// with it.
+    DragOutStarted,
+    /// The button of that drag came up, wherever that was.
+    DragOutEnded,
+}
+
+/// What becomes of files that are dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropAction {
+    Copy,
+    Move,
+}
+
+/// Files held over the window; see `Cx::files_over`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FilesOver {
+    pub at: Point,
+    /// What the program they come from allows.
+    pub can_copy: bool,
+    pub can_move: bool,
+}
+
+/// Files let go of over the window; see `Cx::files_dropped`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FilesDropped {
+    /// A `text/uri-list`: one URI per line, and comments after `#`.
+    pub uri_list: String,
+    /// What to do with them, as the view and the program they come from agreed.
+    pub action: DropAction,
 }
 
 /// A key combination such as `Ctrl+S`, parsed by `Shortcut::parse`.

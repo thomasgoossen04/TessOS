@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use crate::cx::{self, Cx, State, Waker};
+use crate::cx::{self, Cx, DragOut, State, Waker};
 use crate::element::Element;
-use crate::event::{Action, Cursor, ElementId, InputEvent};
+use crate::event::{Action, Cursor, DropAction, ElementId, FilesOver, InputEvent};
 use crate::geom::{Point, Rect, Size};
 use crate::layout::layout;
 use crate::paint::{DrawList, paint};
@@ -63,7 +63,9 @@ impl Ui {
         let size = Size::new(size.width / zoom, size.height / zoom);
         self.state.begin_frame(size, scale * zoom, dt);
         for mut event in self.events.drain(..) {
-            if let InputEvent::MouseMoved(p) = &mut event {
+            if let InputEvent::MouseMoved(p) | InputEvent::FilesOver(FilesOver { at: p, .. }) =
+                &mut event
+            {
                 *p = Point::new(p.x / zoom, p.y / zoom);
             }
             self.state.handle(event);
@@ -143,9 +145,20 @@ impl Ui {
         self.state.clipboard.take()
     }
 
-    /// The files a view wants to drag out to other programs, for the driver to deliver.
-    pub fn take_drag_out(&mut self) -> Option<String> {
+    /// The files a view wants to drag out, for the driver to start; it answers with
+    /// `InputEvent::DragOutStarted` if it could.
+    pub fn take_drag_out(&mut self) -> Option<DragOut> {
         self.state.drag_out.take()
+    }
+
+    /// What the view does with the files held over it, for the driver to tell the system.
+    pub fn accepted_files(&self) -> Option<DropAction> {
+        self.state.accepts
+    }
+
+    /// The view's own magnification; see [`Cx::set_zoom`].
+    pub fn zoom(&self) -> f32 {
+        self.state.zoom
     }
 
     /// A title a view gave the window, for the driver to set.
