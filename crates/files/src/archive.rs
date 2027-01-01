@@ -11,7 +11,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -622,7 +622,7 @@ fn tame(root: &Path, dir: &Path) -> usize {
 /// Where files go that are taken out to be opened or copied.
 fn temp_root() -> PathBuf {
     if cfg!(test) {
-        std::env::temp_dir().join(format!("tess-files-taken-{}", std::process::id()))
+        std::env::temp_dir().join(format!("tess-unpacked-{}", std::process::id()))
     } else {
         paths::cache().join("tessos/archives")
     }
@@ -643,12 +643,12 @@ pub(crate) fn unpack_temp(
 ) -> Result<Vec<PathBuf>, Problem> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let root = temp_root();
-    fs::create_dir_all(&root)?;
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let into = root.join(format!("{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&into);
-    fs::create_dir(&into)?;
+    let mut private = fs::DirBuilder::new();
+    private.recursive(true).mode(0o700).create(&into)?;
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
     let size = fs::metadata(archive).map_or(0, |m| m.len());
     progress.total.store(size.max(1), Ordering::Relaxed);
     let done = extract(archive, password, names, &into, progress, 0).and_then(|_| {
