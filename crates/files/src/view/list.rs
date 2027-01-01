@@ -11,7 +11,7 @@ use g1::uic::{
     ui_icon, ui_icon_styled,
 };
 
-use super::{Act, Drag, Files, Where, menu::Menu, selection};
+use super::{Act, Files, Where, drag::Drag, menu::Menu, selection};
 use crate::entry::{self, Entry, Kind, SortBy};
 use crate::sys;
 
@@ -106,7 +106,7 @@ pub(super) fn item_id(entry: &Entry) -> ElementId {
     ElementId::new(&format!("file:{}", entry.path.display()))
 }
 
-fn tint(t: &UicTheme, kind: Kind) -> Color {
+pub(super) fn tint(t: &UicTheme, kind: Kind) -> Color {
     let p = &t.palette;
     match kind {
         Kind::Folder => p.accent,
@@ -255,6 +255,7 @@ impl Files {
             );
         }
 
+        self.scroll_held(cx, view, layout.total());
         let mut rows = div().height(layout.total()).full_width().shrink(0.0);
         let mut touched = false;
         for at in layout.between(top - layout.height, top + view.height + layout.height) {
@@ -623,6 +624,7 @@ fn cx_grab(app: &mut Files, entry: &Entry, picked: bool, cx: &Cx) {
         files,
         from: cx.mouse_position(),
         moving: false,
+        out: false,
     });
 }
 

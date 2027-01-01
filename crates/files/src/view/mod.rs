@@ -4,6 +4,7 @@
 mod bars;
 mod desk;
 mod dialogs;
+mod drag;
 mod list;
 mod menu;
 mod side;
@@ -18,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use g1::Mutex;
-use g1::ui::{Color, Cx, Element, ElementId, Key, Point, TextField, View, column, div, label, row};
+use g1::ui::{Color, Cx, Element, ElementId, Key, Point, TextField, View, column, div, row};
 use g1::uic::{ToastPosition, Toasts, Tone, UicTheme, current_theme, ornate, toast_layer, tr};
 use tess_ui::Appearance;
 
@@ -37,6 +38,7 @@ use crate::{apps, clipboard, drives, paths, search};
 
 use desk::Desk;
 use dialogs::Dialog;
+use drag::{Drag, Target};
 use menu::Menu;
 
 /// What a tab shows.
@@ -236,13 +238,6 @@ pub(crate) struct Picker {
     choices: Vec<(usize, bool)>,
 }
 
-/// Files under the mouse on their way to a folder.
-struct Drag {
-    files: Vec<PathBuf>,
-    from: Point,
-    moving: bool,
-}
-
 pub(crate) struct Files {
     pub(crate) work: Work,
     look: Appearance,
@@ -265,7 +260,9 @@ pub(crate) struct Files {
     menu: Option<(Menu, Point)>,
     acts: Vec<Act>,
     drag: Option<Drag>,
-    drop: Option<PathBuf>,
+    drop: Option<Target>,
+    /// The tab files are held over, and since when.
+    springs: Option<(ElementId, f64)>,
     band: Option<Point>,
     last_click: Option<(PathBuf, f64)>,
     typed: (String, f64),
@@ -330,6 +327,7 @@ impl Files {
             acts: Vec::new(),
             drag: None,
             drop: None,
+            springs: None,
             band: None,
             last_click: None,
             typed: (String::new(), 0.0),
@@ -1349,10 +1347,7 @@ impl Files {
 
     fn escape(&mut self, cx: &mut Cx) {
         cx.blur();
-        if self.menu.take().is_some()
-            || self.path_field.take().is_some()
-            || self.drag.take().is_some()
-        {
+        if self.menu.take().is_some() || self.path_field.take().is_some() || self.cancel_drag() {
             return;
         }
         if self.here().finding() {
@@ -1437,8 +1432,8 @@ impl Files {
 
     fn overlay(&mut self, cx: &mut Cx) -> Element {
         let mut layer = div().absolute(0.0, 0.0).full_size();
-        if let Some(drag) = self.drag.as_ref().filter(|d| d.moving) {
-            layer = layer.child(self.dragged(drag, cx));
+        if let Some(held) = self.held_layer(cx) {
+            layer = layer.child(held);
         }
         if let Some(menu) = self.menu_layer(cx) {
             layer = layer.child(menu);
@@ -1452,89 +1447,10 @@ impl Files {
         layer
     }
 
-    fn dragged(&self, drag: &Drag, cx: &Cx) -> Element {
-        let t = current_theme();
-        let at = cx.mouse_position();
-        let items = ops::items(drag.files.len());
-        let what = match (&self.drop, cx.modifiers().ctrl) {
-            (Some(dir), true) => tr!(
-                "Copy {items} to {folder}",
-                items = items,
-                folder = folder_name(dir)
-            ),
-            (Some(dir), false) => tr!(
-                "Move {items} to {folder}",
-                items = items,
-                folder = folder_name(dir)
-            ),
-            (None, true) => tr!("Copy {items}", items = items),
-            (None, false) => tr!("Move {items}", items = items),
-        };
-        row()
-            .absolute(at.x + 14.0, at.y + 14.0)
-            .padding_xy(10.0, 6.0)
-            .rounded(t.style.radius)
-            .background(t.palette.accent)
-            .child(
-                label(what)
-                    .text_size(12.0)
-                    .text_color(t.palette.on_accent)
-                    .nowrap(),
-            )
-    }
-
-    /// Follows the mouse with files held, and lets go of them over a folder.
-    fn drop_files(&mut self, cx: &mut Cx) {
-        let Some(drag) = &mut self.drag else { return };
-        let at = cx.mouse_position();
-        if (at.x - drag.from.x).hypot(at.y - drag.from.y) > 8.0 {
-            drag.moving = true;
-        }
-        if cx.mouse_down() {
-            let view = cx.viewport();
-            let outside = at.x < 0.0 || at.y < 0.0 || at.x > view.width || at.y > view.height;
-            if drag.moving && outside && self.desk.is_none() {
-                let list: String = drag
-                    .files
-                    .iter()
-                    .map(|f| format!("{}\r\n", paths::uri(f)))
-                    .collect();
-                cx.start_drag_out(list);
-                self.drag = None;
-                self.drop = None;
-            }
-            return;
-        }
-        let Some(drag) = self.drag.take() else { return };
-        if drag.moving
-            && let Some(to) = self.drop.take()
-            && !drag.files.contains(&to)
-        {
-            self.transfer(drag.files, to, !cx.modifiers().ctrl);
-        } else if drag.moving && self.desk.is_some() {
-            self.drop_icons(&drag.files, drag.from, cx);
-        }
-    }
-
-    /// Marks the element `id` as a place to drop files on while the mouse is over it.
-    fn drop_here(&mut self, cx: &Cx, id: ElementId, dir: &Path) -> bool {
-        let Some(drag) = self.drag.as_ref().filter(|d| d.moving) else {
-            return false;
-        };
-        let over = cx
-            .rect_of(id)
-            .is_some_and(|r| r.contains(cx.mouse_position()));
-        if over && !drag.files.iter().any(|f| dir.starts_with(f)) {
-            self.drop = Some(dir.to_owned());
-            return true;
-        }
-        false
-    }
-
     fn main_part(&mut self, cx: &mut Cx) -> Element {
         let mut main = column().grow(1.0).full_height();
         if self.tabs.len() > 1 {
-            main = main.child(self.tab_bar());
+            main = main.child(self.tab_bar(cx));
         }
         main = main.child(self.toolbar(cx));
         if self.here().finding() {
@@ -1667,7 +1583,7 @@ impl View for Files {
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         self.keys(cx);
-        self.drop = None;
+        self.follow_drag(cx);
 
         let theme = current_theme();
         let mut frame = row().full_size();

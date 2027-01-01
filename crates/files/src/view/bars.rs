@@ -18,8 +18,15 @@ use crate::ops::items;
 use crate::pick::Pick;
 use crate::{paths, sys};
 
+fn tab_id(tab: u64) -> ElementId {
+    ElementId::new(&format!("files-tab-{tab}"))
+}
+
 impl Files {
-    pub(super) fn tab_bar(&mut self) -> Element {
+    pub(super) fn tab_bar(&mut self, cx: &mut Cx) -> Element {
+        for n in 0..self.tabs.len() {
+            self.spring(cx, tab_id(self.tabs[n].id), n);
+        }
         let t = current_theme();
         let mut bar = row()
             .height(t.dense(34.0))
@@ -43,7 +50,7 @@ impl Files {
                 self.acts.push(Act::CloseTab(n));
             }
             let item = row()
-                .id(ElementId::new(&format!("files-tab-{}", tab.id)))
+                .id(tab_id(tab.id))
                 .full_height()
                 .padding_xy(10.0, 0.0)
                 .gap(6.0)

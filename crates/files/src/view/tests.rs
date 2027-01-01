@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use g1::ui::{
-    Cx, Element, ElementId, InputEvent, Key, MouseButton, Point, Rect, Size, Theme, Ui, View,
+    Cx, DropAction, Element, ElementId, FilesDropped, FilesOver, InputEvent, Key, MouseButton,
+    Point, Rect, Size, Theme, Ui, View,
 };
 use g1::uic::ThemePreset;
 use tess_ui::Appearance;
 
 use super::menu::Menu;
 use super::{Act, Files, Where, list};
+use crate::paths;
 use crate::pick::{Filter, Pick, Request};
 use crate::settings::Settings;
 
@@ -315,6 +317,137 @@ fn files_are_dragged_into_folders() {
     window.until(|app| app.here().shown.len() == 2);
     assert!(dir.at("Holiday/a.txt").exists() && dir.at("Holiday/b.txt").exists());
     assert!(!dir.at("a.txt").exists());
+}
+
+impl Window {
+    /// Files of another program, or of this one once the system has them, over `at`.
+    fn files_over(&mut self, at: Point, can_move: bool) {
+        let at = Point::new(at.x * self.zoom, at.y * self.zoom);
+        self.ui.push_event(InputEvent::FilesOver(FilesOver {
+            at,
+            can_copy: true,
+            can_move,
+        }));
+        self.frame();
+        self.frame();
+    }
+
+    fn files_dropped(&mut self, files: &[PathBuf], action: DropAction) {
+        let uris = files.iter().map(|f| format!("{}\r\n", paths::uri(f)));
+        self.ui.push_event(InputEvent::FilesDropped(FilesDropped {
+            uri_list: uris.collect(),
+            action,
+        }));
+        self.frame();
+        self.frame();
+    }
+}
+
+#[test]
+fn files_of_another_window_are_taken_by_the_list_and_its_folders() {
+    let (dir, other) = (Dir::new("taken"), Dir::new("taken-from"));
+    for name in ["x.txt", "y.txt"] {
+        fs::write(other.at(name), name).expect("a file");
+    }
+    let mut window = Window::open(&dir.0, None);
+    let area = window.rect(ElementId::new(list::SCROLL));
+    let empty = Point::new(area.x + 200.0, area.bottom() - 30.0);
+    window.files_over(empty, true);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Move));
+    window.hold(Key::Ctrl);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Copy));
+    window.release(Key::Ctrl);
+    window.files_dropped(&[other.at("x.txt")], DropAction::Move);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "x.txt"));
+    assert!(dir.at("x.txt").exists() && !other.at("x.txt").exists());
+    // What can't be moved is copied, here into a folder.
+    let folder = window.file("Holiday");
+    let at = window.point(folder);
+    window.files_over(at, false);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Copy));
+    window.files_dropped(&[other.at("y.txt")], DropAction::Copy);
+    window.until(|app| app.running.is_empty() && dir.at("Holiday/y.txt").exists());
+    assert!(other.at("y.txt").exists());
+    // Nothing is taken once they are gone, or where nothing can be.
+    window.ui.push_event(InputEvent::FilesLeft);
+    window.frame();
+    assert_eq!(window.ui.accepted_files(), None);
+    window.files_over(Point::new(area.x + 200.0, 5.0), true);
+    assert_eq!(window.ui.accepted_files(), None);
+}
+
+#[test]
+fn files_the_system_carries_come_back_into_a_folder() {
+    let dir = Dir::new("carried");
+    let mut window = Window::open(&dir.0, None);
+    let (file, folder) = (window.file("a.txt"), window.file("Holiday"));
+    let (from, to) = (window.point(file), window.point(folder));
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    let drag = window.ui.take_drag_out().expect("the system is asked");
+    assert_eq!(
+        drag.uri_list,
+        format!("{}\r\n", paths::uri(&dir.at("a.txt")))
+    );
+    assert!(drag.icon.is_some() && drag.can_move);
+    window.ui.push_event(InputEvent::DragOutStarted);
+    // Beside the folders is where the file is already.
+    let area = window.rect(ElementId::new(list::SCROLL));
+    window.files_over(Point::new(from.x, area.bottom() - 30.0), true);
+    assert_eq!(window.ui.accepted_files(), None);
+    window.files_over(to, true);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Move));
+    // The button comes up before the list of files arrives.
+    window.mouse(InputEvent::DragOutEnded);
+    window.files_dropped(&[dir.at("a.txt")], DropAction::Move);
+    window.until(|app| app.here().shown.len() == 3);
+    assert!(dir.at("Holiday/a.txt").exists());
+    // One that ends elsewhere leaves nothing held.
+    let file = window.file("b.txt");
+    let from = window.point(file);
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    window.ui.push_event(InputEvent::DragOutStarted);
+    window.frame();
+    window.mouse(InputEvent::DragOutEnded);
+    assert!(window.app.drag.is_none() && dir.at("b.txt").exists());
+}
+
+#[test]
+fn icons_the_system_carries_are_moved_on_the_desktop() {
+    let dir = Dir::new("desktop-carried");
+    let other = Dir::new("desktop-other");
+    let mut window = Window::desktop(&dir.0);
+    let file = window.file("a.txt");
+    let (before, from) = (window.rect(file), window.point(file));
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    window.ui.push_event(InputEvent::DragOutStarted);
+    let to = Point::new(from.x + 300.0, from.y);
+    window.files_over(to, true);
+    assert_eq!(window.ui.accepted_files(), Some(DropAction::Move));
+    window.ui.push_event(InputEvent::DragOutEnded);
+    window.files_dropped(&[dir.at("a.txt")], DropAction::Move);
+    assert!(window.rect(file).x > before.x + 200.0);
+    // Files of a window go into the desktop's folder.
+    fs::write(other.at("new.txt"), "").expect("a file");
+    window.files_over(to, true);
+    window.files_dropped(&[other.at("new.txt")], DropAction::Move);
+    window.until(|app| app.here().shown.iter().any(|e| e.name == "new.txt"));
+    assert!(!other.at("new.txt").exists());
+}
+
+#[test]
+fn files_held_over_a_tab_open_it() {
+    let dir = Dir::new("spring");
+    let mut window = Window::open(&dir.0, None);
+    window.act(Act::Tab(dir.at("Holiday")));
+    window.until(|app| app.tabs.len() == 2 && app.tab == 1 && !app.here().loading);
+    let first = ElementId::new(&format!("files-tab-{}", window.app.tabs[0].id));
+    let at = window.point(first);
+    window.files_over(at, true);
+    assert_eq!(window.app.tab, 1);
+    window.until(|app| app.tab == 0);
 }
 
 #[test]
