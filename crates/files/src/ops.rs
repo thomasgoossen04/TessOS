@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use g1::Mutex;
 
+use crate::archive::{self, Problem, Secret};
 use crate::paths;
 use crate::trash::{self, Trashed};
 
@@ -50,6 +51,20 @@ impl Format {
             Format::SevenZip => ".7z",
         }
     }
+
+    /// Whether it can have a password.
+    pub(crate) fn locks(self) -> bool {
+        matches!(self, Format::Zip | Format::SevenZip)
+    }
+}
+
+/// An archive to extract.
+#[derive(Debug, Clone)]
+pub(crate) struct Unpack {
+    pub(crate) archive: PathBuf,
+    pub(crate) password: Option<Secret>,
+    /// The folder for what is in it, or none to put it beside the archive.
+    pub(crate) to: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -82,8 +97,10 @@ pub(crate) enum Op {
     Compress {
         from: Vec<PathBuf>,
         to: PathBuf,
+        password: Option<Secret>,
     },
-    Extract(Vec<PathBuf>),
+    /// What clashes is for the names that are taken in a chosen folder.
+    Extract(Vec<Unpack>, Clash),
     Undo(Vec<Step>),
 }
 
@@ -101,7 +118,7 @@ impl Op {
             Op::Rename { .. } => tr!("Renaming"),
             Op::NewFolder(_) | Op::NewFile(_) => tr!("Creating"),
             Op::Compress { from, .. } => tr!("Compressing {items}", items = items(from.len())),
-            Op::Extract(from) => tr!("Extracting {items}", items = items(from.len())),
+            Op::Extract(from, _) => tr!("Extracting {items}", items = items(from.len())),
             Op::Undo(_) => tr!("Undoing"),
         }
     }
@@ -261,14 +278,29 @@ pub(crate) fn run(op: Op, progress: &Progress) -> Done {
             });
             "Created"
         }
-        Op::Compress { from, to } => {
+        Op::Compress { from, to, password } => {
             let n = from.len();
-            run.each(vec![to], |run, to| compress(run, &from, &to));
+            run.measure(&from);
+            run.each(vec![to], |run, to| {
+                compress(run, &from, &to, password.as_ref())
+            });
             run.count *= n;
             "Compressed"
         }
-        Op::Extract(from) => {
-            run.each(from, |run, path| extract(run, &path));
+        Op::Extract(from, clash) => {
+            let size = |u: &Unpack| fs::metadata(&u.archive).map_or(0, |m| m.len());
+            let total: u64 = from.iter().map(size).sum();
+            progress.total.store(total.max(1), Ordering::Relaxed);
+            let mut before = 0;
+            run.each_of(
+                from,
+                |u| u.archive.clone(),
+                |run, unpack| {
+                    let counted = before;
+                    before += size(&unpack);
+                    extract(run, &unpack, clash, counted)
+                },
+            );
             "Extracted"
         }
         Op::Undo(steps) => {
@@ -402,7 +434,10 @@ impl Run<'_> {
             self.count += 1;
             if let Err(e) = act(self, item) {
                 self.count -= 1;
-                self.fail(&path, plain(&e));
+                // Stopping is no failure.
+                if !self.progress.stopped() {
+                    self.fail(&path, plain(&e));
+                }
             }
         }
     }
@@ -494,6 +529,18 @@ impl Run<'_> {
                     self.fail(from, plain(&e));
                 }
                 false
+            }
+        }
+    }
+
+    /// Moves what was just extracted to `to`. Undoing trashes it, since where it came from is
+    /// gone by then.
+    fn adopt(&mut self, from: &Path, to: &Path, clash: Clash) {
+        let first = self.done.undo.len();
+        self.place(from, to, true, clash);
+        for step in &mut self.done.undo[first..] {
+            if let Step::MoveBack { from, .. } = step {
+                *step = Step::Trash(std::mem::take(from));
             }
         }
     }
@@ -693,7 +740,7 @@ pub(crate) fn plain(error: &io::Error) -> String {
     }
 }
 
-/// Runs `bsdtar`, which reads and writes every common archive, until it ends or is stopped.
+/// Runs `bsdtar` until it ends or is stopped.
 fn bsdtar(run: &Run, command: &mut Command) -> io::Result<()> {
     let mut child = command
         .stdin(Stdio::null())
@@ -710,6 +757,14 @@ fn bsdtar(run: &Run, command: &mut Command) -> io::Result<()> {
         text
     });
     let status = loop {
+        let io = fs::read_to_string(format!("/proc/{}/io", child.id())).unwrap_or_default();
+        if let Some(read) = io
+            .lines()
+            .find_map(|l| l.strip_prefix("rchar: ")?.parse().ok())
+        {
+            let total = run.progress.total.load(Ordering::Relaxed);
+            run.progress.done.store(total.min(read), Ordering::Relaxed);
+        }
         if let Some(status) = child.try_wait()? {
             break status;
         }
@@ -733,24 +788,39 @@ fn bsdtar(run: &Run, command: &mut Command) -> io::Result<()> {
     ))
 }
 
-fn compress(run: &mut Run, from: &[PathBuf], to: &Path) -> io::Result<()> {
+fn compress(
+    run: &mut Run,
+    from: &[PathBuf],
+    to: &Path,
+    password: Option<&Secret>,
+) -> io::Result<()> {
     if paths::exists(to) {
         return Err(io::Error::other(tr!("That name is taken.")));
     }
     let dir = from.first().and_then(|p| p.parent());
     let dir = dir.ok_or_else(|| io::Error::other(tr!("Nothing was chosen.")))?;
     let name = to.file_name().unwrap_or_default().to_string_lossy();
-    // `-a` picks the format by the ending, so the temporary name keeps it.
+    // The format is picked by the ending, so the temporary name keeps it.
     let format = Format::ALL.into_iter().find(|f| name.ends_with(f.ext()));
     let part = partial(to);
     let part = part.with_extension(format.map_or("zip", |f| &f.ext()[1..]));
-    let mut command = Command::new("bsdtar");
-    command.arg("-acf").arg(&part).arg("-C").arg(dir).arg("--");
-    for path in from {
-        // After `./` no name can read as an option or as `@archive`.
-        command.arg(Path::new(".").join(path.strip_prefix(dir).unwrap_or(path)));
-    }
-    let result = bsdtar(run, &mut command).and_then(|()| fs::rename(&part, to));
+    let packed = match password {
+        Some(password) => {
+            archive::pack_locked(dir, from, &part, password, run.progress).map_err(failure)
+        }
+        None => {
+            let mut command = Command::new("bsdtar");
+            command.arg("-acf").arg(&part).arg("-C").arg(dir);
+            // The names are kept without the `./` that they are given with.
+            command.args(["-s", r",^\./,,", "--"]);
+            for path in from {
+                // After `./` no name can read as an option or as `@archive`.
+                command.arg(Path::new(".").join(path.strip_prefix(dir).unwrap_or(path)));
+            }
+            bsdtar(run, &mut command)
+        }
+    };
+    let result = packed.and_then(|()| fs::rename(&part, to));
     if result.is_err() {
         let _ = fs::remove_file(&part);
         return result;
@@ -759,34 +829,101 @@ fn compress(run: &mut Run, from: &[PathBuf], to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Extracts into a folder named after the archive, or without one when all is in one folder
-/// already.
-fn extract(run: &mut Run, archive: &Path) -> io::Result<()> {
-    let part = partial(archive);
+fn failure(problem: Problem) -> io::Error {
+    io::Error::other(problem.text())
+}
+
+/// Extracts one archive, by way of a folder of its own so that nothing half done is left.
+///
+/// Beside the archive it goes into a folder named after it, or without one when all is in one
+/// thing already, under a free name. A chosen folder gets what is in the archive, and what is
+/// there already is kept, replaced or skipped as `clash` says.
+fn extract(run: &mut Run, unpack: &Unpack, clash: Clash, before: u64) -> io::Result<()> {
+    let archive = &unpack.archive;
+    let into = unpack.to.as_deref();
+    let existing = into.filter(|to| paths::exists(to));
+    if existing.is_some_and(|to| !to.is_dir()) {
+        return Err(io::Error::other(tr!("A file has that name.")));
+    }
+    let mut made_above = None;
+    let beside = match (existing, into) {
+        (Some(to), _) => to.join("archive"),
+        (None, Some(to)) => {
+            made_above = to
+                .ancestors()
+                .skip(1)
+                .take_while(|p| !paths::exists(p))
+                .last()
+                .map(Path::to_owned);
+            if let Some(above) = to.parent() {
+                fs::create_dir_all(above)?;
+            }
+            to.to_owned()
+        }
+        (None, None) => archive.clone(),
+    };
+    let part = partial(&beside);
     fs::create_dir(&part)?;
-    let result = bsdtar(
-        run,
-        Command::new("bsdtar")
-            .arg("-xf")
-            .arg(archive)
-            .arg("-C")
-            .arg(&part),
-    )
-    .and_then(|()| {
-        let name = archive.file_name().unwrap_or_default().to_string_lossy();
-        let mut inside: Vec<_> = fs::read_dir(&part)?.collect::<io::Result<_>>()?;
-        let (from, to) = match inside.pop() {
-            None => return Err(io::Error::other(tr!("The archive is empty."))),
-            Some(only) if inside.is_empty() => (only.path(), only.file_name()),
-            Some(_) => (part.clone(), crate::paths::split_name(&name).0.into()),
-        };
-        let to = paths::free(&archive.with_file_name(to));
-        fs::rename(from, &to)?;
-        run.made(to);
-        Ok(())
-    });
+    let password = unpack.password.as_ref();
+    let result = archive::extract(archive, password, &[], &part, run.progress, before)
+        .map_err(failure)
+        .and_then(|left_out| {
+            if left_out > 0 {
+                run.fail(
+                    archive,
+                    trn!(
+                        left_out as u64,
+                        "{n} link that leads outside was left out.",
+                        "{n} links that lead outside were left out."
+                    ),
+                );
+            }
+            let mut inside: Vec<_> = fs::read_dir(&part)?.collect::<io::Result<_>>()?;
+            if inside.is_empty() {
+                return Err(io::Error::other(tr!("The archive is empty.")));
+            }
+            if existing.is_some() {
+                inside.sort_by_key(|e| e.file_name());
+                for entry in inside {
+                    run.adopt(
+                        &entry.path(),
+                        &beside.with_file_name(entry.file_name()),
+                        clash,
+                    );
+                }
+                return Ok(());
+            }
+            let (from, to) = match (into, inside.pop()) {
+                (None, Some(only)) if inside.is_empty() => {
+                    (only.path(), archive.with_file_name(only.file_name()))
+                }
+                (None, _) => (part.clone(), archive.with_file_name(archive::stem(archive))),
+                (Some(to), _) => (part.clone(), to.to_owned()),
+            };
+            let to = paths::free(&to);
+            fs::rename(from, &to)?;
+            // Undoing also takes the folders made above it.
+            match &made_above {
+                Some(above) => {
+                    run.done.undo.push(Step::Trash(above.clone()));
+                    run.done.made.push(to);
+                }
+                None => run.made(to),
+            }
+            Ok(())
+        });
     if part.exists() {
         let _ = fs::remove_dir_all(&part);
+    }
+    if result.is_err()
+        && let Some(above) = &made_above
+    {
+        // Only the empty folders that were made for it.
+        for dir in into.into_iter().flat_map(|to| to.ancestors().skip(1)) {
+            if fs::remove_dir(dir).is_err() || dir == above {
+                break;
+            }
+        }
     }
     result
 }
@@ -915,6 +1052,15 @@ mod tests {
         assert_eq!(left.len(), 2);
     }
 
+    fn unpack(archive: PathBuf) -> Op {
+        let unpack = Unpack {
+            archive,
+            password: None,
+            to: None,
+        };
+        Op::Extract(vec![unpack], Clash::KeepBoth)
+    }
+
     #[test]
     fn archives_come_back_out() {
         if Command::new("bsdtar").arg("--version").output().is_err() {
@@ -927,17 +1073,18 @@ mod tests {
             let packed = go(Op::Compress {
                 from: vec![dir.at("a/one.txt"), dir.at("a/@odd"), dir.at("a/deep")],
                 to: to.clone(),
+                password: None,
             });
             assert!(packed.failed.is_empty(), "{:?}", packed.failed);
             assert_eq!(packed.text, "Compressed 3 items");
-            let out = go(Op::Extract(vec![to]));
+            let out = go(unpack(to));
             assert_eq!(out.made, [dir.at("many")]);
             assert_eq!(dir.read("many/@odd"), "odd");
             assert_eq!(dir.read("many/deep/two.txt"), "two");
             fs::remove_dir_all(dir.at("many")).expect("clean up");
         }
         fs::write(dir.at("bad.zip"), "no archive").expect("file");
-        assert_eq!(go(Op::Extract(vec![dir.at("bad.zip")])).failed.len(), 1);
+        assert_eq!(go(unpack(dir.at("bad.zip"))).failed.len(), 1);
     }
 
     #[test]

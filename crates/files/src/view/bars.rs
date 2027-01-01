@@ -1,7 +1,7 @@
 //! The bars around the list: tabs, buttons with the path, the search, the preview, what is
 //! selected, and the picker's name and buttons.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use g1::ui::{
     Color, Cx, Element, ElementId, Visual, column, div, image, label, row, scroll_y, spacer,
@@ -143,7 +143,10 @@ impl Files {
                 self.acts.push(Act::EmptyTrash);
             }
             bar = bar.child(empty);
+        } else if self.in_archive().is_some() {
+            bar = bar.children(self.extract_button());
         } else {
+            bar = bar.children(self.extract_button());
             bar = bar.child(self.button("files-new", UiIcon::FolderPlus, true, Act::NewFolder));
         }
         let (icon, other) = if grid {
@@ -188,18 +191,32 @@ impl Files {
             }
             return input.grow(1.0).min_width(0.0);
         }
-        let mut crumbs: Vec<(String, Option<PathBuf>)> = Vec::new();
+        let mut crumbs: Vec<(String, Option<Where>)> = Vec::new();
+        let above = |dir: &Path, crumbs: &mut Vec<(String, Option<Where>)>| {
+            let home = paths::home();
+            let first = crumbs.len();
+            for above in dir.ancestors() {
+                let to = Where::Folder(above.to_owned());
+                crumbs.push((folder_name(above), Some(to)));
+                if above == home {
+                    break;
+                }
+            }
+            crumbs[first..].reverse();
+        };
         match &self.here().at {
             Where::Trash => crumbs.push((tr!("Trash"), None)),
-            Where::Folder(dir) => {
-                let home = paths::home();
-                for above in dir.ancestors() {
-                    crumbs.push((folder_name(above), Some(above.to_owned())));
-                    if above == home {
-                        break;
-                    }
+            Where::Folder(dir) => above(dir, &mut crumbs),
+            Where::Archive(file, inside) => {
+                above(file.parent().unwrap_or(Path::new("/")), &mut crumbs);
+                let to = |inside: &str| Some(Where::Archive(file.clone(), inside.to_owned()));
+                crumbs.push((folder_name(file), to("")));
+                let ends = inside.match_indices('/').map(|(at, _)| at);
+                for end in ends.chain([inside.len()]).filter(|end| *end > 0) {
+                    let part = &inside[..end];
+                    let name = part.rsplit('/').next().unwrap_or(part);
+                    crumbs.push((name.to_owned(), to(part)));
                 }
-                crumbs.reverse();
             }
         }
         let most = ((cx.viewport().width - 620.0) / 120.0).clamp(1.0, 7.0) as usize;
@@ -220,12 +237,15 @@ impl Files {
             part = part.child(muted("…").text_size(13.0));
         }
         let last = crumbs.len() - 1;
-        for (n, (name, path)) in crumbs.into_iter().enumerate().skip(skipped) {
+        for (n, (name, to)) in crumbs.into_iter().enumerate().skip(skipped) {
             if n > skipped || skipped > 0 {
                 part = part.child(ui_icon_muted(UiIcon::ChevronRight, 12.0).shrink(0.0));
             }
             let id = ElementId::new(&format!("files-crumb-{n}"));
-            let dropping = path.as_ref().is_some_and(|p| self.drop_here(cx, id, p));
+            let dropping = match &to {
+                Some(Where::Folder(path)) => self.drop_here(cx, id, path),
+                _ => false,
+            };
             let crumb = row()
                 .id(id)
                 .height(t.dense(26.0))
@@ -252,9 +272,9 @@ impl Files {
                         .truncate(),
                 );
             if crumb.clicked()
-                && let Some(path) = path
+                && let Some(to) = to
             {
-                self.acts.push(Act::Go(Where::Folder(path)));
+                self.acts.push(Act::Go(to));
             }
             part = part.child(crumb);
         }
@@ -377,7 +397,7 @@ impl Files {
             }
             body = body.child(page);
         }
-        if !entry.dir && kind.is_some() && self.picker.is_none() {
+        if !entry.dir && kind.is_some() && self.picker.is_none() && entry.mode != 0 {
             let show = btn(&tr!("Open in Preview"), Variant::Outline, Size::Sm)
                 .id("files-show")
                 .shrink(0.0);
@@ -385,6 +405,9 @@ impl Files {
                 self.acts.push(Act::Show(entry.path.clone()));
             }
             body = body.child(show);
+        }
+        if self.in_archive().is_some() {
+            return body;
         }
         let more = btn(&tr!("Properties"), Variant::Outline, Size::Sm)
             .id("files-properties")

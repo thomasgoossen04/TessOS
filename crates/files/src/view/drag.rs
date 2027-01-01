@@ -4,6 +4,8 @@
 //! draws the picture.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use g1::ui::{
     Cx, DragOut, DropAction, Element, ElementId, FilesDropped, Point, Rect, Shadows, Size, column,
@@ -13,7 +15,7 @@ use g1::uic::{current_theme, tr, trn, ui_icon_styled};
 
 use super::{Act, Files, Where, folder_name, list};
 use crate::entry::Entry;
-use crate::ops::Op;
+use crate::ops::{Op, Progress};
 use crate::paths;
 
 /// How far the mouse moves before a press is a drag.
@@ -35,6 +37,31 @@ pub(super) struct Drag {
     pub(super) moving: bool,
     /// The system has the files, and the window its mouse back.
     pub(super) out: bool,
+    /// For files in an archive, which are only ever copied.
+    pub(super) packed: Option<Packed>,
+}
+
+/// Files that are dragged out of an archive. They are unpacked once the mouse moves, and only then
+/// can the system have them.
+#[derive(Default)]
+pub(super) struct Packed {
+    progress: Option<Arc<Progress>>,
+    ready: bool,
+    /// The system was asked to carry them.
+    given: bool,
+}
+
+impl Drag {
+    /// Whether the files are still being unpacked.
+    pub(super) fn waits(&self) -> bool {
+        self.packed.as_ref().is_some_and(|p| !p.ready)
+    }
+}
+
+/// Where files go that were let go of before they were unpacked.
+pub(super) struct Landing {
+    to: PathBuf,
+    progress: Option<Arc<Progress>>,
 }
 
 /// Where files are let go of.
@@ -80,6 +107,11 @@ impl Files {
             && (cx.files_over().is_some() || self.drag.as_ref().is_some_and(|d| d.moving && !d.out))
     }
 
+    /// Whether the files held are in an archive, from which they can only be copied.
+    fn holds_packed(&self) -> bool {
+        self.drag.as_ref().is_some_and(|d| d.packed.is_some())
+    }
+
     /// Marks the element `id` as a place to drop files on while the mouse is over it.
     pub(super) fn drop_here(&mut self, cx: &Cx, id: ElementId, dir: &Path) -> bool {
         let inside = |drag: &Drag| drag.files.iter().any(|f| dir.starts_with(f));
@@ -92,7 +124,7 @@ impl Files {
 
     /// The same for the trash.
     pub(super) fn trash_here(&mut self, cx: &Cx, id: ElementId) -> bool {
-        let takes = over(cx, id) && self.holding(cx);
+        let takes = over(cx, id) && self.holding(cx) && !self.holds_packed();
         if takes {
             self.drop = Some(Target::Trash);
         }
@@ -138,7 +170,7 @@ impl Files {
             return None;
         }
         let tab = self.here();
-        if tab.at == Where::Trash {
+        if tab.at == Where::Trash && !self.holds_packed() {
             return Some(Target::Trash);
         }
         let folder = tab.folder()?;
@@ -184,13 +216,22 @@ impl Files {
         }
         let at = cx.mouse_position();
         let moved = (at.x - drag.from.x).hypot(at.y - drag.from.y) > START;
-        if moved && !drag.moving && cx.mouse_down() {
-            drag.moving = true;
+        let starts = moved && !drag.moving && cx.mouse_down();
+        drag.moving |= starts;
+        let unpacked = drag.moving && drag.packed.as_ref().is_some_and(|p| p.ready && !p.given);
+        if starts && drag.waits() {
+            let files = drag.files.clone();
+            self.take_out(&files);
+        } else if (starts || unpacked) && cx.mouse_down() {
+            let can_move = drag.packed.is_none();
+            if let Some(packed) = &mut drag.packed {
+                packed.given = true;
+            }
             let files = drag.files.clone();
             let uris = files.iter().map(|f| format!("{}\r\n", paths::uri(f)));
             cx.start_drag_out(DragOut {
                 uri_list: uris.collect(),
-                can_move: true,
+                can_move,
                 icon: Some(self.picture(&files)),
                 icon_size: PICTURE,
                 hotspot: HOLD,
@@ -202,10 +243,47 @@ impl Files {
         let Some(drag) = self.drag.take().filter(|d| d.moving) else {
             return;
         };
+        if drag.waits() {
+            let progress = drag.packed.and_then(|p| p.progress);
+            match self.drop.take() {
+                Some(Target::Folder(to)) => self.landing = Some(Landing { to, progress }),
+                _ => stop(progress.as_ref()),
+            }
+            return;
+        }
+        let moving = drag.packed.is_none() && !cx.modifiers().ctrl;
         match self.drop.take() {
-            Some(target) => self.let_go(drag.files, target, !cx.modifiers().ctrl),
+            Some(target) => self.let_go(drag.files, target, moving),
             None if self.desk.is_some() => self.drop_icons(&drag.files, drag.from, cx),
             None => {}
+        }
+    }
+
+    /// Whether files of an archive are wanted that aren't unpacked.
+    pub(super) fn taking(&self) -> bool {
+        let landing = self.landing.as_ref();
+        landing.is_some_and(|l| l.progress.is_none()) || self.drag.as_ref().is_some_and(Drag::waits)
+    }
+
+    /// Notes what unpacks the files that are dragged out.
+    pub(super) fn unpacking(&mut self, progress: Arc<Progress>) {
+        if let Some(landing) = self.landing.as_mut().filter(|l| l.progress.is_none()) {
+            landing.progress = Some(progress);
+        } else if let Some(packed) = self.drag.as_mut().and_then(|d| d.packed.as_mut()) {
+            packed.progress = Some(progress);
+        }
+    }
+
+    /// Goes on with files that are unpacked now, if they are still wanted.
+    pub(super) fn unpacked(&mut self, files: Vec<PathBuf>, by: &Arc<Progress>) {
+        let same = |p: &Option<Arc<Progress>>| p.as_ref().is_some_and(|p| Arc::ptr_eq(p, by));
+        if let Some(landing) = self.landing.take_if(|l| same(&l.progress)) {
+            self.transfer(files, landing.to, false);
+        } else if let Some(drag) = &mut self.drag
+            && let Some(packed) = drag.packed.as_mut().filter(|p| same(&p.progress))
+        {
+            packed.ready = true;
+            drag.files = files;
         }
     }
 
@@ -341,7 +419,9 @@ impl Files {
             let picture = self.picture(&files);
             layer = layer.child(picture.absolute(at.x - HOLD.x, at.y - HOLD.y));
         }
-        let moves = cx.files_over().is_none_or(|f| f.can_move) && !cx.modifiers().ctrl;
+        let moves = !self.holds_packed()
+            && cx.files_over().is_none_or(|f| f.can_move)
+            && !cx.modifiers().ctrl;
         let what = match self.drop.as_ref()? {
             Target::Trash => tr!("Move to the trash"),
             Target::Folder(to) if moves => tr!("Move to {folder}", folder = folder_name(to)),
@@ -371,7 +451,17 @@ impl Files {
 
     /// Lets go of what the window itself carries, without dropping it.
     pub(super) fn cancel_drag(&mut self) -> bool {
-        self.drag.take_if(|d| !d.out).is_some()
+        let drag = self.drag.take_if(|d| !d.out);
+        if let Some(packed) = drag.as_ref().and_then(|d| d.packed.as_ref()) {
+            stop(packed.progress.as_ref().filter(|_| !packed.ready));
+        }
+        drag.is_some()
+    }
+}
+
+fn stop(progress: Option<&Arc<Progress>>) {
+    if let Some(progress) = progress {
+        progress.stop.store(true, Ordering::Relaxed);
     }
 }
 

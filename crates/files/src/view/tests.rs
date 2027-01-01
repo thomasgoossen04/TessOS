@@ -11,8 +11,12 @@ use g1::ui::{
 use g1::uic::ThemePreset;
 use tess_ui::Appearance;
 
+use super::archive::Then;
+use super::dialogs::Dialog;
 use super::menu::Menu;
 use super::{Act, Files, Where, list};
+use crate::archive::Secret;
+use crate::ops::{self, Op, Progress};
 use crate::paths;
 use crate::pick::{Filter, Pick, Request};
 use crate::settings::Settings;
@@ -705,4 +709,210 @@ fn multi_monitor_desktops_split_icons_and_allow_selection_on_every_screen() {
     secondary.frame();
     assert!(secondary.app.dialog.is_none());
     assert_eq!(secondary.app.here().shown.len(), 2);
+}
+
+/// Packs the text files and the folder of `dir` into `name`.
+fn pack(dir: &Dir, name: &str, password: Option<&str>) -> PathBuf {
+    fs::write(dir.at("Holiday/Rome/plan.txt"), "go").expect("a file");
+    let done = ops::run(
+        Op::Compress {
+            from: vec![dir.at("a.txt"), dir.at("Holiday")],
+            to: dir.at(name),
+            password: password.map(|p| Secret(p.into())),
+        },
+        &Progress::default(),
+    );
+    assert!(done.failed.is_empty(), "{:?}", done.failed);
+    dir.at(name)
+}
+
+fn shown(window: &Window) -> Vec<&str> {
+    let shown = window.app.here().shown.iter();
+    shown.map(|e| e.name.as_str()).collect()
+}
+
+#[test]
+fn an_archive_opens_like_a_folder() {
+    let dir = Dir::new("inside");
+    let zip = pack(&dir, "pack.zip", None);
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("pack.zip");
+    window.click(file);
+    assert!(window.ui.rect_of("files-extract-all").is_some());
+    window.key(Key::Enter);
+    window.until(|app| !app.here().loading);
+    assert_eq!(
+        window.app.here().at,
+        Where::Archive(zip.clone(), String::new())
+    );
+    assert_eq!(shown(&window), ["Holiday", "a.txt"]);
+    assert!(window.ui.rect_of("files-extract-all").is_some());
+    let holiday = window.file("Holiday");
+    window.click(holiday);
+    window.click(holiday);
+    window.until(|app| !app.here().loading);
+    assert_eq!(shown(&window), ["Rome"]);
+    // Nothing in it can be changed.
+    window.with(Key::Ctrl, Key::A);
+    for act in [Act::Rename, Act::Delete, Act::NewFolder, Act::Trash] {
+        window.act(act);
+        assert!(window.app.dialog.is_none() && window.app.running.is_empty());
+    }
+    window.act(Act::Menu(Menu::Files));
+    assert!(window.ui.rect_of("files-menu-copy").is_some());
+    assert!(window.ui.rect_of("files-menu-rename").is_none());
+    window.app.menu = None;
+    window.key(Key::Backspace);
+    window.until(|app| !app.here().loading);
+    assert_eq!(window.selected(), ["Holiday"]);
+    window.key(Key::Backspace);
+    window.until(|app| !app.here().loading);
+    assert_eq!(window.app.here().folder(), Some(&*dir.0));
+    assert_eq!(window.selected(), ["pack.zip"]);
+    window.click("files-back");
+    window.until(|app| !app.here().loading);
+    assert_eq!(shown(&window), ["Holiday", "a.txt"]);
+}
+
+#[test]
+fn extract_all_asks_where_and_shows_the_files() {
+    let dir = Dir::new("extract-all");
+    pack(&dir, "pack.tar.gz", None);
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("pack.tar.gz");
+    window.click(file);
+    window.click("files-extract-all");
+    window.until(|app| app.dialog.is_some());
+    window.click("files-dialog-yes");
+    window.until(|app| app.here().folder() == Some(&*dir.at("pack")) && !app.here().loading);
+    assert_eq!(shown(&window), ["Holiday", "a.txt"]);
+    assert_eq!(window.selected(), [] as [&str; 0]);
+    // Again into the same folder, where the names are taken.
+    window.act(Act::Go(Where::Folder(dir.0.clone())));
+    window.until(|app| !app.here().loading);
+    let file = window.file("pack.tar.gz");
+    window.click(file);
+    window.act(Act::ExtractAll);
+    if let Some(Dialog::ExtractAll { dest, .. }) = &mut window.app.dialog {
+        dest.set_text(dir.at("pack").display().to_string());
+    }
+    window.frame();
+    window.click("files-dialog-yes");
+    window.until(|app| matches!(app.dialog, Some(Dialog::Clash { .. })));
+    window.click("files-dialog-yes");
+    window.until(|app| app.here().folder() == Some(&*dir.at("pack")) && !app.here().loading);
+    assert_eq!(
+        shown(&window),
+        ["Holiday", "Holiday (2)", "a (2).txt", "a.txt"]
+    );
+}
+
+#[test]
+fn files_are_dragged_out_of_an_archive() {
+    let dir = Dir::new("drag-archive");
+    let zip = pack(&dir, "pack.zip", None);
+    let mut window = Window::open(&dir.0, None);
+    let rome = Where::Archive(zip.clone(), "Holiday/Rome".into());
+    window.act(Act::Go(rome));
+    window.until(|app| !app.here().loading);
+    let plan = window.file("plan.txt");
+    let from = window.point(plan);
+    // The system gets them once they are unpacked.
+    window.press(from);
+    window.move_to(Point::new(from.x + 12.0, from.y));
+    window.until(|app| app.drag.as_ref().is_some_and(|d| !d.waits()));
+    window.frame();
+    let out = window.ui.take_drag_out().expect("a drag");
+    assert!(!out.can_move);
+    let file = paths::from_uri(out.uri_list.trim_end()).expect("a path");
+    assert_eq!(fs::read_to_string(&file).expect("unpacked"), "go");
+    window.frame();
+    assert!(window.ui.take_drag_out().is_none());
+    window.ui.push_event(InputEvent::DragOutStarted);
+    // The archive itself takes nothing.
+    window.files_over(from, false);
+    assert_eq!(window.ui.accepted_files(), None);
+    window.ui.push_event(InputEvent::FilesLeft);
+    window.ui.push_event(InputEvent::DragOutEnded);
+    window.frame();
+    assert!(window.app.drag.is_none());
+    let taken = file.parent().and_then(|p| p.ancestors().nth(2));
+    let _ = fs::remove_dir_all(taken.expect("its own folder"));
+    // A folder let go of at once over the one the archive is in.
+    window.act(Act::Go(Where::Archive(zip, "Holiday".into())));
+    window.until(|app| !app.here().loading);
+    let rome = window.file("Rome");
+    let from = window.point(rome);
+    let crumb = |n: usize| ElementId::new(&format!("files-crumb-{n}"));
+    let crumbs = (0..30).filter(|n| window.ui.rect_of(crumb(*n)).is_some());
+    let folder = crumb(crumbs.max().expect("crumbs") - 2);
+    let to = window.point(folder);
+    window.press(from);
+    window.move_to(to);
+    window.mouse(InputEvent::MouseUp(MouseButton::Left));
+    let copy = dir.at("Rome/plan.txt");
+    window.until(|app| app.running.is_empty() && copy.exists());
+    assert_eq!(fs::read_to_string(&copy).expect("copied"), "go");
+}
+
+#[test]
+fn a_locked_archive_asks_until_the_password_is_right() {
+    if crate::archive::tests::no_7z() {
+        return;
+    }
+    let dir = Dir::new("password");
+    let seven = pack(&dir, "pack.7z", Some("open"));
+    let mut window = Window::open(&dir.0, None);
+    let file = window.file("pack.7z");
+    window.click(file);
+    window.key(Key::Enter);
+    window.until(|app| matches!(app.dialog, Some(Dialog::Password { .. })));
+    window.text("shut");
+    window.key(Key::Enter);
+    window.until(|app| {
+        matches!(&app.dialog, Some(Dialog::Password { busy: false, problem, .. })
+            if !problem.is_empty())
+    });
+    window.click("files-show-password");
+    let Some(Dialog::Password { field, .. }) = &mut window.app.dialog else {
+        panic!("it asks");
+    };
+    assert!(!field.secret);
+    field.set_text("open");
+    window.frame();
+    window.click("files-dialog-yes");
+    window.until(|app| app.dialog.is_none() && !app.here().loading);
+    assert_eq!(window.app.here().at, Where::Archive(seven, String::new()));
+    assert_eq!(shown(&window), ["Holiday", "a.txt"]);
+    // The password is kept for extracting.
+    window.act(Act::Extract);
+    window.until(|_| dir.at("pack/a.txt").exists());
+}
+
+#[test]
+fn the_questions_of_archives_are_drawn_in_every_theme() {
+    let dir = Dir::new("archive-themes");
+    let zip = pack(&dir, "pack.zip", None);
+    for preset in ThemePreset::ALL {
+        let mut window = Window::open(&dir.0, None);
+        window.app.look = Appearance {
+            preset,
+            ..Default::default()
+        };
+        window.app.ask_extract(vec![zip.clone()]);
+        window.frame();
+        window.frame();
+        assert!(window.ui.rect_of("files-extract-browse").is_some());
+        window
+            .app
+            .ask_password(zip.clone(), Then::Show(0), "Wrong.".into());
+        window.frame();
+        window.frame();
+        assert!(window.ui.rect_of("files-show-password").is_some());
+        window.app.dialog = None;
+        window.act(Act::Go(Where::Archive(zip.clone(), String::new())));
+        window.until(|app| !app.here().loading);
+        window.act(Act::Menu(Menu::Folder));
+        assert!(window.ui.rect_of("files-menu-extract-all").is_some());
+    }
 }

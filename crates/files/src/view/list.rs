@@ -11,7 +11,12 @@ use g1::uic::{
     ui_icon, ui_icon_styled,
 };
 
-use super::{Act, Files, Where, drag::Drag, menu::Menu, selection};
+use super::{
+    Act, Files, Where,
+    drag::{Drag, Packed},
+    menu::Menu,
+    selection,
+};
 use crate::entry::{self, Entry, Kind, SortBy};
 use crate::sys;
 
@@ -181,7 +186,11 @@ impl Files {
         }
         let tab = self.here();
         let nothing = if !tab.problem.is_empty() {
-            Some((tr!("This folder can't be shown"), tab.problem.clone()))
+            let title = match tab.at {
+                Where::Archive(..) => tr!("This archive can't be shown"),
+                _ => tr!("This folder can't be shown"),
+            };
+            Some((title, tab.problem.clone()))
         } else if !tab.shown.is_empty() || tab.loading {
             None
         } else if tab.finding() {
@@ -196,6 +205,8 @@ impl Files {
                 tr!("The trash is empty"),
                 tr!("What you throw away waits here."),
             ))
+        } else if matches!(tab.at, Where::Archive(..)) && tab.entries.is_empty() {
+            Some((tr!("This folder is empty"), String::new()))
         } else if !tab.entries.is_empty() && self.picker.is_none() {
             Some((tr!("Only hidden files"), tr!("Press Ctrl+H to show them.")))
         } else if self.picker.is_some() {
@@ -258,12 +269,16 @@ impl Files {
         self.scroll_held(cx, view, layout.total());
         let mut rows = div().height(layout.total()).full_width().shrink(0.0);
         let mut touched = false;
+        // Nothing can be put into an archive.
+        let packed = self.in_archive().is_some();
         for at in layout.between(top - layout.height, top + view.height + layout.height) {
             let entry = self.here().shown[at].clone();
             let rect = layout.rect(at);
             let id = item_id(&entry);
-            let dropping =
-                entry.dir && self.over_list(view, cx) && self.drop_here(cx, id, &entry.path);
+            let dropping = entry.dir
+                && !packed
+                && self.over_list(view, cx)
+                && self.drop_here(cx, id, &entry.path);
             let item = if self.settings.grid {
                 self.tile(&entry, at, dropping)
             } else {
@@ -625,6 +640,7 @@ fn cx_grab(app: &mut Files, entry: &Entry, picked: bool, cx: &Cx) {
         from: cx.mouse_position(),
         moving: false,
         out: false,
+        packed: app.in_archive().is_some().then(Packed::default),
     });
 }
 

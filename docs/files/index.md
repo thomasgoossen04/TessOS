@@ -87,6 +87,31 @@ drive that can't have a trash is asked about before anything is deleted there.
 *Open with* lists the programs made for a file first, and can make one of them the default. Defaults
 are the ones `xdg-mime` keeps.
 
+## Archives
+
+Zip, 7z, rar and tar archives, compressed or not, open like folders: double-click or `Enter` shows
+what is inside, with the archive in the path. Files in it open in their programs, from a private copy
+that is read-only, and `Ctrl+C` there and `Ctrl+V` in a folder takes out just the chosen files and
+folders. Nothing inside can be changed.
+
+- **Dragging** takes files out to a folder, another window, the desktop or another program. They are
+  unpacked as the drag starts, and a large one is carried over once it is ready.
+- **Extract all**, in the toolbar and the menu, asks for the folder, which starts as one named after
+  the archive beside it, and whether to show the files when done. Names that are taken there are
+  asked about like those of a copy. Several archives each get a folder of their own in the one chosen.
+- **Extract here** unpacks beside the archive without asking, never over what is there.
+
+A `.tar.gz` and its like come out in one step, and a single compressed file (`.gz`, `.xz`, `.zst`,
+`.bz2`) as the file it holds.
+
+A locked zip, 7z or rar asks for its password, and asks again when it is wrong. The password is kept
+only while the window is open, and is piped to [7-Zip](https://www.7-zip.org), never put on a command
+line that other users can read. *Compress* takes an optional password for zip (AES-256) and 7z, which
+also hides the names.
+
+An archive never writes outside the folder it is extracted into: one with entries that would is
+refused, and links that lead out are left out.
+
 ## Drives and servers
 
 Drives come from udisks. Clicking one mounts it, after asking for the passphrase of an encrypted one,
