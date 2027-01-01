@@ -172,6 +172,12 @@ pub(crate) fn scene_of(picture: &str) -> Option<String> {
     is_picture(picture).then(|| format!("{stem}.blend"))
 }
 
+/// Where a file that the chat made is saved, unless it is a try or the scene of a picture.
+pub(crate) fn saved_as(file: &str) -> Option<&str> {
+    let key = file.strip_prefix("Art/")?;
+    (is_picture(key) || page_of(key).is_some() && valid(key)).then_some(key)
+}
+
 pub(crate) fn is_picture(key: &str) -> bool {
     valid(key) && !key.ends_with(".blend")
 }

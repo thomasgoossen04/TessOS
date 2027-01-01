@@ -23,6 +23,7 @@ mod pinned;
 mod progress;
 mod series;
 mod sidebar;
+mod studio;
 mod tabs;
 mod working;
 
@@ -42,11 +43,12 @@ use series::{Series, page_parts};
 use std::{
     collections::BTreeMap,
     fmt::Display,
-    io,
+    io::{self, Write},
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
     time::Instant,
 };
+use tess_code::models::Making;
 use tess_ui::Appearance;
 
 use g1::llm::{DeJson, SerJson};
@@ -998,6 +1000,8 @@ impl Writer {
     fn notice(&mut self, cx: &mut Cx) -> Option<Element> {
         let bar = if self.job.is_some() {
             self.working(cx)
+        } else if let Some(made) = self.drawing() {
+            self.drawing_bar(cx, &made)
         } else if !self.status.is_empty() {
             let close = btn("Dismiss", Variant::Ghost, Size::Sm).id("dismiss");
             let tone = if self.failed {
@@ -1024,15 +1028,18 @@ impl Writer {
 
 impl View for Writer {
     fn on_close(&mut self) -> bool {
+        let art = self.art_busy();
+        art.iter().for_each(Making::stop);
         if self.job.is_some()
             || self.backup.is_some()
             || self.importing.is_some()
             || self.book.busy()
+            || !art.is_empty()
         {
             if self.job.is_some() {
                 self.cancel.cancel();
             } else {
-                self.say("Finishing the backup, import or export, then closing…");
+                self.say("Finishing what is still going on, then closing…");
             }
             self.closing = true;
             return false;
@@ -1047,6 +1054,7 @@ impl View for Writer {
             && self.backup.is_none()
             && self.importing.is_none()
             && !self.book.busy()
+            && self.art_busy().is_empty()
         {
             self.closing = false;
             if self.remember() {
@@ -1073,6 +1081,15 @@ impl View for Writer {
 }
 
 fn main() -> Result<(), String> {
+    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    if !arguments.is_empty() {
+        let answer = studio::command(&arguments)?;
+        let answer = answer.trim_end();
+        if !answer.is_empty() {
+            writeln!(io::stdout(), "{answer}").map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
     tess_ui::i18n::init();
     let mut writer = Writer {
         store: PathBuf::from(std::env::var_os("HOME").ok_or("Missing home folder")?)
@@ -2249,6 +2266,7 @@ mod tests {
                 "art-add",
                 "art-shown",
                 "art-put",
+                "art-discuss",
                 "art-rename",
                 "art-delete",
             ] {
@@ -2306,6 +2324,29 @@ mod tests {
                 "{preset:?}: {menu:?}"
             );
             app.place = Place::Chat;
+            let master = app.master.as_mut().expect("the chat");
+            master.write(&format!("Art/{other}"), &bytes)?;
+            master.show(&format!("Art/{other}"))?;
+            master.studio = Some(studio::Studio::open(master.root(), true)?);
+            frames(&mut ui, &mut app);
+            for id in ["art-save", "art-undo"] {
+                inside(&ui, id, 272., width);
+            }
+            let master = app.master.as_mut().expect("the chat");
+            let script = "shapes.box('A part with a long name', (1, 1, 1))\n".repeat(60);
+            let studio = master.studio.as_ref().expect("the tools");
+            let asking = studio.ask_in_background("Art/Models/World/ABC.blend", &script);
+            until(&mut ui, &mut app, "the question", Writer::script_waits);
+            frames(&mut ui, &mut app);
+            for id in ["script", "script-yes", "script-no"] {
+                inside(&ui, id, 272., width);
+            }
+            click(&mut ui, &mut app, "script-no");
+            let refused = asking.join().expect("an answer");
+            assert!(refused.is_err_and(|e| e.contains("didn't allow")));
+            let master = app.master.as_mut().expect("the chat");
+            master.studio = None;
+            master.close(&format!("Art/{other}"));
             frames(&mut ui, &mut app);
             inside(&ui, "chat-resume", 272., width);
             inside(&ui, "master-provider", 272., width);
@@ -2409,7 +2450,7 @@ mod tests {
         Ok(())
     }
 
-    fn until(ui: &mut Ui, app: &mut Writer, what: &str, done: impl Fn(&Writer) -> bool) {
+    pub(crate) fn until(ui: &mut Ui, app: &mut Writer, what: &str, done: impl Fn(&Writer) -> bool) {
         for _ in 0..1000 {
             frames(ui, app);
             if done(app) {
@@ -2839,6 +2880,243 @@ mod tests {
         drop(app);
         let series = Series::open(&dir.0.join("Fiction"), "Night")?;
         assert!(series.art.is_empty(), "{:?}", series.art);
+        Ok(())
+    }
+
+    /// Runs again in a process of its own, with a PATH that has git alone.
+    #[test]
+    fn without_blender_pictures_work_and_the_rest_says_what_to_install() -> io::Result<()> {
+        use tess_code::models::ModelTask;
+        const HERE: &str = "FICTION_WITHOUT_BLENDER";
+        let Some(dir) = std::env::var_os(HERE).map(PathBuf::from) else {
+            let name = format!("writer-bare-{}", std::process::id());
+            let dir = Temp(std::env::temp_dir().join(name));
+            fs::create_dir(&dir.0)?;
+            let git = tess_code::find_program("git").ok_or(io::ErrorKind::NotFound)?;
+            std::os::unix::fs::symlink(git, dir.0.join("git"))?;
+            let run = Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "tests::without_blender_pictures_work_and_the_rest_says_what_to_install",
+                ])
+                .env("PATH", &dir.0)
+                .env("HOME", &dir.0)
+                .env(HERE, &dir.0)
+                .output()?;
+            let said = String::from_utf8_lossy(&run.stdout);
+            assert!(run.status.success() && said.contains("1 passed"), "{said}");
+            return Ok(());
+        };
+        assert!(!tess_code::has_blender());
+        let mut app = Writer {
+            home: dir.join("Fiction"),
+            store: dir.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let mut ui = Ui::new(Theme::dark());
+        click(&mut ui, &mut app, "nav-art");
+        frames(&mut ui, &mut app);
+        rect(&ui, "art-no-blender", "what to install");
+        let bytes = art::jpeg(&art::tests::sample(300, 200)).map_err(io::Error::other)?;
+        let series = app.series.as_mut().expect("series");
+        series.save_art(&[("Pictures/Ship.jpg", &bytes)], false)?;
+        click(&mut ui, &mut app, "art-Pictures/Ship.jpg");
+        rect(&ui, "art-shown", "the picture");
+        assert!(!app.failed, "{}", app.status);
+
+        let root = app.master.as_ref().expect("the chat").root().to_owned();
+        let studio = studio::Studio::open(&root, false)?;
+        let guide = studio.ask("", ModelTask::Guide).expect("the guide");
+        assert!(guide.contains("Blender isn't installed here"));
+        let script = ModelTask::Run { script: "1".into() };
+        let error = studio.ask("Art/Ideas/Ship.blend", script).expect_err("no");
+        assert!(error.contains("sudo pacman -S blender"), "{error}");
+        Ok(())
+    }
+
+    /// Goes the whole way in a series of its own, as far as Blender and typst are installed. The results are
+    /// written to the folder `FICTION_SEE`.
+    #[test]
+    fn a_model_becomes_a_picture_on_a_page_and_in_the_books() -> io::Result<()> {
+        use tess_code::models::{ModelTask, Still};
+        if !tess_code::has_blender() {
+            return Ok(());
+        }
+        let dir = Temp(std::env::temp_dir().join(format!("writer-art-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let chapter = "Stories/One/Chapters/01 - The Dock.md";
+        let series = app.series.as_mut().expect("series");
+        series.save("World/The Lamp.md", "A brass lamp.")?;
+        series.save(chapter, "She put the lamp down.\n\nIt went out.")?;
+        let master = app.master.as_mut().expect("the chat");
+        master.bring(&series.pages)?;
+        let desk = master.root().to_owned();
+        master.studio = Some(studio::Studio::open(&desk, false)?);
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut app);
+
+        let run = |script: &str| ModelTask::Run {
+            script: script.into(),
+        };
+        let render = |settings: &[(&str, &str)]| {
+            let mut still = Still::default();
+            for (name, value) in settings {
+                still.set(name, value).expect(name);
+            }
+            ModelTask::Render(still)
+        };
+        fn ask(app: &Writer, file: &str, task: ModelTask) -> Result<String, String> {
+            let studio = app.master.as_ref().and_then(|m| m.studio.as_ref());
+            studio.expect("the tools").ask(file, task)
+        }
+        let (model, saved) = (
+            "Art/Models/World/The Lamp.blend",
+            "Models/World/The Lamp.blend",
+        );
+        let script = "brass = shapes.material('Brass', '#b08d3c', metallic=1, roughness=.35)
+foot = shapes.lathe('Foot', [(.12, 0), (.13, .02), (.03, .05), (.025, .2), (.06, .24)], sides=24, material=brass, smooth=True)
+shapes.sphere('Glass', .07, segments=24, rings=14, location=(0, 0, .29), material=shapes.material('Glow', '#ffd890', glow=3), parent=foot, smooth=True)";
+        ask(&app, model, run(script)).map_err(io::Error::other)?;
+        until(&mut ui, &mut app, "the model", |app| {
+            app.front_tab() == Some(tabs::Tab::File(model.into())) || {
+                let master = app.master.as_ref().expect("the chat");
+                master.front() == Some(model)
+            }
+        });
+        // A script that fails, and one that the owner takes back.
+        assert!(ask(&app, model, run("shapes.part('Gone')")).is_err());
+        ask(&app, model, run("shapes.remove('Glass')")).map_err(io::Error::other)?;
+        app.place = Place::Chat;
+        click(&mut ui, &mut app, "art-undo");
+        assert!(!app.failed, "{}", app.status);
+        let heard = ask(&app, model, ModelTask::Info).map_err(io::Error::other)?;
+        assert!(
+            heard.contains("took back") && heard.contains("Glass"),
+            "{heard}"
+        );
+        click(&mut ui, &mut app, "art-save");
+        assert!(!app.failed && has(&app, saved), "{}", app.status);
+        assert!(!desk.join(model).exists() && desk.join("Accepted").join(saved).is_file());
+
+        // Pictures of the saved model, in every style.
+        let source = format!("Accepted/{saved}");
+        for style in ["render", "ink", "pencil", "wash", "silhouette"] {
+            let to = format!("Art/Pictures/Lamp in {style}.jpg");
+            let task = render(&[
+                ("style", style),
+                ("to", &to),
+                ("size", "480x360"),
+                ("from", "-35 15"),
+            ]);
+            ask(&app, &source, task).map_err(io::Error::other)?;
+            assert!(ask(&app, &source, render(&[("to", "Accepted/Pictures/x.jpg")])).is_err());
+            until(&mut ui, &mut app, "the picture", |app| {
+                app.master.as_ref().and_then(|m| m.front()) == Some(&*to)
+            });
+            click(&mut ui, &mut app, "art-save");
+            assert!(!app.failed, "{}", app.status);
+            let key = format!("Pictures/Lamp in {style}.jpg");
+            let scene = art::scene_of(&key).expect("a scene");
+            assert!(has(&app, &key) && has(&app, &scene), "{style}");
+        }
+        let root = app.series.as_ref().expect("series").root.clone();
+        let picture = "Pictures/Lamp in ink.jpg";
+        let before = [picture, "Pictures/Lamp in ink.blend"].map(|key| fs::read(root.join(key)));
+        let [before, scene] = before;
+
+        // Another version starts from the saved one, and replaces it only when the owner says so.
+        let old = fs::read(root.join(saved))?;
+        let heard = ask(
+            &app,
+            model,
+            run("shapes.part('Foot').scale = (1, 1, 1)
+shapes.remove('Glass')"),
+        );
+        assert!(
+            heard
+                .map_err(io::Error::other)?
+                .contains("started from the saved model")
+        );
+        assert_eq!(fs::read(root.join(saved))?, old);
+        until(&mut ui, &mut app, "the model", |app| {
+            app.master.as_ref().and_then(|m| m.front()) == Some(model)
+        });
+        click(&mut ui, &mut app, "art-save");
+        assert!(!app.failed, "{}", app.status);
+        assert_ne!(fs::read(root.join(saved))?, old);
+        assert_eq!(fs::read(root.join(picture))?, before?, "pictures stay");
+        assert_eq!(fs::read(root.join("Pictures/Lamp in ink.blend"))?, scene?);
+
+        // On pages, and in the books.
+        let series = app.series.as_mut().expect("series");
+        let figures = ["render", "ink", "pencil", "wash", "silhouette"].map(|style| {
+            let key = format!("Pictures/Lamp in {style}.jpg");
+            art::markdown(
+                chapter,
+                &key,
+                "A lamp",
+                &format!("In {style}"),
+                art::Fit::Text,
+            )
+        });
+        // As the agent is told to write it.
+        let plain = figures[1]
+            .replace("%20", " ")
+            .replace("](", "](<")
+            .replace(" \"In", "> \"In");
+        let text = format!(
+            "She put the lamp down.\n\n{plain}\n\n{}\n\nIt went out.",
+            figures.join("\n\n")
+        );
+        series.save(chapter, &text)?;
+        assert_eq!(art::shown_on(&series.pages, picture), [chapter]);
+        app.book.changed();
+        app.place = Place::Book;
+        frames(&mut ui, &mut app);
+        if tess_code::find_program("typst").is_none() {
+            return Ok(());
+        }
+        click(&mut ui, &mut app, "export-all");
+        until(&mut ui, &mut app, "the files", |app| {
+            !app.book.busy() && !app.status.is_empty()
+        });
+        assert!(!app.failed, "{}", app.status);
+        let mut files = Vec::new();
+        let mut folders = vec![dir.0.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder)? {
+                let path = entry?.path();
+                let end = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or_default();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if ["pdf", "epub"].contains(&end) {
+                    files.push(path);
+                }
+            }
+        }
+        assert_eq!(files.len(), 3, "{files:?}");
+        for file in &files {
+            assert!(
+                fs::metadata(file)?.len() > 60_000,
+                "{file:?} has the pictures"
+            );
+            if let Some(see) = std::env::var_os("FICTION_SEE") {
+                fs::copy(
+                    file,
+                    PathBuf::from(see).join(file.file_name().expect("a name")),
+                )?;
+            }
+        }
         Ok(())
     }
 

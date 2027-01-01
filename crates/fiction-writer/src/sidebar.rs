@@ -43,6 +43,14 @@ enum Go {
 /// What an agent's file is called in the sidebar, and what it is.
 pub(crate) fn proposal_name(file: &str) -> (String, &'static str) {
     let (folder, key) = file.split_once('/').unwrap_or(("", file));
+    if folder == crate::studio::WORK || crate::art::valid(key) {
+        let kind = match key.ends_with(".blend") {
+            true if key.starts_with(crate::art::PICTURES) => "Scene",
+            true => "Model",
+            false => "Picture",
+        };
+        return (crate::art::title(key).to_owned(), kind);
+    }
     let title = page_parts(key).map_or_else(
         || key.strip_suffix(".md").unwrap_or(key).to_owned(),
         |(_, story, title)| {
@@ -155,6 +163,7 @@ impl Writer {
                 .child(back)
                 .child(heading(&self.name.text, 3).truncate().grow(1.)),
         );
+        let asks = !self.wants.is_empty() || self.script_waits();
         let running = self.master.as_ref().is_some_and(|m| m.terminal.is_some());
         for (id, icon, text, place, badge) in [
             ("nav-home", UiIcon::Home, "Overview", Place::Home, ""),
@@ -163,7 +172,7 @@ impl Writer {
                 UiIcon::MessageSquare,
                 "Story chat",
                 Place::Chat,
-                match (self.wants.is_empty(), running) {
+                match (!asks, running) {
                     (false, _) => "Asks",
                     (true, true) => "Open",
                     (true, false) => "",

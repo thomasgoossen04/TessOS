@@ -26,6 +26,49 @@ plain Markdown image, which other programs show too:
 The text in brackets says what it shows, the quoted text is the caption, and `#page` or `#opener` at the end of the address
 is the size. Change them in **Edit**.
 
+## Make art with the story chat
+
+Ask the [story chat](index.md#talk-about-your-story) in your own words: “Make a drawing of the Merlin, as the
+chapters describe it”. The AI builds a 3D model of it in [Blender](https://www.blender.org), which runs in the background, and
+makes pictures of the model. Blender is optional: install it with `sudo pacman -S blender`. Pictures on pages work without it.
+
+1. **It reads first.** It tells you what your pages say about the subject, where they say nothing and where they
+   contradict each other, and which ideas are its own. You decide.
+2. **It shows two or three rough silhouettes.** Choose one, or say what you miss.
+3. **It builds and draws**, and the model and the picture beside the chat change with each round. Say what should be
+   different. To show what you have in mind, drop reference pictures on the chat.
+4. **You save it.** A model of a page and a picture go into the series when you click **Save to series** below them. Until
+   then they stay in the chat's folder.
+
+| To | Do |
+|---|---|
+| Turn a model | Drag it. Scroll to come closer |
+| Talk about a part | Click it, then **Mention**. Its name is in your prompt |
+| Go back one step | **Undo last change** below the model or picture |
+| Stop a picture that takes long | **Stop** in the bar at the bottom |
+| Talk about something that is saved | **Discuss** under **Art** |
+
+A picture can be a plain render, or drawn in ink and chalk on toned paper, in pencil or as an ink wash. A draft takes seconds, a
+final one up to several minutes, and the first one on a computer about a minute more. On a graphics card the same picture
+made twice can differ in a stroke here and there.
+
+The AI works with scripts, which can do anything that you can do on this computer. So its program asks you before it runs one.
+For Pi, which has no such question, Fiction Writer asks. agy takes no tools and uses commands, for which it asks.
+
+## A cast of models
+
+A model belongs to the world or character page with its title, such as `World/The Merlin.md`. Right-click the page and
+choose **Show its model**. The chat uses the saved model in every later picture, so a ship looks the same each time.
+
+To change one, ask the chat. It works on a copy, and **Replace in series** puts that in the place of the saved one. Pictures that you
+have stay as they are, since each keeps the model it was made from. The earlier model stays in the series history.
+
+## Scenes
+
+Ask for several things together: “Tessa touches the Merlin in the hangar”. The chat puts copies of the saved models in one
+scene, with a room, lights and a camera. People are simple figures without a face, which it can pose. They work small in a
+picture, from behind or in shadow. Portraits and recognizable faces are beyond this method. For those, add a picture from elsewhere.
+
 ## Rename and delete
 
 Choose a picture under **Art**. The line below it names the saved pages that show it. **Rename…** changes the

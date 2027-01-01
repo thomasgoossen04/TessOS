@@ -1,9 +1,10 @@
 //! An interactive master per series, with a working folder separate from the Git checkout.
 
 use crate::{
-    groups,
+    art, groups,
     links::{self, COPIES},
     series::{Library, directory, merge, valid_key},
+    studio::{self, Studio},
 };
 use g1::{
     fs::{Watcher, write_atomic},
@@ -17,6 +18,7 @@ use std::{
     process::Command,
     time::{Duration, SystemTime},
 };
+use studio::{RUN, SERVER};
 use tess_code::PreviewTabs;
 use tess_ui::Appearance;
 
@@ -33,7 +35,26 @@ Write a chapter yourself in Accepted/ when the human asks you to. When they want
 Drafts, briefs and changes open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To change it, edit it there.
 The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
 To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. For a book of some chapters of a story add chapters = 33-41, with their numbers. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt.
-The sidebar shows the pages in groups that fold, such as phases with the arcs inside them. They are in Groups.txt, and the comments in it say how to write them. When the human asks you to group pages, read the chapters and plans to find where each phase or arc starts and ends, ask where that is unclear, and edit Groups.txt. It is used at once and changes no page. Result.txt then says what to correct, or which pages are in no group. Give the arc that is being written an open end, such as `- 120-`, so that new chapters join it, and close it when the next one starts."#;
+The sidebar shows the pages in groups that fold, such as phases with the arcs inside them. They are in Groups.txt, and the comments in it say how to write them. When the human asks you to group pages, read the chapters and plans to find where each phase or arc starts and ends, ask where that is unclear, and edit Groups.txt. It is used at once and changes no page. Result.txt then says what to correct, or which pages are in no group. Give the arc that is being written an open end, such as `- 120-`, so that new chapters join it, and close it when the next one starts.
+You can also illustrate the series: 3D models that you build with scripts in Blender, and pictures of them, rendered or drawn in ink, pencil or wash. When the human wants to see something, use the tools for models and start with model_guide, which says how to work. In short: read every page about it first and say what the text tells, where it says nothing, where it contradicts itself and what you made up; show two or three rough silhouettes before any detail; change only what they mean; and work in Art/, where models and pictures open beside us. They enter the series when the human clicks Save to series. Accepted/Models/ and Accepted/Pictures/ have the saved ones. Never change those."#;
+
+/// What an agent whose program takes no tools is told about them.
+const COMMANDS: &str = "The tools for models are commands here, run from this folder: `PROGRAM art model_guide`, and \
+`PROGRAM art <tool> <file> <name>=<value> ...` for the others, such as `PROGRAM art model_render \"Art/Ideas/Ship.blend\" \
+style=ink quality=draft`. For model_run, write the script to a file in Pages/ and name it: \
+`PROGRAM art model_run \"Art/Ideas/Ship.blend\" script=Pages/ship.py`.";
+
+/// How long a tool may take: a final picture after another one.
+const TOOL_SECONDS: f64 = 7500.;
+/// The tools that only look, or write in `Art`.
+const FREE: [&str; 6] = [
+    "model_guide",
+    "model_info",
+    "model_look",
+    "model_undo",
+    "model_render",
+    "model_export",
+];
 
 /// How many answers of the owner the agent can read back.
 const ANSWERS: usize = 50;
@@ -109,7 +130,23 @@ fn pi_config(settings: &tess_agent::Strata) -> String {
     JsonValue::object([("providers", JsonValue::object([("tess", provider)]))]).to_string()
 }
 
-fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
+/// The settings of Pi for the tools.
+fn pi_tools(program: &str, arguments: &[String]) -> String {
+    let server = JsonValue::object([
+        ("command", program.into()),
+        ("args", list(arguments)),
+        ("exposure", "direct".into()),
+        ("timeout", TOOL_SECONDS.into()),
+    ]);
+    JsonValue::object([("mcpServers", JsonValue::object([(SERVER, server)]))]).to_string()
+}
+
+fn list(words: &[String]) -> JsonValue {
+    JsonValue::Array(words.iter().map(|word| word.as_str().into()).collect())
+}
+
+fn launch(root: &Path, provider: usize, resume: bool, studio: &Studio) -> io::Result<Command> {
+    let (server, arguments) = studio.server()?;
     let program = PROGRAMS[provider];
     let mut command = Command::new(tess_code::find_program(program).ok_or_else(|| {
         io::Error::other(format!(
@@ -125,6 +162,7 @@ fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
             let config = root.with_file_name("pi");
             directory(&config)?;
             put(&config, "models.json", pi_config(&settings))?;
+            put(&config, "mcp.json", pi_tools(&server, &arguments))?;
             command.env("PI_CODING_AGENT_DIR", config).args([
                 "--provider",
                 "tess",
@@ -141,10 +179,25 @@ fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
             if resume {
                 command.args(["resume", "--last"]);
             }
+            // Values are TOML, whose strings and arrays of strings JSON writes the same way.
+            for (key, value) in [
+                ("command", server.into()),
+                ("args", list(&arguments)),
+                ("default_tools_approval_mode", "approve".into()),
+                (&*format!("tools.{RUN}.approval_mode"), "prompt".into()),
+                ("tool_timeout_sec", TOOL_SECONDS.into()),
+            ] {
+                let setting = format!("mcp_servers.{SERVER}.{key}={value}");
+                command.arg("-c").arg(setting);
+            }
         }
         2 => {
             let config = root.with_file_name("agy");
-            tess_code::write_antigravity_rules(&config, RULES).map_err(io::Error::other)?;
+            let commands =
+                COMMANDS.replace("PROGRAM", &format!("'{}'", server.replace('\'', r"'\''")));
+            command.envs(studio.environment());
+            tess_code::write_antigravity_rules(&config, &format!("{RULES}\n{commands}"))
+                .map_err(io::Error::other)?;
             command.arg("--add-dir").arg(config);
             if resume {
                 command.arg("--continue");
@@ -154,6 +207,16 @@ fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
             if resume {
                 command.arg("--continue");
             }
+            let server =
+                JsonValue::object([("command", server.into()), ("args", list(&arguments))]);
+            let config = JsonValue::object([("mcpServers", JsonValue::object([(SERVER, server)]))]);
+            // All but the one that runs scripts, for which it asks.
+            let free = FREE.map(|tool| format!("mcp__{SERVER}__{tool}")).join(",");
+            command
+                .arg("--mcp-config")
+                .arg(config.to_string())
+                .arg("--allowedTools")
+                .arg(free);
         }
     }
     Ok(command)
@@ -161,6 +224,8 @@ fn launch(root: &Path, provider: usize, resume: bool) -> io::Result<Command> {
 
 pub(crate) struct Master {
     pub terminal: Option<Terminal>,
+    /// The tools of the running chat.
+    pub studio: Option<Studio>,
     pub provider: usize,
     tabs: PreviewTabs,
     pub ratio: f32,
@@ -185,8 +250,17 @@ impl Master {
         directory(&root)?;
         let root = root.canonicalize()?;
         for dir in [
-            "Writer", "Drafts", "Briefs", "Checks", "Changes", "Pages", "Working", "Accepted",
+            "Writer",
+            "Drafts",
+            "Briefs",
+            "Checks",
+            "Changes",
+            "Pages",
+            "Working",
+            "Accepted",
             "Taken",
+            studio::WORK,
+            studio::VERSIONS,
         ] {
             directory(&root.join(dir))?;
         }
@@ -196,6 +270,7 @@ impl Master {
         let watcher = Watcher::new(&root).map_err(io::Error::other)?;
         let mut master = Self {
             terminal: None,
+            studio: None,
             provider: 0,
             tabs: PreviewTabs::default(),
             ratio: 0.5,
@@ -221,7 +296,15 @@ impl Master {
             Err(e) => return Err(e),
         };
         master.bring(pages)?;
-        for dir in ["Writer", "Drafts", "Briefs", "Checks", "Changes", "Pages"] {
+        for dir in [
+            "Writer",
+            "Drafts",
+            "Briefs",
+            "Checks",
+            "Changes",
+            "Pages",
+            studio::WORK,
+        ] {
             master.scan(&master.root.join(dir), false)?;
         }
         for (key, text) in pages {
@@ -231,12 +314,33 @@ impl Master {
     }
 
     pub(crate) fn start(&mut self, look: Appearance, resume: bool) -> io::Result<()> {
-        let command = launch(&self.root, self.provider, resume)?;
+        // Pi runs what its model asks for, so the app asks before a script.
+        let studio = Studio::open(&self.root, self.provider == 0)?;
+        let command = launch(&self.root, self.provider, resume, &studio)?;
         self.terminal = Some(
             Terminal::spawn(command, tess_code::terminal_options(look, 14))
                 .map_err(io::Error::other)?,
         );
+        self.studio = Some(studio);
         Ok(())
+    }
+
+    pub(crate) fn end(&mut self) {
+        self.terminal = None;
+        self.studio = None;
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Puts words in the prompt of the chat, for the owner to go on with.
+    pub(crate) fn mention(&mut self, what: &str) -> bool {
+        let Some(terminal) = &self.terminal else {
+            return false;
+        };
+        terminal.paste(&format!("{what} "));
+        true
     }
 
     /// Whether the program of the chosen AI is on this computer.
@@ -495,6 +599,9 @@ impl Master {
             }
         }
         for (old, new) in renames {
+            if let (Some(old), Some(new)) = (art::model_of(old), art::model_of(new)) {
+                self.carry(&format!("Art/{old}"), &format!("Art/{new}"))?;
+            }
             if let Some(text) = self.base.remove(old) {
                 self.base.insert(new.clone(), text);
             }
@@ -616,8 +723,9 @@ impl Master {
         };
         if !matches!(
             key.split('/').next(),
-            Some("Drafts" | "Briefs" | "Checks" | "Changes" | "Pages" | "Writer")
-        ) {
+            Some("Drafts" | "Briefs" | "Checks" | "Changes" | "Pages" | "Writer" | studio::WORK)
+        ) || key.split('/').any(|part| part.starts_with('.'))
+        {
             return Ok(());
         }
         let Ok(meta) = path.symlink_metadata() else {
@@ -639,8 +747,11 @@ impl Master {
 
     pub(crate) fn poll(&mut self, cx: &mut g1::ui::Cx) -> io::Result<()> {
         cx.request_redraw_after(Duration::from_millis(300));
+        if let Some(studio) = &self.studio {
+            studio.follow(cx.waker(), self.tabs.chosen());
+        }
         if let Some(status) = self.terminal.as_mut().and_then(Terminal::exit_status) {
-            self.terminal = None;
+            self.end();
             if !status.success() {
                 return Err(io::Error::other(format!(
                     "The chat ended with an error ({status})."
@@ -785,7 +896,7 @@ impl Writer {
                 Tone::Danger,
             ));
         }
-        let asked = self.permission(cx);
+        let asked = self.script_asked(cx).or_else(|| self.permission(cx));
         if self.place != Place::Chat {
             return column();
         }
@@ -799,6 +910,7 @@ impl Writer {
             .is_some_and(|(_, brief)| brief)
             .then(|| self.model_picker(cx, 1, self.writer));
         let prelude = self.prelude_note();
+        let mut draft = self.art_actions(cx);
         let Some(master) = &mut self.master else {
             return column();
         };
@@ -823,7 +935,7 @@ impl Writer {
                 cx.request_redraw();
             }
             if stop.clicked() {
-                master.terminal = None;
+                master.end();
                 cx.request_redraw();
             }
         }
@@ -842,9 +954,11 @@ impl Writer {
         if let Some(asked) = asked {
             left = resizable_split("master-split", &mut master.ratio, false, left, asked).grow(1.);
         }
+        let mention = master.tabs.take_mention();
         match shown {
             Ok(Some(page)) => {
                 let mut right = column().gap(8.).child(page.grow(1.));
+                right = right.children(draft.take());
                 if let Some((key, brief)) = master.proposal() {
                     let (name, kind) = proposal_name(master.front().unwrap_or(key));
                     let take = if brief {
@@ -959,6 +1073,9 @@ impl Writer {
             }
             Err(e) => problem = Some(e),
             Ok(None) => {}
+        }
+        if let Some((path, part)) = mention {
+            self.mention_part(cx, &path, &part);
         }
         if toggle {
             self.toggle_pin();
@@ -1127,6 +1244,42 @@ mod tests {
                 .and_then(JsonValue::as_str),
             Some("Tess local")
         );
+    }
+
+    #[test]
+    fn every_ai_gets_the_tools_and_asks_before_a_script() -> io::Result<()> {
+        let dir = folder("tools")?;
+        let studio = Studio::open(&dir.0, false)?;
+        let token = studio.environment()[1].1.clone();
+        let (server, arguments) = studio.server()?;
+        let pi = JsonValue::parse(&pi_tools(&server, &arguments)).expect("json");
+        let pi = pi.get("mcpServers").and_then(|s| s.get(SERVER));
+        assert!(pi.expect("the tools").to_string().contains(&token));
+        for (provider, wanted) in [
+            (
+                1,
+                &[
+                    "mcp_servers.art.default_tools_approval_mode=\"approve\"",
+                    "mcp_servers.art.tools.model_run.approval_mode=\"prompt\"",
+                ][..],
+            ),
+            (3, &["--mcp-config", "--allowedTools"]),
+        ] {
+            let Ok(command) = launch(&dir.0, provider, true, &studio) else {
+                continue;
+            };
+            let words = command
+                .get_args()
+                .map(|word| word.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            assert!(words.iter().any(|word| word.contains(&token)), "{words:?}");
+            for word in wanted {
+                assert!(words.iter().any(|w| w == word), "{word}: {words:?}");
+            }
+            let free = words.iter().find(|word| word.starts_with("mcp__"));
+            assert!(free.is_none_or(|free| !free.contains(RUN)), "{words:?}");
+        }
+        Ok(())
     }
 
     fn wait(master: &mut Master, expected: Option<&str>) -> io::Result<()> {

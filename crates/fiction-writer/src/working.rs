@@ -95,7 +95,7 @@ impl Writer {
     pub(crate) fn notice_height(&self) -> f32 {
         if self.job.is_some() {
             88.
-        } else if !self.status.is_empty() {
+        } else if self.drawing().is_some() || !self.status.is_empty() {
             66.
         } else {
             0.

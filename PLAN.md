@@ -6,25 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Make art in the story chat
-The owner asks for a picture in their own words, and the AI works it out of the pages.
-- **Done when:** every program of the story chat has the model tools with their permission question, the
-  rules and guide say how to go from the text to silhouettes to detail, the model and the picture show beside the chat and
-  follow each round, and nothing enters the series until the owner saves it.
-- **Needs:** the items above.
-
-### Keep a cast of models in the series
-Later pictures should show the same ship and the same people.
-- **Done when:** a model is saved with a world or character page, follows it when it is renamed or deleted, is
-  in the backup, and is replaced only when the owner chooses that. Pictures made earlier stay as they are.
-- **Needs:** Make art in the story chat.
-
-### Combine models in a scene
-Illustrations show people and things together, such as somebody touching a ship in a hangar.
-- **Done when:** a script brings saved models into a scene without changing their files, poses simple
-  figures, sets a camera and lights, and the picture goes through every style to a page, a PDF and an EPUB.
-- **Needs:** Keep a cast of models in the series.
-
 ### Keep each monitor's OLED protection when its connector changes
 `oled.conf` and what follows from it (Hypridle, the title bars, the window rules) name monitors by
 connector, which can change with each start on a computer with two graphics cards. An OLED monitor then

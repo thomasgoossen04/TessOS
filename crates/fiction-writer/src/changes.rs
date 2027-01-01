@@ -26,6 +26,8 @@ pub(crate) enum Menu {
 #[derive(Clone, Copy)]
 enum Act {
     Open,
+    /// Show the model of a page.
+    Model,
     Rename,
     Delete,
     NewChapter,
@@ -173,6 +175,11 @@ impl Writer {
         if prelude.is_some() {
             lines.insert(1, prelude);
         }
+        if let (Menu::Page(key), Some(series)) = (&menu, &self.series)
+            && crate::art::model_of(key).is_some_and(|model| series.art.contains(&model))
+        {
+            lines.insert(1, Some(("Show its model", Act::Model)));
+        }
         let mut chosen = None;
         let items = lines
             .iter()
@@ -223,6 +230,11 @@ impl Writer {
         self.problem.clear();
         match (menu, act) {
             (Menu::Page(key), Act::Open) => self.select(key),
+            (Menu::Page(key), Act::Model) => {
+                if let Some(model) = crate::art::model_of(&key) {
+                    self.show_art(&model);
+                }
+            }
             (Menu::Page(key), Act::Prelude) => self.toggle_prelude(cx, &key),
             (Menu::Page(key), Act::Rename) => {
                 self.title.set_text(title(&key));

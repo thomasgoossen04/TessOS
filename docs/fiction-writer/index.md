@@ -22,7 +22,7 @@ The sidebar stays the same wherever you are:
 | **Overview** and **Story chat** | The start page, and the conversation with an AI |
 | **Book and export** | How the finished book looks, and its PDF and EPUB files |
 | **Art** | The [pictures and 3D models](art.md) of the series |
-| **From the story chat** | What the AI wants to change, marked *Add?*, *Change?* or *Delete?*, and its proposals. Nothing here is in the series until you allow or save it |
+| **From the story chat** | What the AI wants to change, marked *Add?*, *Change?* or *Delete?*, its proposals, and the models and pictures it makes. Nothing here is in the series until you allow or save it |
 | **Stories** | Each story with its chapters and plans, in [groups](#group-chapters-into-arcs-and-phases) that fold |
 | **World**, **Characters**, **Series plans** | Pages that every story shares. Click a heading to fold it |
 | Bottom row | Whether the series is backed up, and the backup settings |

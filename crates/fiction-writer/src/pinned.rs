@@ -61,7 +61,7 @@ impl Writer {
         let mode = page_parts(&self.key)
             .filter(|_| self.place == Place::Page && self.reading.is_none())
             .map(|(mode, ..)| mode);
-        let asks = !self.wants.is_empty();
+        let asks = !self.wants.is_empty() || self.script_waits();
         let full = button(if asks { "Answer the AI" } else { "Full view" }).id("chat-full");
         let pin = pin_button(true);
         let mut head = row().gap(8.).align_center();

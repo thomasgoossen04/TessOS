@@ -69,6 +69,15 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   renames and deletes them like pages, and `settle` keeps both versions of one that two devices changed.
 - `src/gallery.rs` has Art and the dialog that adds a picture. `document` makes a formatted page with its pictures, for
   every view of a page. `share_art` copies the art into `Accepted/` for the chat. Call it after any change of `Series::art`.
+- `src/studio.rs` gives the agent of the chat the tools for models (`tess_code::models`), one `Studio` for each chat. The agent's
+  program runs this app as `mcp SOCKET TOKEN`, and agy as `art TOOL FILE name=value…`. Everything the agent makes is in `Art/` of the
+  Desk (`made` refuses other places), and the versions before it are in `Versions/`. A run on a saved model starts from its copy
+  in `Accepted/` (`begin`). `launch` in `master.rs` lets every tool but `RUN` go without a question. For Pi, `permit` waits for
+  `script_asked` in `gallery.rs`.
+- The way of working is in `src/art-guide.md`, which `model_guide` gives with Code's guide of the tools, and in short in `RULES`.
+  Keep it in step with the buttons and with `shapes.py`.
+- `art_actions`, `save_draft` and `undo_draft` in `gallery.rs` are what the owner does with a file in `Art/`. `art::saved_as` says where it
+  goes. A picture is saved with the model it was made from, so a later model doesn't change it.
 - A `Book` has the pictures that `Book::load` could read, and its notes name the others. `pdf::set` leaves out one that
   typst refuses. An export must not fail because of a picture.
 - `src/export.rs` holds the book page, its threads and the agent's requests. `Master` reports
@@ -105,8 +114,9 @@ measured one letter wide. The tests click through the app and check that it fits
 every theme. Give a control an id and add it there when it could be cut off.
 Never set `.id(..)` on a `text_field`: it then takes no typing or pasting. Use the id of its `TextField`.
 
-Run `cargo test -p tess-fiction-writer` and `cargo build -p tess-fiction-writer`. Tests that need typst
-pass without it, so have it on the PATH when you change `pdf.rs`. Tests use a fake server,
+Run `cargo test -p tess-fiction-writer` and `cargo build -p tess-fiction-writer`. Tests that need typst or
+Blender pass without them, so have typst on the PATH when you change `pdf.rs` and Blender for art. With `FICTION_SEE=<folder>` they
+write the books they make there, to look at. Tests use a fake server,
 a stand-in CLI and a temporary local repository. Keep tests offline and never push. For installation,
 build with `cargo xtask dev --pkg tess-fiction-writer --pkg tess-store` and use Discover in the VM.
 Keep the package, desktop ID, icon and Store catalog entry in sync. The app is optional.

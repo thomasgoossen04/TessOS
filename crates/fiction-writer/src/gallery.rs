@@ -5,23 +5,27 @@ use crate::{
     art::{self, Fit},
     button,
     changes::{Change, Menu},
-    primary, series,
+    document_panel, primary, series,
     series::page_parts,
+    sidebar::proposal_name,
+    studio,
 };
 use g1::doc::Document;
 use g1::ui::{
     Cx, DropAction, Element, ElementId, FileDialog, FileDialogHandle, FileFilter, Point, TextField,
-    column, row, scroll_y, spacer,
+    column, label, row, scroll_y, spacer,
 };
 use g1::uic::{
-    Tone, UiIcon, callout, dialog_card, field, heading, lead, modal_backdrop, muted, overline,
-    segmented, select_scrolling, sidebar_item_ui_icon, text_field,
+    Tone, UiIcon, banner, callout, code_block_highlighted, dialog_card, field, heading, lead,
+    modal_backdrop, muted, overline, segmented, select_scrolling, sidebar_item_ui_icon, text_field,
 };
 use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
+    time::Duration,
 };
+use tess_code::models::Making;
 
 /// What the first line of the menu of pictures is.
 const NEW: &str = "A new picture from a file";
@@ -91,6 +95,11 @@ fn insert(text: &str, at: usize, picture: &str) -> String {
 fn dropped(list: &str) -> Option<PathBuf> {
     let line = list.lines().find(|line| !line.starts_with('#'))?;
     Some(art::decode(line.trim().strip_prefix("file://")?).into())
+}
+
+/// Whether two pictures have the same name, whatever their kind.
+fn same_title(a: &str, b: &str) -> bool {
+    art::title(a).eq_ignore_ascii_case(art::title(b))
 }
 
 impl Writer {
@@ -451,6 +460,7 @@ impl Writer {
                 "Pictures work without it. To make models and draw them, install it with `sudo pacman -S blender`.",
                 Tone::Neutral,
             )
+            .id(ElementId::new("art-no-blender"))
         });
         if pictures.is_empty() && models.is_empty() {
             return body
@@ -535,9 +545,7 @@ impl Writer {
             let title = page_parts(&self.key)
                 .map_or("", |(_, _, title)| title)
                 .to_owned();
-            let put = button("Put on the open page")
-                .id(id("art-put"))
-                .disabled(locked);
+            let put = button("Put on page").id(id("art-put")).disabled(locked);
             if put.clicked() {
                 self.ask_picture(true, None, Some(&key));
                 cx.request_redraw();
@@ -582,7 +590,20 @@ impl Writer {
             self.ask_delete_art(key.clone());
             cx.request_redraw();
         }
-        actions = actions.children(picture.then_some(rename)).child(delete);
+        let discuss = button("Discuss").id(id("art-discuss"));
+        if discuss.clicked() {
+            let file = format!("Accepted/{key}");
+            if let Some(Err(e)) = self.master.as_mut().map(|m| m.show(&file)) {
+                self.fail(e);
+            } else {
+                self.asked = None;
+                self.say_in_chat(cx, &file);
+            }
+        }
+        actions = actions
+            .child(discuss)
+            .children(picture.then_some(rename))
+            .child(delete);
         let view = match self.art.view(cx, "art-view") {
             Ok(view) => view.unwrap_or_else(column),
             Err(e) => {
@@ -590,13 +611,258 @@ impl Writer {
                 column()
             }
         };
-        let view = crate::document_panel("art-shown", height - 84.).child(view);
+        if let Some((path, part)) = self.art.take_mention() {
+            self.mention_part(cx, &path, &part);
+        }
+        let view = document_panel("art-shown", height - 84.).child(view);
         column()
             .grow(1.)
             .gap(8.)
             .child(view)
             .child(muted(&about).truncate())
             .child(actions)
+    }
+
+    /// What Blender does for the chat, oldest first.
+    pub(crate) fn art_busy(&self) -> Vec<Making> {
+        let master = self.master.as_ref();
+        master.map_or_else(Vec::new, |master| studio::busy(master.root()))
+    }
+
+    /// The same, as long as nothing else needs the bar.
+    pub(crate) fn drawing(&self) -> Option<Making> {
+        let problem = self.failed && !self.status.is_empty();
+        if problem {
+            return None;
+        }
+        self.art_busy().into_iter().next()
+    }
+
+    pub(crate) fn drawing_bar(&mut self, cx: &mut Cx, made: &Making) -> Element {
+        let file = made.picture.as_ref().unwrap_or(&made.model);
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        let stop = button("Stop").id("art-stop");
+        if stop.clicked() {
+            made.stop();
+            cx.request_redraw();
+        }
+        cx.request_redraw_after(Duration::from_millis(300));
+        banner(
+            &format!("{name}: {}", made.says()),
+            Tone::Neutral,
+            Some(stop),
+        )
+    }
+
+    /// Whether the chat waits for an answer about a script.
+    pub(crate) fn script_waits(&self) -> bool {
+        let studio = self.master.as_ref().and_then(|m| m.studio.as_ref());
+        studio.is_some_and(|studio| studio.wish().is_some())
+    }
+
+    /// The script that the chat wants to run, with the answers to give.
+    pub(crate) fn script_asked(&mut self, cx: &mut Cx) -> Option<Element> {
+        let studio = self.master.as_ref()?.studio.as_ref()?;
+        let wish = studio.wish()?;
+        let allow = primary("Allow").id("script-yes");
+        let refuse = button("Don’t allow").id("script-no");
+        if allow.clicked() || refuse.clicked() {
+            studio.answer(allow.clicked());
+            cx.request_redraw();
+        }
+        let (name, _) = proposal_name(&wish.file);
+        let lines = wish.script.lines().collect::<Vec<_>>();
+        let script = code_block_highlighted("script-code", "python", &lines, false);
+        Some(
+            column()
+                .gap(8.)
+                .child(label(format!("The AI wants to work on “{name}” in Blender")).medium())
+                .child(
+                    muted("This script makes or changes the model. It runs as a program on this computer and can do what you can, so allow it only when it looks right.")
+                        .text_size(12.5),
+                )
+                .child(
+                    document_panel("script", 0.)
+                        .grow(1.)
+                        .child(scroll_y("script-text").grow(1.).height(0.).padding(12.).child(script)),
+                )
+                .child(row().gap(8.).child(allow).child(refuse)),
+        )
+    }
+
+    /// Puts a part that the owner clicked in the prompt of the chat.
+    pub(crate) fn mention_part(&mut self, cx: &mut Cx, path: &Path, part: &str) {
+        let model = path.file_stem().unwrap_or_default().to_string_lossy();
+        self.say_in_chat(cx, &format!("the part {part} of {model}"));
+    }
+
+    /// Goes to the chat with these words in its prompt.
+    fn say_in_chat(&mut self, cx: &mut Cx, words: &str) {
+        self.place = Place::Chat;
+        if self.master.as_mut().is_some_and(|m| m.mention(words)) {
+            self.status.clear();
+            cx.focus(ElementId::new("master-terminal"));
+        } else {
+            self.say("Start the chat first, then tell it what you want.");
+        }
+        cx.request_redraw();
+    }
+
+    /// What can be done with the model or picture of the chat that is in front.
+    pub(crate) fn art_actions(&mut self, cx: &mut Cx) -> Option<Element> {
+        let master = self.master.as_ref()?;
+        let file = master.front().filter(|file| file.starts_with("Art/"))?;
+        let file = file.to_owned();
+        let root = master.root().to_owned();
+        let series = self.series.as_ref()?;
+        let locked = self.job.is_some() || !studio::busy(&root).is_empty();
+        let (title, kind) = proposal_name(&file);
+        let key = art::saved_as(&file);
+        let there = key.is_some_and(|key| {
+            let same = |saved: &String| {
+                saved == key
+                    || art::is_picture(saved) && art::is_picture(key) && same_title(saved, key)
+            };
+            series.art.iter().any(same)
+        });
+        let page = key.and_then(art::page_of);
+        let about = match (key, &page) {
+            (None, _) if kind == "Scene" => "The scene of a picture. It is saved together with that picture.".to_owned(),
+            (None, _) => "A try, which stays out of your series. Tell the chat what you like about it.".to_owned(),
+            (_, Some(page)) if !series.pages.contains_key(page) => {
+                format!("Your series has no page “{title}” yet. Save that page first, and the model can go with it.")
+            }
+            (_, Some(_)) if there => "Your series has a model of this page. Replacing it changes what later pictures show. Pictures you have stay as they are.".to_owned(),
+            (_, Some(_)) => format!("This isn’t part of your series yet. It becomes the model of “{title}”, and the chat uses it in later pictures."),
+            (_, None) if there => "Your series has a picture with this name. Replacing it changes every page that shows it.".to_owned(),
+            (_, None) => "This isn’t part of your series yet. Once it is saved, you can put it on any page.".to_owned(),
+        };
+        let fits = page.is_none_or(|page| series.pages.contains_key(&page));
+        let save = if there {
+            button("Replace in series")
+        } else {
+            primary("Save to series")
+        };
+        let save = save.id("art-save").disabled(locked || !fits);
+        let undo = button("Undo last change")
+            .id("art-undo")
+            .disabled(locked || !studio::undoes(&root, &file));
+        let done = if save.clicked() && key.is_some() {
+            self.save_draft(cx, &file)
+        } else if undo.clicked() {
+            self.undo_draft(&file)
+        } else {
+            Ok(())
+        };
+        if save.clicked() || undo.clicked() {
+            cx.request_redraw();
+        }
+        if let Err(e) = done {
+            self.fail(e);
+        }
+        Some(
+            column()
+                .gap(8.)
+                .child(label(format!("{kind}: {title}")).medium().truncate())
+                .child(muted(&about).text_size(12.5))
+                .child(row().gap(8.).children(key.map(|_| save)).child(undo)),
+        )
+    }
+
+    /// Takes back the last change of the chat to a model or a picture.
+    fn undo_draft(&mut self, file: &str) -> Result<(), String> {
+        let master = self.master.as_ref().ok_or("The chat isn’t available.")?;
+        studio::undo(master.root(), file)?;
+        if let Some(studio) = &master.studio {
+            studio.tell(format!("The owner took back your last change of {file}."));
+        }
+        master
+            .answer(&format!("undone: {file}"))
+            .map_err(|e| e.to_string())?;
+        self.say("It is as it was before the last change.");
+        Ok(())
+    }
+
+    /// Puts a model or a picture of the chat in the series, a picture with the model it was made from.
+    fn save_draft(&mut self, cx: &Cx, file: &str) -> Result<(), String> {
+        let key = art::saved_as(file).ok_or("This is a try. Ask the chat for the real one.")?;
+        let (master, series) = match (&self.master, &self.series) {
+            (Some(master), Some(series)) => (master, series),
+            _ => return Err("No series is open.".into()),
+        };
+        let root = master.root().to_owned();
+        let read = |path: &Path, key: &str| {
+            art::read(path, key).map_err(|e| format!("Cannot read “{}”: {e}", art::title(key)))
+        };
+        let bytes = read(&root.join(studio::WORK), key)?;
+        let title = art::title(key).to_owned();
+        let mut alone = false;
+        let saved = if let Some(page) = art::page_of(key) {
+            if !series.pages.contains_key(&page) {
+                return Err(format!("Save the page “{title}” first."));
+            }
+            self.save_art(cx, &[(key, &bytes)], true)?;
+            key.to_owned()
+        } else {
+            let (end, mut bytes) = art::compact(&bytes)?;
+            let same = series
+                .art
+                .iter()
+                .find(|saved| art::is_picture(saved) && same_title(saved, key));
+            let saved = match same {
+                // The pages that show it know it with this ending.
+                Some(saved) if !saved.ends_with(".png") => {
+                    if end == "png" {
+                        let image = g1::doc::decode_image(&bytes).map_err(|e| e.to_string())?;
+                        bytes = art::jpeg(&image)?;
+                    }
+                    saved.clone()
+                }
+                Some(_) if end != "png" => {
+                    return Err(format!(
+                        "The series has a PNG picture “{title}”. Ask the chat to write this one to a .png file, or to give it another name."
+                    ));
+                }
+                Some(saved) => saved.clone(),
+                None => art::picture(&title, end).map_err(|e| e.to_string())?,
+            };
+            let scene = studio::source(&root, file).and_then(|source| {
+                let small = source
+                    .metadata()
+                    .is_ok_and(|info| info.len() <= art::LARGEST);
+                small.then(|| fs::read(source).ok()).flatten()
+            });
+            alone = scene.is_none();
+            let name = art::scene_of(&saved).unwrap_or_default();
+            let mut files = vec![(&*saved, &*bytes)];
+            files.extend(scene.as_deref().map(|scene| (&*name, scene)));
+            self.save_art(cx, &files, true)?;
+            saved
+        };
+        let Some(master) = &mut self.master else {
+            return Ok(());
+        };
+        // The chat goes on from what is saved.
+        let told = master
+            .dismiss(file)
+            .and_then(|()| match art::scene_of(key) {
+                Some(scene) => master.dismiss(&format!("{}/{scene}", studio::WORK)),
+                None => Ok(()),
+            })
+            .and_then(|()| master.show(&format!("Accepted/{saved}")))
+            .and_then(|()| master.answer(&format!("saved: {saved}")));
+        if let Some(studio) = &master.studio {
+            studio.tell(format!(
+                "The owner saved {file} in the series. It is Accepted/{saved} now."
+            ));
+        }
+        told.map_err(|e| format!("Saved, but the story chat is not up to date: {e}"))?;
+        self.say(if alone {
+            format!("Saved “{title}” to your series. The model it was made from is gone or too large, so it isn’t with it.")
+        } else {
+            format!("Saved “{title}” to your series.")
+        });
+        Ok(())
     }
 
     pub(crate) fn ask_rename_art(&mut self, key: String) {
