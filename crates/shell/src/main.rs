@@ -117,7 +117,11 @@ fn watch_monitors(send: Sender<Wake>) {
 fn serve() -> Result<(), String> {
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
     // Before the config is read, so that the widgets start as it then says.
-    for problem in tess_shell::migrate::run(Path::new(&home)) {
+    let migrated = tess_shell::migrate::run(Path::new(&home));
+    for change in migrated.changed {
+        eprintln!("tess-shell: {change}");
+    }
+    for problem in migrated.problems {
         eprintln!("tess-shell: can't bring the config up to date: {problem}");
     }
     let folder = Path::new(&home).join(".config/tessos");
