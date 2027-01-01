@@ -203,6 +203,7 @@ impl Writer {
                 }
                 self.folds = Folds::open(&self.store, name);
                 self.series = Some(series);
+                self.share_art();
                 self.place = Place::Home;
                 self.look_for_pages = true;
             }
@@ -261,6 +262,7 @@ impl Writer {
             return;
         };
         let old = series.pages.clone();
+        let old_art = series.art.clone();
         let both = match series.pull() {
             Ok(both) => both,
             Err(e) => {
@@ -268,7 +270,10 @@ impl Writer {
                 return;
             }
         };
-        let changed = changed(&old, &series.pages);
+        let (beside, both): (Vec<String>, Vec<String>) =
+            both.into_iter().partition(|key| crate::art::valid(key));
+        let changed =
+            changed(&old, &series.pages) + old_art.symmetric_difference(&series.art).count();
         let text = series
             .drafts
             .get(&self.key)
@@ -282,6 +287,7 @@ impl Writer {
                 .and_then(|()| master.tell_groups(&series.grouping)),
             None => Ok(()),
         };
+        self.share_art();
         if gone {
             self.load(String::new());
             if self.place == Place::Page {
@@ -294,13 +300,22 @@ impl Writer {
         if let Err(e) = shared {
             self.fail(format!("The story chat is not up to date: {e}"));
         } else if !both.is_empty() {
-            let titles = both
+            let titles = both.iter().chain(&beside).collect::<Vec<_>>();
+            let titles = titles
                 .iter()
-                .map(|key| page_parts(key).map_or(&**key, |(_, _, title)| title))
+                .map(|key| {
+                    page_parts(key).map_or_else(|| crate::art::title(key), |(_, _, title)| title)
+                })
                 .collect::<Vec<_>>();
             self.fail(format!(
                 "Also changed on another device: {}. The series has the text from there, and yours is kept as unsaved text. Changes on the page shows the difference. Save yours to use it instead.",
                 titles.join(", ")
+            ));
+        } else if !beside.is_empty() {
+            let titles = beside.iter().map(|key| crate::art::title(key));
+            self.fail(format!(
+                "Also changed on another device: pictures or models. The series uses the ones from there, and yours are kept in Art as: {}.",
+                titles.collect::<Vec<_>>().join(", ")
             ));
         } else if changed > 0 {
             self.say(format!(
@@ -320,6 +335,8 @@ impl Writer {
         self.reading = None;
         self.tabs.clear();
         self.formatted.clear();
+        self.art.close(None);
+        self.art_key.clear();
         self.name.set_text("");
         self.remote.set_text("");
         self.find.set_text("");

@@ -5,7 +5,7 @@ use crate::{
     series::{self, page_parts, valid_key},
     sidebar::{ICONS, proposal_name},
 };
-use g1::doc::{Document, DocumentView, Look};
+use g1::doc::{DocumentView, Look};
 use g1::ui::{Cx, Edges, Element, ElementId, Visual, column, div, label, row, scroll_x};
 use g1::uic::{
     Size, Tone, UiIcon, Variant, badge, current_theme, heading, muted, ui_icon_button,
@@ -13,6 +13,13 @@ use g1::uic::{
 };
 
 const HEIGHT: f32 = 46.;
+
+/// A formatted page, and the text and the state of the series it was made from.
+pub(crate) struct Formatted {
+    text: String,
+    version: u64,
+    view: DocumentView,
+}
 
 /// Something that is open.
 #[derive(Clone, Debug, PartialEq)]
@@ -310,16 +317,25 @@ impl Writer {
 
     /// A page with its Markdown formatted, scrolled to where it was for as long as its tab is open.
     pub(crate) fn formatted(&mut self, cx: &mut Cx, key: &str, text: &str, height: f32) -> Element {
-        let (of, view) = self.formatted.entry(key.to_owned()).or_insert_with(|| {
-            let mut view = DocumentView::new(Document::html(&g1::doc::markdown(text)));
+        let version = self.book.version();
+        let root = self.series.as_ref().map(|series| series.root.clone());
+        let root = root.unwrap_or_default();
+        let document = || crate::gallery::document(&root, key, text);
+        let shown = self.formatted.entry(key.to_owned()).or_insert_with(|| {
+            let mut view = DocumentView::new(document());
             view.look = Look::Reader;
-            (text.to_owned(), view)
+            Formatted {
+                text: text.to_owned(),
+                version,
+                view,
+            }
         });
-        if of != text {
-            text.clone_into(of);
-            view.update_document(Document::html(&g1::doc::markdown(text)));
+        if shown.text != text || shown.version != version {
+            text.clone_into(&mut shown.text);
+            shown.version = version;
+            shown.view.update_document(document());
         }
-        document_panel("formatted", height).child(view.view(cx, "formatted-page"))
+        document_panel("formatted", height).child(shown.view.view(cx, "formatted-page"))
     }
 
     /// A page beside the one that an AI works on, to read only.

@@ -5,7 +5,8 @@ description: Direct fiction drafts, review chapters and keep a Markdown series i
 
 # tess-fiction-writer
 
-Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout, providers and backup workflow.
+Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout, providers and backup workflow, and
+[Pictures and art](../../../docs/fiction-writer/art.md) for pictures and models.
 
 - `src/main.rs` owns the themed window, the page editor, local recovery and background agent and push jobs.
   An agent job makes the other pages read only, since its answer goes to the edited page, `key`. A push locks nothing.
@@ -62,6 +63,14 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
 - `src/book.rs` makes the chapters of a book from saved pages, as a small tree out of g1's Markdown.
   `src/pdf.rs` turns that into typst source, with all text as escaped strings, and runs `typst` in a
   private folder. `src/epub.rs` writes the EPUB and its ZIP file. Keep it valid for `epubcheck`.
+- `src/art.rs` knows the files of pictures and models: their paths (`valid`), the Markdown of a picture (`Figure`,
+  `markdown`), what belongs together (`companion`) and how a picture is made small (`compact`). Read them only with
+  `art::read` or `art::file`, which refuse links and paths elsewhere. `Series::save_art` writes them, `Series::change`
+  renames and deletes them like pages, and `settle` keeps both versions of one that two devices changed.
+- `src/gallery.rs` has Art and the dialog that adds a picture. `document` makes a formatted page with its pictures, for
+  every view of a page. `share_art` copies the art into `Accepted/` for the chat. Call it after any change of `Series::art`.
+- A `Book` has the pictures that `Book::load` could read, and its notes name the others. `pdf::set` leaves out one that
+  typst refuses. An export must not fail because of a picture.
 - `src/export.rs` holds the book page, its threads and the agent's requests. `Master` reports
   `Layout.txt`, `Groups.txt` and `Export.txt` as `Ask`, and answers go to `Result.txt`.
 - `src/agents.rs` handles page actions and the writer. A master brief skips the editor call. Keep Tess on

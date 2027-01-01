@@ -2,10 +2,11 @@
 //! serves a light and a dark screen.
 
 use crate::{
+    art::{Figure, Fit},
     book::{Book, Node, Tag},
     layout::Layout,
 };
-use std::fmt::Write;
+use std::{borrow::Cow, fmt::Write};
 
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -23,7 +24,36 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn body(nodes: &[Node], layout: &Layout, out: &mut String) {
+/// A picture with its caption, or nothing when the book doesn't have it.
+fn picture(book: &Book, key: &str, figure: &Figure, out: &mut String) {
+    let key = figure.key(key);
+    let pictures = &book.pictures;
+    let Some(at) = key.and_then(|key| pictures.keys().position(|k| *k == key)) else {
+        return;
+    };
+    let class = match figure.fit {
+        Fit::Text => "picture",
+        Fit::Page => "picture full",
+        Fit::Opener => "picture opener",
+    };
+    let _ = write!(
+        out,
+        "<figure class=\"{class}\"><img src=\"{}\" alt=\"{}\"/>",
+        file(book, at),
+        escape(&figure.about)
+    );
+    if !figure.caption.is_empty() {
+        let _ = write!(out, "<figcaption>{}</figcaption>", escape(&figure.caption));
+    }
+    out.push_str("</figure>\n");
+}
+
+fn file(book: &Book, at: usize) -> String {
+    let kind = book.pictures.values().nth(at).map_or("jpg", |p| p.kind);
+    format!("picture-{:03}.{kind}", at + 1)
+}
+
+fn body(book: &Book, key: &str, nodes: &[Node], layout: &Layout, out: &mut String) {
     for node in nodes {
         let (open, name, inside) = match node {
             Node::Text(text) => {
@@ -42,6 +72,10 @@ fn body(nodes: &[Node], layout: &Layout, out: &mut String) {
                 let _ = writeln!(out, "<p class=\"scene\">{text}</p>");
                 continue;
             }
+            Node::Tag(Tag::Picture(figure), _) => {
+                picture(book, key, figure, out);
+                continue;
+            }
             Node::Tag(Tag::Plain(name), inside) => (String::new(), (*name).to_owned(), inside),
             Node::Tag(Tag::Heading(level), inside) => {
                 (String::new(), format!("h{}", (*level).max(2)), inside)
@@ -53,12 +87,12 @@ fn body(nodes: &[Node], layout: &Layout, out: &mut String) {
                 (format!(" href=\"{}\"", escape(address)), "a".into(), inside)
             }
             Node::Tag(Tag::Link(_), inside) => {
-                body(inside, layout, out);
+                body(book, key, inside, layout, out);
                 continue;
             }
         };
         let _ = write!(out, "<{name}{open}>");
-        body(inside, layout, out);
+        body(book, key, inside, layout, out);
         let _ = write!(out, "</{name}>");
         if matches!(&*name, "p" | "ul" | "ol" | "blockquote" | "table") || name.starts_with('h') {
             out.push('\n');
@@ -92,6 +126,12 @@ fn style(l: &Layout) -> String {
          .number {{ text-align: {align}; text-indent: 0; margin: 2em 0 0; }}\n\
          .number + h1 {{ margin-top: 0.4em; }}\n\
          .scene {{ text-align: center; text-indent: 0; margin: 1.2em 0; }}\n\
+         .picture {{ margin: 1.4em 0; text-align: center; text-indent: 0; break-inside: avoid; }}\n\
+         .picture img {{ max-width: 100%; max-height: 90vh; }}\n\
+         .picture figcaption {{ font-size: 0.85em; font-style: italic; margin-top: 0.5em; }}\n\
+         .picture + p {{ text-indent: 0; }}\n\
+         .full {{ break-before: page; break-after: page; margin: 0; }}\n\
+         .opener {{ margin: 0 0 1em; }}\n\
          .title {{ text-align: center; margin-top: 30%; }}\n\
          .author {{ text-align: center; text-indent: 0; }}\n",
         l.line_spacing,
@@ -151,12 +191,15 @@ pub(crate) fn epub(series: &str, book: &Book, layout: &Layout, now: u64) -> Vec<
     let mut list = String::new();
     for (at, chapter) in book.chapters.iter().enumerate() {
         let mut text = String::new();
+        if let Some(opener) = &chapter.opener {
+            picture(book, &chapter.key, opener, &mut text);
+        }
         if let Some(number) = &chapter.number {
             let _ = writeln!(text, "<p class=\"number\">{}</p>", escape(number));
         }
         let head = escape(&chapter.title);
         let _ = writeln!(text, "<h1>{head}</h1>");
-        body(&chapter.text, layout, &mut text);
+        body(book, &chapter.key, &chapter.text, layout, &mut text);
         let name = format!("chapter-{:03}", at + 1);
         let _ = writeln!(list, "<li><a href=\"{name}.xhtml\">{head}</a></li>");
         files.push((name, page(&chapter.title, layout, &text)));
@@ -178,6 +221,15 @@ pub(crate) fn epub(series: &str, book: &Book, layout: &Layout, now: u64) -> Vec<
         if name == "title" && layout.contents {
             spine.push_str("<itemref idref=\"nav\"/>\n");
         }
+    }
+    for (at, print) in book.pictures.values().enumerate() {
+        let kind = if print.kind == "png" { "png" } else { "jpeg" };
+        let _ = writeln!(
+            items,
+            "<item id=\"picture-{}\" href=\"{}\" media-type=\"image/{kind}\"/>",
+            at + 1,
+            file(book, at)
+        );
     }
     if layout.contents && !layout.title_page {
         spine.insert_str(0, "<itemref idref=\"nav\"/>\n");
@@ -205,39 +257,60 @@ pub(crate) fn epub(series: &str, book: &Book, layout: &Layout, now: u64) -> Vec<
         <rootfiles><rootfile full-path=\"book/book.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n\
         </container>\n";
     // A reading app knows the file by its first entry, which must be this.
-    let mut all = vec![
-        ("mimetype".to_owned(), "application/epub+zip".to_owned()),
-        ("META-INF/container.xml".into(), container.into()),
-        ("book/book.opf".into(), package),
-        ("book/nav.xhtml".into(), nav),
-        ("book/style.css".into(), style(layout)),
-    ];
+    let mut all: Vec<(String, Cow<[u8]>)> = [
+        ("mimetype", "application/epub+zip".to_owned()),
+        ("META-INF/container.xml", container.into()),
+        ("book/book.opf", package),
+        ("book/nav.xhtml", nav),
+        ("book/style.css", style(layout)),
+    ]
+    .map(|(name, text)| (name.to_owned(), text.into_bytes().into()))
+    .into();
     all.extend(
         files
             .into_iter()
-            .map(|(name, text)| (format!("book/{name}.xhtml"), text)),
+            .map(|(name, text)| (format!("book/{name}.xhtml"), text.into_bytes().into())),
+    );
+    all.extend(
+        book.pictures
+            .values()
+            .enumerate()
+            .map(|(at, print)| (format!("book/{}", file(book, at)), (&*print.bytes).into())),
     );
     zip(&all)
 }
 
 fn crc(bytes: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut at = 0;
+        while at < 256 {
+            let (mut value, mut bit) = (at as u32, 0);
+            while bit < 8 {
+                value = (value >> 1) ^ (0xedb8_8320 & (value & 1).wrapping_neg());
+                bit += 1;
+            }
+            table[at] = value;
+            at += 1;
+        }
+        table
+    };
     !bytes.iter().fold(!0u32, |crc, byte| {
-        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
-            (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg())
-        })
+        (crc >> 8) ^ TABLE[((crc ^ u32::from(*byte)) & 0xff) as usize]
     })
 }
 
-/// A ZIP file that holds its files as they are, which text of the size of a book can afford.
-fn zip(files: &[(String, String)]) -> Vec<u8> {
+/// A ZIP file that holds its files as they are: text of the size of a book can afford that, and pictures
+/// are packed already.
+fn zip(files: &[(String, Cow<[u8]>)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut list = Vec::new();
-    for (name, text) in files {
+    for (name, bytes) in files {
         let at = out.len() as u32;
-        let size = (text.len() as u32).to_le_bytes();
+        let size = (bytes.len() as u32).to_le_bytes();
         // Version 2.0, names in UTF-8, stored, and the first day the format knows.
         let mut entry = vec![20, 0, 0, 8, 0, 0, 0, 0, 0x21, 0];
-        entry.extend(crc(text.as_bytes()).to_le_bytes());
+        entry.extend(crc(bytes).to_le_bytes());
         entry.extend(size);
         entry.extend(size);
         entry.extend((name.len() as u16).to_le_bytes());
@@ -245,7 +318,7 @@ fn zip(files: &[(String, String)]) -> Vec<u8> {
         out.extend(b"PK\x03\x04");
         out.extend(&entry);
         out.extend(name.bytes());
-        out.extend(text.bytes());
+        out.extend(&**bytes);
         list.extend(b"PK\x01\x02\x14\x00");
         list.extend(&entry);
         list.extend([0; 10]);
@@ -292,5 +365,31 @@ mod tests {
         assert_eq!(date(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(id("Night", "Rain").len(), 45);
         assert_ne!(id("Night", "Rain"), id("NightR", "ain"));
+    }
+
+    #[test]
+    fn an_epub_holds_its_pictures_and_what_they_show() -> std::io::Result<()> {
+        let root = crate::agents::Scratch::new()?;
+        let pages = crate::pdf::tests::illustrated(&root.0)?;
+        let layout = Layout::default();
+        let mut book = Book::new("Night", &pages, "Rain", None, &layout);
+        book.load(&root.0);
+        let made = epub("Night", &book, &layout, 1_798_372_800);
+        let text = String::from_utf8_lossy(&made);
+        for part in [
+            "<figure class=\"picture opener\"><img src=\"picture-003.jpg\" alt=\"A &quot;ship&quot; &amp; more\"/></figure>\n<p class=\"number\">",
+            "<figcaption>The *Merlin* #panic() in &quot;dock&quot;</figcaption>",
+            "<figure class=\"picture full\"><img src=\"picture-002.jpg\"",
+            "<item id=\"picture-2\" href=\"picture-002.jpg\" media-type=\"image/jpeg\"/>",
+        ] {
+            assert!(text.contains(part), "{part} is missing");
+        }
+        assert!(!text.contains("Gone") && !text.contains("a.b/c.jpg"));
+        let picture = std::fs::read(root.0.join("Pictures/The Merlin.jpg"))?;
+        assert!(made.windows(picture.len()).any(|part| part == picture));
+        if let Some(folder) = std::env::var_os("FICTION_SEE") {
+            std::fs::write(std::path::Path::new(&folder).join("book.epub"), made)?;
+        }
+        Ok(())
     }
 }

@@ -426,6 +426,36 @@ impl Master {
         Ok(())
     }
 
+    /// Copies the pictures and models of the series next to the pages, for the agent to look at and the
+    /// pages to show.
+    pub(crate) fn bring_art(&mut self, series: &Path, keys: &BTreeSet<String>) -> io::Result<()> {
+        for folder in ["Pictures", "Models/World", "Models/Characters"] {
+            let here = self.root.join("Accepted").join(folder);
+            let Ok(entries) = fs::read_dir(&here) else {
+                continue;
+            };
+            for entry in entries {
+                let entry = entry?;
+                let key = format!("{folder}/{}", entry.file_name().to_string_lossy());
+                if entry.file_type()?.is_file() && !keys.contains(&key) {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        for key in keys {
+            let from = crate::art::file(series, key)?;
+            let to = place(&self.root, &format!("Accepted/{key}"))?;
+            let (from_info, to_info) = (from.metadata()?, to.metadata().ok());
+            let same = to_info.is_some_and(|to| {
+                to.len() == from_info.len() && to.modified().ok() >= from_info.modified().ok()
+            });
+            if !same {
+                write_atomic(&to, &fs::read(&from)?).map_err(io::Error::other)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Undoes what the agent did to a page, and keeps its version in `Taken`.
     pub(crate) fn put_back(&mut self, key: &str, saved: Option<&str>) -> io::Result<()> {
         let file = format!("Accepted/{key}");

@@ -1,6 +1,7 @@
 //! Fiction Writer keeps the director's working draft separate from approved series pages.
 
 mod agents;
+mod art;
 mod book;
 mod changes;
 mod dialogs;
@@ -8,6 +9,7 @@ mod diff;
 mod epub;
 mod export;
 mod folds;
+mod gallery;
 mod groups;
 mod home;
 mod layout;
@@ -28,7 +30,7 @@ use agents::{PROVIDERS, Task};
 use g1::doc::{Document, DocumentView, Look};
 use g1::ui::{
     AppOptions, Color, Cx, Element, Key, LinuxOptions, TextField, View, WindowOptions, column,
-    label, row, scroll_y,
+    label, row, scroll_y, spacer,
 };
 use g1::uic::{
     Size, TextArea, Tone, Variant, accordion, app_shell, badge, banner, btn, checkbox,
@@ -87,7 +89,14 @@ struct Compared {
 
 impl Compared {
     /// Makes the comparison again if something it shows is different.
-    fn update(slot: &mut Option<Self>, saved: &str, text: &str, css: String, look: DocumentLook) {
+    fn update(
+        slot: &mut Option<Self>,
+        saved: &str,
+        text: &str,
+        css: String,
+        look: DocumentLook,
+        document: &dyn Fn(&str) -> Document,
+    ) {
         let same = |c: &Self| c.saved == saved && c.text == text && c.css == css && c.look == look;
         if slot.as_ref().is_some_and(same) {
             return;
@@ -101,8 +110,7 @@ impl Compared {
             DocumentLook::Page => {
                 let page = if text.is_empty() { saved } else { text };
                 let words = |text: &str| text.split_whitespace().count();
-                let document = Document::html(&g1::doc::markdown(page));
-                (document, words(text), words(saved))
+                (document(page), words(text), words(saved))
             }
         };
         let view = match slot.take() {
@@ -138,6 +146,7 @@ enum Place {
     Chat,
     Page,
     Book,
+    Art,
 }
 
 #[derive(Clone, Copy)]
@@ -149,6 +158,7 @@ enum Dialog {
     Delete,
     Rename,
     DeletePage,
+    Picture,
     Changes(changes::Batch),
 }
 
@@ -167,6 +177,10 @@ struct Writer {
     name: TextField,
     find: TextField,
     book: export::BookPage,
+    /// The picture or model that shows in Art, and its path in the series.
+    art: tess_code::PreviewTabs,
+    art_key: String,
+    adding: gallery::Adding,
     folds: folds::Folds,
     /// The page that the sidebar last made visible.
     revealed: String,
@@ -199,7 +213,7 @@ struct Writer {
     /// The page that shows in place of the edited one, to read only.
     reading: Option<String>,
     /// The formatted pages of the open tabs, and the text each was made from.
-    formatted: BTreeMap<String, (String, DocumentView)>,
+    formatted: BTreeMap<String, tabs::Formatted>,
     compared: Option<Compared>,
     /// What the story chat wants pages of the series to say, or nothing for one to delete.
     wants: BTreeMap<String, Option<String>>,
@@ -796,6 +810,7 @@ impl Writer {
             &self.draft.text,
             changes_css(cx),
             DocumentLook::Changes,
+            &Document::html,
         );
         let page = document_panel("changed", height);
         match &mut self.compared {
@@ -930,7 +945,13 @@ impl Writer {
             .height(30.)
             .gap(12.)
             .align_center()
-            .child(muted(&about).text_size(12.));
+            .child(muted(&about).text_size(12.).truncate());
+        let picture = button("Add picture").id("add-picture").disabled(busy);
+        if picture.clicked() {
+            self.ask_picture(true, None, None);
+            cx.request_redraw();
+        }
+        foot = foot.child(spacer()).child(picture);
         if self.previous.is_some() && !busy {
             let undo = button("Undo the AI’s change").id("undo-ai");
             if undo.clicked()
@@ -964,6 +985,7 @@ impl Writer {
                 None => self.page(cx),
             },
             Place::Book => self.book_page(cx),
+            Place::Art => self.art_page(cx),
         };
         if self.chat_beside() {
             self.with_chat(cx, page)
@@ -1038,6 +1060,7 @@ impl View for Writer {
         }
         self.poll_wants();
         self.poll_book(cx);
+        self.take_drop(cx);
         tess_ui::use_theme(cx, self.look.theme());
         cx.set_blur_behind(self.look.see_through());
         let sidebar = self.series.is_some().then(|| ornate(|| self.sidebar(cx)));
@@ -1867,7 +1890,7 @@ mod tests {
         let shown = |ui: &Ui, id: &str| ui.rect_of(id).is_some();
         // 171 pages are about one screen.
         let last = rect(&ui, "first-Plan", "the last row");
-        assert!(last.y < 700., "{last:?}");
+        assert!(last.y < 740., "{last:?}");
         assert!(!shown(&ui, &chapter(1)) && !shown(&ui, "page-World/Planet 1.md"));
 
         click(&mut ui, &mut app, "fold-Rain");
@@ -2101,6 +2124,9 @@ mod tests {
         app.models.sample();
         let series = app.series.as_mut().expect("series");
         series.save("World/ABC.md", "Dark")?;
+        let other = "Pictures/A picture whose name is long, and another version of it.jpg";
+        let bytes = art::jpeg(&art::tests::sample(900, 600)).map_err(io::Error::other)?;
+        series.save_art(&[(other, &bytes)], false)?;
         for preset in g1::uic::ThemePreset::ALL {
             app.look.preset = preset;
             let mut ui = Ui::new(Theme::dark());
@@ -2171,6 +2197,7 @@ mod tests {
                 "discuss",
                 "discard",
                 "save",
+                "add-picture",
                 "undo-ai",
                 "dismiss",
             ] {
@@ -2207,6 +2234,27 @@ mod tests {
                     "{preset:?}: {id} at {r:?} leaves {panel:?}"
                 );
             }
+            app.ask_picture(true, None, None);
+            frames(&mut ui, &mut app);
+            for id in ["picture-from", "picture-file", "picture-fit", "picture-yes"] {
+                inside(&ui, id, 0., width);
+            }
+            let caption = rect(&ui, app.adding.caption.id(), "the caption");
+            assert!(caption.width > 200.);
+            app.dialog = None;
+            app.show_art(other);
+            frames(&mut ui, &mut app);
+            for id in [
+                "nav-art",
+                "art-add",
+                "art-shown",
+                "art-put",
+                "art-rename",
+                "art-delete",
+            ] {
+                inside(&ui, id, 0., width);
+            }
+            app.place = Place::Page;
             app.ask_new(0, "Night");
             frames(&mut ui, &mut app);
             let (kinds, yes) = (
@@ -2664,5 +2712,185 @@ mod tests {
             series::page(3, "Book", "Arc").expect("plan"),
             "Stories/Book/Plans/Arc.md"
         );
+    }
+
+    fn has(app: &Writer, key: &str) -> bool {
+        app.series.as_ref().expect("series").art.contains(key)
+    }
+
+    #[test]
+    fn a_picture_goes_from_a_file_to_a_page_and_follows_its_names() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-picture-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let file = dir.0.join("a ship.bmp.jpg");
+        let sample = art::tests::sample(300, 200);
+        fs::write(&file, art::jpeg(&sample).map_err(io::Error::other)?)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        let mut ui = Ui::new(Theme::dark());
+        let page = "World/Merlin.md";
+        app.select(page.into());
+        app.draft.set_text("A ship.\n\nIt flies.");
+        click(&mut ui, &mut app, "save");
+
+        click(&mut ui, &mut app, "add-picture");
+        click(&mut ui, &mut app, "picture-yes");
+        assert!(!app.problem.is_empty() && app.dialog.is_some(), "no file");
+        app.ask_picture(true, Some(file), None);
+        assert_eq!(app.adding.name.text, "a ship.bmp");
+        app.adding.name.set_text("The Merlin");
+        app.adding.about.set_text("A grey ship");
+        app.adding.caption.set_text("In dock");
+        click(&mut ui, &mut app, "picture-yes");
+        until(&mut ui, &mut app, "the picture", |app| app.dialog.is_none());
+        assert!(!app.failed, "{}", app.status);
+        let picture = "Pictures/The Merlin.jpg";
+        assert!(has(&app, picture) && app.dirty());
+        assert_eq!(
+            app.draft.text,
+            "A ship.\n\nIt flies.\n\n![A grey ship](../Pictures/The%20Merlin.jpg \"In dock\")"
+        );
+        click(&mut ui, &mut app, "save");
+        app.shown = Shown::Read;
+        frames(&mut ui, &mut app);
+        let desk = app.store.join("Night/Desk/Accepted");
+        assert!(desk.join(picture).is_file(), "the chat sees it");
+
+        // The same name again, and a file that is no picture.
+        app.ask_picture(false, Some(dir.0.join("store")), None);
+        app.adding.name.set_text("the merlin");
+        click(&mut ui, &mut app, "picture-yes");
+        assert!(app.problem.contains("already"), "{}", app.problem);
+        app.adding.name.set_text("Folder");
+        click(&mut ui, &mut app, "picture-yes");
+        until(&mut ui, &mut app, "an answer", |app| {
+            app.problem.contains("Cannot read")
+        });
+        click(&mut ui, &mut app, "picture-no");
+
+        // A model belongs to its page, and both follow a new name.
+        let model = "Models/World/Merlin.blend";
+        let series = app.series.as_mut().expect("series");
+        series.save_art(&[(model, b"BLENDER")], false)?;
+        assert!(series.save_art(&[(model, b"BLENDER 2")], false).is_err());
+        series.save_art(&[(model, b"BLENDER 2")], true)?;
+        let rename = |key: &str, to: &str| changes::Change {
+            key: key.into(),
+            to: Some(to.into()),
+            on: true,
+        };
+        let mut done = Err("not run".to_owned());
+        let changes = [
+            rename(page, "World/The Merlin.md"),
+            rename(picture, "Pictures/In dock.jpg"),
+        ];
+        let mut first = true;
+        ui.frame(
+            &mut Then(&mut app, |app, cx| {
+                if std::mem::take(&mut first) {
+                    done = app.apply(cx, &changes);
+                }
+            }),
+            SMALLEST,
+            1.,
+            0.,
+        );
+        done.map_err(io::Error::other)?;
+        assert!(has(&app, "Models/World/The Merlin.blend") && !has(&app, model));
+        assert!(
+            app.draft
+                .text
+                .contains("](../Pictures/In%20dock.jpg \"In dock\")")
+        );
+        let series = app.series.as_ref().expect("series");
+        assert!(series.pages["World/The Merlin.md"].contains("In%20dock.jpg"));
+        assert_eq!(
+            art::shown_on(&series.pages, "Pictures/In dock.jpg"),
+            ["World/The Merlin.md"]
+        );
+
+        click(&mut ui, &mut app, "nav-art");
+        click(&mut ui, &mut app, "art-Pictures/In dock.jpg");
+        assert_eq!(app.art_key, "Pictures/In dock.jpg");
+        assert!(rect(&ui, "art-shown", "the picture").height > 200.);
+        click(&mut ui, &mut app, "art-delete");
+        assert!(app.dialog.is_some());
+        app.dialog = None;
+        let series = app.series.as_mut().expect("series");
+        series.change(
+            &["World/The Merlin.md".into(), "Pictures/In dock.jpg".into()],
+            &[],
+        )?;
+        assert!(
+            series.art.is_empty() && !series.root.join("Models/World/The Merlin.blend").exists()
+        );
+        frames(&mut ui, &mut app);
+        assert!(app.art_key.is_empty() && !app.failed, "{}", app.status);
+
+        // A link in the series isn't followed.
+        let series = app.series.as_ref().expect("series");
+        fs::create_dir_all(series.root.join("Pictures"))?;
+        std::os::unix::fs::symlink("/etc/hostname", series.root.join("Pictures/Link.jpg"))?;
+        assert!(art::read(&series.root, "Pictures/Link.jpg").is_err());
+        drop(app);
+        let series = Series::open(&dir.0.join("Fiction"), "Night")?;
+        assert!(series.art.is_empty(), "{:?}", series.art);
+        Ok(())
+    }
+
+    #[test]
+    fn a_picture_that_two_devices_changed_is_kept_twice() -> io::Result<()> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-both-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        run(&dir.0, &["init", "-q", "--bare", "Night.git"])?;
+        let url = dir.0.join("Night.git").to_string_lossy().into_owned();
+        let (picture, model) = ("Pictures/Ship.jpg", "Models/World/Ship.blend");
+        let mut one = Series::open(&dir.0.join("one"), "Night")?;
+        run(&one.root, &["remote", "add", "origin", &url])?;
+        one.save("World/Ship.md", "A ship")?;
+        one.save_art(
+            &[(picture, b"\xff\xd8\xff first"), (model, b"first")],
+            false,
+        )?;
+        assert!(!series::sync(&one.root)?);
+        series::import(&dir.0.join("two"), "Night", &url)?;
+        let mut two = Series::open(&dir.0.join("two"), "Night")?;
+        assert!(two.art.contains(picture) && two.art.contains(model));
+
+        two.save_art(&[(picture, b"\xff\xd8\xff two"), (model, b"two")], true)?;
+        two.save_art(&[("Pictures/New.jpg", b"two")], false)?;
+        assert!(!series::sync(&two.root)?);
+        one.save_art(&[(picture, b"\xff\xd8\xff one"), (model, b"one")], true)?;
+        one.save_art(&[("Pictures/New.jpg", b"one")], false)?;
+        assert!(series::sync(&one.root)?, "there is something to bring in");
+        let kept = one.pull()?.into_iter().collect::<Vec<_>>();
+        let others = [
+            "Models/World/Ship - other version.blend",
+            "Pictures/New - other version.jpg",
+            "Pictures/Ship - other version.jpg",
+        ];
+        assert_eq!(kept, others);
+        assert_eq!(art::read(&one.root, picture)?, b"\xff\xd8\xff two");
+        assert_eq!(art::read(&one.root, others[2])?, b"\xff\xd8\xff one");
+        assert_eq!(art::read(&one.root, others[0])?, b"one");
+        assert!(others.iter().all(|key| one.art.contains(*key)));
+
+        // One device deletes what the other changes.
+        assert!(!series::sync(&one.root)?);
+        two.change(&[picture.into()], &[])?;
+        two.save_art(&[(model, b"two again")], true)?;
+        assert!(series::sync(&two.root)?);
+        two.pull()?;
+        assert!(!two.art.contains(picture) && two.art.contains(others[2]));
+        assert!(!series::sync(&two.root)?);
+        one.change(&["World/Ship.md".into()], &[])?;
+        assert!(series::sync(&one.root)?);
+        one.pull()?;
+        assert!(one.art.contains(model), "the changed model stays");
+        Ok(())
     }
 }

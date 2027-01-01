@@ -15,7 +15,7 @@ use g1::uic::{
     select_scrolling, switch_toggle, text_field, ui_icon_button,
 };
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs, io,
     path::{Path, PathBuf},
     process::Command,
@@ -255,6 +255,11 @@ impl BookPage {
         self.version += 1;
     }
 
+    /// Another number whenever a page or picture of the series changed.
+    pub(crate) fn version(&self) -> u64 {
+        self.version
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.exporting.is_some()
     }
@@ -417,10 +422,13 @@ impl Writer {
     ) {
         let Some(series) = &self.series else { return };
         let (pages, name) = (series.pages.clone(), self.name.text.clone());
+        let root = series.root.clone();
         let (layout, folder, title) = (self.book.layout.clone(), self.exports(), title.to_owned());
         let job = work(cx, move || {
-            let book = Book::new(&name, &pages, &title, only, &layout);
+            let mut book = Book::new(&name, &pages, &title, only, &layout);
+            let notes = book.load(&root);
             let mut made = export(&name, &book, &layout, &formats, &folder)?;
+            made.notes.extend(notes);
             if let Some((dark, first, count)) = look {
                 let drawn = pdf::pages(&book, &layout, dark, first, count)?;
                 let numbers = drawn
@@ -436,7 +444,8 @@ impl Writer {
                 made.notes.extend(drawn.warnings);
                 made.pictures = drawn.pages.into_iter().map(|(_, png)| png).collect();
             }
-            made.notes.dedup();
+            let mut told = BTreeSet::new();
+            made.notes.retain(|note| told.insert(note.clone()));
             Ok(made)
         });
         self.book.exporting = Some((agent, job));
@@ -501,17 +510,22 @@ impl Writer {
                         Err(e) => told.push(format!("The pictures could not be written: {e}")),
                     }
                 }
-                told.extend(made.notes);
+                told.extend(made.notes.iter().cloned());
                 if agent {
                     self.answer(&told.join("\n"));
                 }
+                let notes = if agent {
+                    String::new()
+                } else {
+                    made.notes.join(" ")
+                };
                 if let Some(file) = made.files.first() {
                     let names = made
                         .files
                         .iter()
                         .filter_map(|file| file.file_name()?.to_str())
                         .collect::<Vec<_>>();
-                    self.say(format!("Exported {}.", names.join(", ")));
+                    self.say(format!("Exported {}. {notes}", names.join(", ")).trim_end());
                     self.book.folder = file.parent().map(Path::to_owned);
                 }
             }
@@ -524,11 +538,13 @@ impl Writer {
         }
         let Some(series) = &self.series else { return };
         let (pages, name) = (series.pages.clone(), self.name.text.clone());
+        let root = series.root.clone();
         let (layout, title) = (self.book.layout.clone(), title.to_owned());
         let only = self.book.only;
         let job = work(cx, move || {
             let (_, _, dark, first, count) = of;
-            let book = Book::new(&name, &pages, &title, only, &layout);
+            let mut book = Book::new(&name, &pages, &title, only, &layout);
+            let notes = book.load(&root);
             let drawn = layout
                 .fits()
                 .map_err(|e| io::Error::other(format!("Change the page: {e}.")))
@@ -540,7 +556,7 @@ impl Writer {
                             .map_err(|e| io::Error::other(e.to_string()))?;
                         pages.push((page, picture));
                     }
-                    Ok((pages, drawn.total, drawn.warnings))
+                    Ok((pages, drawn.total, [drawn.warnings, notes].concat()))
                 });
             let (drawn, error) = match drawn {
                 Ok(drawn) => (drawn, String::new()),

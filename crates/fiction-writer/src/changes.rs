@@ -19,6 +19,8 @@ pub(crate) enum Menu {
     Page(String),
     Story(String),
     Proposal(String),
+    /// A picture or model of the series.
+    Art(String),
 }
 
 #[derive(Clone, Copy)]
@@ -51,11 +53,17 @@ pub(crate) enum Batch {
 }
 
 fn title(key: &str) -> &str {
-    page_parts(key).map_or(key, |(_, _, title)| title)
+    page_parts(key).map_or_else(|| crate::art::title(key), |(_, _, title)| title)
 }
 
 /// The path of a page with another title.
 fn retitled(key: &str, title: &str) -> std::io::Result<String> {
+    if let Some((stem, end)) = key.rsplit_once('.')
+        && crate::art::valid(key)
+    {
+        let folder = crate::art::folder(stem);
+        return Ok(format!("{folder}/{}.{end}", series::name(title)?));
+    }
     let (mode, story, _) =
         page_parts(key).ok_or_else(|| std::io::Error::other("This isn’t a page."))?;
     series::page(mode, story, title)
@@ -150,6 +158,17 @@ impl Writer {
                 None,
                 Some(("Dismiss", Act::Dismiss)),
             ],
+            Menu::Art(key) if crate::art::is_picture(key) => vec![
+                Some(("Open", Act::Open)),
+                Some(("Rename…", Act::Rename)),
+                None,
+                Some(("Delete…", Act::Delete)),
+            ],
+            Menu::Art(_) => vec![
+                Some(("Open", Act::Open)),
+                None,
+                Some(("Delete…", Act::Delete)),
+            ],
         };
         if prelude.is_some() {
             lines.insert(1, prelude);
@@ -218,6 +237,9 @@ impl Writer {
             (Menu::Story(story), Act::Number) => self.ask_numbers(&story),
             (Menu::Story(story), Act::Plans) => self.ask_plans(&story),
             (Menu::Story(story), _) => self.ask_new(0, &story),
+            (Menu::Art(key), Act::Open) => self.show_art(&key),
+            (Menu::Art(key), Act::Rename) => self.ask_rename_art(key),
+            (Menu::Art(key), _) => self.ask_delete_art(key),
             (Menu::Proposal(file), Act::Open) => self.show_proposal(&file),
             (Menu::Proposal(file), _) => {
                 if let Some(master) = &mut self.master
@@ -384,6 +406,10 @@ impl Writer {
             None => Ok(()),
         };
         self.rename_tabs(&renames);
+        self.share_art();
+        if let Some((_, to)) = renames.iter().find(|(old, _)| *old == self.art_key) {
+            self.show_art(&to.clone());
+        }
         if deletes.contains(&self.key) {
             self.load(String::new());
             if self.place == Place::Page {
@@ -426,6 +452,7 @@ impl Writer {
         if std::mem::take(&mut self.focus_dialog) {
             cx.focus(self.title.id());
         }
+        let picture = crate::art::valid(&self.changing);
         let hint = if matches!(page_parts(&self.changing), Some((0, _, _))) {
             "Chapters are read by the number they start with, such as 01 - Chapter One."
         } else {
@@ -457,7 +484,11 @@ impl Writer {
         }
         let card = dialog_card(
             &format!("Rename “{}”", title(&self.changing)),
-            "The text, its history and unsaved changes stay with the page. Links to it from other pages follow.",
+            if picture {
+                "Its history stays with it, and the pages that show it follow."
+            } else {
+                "The text, its history and unsaved changes stay with the page. Links to it from other pages follow."
+            },
             self.with_problem(body),
             row().gap(8.).child(cancel).child(rename),
         );
@@ -471,6 +502,11 @@ impl Writer {
         let unsaved = series.is_some_and(|s| s.drafts.contains_key(&self.changing))
             || self.key == self.changing && self.dirty();
         let saved = series.is_some_and(|s| s.pages.contains_key(&self.changing));
+        let picture = crate::art::valid(&self.changing);
+        let model = series
+            .zip(crate::art::model_of(&self.changing))
+            .is_some_and(|(series, model)| series.art.contains(&model));
+        let art = picture.then(|| self.delete_art_text(&self.changing));
         let text = match (saved, unsaved) {
             (true, false) => {
                 "It leaves your series. The saved text stays in the series history, from which it can be restored."
@@ -484,8 +520,16 @@ impl Writer {
         let dialog = alert_dialog(
             "delete-page-dialog",
             &format!("Delete “{}”?", title(&self.changing)),
-            text,
-            "Delete page",
+            &format!(
+                "{}{}",
+                art.as_deref().unwrap_or(text),
+                if model {
+                    " Its 3D model goes with it."
+                } else {
+                    ""
+                }
+            ),
+            if picture { "Delete" } else { "Delete page" },
             true,
             &mut open,
         );
@@ -496,7 +540,7 @@ impl Writer {
                 on: true,
             };
             if let Err(e) = self.apply(cx, &[change]) {
-                self.fail(format!("Cannot delete the page: {e}"));
+                self.fail(format!("Cannot delete it: {e}"));
             }
         }
         self.close_if(cx, !open);

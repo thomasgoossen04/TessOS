@@ -6,13 +6,6 @@ is in `docs/architecture.md`.
 
 ## Queue
 
-### Put pictures on the pages of Fiction Writer
-A novel has illustrations, and pages, the book preview and the exports hold text only.
-- **Done when:** a picture with a caption, a description and a size (in the text, full page or chapter
-  opener) is added to a page, shows on the formatted page, in the preview, in both PDFs and in an EPUB, and
-  is renamed, deleted, imported and synced with its series. A conflict between two devices keeps both
-  versions, and a missing or broken picture is named without stopping the export.
-
 ### Render stills of models
 Agents only see the quick view of a model, without shadows or lights of its own.
 - **Done when:** `model_render` and `tess-code model-render` make a draft or final picture with a chosen

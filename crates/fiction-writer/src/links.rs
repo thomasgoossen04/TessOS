@@ -1,5 +1,7 @@
 //! References from one page to another by file: links in Markdown and whole paths.
 
+use crate::art::{decode, encode, resolve};
+
 /// The folders of the story chat that hold a page under its own path.
 pub(crate) const COPIES: [&str; 6] = [
     "Accepted", "Working", "Drafts", "Briefs", "Writer", "Checks",
@@ -33,7 +35,8 @@ fn links(text: &str, folder: &str, renames: &[(String, String)]) -> String {
         };
         let Some(end) = end else { continue };
         let target = rest[usize::from(angled)..end].trim_end();
-        let path = target.replace("%20", " ");
+        let target = target.split('#').next().unwrap_or(target);
+        let path = decode(target);
         let Some((_, new)) = renames
             .iter()
             .find(|(old, _)| resolve(folder, &path).as_deref() == Some(old))
@@ -49,26 +52,12 @@ fn links(text: &str, folder: &str, renames: &[(String, String)]) -> String {
         if angled {
             out.push_str(name);
         } else {
-            out.push_str(&name.replace(' ', "%20"));
+            out.push_str(&encode(name));
         }
         rest = &rest[usize::from(angled) + target.len()..];
     }
     out.push_str(rest);
     out
-}
-
-fn resolve(folder: &str, path: &str) -> Option<String> {
-    let mut parts = folder.split('/').collect::<Vec<_>>();
-    for part in path.split('/') {
-        match part {
-            "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            _ => parts.push(part),
-        }
-    }
-    Some(parts.join("/"))
 }
 
 /// Follows a path from the top of the series, or from a folder of the story chat.
@@ -125,6 +114,15 @@ mod tests {
         ] {
             assert_eq!(follow(text, "Stories/One/Plans/A.md", &renames), None);
         }
+        let picture = [(
+            "Pictures/A (1).jpg".to_owned(),
+            "Pictures/B (2).jpg".to_owned(),
+        )];
+        let text = "![a](../Pictures/A%20%281%29.jpg#page \"Pictures\")";
+        assert_eq!(
+            follow(text, "World/X.md", &picture).as_deref(),
+            Some("![a](../Pictures/B%20%282%29.jpg#page \"Pictures\")")
+        );
         let plan = [("Plans/A.md".to_owned(), "Plans/B.md".to_owned())];
         assert_eq!(follow("Stories/One/Plans/A.md", "World/X.md", &plan), None);
     }

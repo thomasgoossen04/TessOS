@@ -2,6 +2,7 @@
 
 use crate::{
     agents::Scratch,
+    art,
     groups::{self, Groups},
     links, numbers,
 };
@@ -22,7 +23,7 @@ const PRELUDE: &str = "Prelude.txt";
 /// The file with the groups of the sidebar.
 const GROUPS: &str = "Groups.txt";
 
-fn name(value: &str) -> io::Result<&str> {
+pub(crate) fn name(value: &str) -> io::Result<&str> {
     if value.is_empty()
         || value.starts_with(['.', '-'])
         || value.trim() != value
@@ -151,6 +152,8 @@ pub(crate) struct Series {
     pub drafts: BTreeMap<String, Draft>,
     pub root: PathBuf,
     pub pages: Library,
+    /// The paths of the pictures and 3D models.
+    pub art: BTreeSet<String>,
     /// The pages that the writer gets before every brief, in the order they are read in.
     pub prelude: Vec<String>,
     pub groups: Groups,
@@ -180,6 +183,7 @@ impl Series {
             .map_err(io::Error::other)?
             .ok_or_else(|| io::Error::other("This series is already open."))?;
         let pages = read_pages(&root)?;
+        let art = read_art(&root)?;
         let drafts = match fs::read_to_string(root.join(".git/drafts.json")) {
             Ok(data) => BTreeMap::<String, Draft>::deserialize_json(&data)
                 .map_err(|e| io::Error::other(e.to_string()))?,
@@ -197,6 +201,7 @@ impl Series {
             drafts,
             root,
             pages,
+            art,
             prelude,
             groups: Groups::read(&grouping).0,
             grouping,
@@ -285,6 +290,65 @@ impl Series {
         self.pages.insert(key.into(), text.into());
         self.git_on(&["add"], &[key])?;
         self.commit(&format!("Revise {key}"), &[key])
+    }
+
+    /// Saves pictures and models in one commit. Ones that are there already are only replaced when the
+    /// owner wants that, and stay in the history.
+    pub(crate) fn save_art(&mut self, files: &[(&str, &[u8])], replace: bool) -> io::Result<()> {
+        let keys = files.iter().map(|(key, _)| *key).collect::<Vec<_>>();
+        for (key, bytes) in files {
+            if !art::valid(key) || bytes.is_empty() || bytes.len() as u64 > art::LARGEST {
+                return Err(io::Error::other(
+                    "It isn’t a picture or model of up to 64 MB.",
+                ));
+            }
+            let mut folder = self.root.clone();
+            for part in art::folder(key).split('/') {
+                folder.push(part);
+                directory(&folder)?;
+            }
+            match self.root.join(key).symlink_metadata() {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Ok(meta) if meta.is_file() && replace => {}
+                Ok(meta) if meta.is_file() => {
+                    return Err(io::Error::other(format!(
+                        "The series already has “{}”. Choose another name.",
+                        art::title(key)
+                    )));
+                }
+                Ok(_) => return Err(io::Error::other("Cannot replace this file.")),
+                Err(e) => return Err(e),
+            }
+        }
+        let old = keys.iter().copied().filter(|key| self.art.contains(*key));
+        self.record(&old.collect::<Vec<_>>())?;
+        for (key, bytes) in files {
+            write_atomic(self.root.join(key), bytes).map_err(io::Error::other)?;
+            self.art.insert((*key).to_owned());
+        }
+        self.git_on(&["add"], &keys)?;
+        let names = keys
+            .iter()
+            .map(|key| art::title(key))
+            .collect::<BTreeSet<_>>();
+        let names = names.into_iter().collect::<Vec<_>>().join(", ");
+        self.commit(&format!("Save the art of {names}"), &keys)
+    }
+
+    /// The deletes and renames with the pictures' and pages' own models.
+    fn with_models(
+        &self,
+        deletes: &[String],
+        renames: &[(String, String)],
+    ) -> (Vec<String>, Vec<(String, String)>) {
+        let own = |key: &String| art::companion(key).filter(|model| self.art.contains(model));
+        let (mut deletes, mut renames) = (deletes.to_vec(), renames.to_vec());
+        deletes.extend(deletes.iter().filter_map(own).collect::<Vec<_>>());
+        let models = renames
+            .iter()
+            .filter_map(|(old, new)| Some((own(old)?, art::companion(new)?)));
+        renames.extend(models.collect::<Vec<_>>());
+        (deletes, renames)
     }
 
     /// Puts a saved page in the prelude, or takes it out.
@@ -380,21 +444,31 @@ impl Series {
     fn check(&self, deletes: &[String], renames: &[(String, String)]) -> io::Result<()> {
         let mut from = BTreeSet::new();
         for key in deletes.iter().chain(renames.iter().map(|(old, _)| old)) {
-            if !valid_key(key) || !from.insert(key) {
+            if !(valid_key(key) || art::valid(key)) || !from.insert(key) {
                 return Err(io::Error::other(format!("Cannot change {key} like this.")));
             }
         }
         let mut to = BTreeSet::new();
         for (old, new) in renames {
             let folder = |key: &str| key.rsplit_once('/').map(|(folder, _)| folder.to_owned());
-            if !valid_key(new) || folder(old) != folder(new) {
+            let end = |key: &str| key.rsplit_once('.').map(|(_, end)| end.to_owned());
+            let same = match old.ends_with(".md") {
+                true => valid_key(new),
+                false => art::valid(new) && end(old) == end(new),
+            };
+            if !same || folder(old) != folder(new) {
                 return Err(io::Error::other(format!("Cannot rename {old} to {new}.")));
             }
             let free = !self.has(new) && self.root.join(new).symlink_metadata().is_err();
             if !to.insert(new) || !(free || deletes.contains(new)) {
-                let title = page_parts(new).map_or(&**new, |(_, _, title)| title);
+                let what = if new.ends_with(".md") {
+                    "page"
+                } else {
+                    "picture or model"
+                };
                 return Err(io::Error::other(format!(
-                    "There is already a page named “{title}” here."
+                    "There is already a {what} named “{}” here.",
+                    art::title(new)
                 )));
             }
         }
@@ -410,6 +484,9 @@ impl Series {
                     read_prelude(&self.root)? == self.prelude
                 } else if *key == GROUPS {
                     read_groups(&self.root)? == self.grouping
+                } else if art::valid(key) {
+                    // The history keeps whatever it holds.
+                    true
                 } else {
                     fs::read_to_string(&path).ok().as_ref() == self.pages.get(*key)
                 };
@@ -433,6 +510,7 @@ impl Series {
         deletes: &[String],
         renames: &[(String, String)],
     ) -> io::Result<()> {
+        let (deletes, renames) = &self.with_models(deletes, renames);
         self.check(deletes, renames)?;
         let mut pages = self.pages.clone();
         let mut drafts = self.drafts.clone();
@@ -440,8 +518,14 @@ impl Series {
             pages.remove(key);
             drafts.remove(key);
         }
+        let mut art = self.art.clone();
+        art.retain(|key| !deletes.contains(key));
         let mut moves = Vec::new();
         for (old, new) in renames {
+            if art.remove(old) {
+                art.insert(new.clone());
+                moves.push((&**old, &**new));
+            }
             if let Some(text) = pages.remove(old) {
                 pages.insert(new.clone(), text);
                 moves.push((&**old, &**new));
@@ -467,7 +551,7 @@ impl Series {
         let gone = deletes
             .iter()
             .map(String::as_str)
-            .filter(|key| self.pages.contains_key(*key))
+            .filter(|key| self.pages.contains_key(*key) || self.art.contains(*key))
             .collect::<Vec<_>>();
         let mut edits = edited
             .iter()
@@ -494,6 +578,7 @@ impl Series {
         }
         self.change_files(&gone, &moves, &edits)?;
         self.pages = pages;
+        self.art = art;
         self.prelude = prelude;
         self.groups = Groups::read(&grouping).0;
         self.grouping = grouping;
@@ -569,13 +654,16 @@ impl Series {
 
 /// What other devices saved, once `sync` has fetched it.
 const THEIRS: &str = "refs/remotes/origin/main";
-/// How long a transfer of a whole series may take.
-const TRANSFER: Duration = Duration::from_secs(300);
+/// How long a transfer of a whole series may take, which can hold many pictures.
+const TRANSFER: Duration = Duration::from_secs(1200);
+/// What the name of a picture or model ends with that two devices changed.
+pub(crate) const OTHER: &str = " - other version";
 
 impl Series {
     /// Brings in what other devices saved. A page with changes that conflict gets the text of the
-    /// other device, and the one from here becomes its unsaved text. Returns the pages whose unsaved
-    /// text was written for another version than the one that is saved.
+    /// other device, and the one from here becomes its unsaved text. A picture or model from here gets
+    /// another name then. Returns the pages whose unsaved text was written for another version than the
+    /// one that is saved, and the pictures and models with another name.
     pub(crate) fn pull(&mut self) -> io::Result<BTreeSet<String>> {
         let born = git(&self.root, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok();
         if born && git(&self.root, &["merge-base", "HEAD", THEIRS]).is_err() {
@@ -592,13 +680,13 @@ impl Series {
             "Bring in pages from another device",
             THEIRS,
         ];
-        let mut ours = Library::new();
+        let (mut ours, mut beside) = (Library::new(), Vec::new());
         if let Err(e) = git(&self.root, &merge) {
             if git(&self.root, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_err() {
                 return Err(e);
             }
-            ours = match self.settle() {
-                Ok(ours) => ours,
+            (ours, beside) = match self.settle() {
+                Ok(settled) => settled,
                 Err(e) => {
                     git(&self.root, &["merge", "--abort"])?;
                     return Err(e);
@@ -628,6 +716,8 @@ impl Series {
                 });
             }
         }
+        both.extend(beside);
+        self.art = read_art(&self.root)?;
         self.pages = pages;
         self.prelude = read_prelude(&self.root)?;
         self.grouping = read_groups(&self.root)?;
@@ -637,8 +727,9 @@ impl Series {
     }
 
     /// Finishes a merge that stopped at pages both sides changed, and returns the texts from here
-    /// that the other device's replaced. A page that only one side deleted stays.
-    fn settle(&self) -> io::Result<Library> {
+    /// that the other device's replaced, and the new names of the pictures and models from here. A page
+    /// that only one side deleted stays.
+    fn settle(&self) -> io::Result<(Library, Vec<String>)> {
         let list = git_raw(
             &self.root,
             &["ls-files", "-u", "-z"],
@@ -653,6 +744,7 @@ impl Series {
             }
         }
         let mut ours = Library::new();
+        let mut beside = Vec::new();
         for (path, stages) in stages {
             let (here, there) = (stages.contains("2"), stages.contains("3"));
             if !here && !there {
@@ -663,13 +755,27 @@ impl Series {
                 let from = format!(":2:{path}");
                 let text = git_raw(&self.root, &["show", &from], Duration::from_secs(60))?;
                 ours.insert(path.to_owned(), text);
+            } else if here && there && art::valid(path) {
+                let (stem, end) = path.rsplit_once('.').unwrap_or((path, ""));
+                let free = |to: &String| self.root.join(to).symlink_metadata().is_err();
+                let other = (1..)
+                    .map(|n| match n {
+                        1 => format!("{stem}{OTHER}.{end}"),
+                        n => format!("{stem}{OTHER} {n}.{end}"),
+                    })
+                    .find(free)
+                    .ok_or_else(|| io::Error::other("No name is free."))?;
+                self.git_on(&["checkout", "-q", "--ours"], &[path])?;
+                fs::rename(self.root.join(path), self.root.join(&other))?;
+                self.git_on(&["add"], &[&other])?;
+                beside.push(other);
             }
             let side = if there { "--theirs" } else { "--ours" };
             self.git_on(&["checkout", "-q", side], &[path])?;
             self.git_on(&["add"], &[path])?;
         }
         git(&self.root, &["commit", "--no-edit"])?;
-        Ok(ours)
+        Ok((ours, beside))
     }
 }
 
@@ -864,6 +970,28 @@ fn read_groups(root: &Path) -> io::Result<String> {
         Ok(_) => Err(io::Error::other("Groups.txt is not a file.")),
         Err(e) => Err(e),
     }
+}
+
+fn read_art(root: &Path) -> io::Result<BTreeSet<String>> {
+    let mut found = BTreeSet::new();
+    for folder in ["Pictures", "Models/World", "Models/Characters"] {
+        let mut path = root.to_owned();
+        let real = folder.split('/').all(|part| {
+            path.push(part);
+            path.symlink_metadata().is_ok_and(|m| m.is_dir())
+        });
+        if !real {
+            continue;
+        }
+        for entry in fs::read_dir(path)? {
+            let entry = entry?;
+            let key = format!("{folder}/{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_file() && art::valid(&key) {
+                found.insert(key);
+            }
+        }
+    }
+    Ok(found)
 }
 
 fn read_pages(root: &Path) -> io::Result<Library> {

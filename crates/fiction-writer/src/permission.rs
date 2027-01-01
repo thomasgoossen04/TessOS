@@ -60,7 +60,9 @@ impl Writer {
             DocumentLook::Page
         };
         let text = wanted.as_deref().unwrap_or_default();
-        Compared::update(&mut self.reviewed, saved, text, css, look);
+        let root = series.root.clone();
+        let document = |text: &str| crate::gallery::document(&root, &key, text);
+        Compared::update(&mut self.reviewed, saved, text, css, look, &document);
         let compared = self.reviewed.as_mut()?;
         let words = match what {
             "change" => format!(

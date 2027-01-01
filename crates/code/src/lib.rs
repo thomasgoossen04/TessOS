@@ -341,6 +341,11 @@ pub use kind::{find as find_program, write_antigravity_rules};
 pub use pane::options as terminal_options;
 pub use plugin::PreviewTabs;
 
+/// Whether the program that makes and draws 3D models is on this computer.
+pub fn has_blender() -> bool {
+    find_program("blender").is_some()
+}
+
 pub fn can_preview(path: &Path) -> bool {
     (preview::PLUGIN.takes)(path)
 }

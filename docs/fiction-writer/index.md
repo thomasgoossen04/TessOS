@@ -21,6 +21,7 @@ The sidebar stays the same wherever you are:
 | Arrow beside the name | Goes back to all series |
 | **Overview** and **Story chat** | The start page, and the conversation with an AI |
 | **Book and export** | How the finished book looks, and its PDF and EPUB files |
+| **Art** | The [pictures and 3D models](art.md) of the series |
 | **From the story chat** | What the AI wants to change, marked *Add?*, *Change?* or *Delete?*, and its proposals. Nothing here is in the series until you allow or save it |
 | **Stories** | Each story with its chapters and plans, in [groups](#group-chapters-into-arcs-and-phases) that fold |
 | **World**, **Characters**, **Series plans** | Pages that every story shares. Click a heading to fold it |
@@ -111,6 +112,8 @@ bottom or below your notes. It is never part of the page.
 
 The AI can make mistakes or add details, so read a draft before saving it. Leaving a page or closing
 the window keeps unsaved text and notes in `.git/drafts.json`.
+
+**Add picture** below the text puts a [picture](art.md) on the page, with a caption and a size.
 
 ### See what changed
 
@@ -320,6 +323,8 @@ start with their number, such as `01 - Chapter One.md`, so other programs list t
 | Series plan | `Plans/<title>.md` |
 | Story plan | `Stories/<story>/Plans/<title>.md` |
 | Chapter | `Stories/<story>/Chapters/<title>.md` |
+| Picture | `Pictures/<name>.jpg` or `.png` |
+| 3D model of a page | `Models/World/<title>.blend` or `Models/Characters/<title>.blend` |
 
 Saving a changed page commits just that page. For a backup, choose **Set up a backup** at the bottom
 of the sidebar, paste the SSH or HTTPS address of an empty repository and choose **Turn on**.

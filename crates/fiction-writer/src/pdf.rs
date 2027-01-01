@@ -3,10 +3,13 @@
 
 use crate::{
     agents::Scratch,
+    art::{Figure, Fit},
     book::{Book, Node, Tag},
     layout::{FONT, Layout},
 };
-use std::{fmt::Write, fs, io, path::PathBuf, process::Command, time::Duration};
+use std::{
+    collections::BTreeSet, fmt::Write, fs, io, path::PathBuf, process::Command, time::Duration,
+};
 
 pub(crate) fn typst() -> Option<PathBuf> {
     tess_code::find_program("typst")
@@ -30,36 +33,104 @@ fn string(text: &str) -> String {
     out
 }
 
-fn body(nodes: &[Node], out: &mut String) {
+/// The chapter that is being written out, for its pictures.
+struct Of<'a> {
+    book: &'a Book,
+    layout: &'a Layout,
+    key: &'a str,
+    /// Pictures that typst can't read.
+    bad: &'a BTreeSet<String>,
+}
+
+/// The name that the picture at `at` of the book has for typst.
+fn file(at: usize, kind: &str) -> String {
+    format!("picture-{at}.{kind}")
+}
+
+fn picture(of: &Of, figure: &Figure, fit: Fit, out: &mut String) {
+    let l = of.layout;
+    let Some(key) = figure.key(of.key).filter(|key| !of.bad.contains(key)) else {
+        return;
+    };
+    let pictures = &of.book.pictures;
+    let (Some(print), Some(at)) = (pictures.get(&key), pictures.keys().position(|k| *k == key))
+    else {
+        return;
+    };
+    let room = l.page_width - l.margin_inside - l.margin_outside;
+    let high = l.page_height - l.margin_top - l.margin_bottom;
+    // A caption takes up to three lines below its picture.
+    let words = if figure.caption.is_empty() {
+        0.
+    } else {
+        l.size * 4.5 * 25.4 / 72.
+    };
+    let high = match fit {
+        Fit::Text => high * 0.55,
+        Fit::Page => high - words,
+        Fit::Opener => high * 0.45,
+    };
+    let width = room.min(high.max(10.) * print.shape);
+    let image = format!(
+        "#align(center, layout(room => image({}, alt: {}, width: calc.min(room.width, {width}mm))))",
+        string(&file(at, print.kind)),
+        string(&figure.about)
+    );
+    let caption = if figure.caption.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "#v(0.7em, weak: true)#align(center, text(0.85em, emph({})))",
+            string(&figure.caption)
+        )
+    };
+    let _ = match fit {
+        Fit::Text => write!(
+            out,
+            "\n#block(width: 100%, breakable: false, above: 1.4em, below: 1.4em)[#set par(justify: false, first-line-indent: 0em)\n{image}{caption}]\n"
+        ),
+        // The text goes on around the page.
+        Fit::Page => write!(
+            out,
+            "\n#place(top, float: true, clearance: 0pt, block(width: 100%, height: 100%, align(horizon)[#set par(justify: false, first-line-indent: 0em)\n{image}{caption}]))\n"
+        ),
+        Fit::Opener => writeln!(
+            out,
+            "#block(width: 100%, breakable: false, below: 2em, sticky: true)[{image}{caption}]"
+        ),
+    };
+}
+
+fn body(of: &Of, nodes: &[Node], out: &mut String) {
     for node in nodes {
         match node {
             Node::Text(text) => {
                 let _ = write!(out, "#{}", string(text));
             }
-            Node::Tag(tag, inside) => element(tag, inside, out),
+            Node::Tag(tag, inside) => element(of, tag, inside, out),
         }
     }
 }
 
 /// A call with one content block for each child that is `item`.
-fn items(call: &str, item: &[&str], nodes: &[Node], out: &mut String) {
+fn items(of: &Of, call: &str, item: &[&str], nodes: &[Node], out: &mut String) {
     let _ = write!(out, "\n#{call}");
     for node in nodes {
         if let Node::Tag(Tag::Plain(name), inside) = node
             && item.contains(name)
         {
             out.push('[');
-            body(inside, out);
+            body(of, inside, out);
             out.push(']');
         }
     }
     out.push('\n');
 }
 
-fn element(tag: &Tag, inside: &[Node], out: &mut String) {
+fn element(of: &Of, tag: &Tag, inside: &[Node], out: &mut String) {
     let mut wrap = |before: &str, after: &str| {
         out.push_str(before);
-        body(inside, out);
+        body(of, inside, out);
         out.push_str(after);
     };
     match tag {
@@ -79,8 +150,8 @@ fn element(tag: &Tag, inside: &[Node], out: &mut String) {
                 string(text.trim_end())
             );
         }
-        Tag::Plain("ul") => items("list()", &["li"], inside, out),
-        Tag::Ordered(start) => items(&format!("enum(start: {start})"), &["li"], inside, out),
+        Tag::Plain("ul") => items(of, "list()", &["li"], inside, out),
+        Tag::Ordered(start) => items(of, &format!("enum(start: {start})"), &["li"], inside, out),
         Tag::Plain("table") => {
             let cells = |node: &Node| match node {
                 Node::Tag(Tag::Plain("tr"), cells) => cells.clone(),
@@ -89,7 +160,7 @@ fn element(tag: &Tag, inside: &[Node], out: &mut String) {
             let columns = inside.iter().map(|row| cells(row).len()).max();
             let all = inside.iter().flat_map(cells).collect::<Vec<_>>();
             let call = format!("table(columns: {})", columns.unwrap_or(1).max(1));
-            items(&call, &["td", "th"], &all, out);
+            items(of, &call, &["td", "th"], &all, out);
         }
         Tag::Heading(level) => wrap(
             &format!("\n#heading(level: {}, outlined: false)[", (*level).max(2)),
@@ -98,11 +169,12 @@ fn element(tag: &Tag, inside: &[Node], out: &mut String) {
         Tag::Link(address) if address.starts_with("http") => {
             wrap(&format!("#link({})[", string(address)), "]");
         }
+        Tag::Picture(figure) => picture(of, figure, figure.fit, out),
         Tag::Link(_) | Tag::Plain(_) => wrap("", ""),
     }
 }
 
-fn source(book: &Book, layout: &Layout, dark: bool) -> String {
+fn source(book: &Book, layout: &Layout, dark: bool, bad: &BTreeSet<String>) -> String {
     let l = layout;
     let (paper, ink) = if dark {
         (&l.dark_paper, &l.dark_ink)
@@ -215,7 +287,17 @@ fn source(book: &Book, layout: &Layout, dark: bool) -> String {
         } else {
             out.push_str(&start(true));
         }
-        if at == 0 || l.chapter_start != 2 {
+        let of = Of {
+            book,
+            layout,
+            key: &chapter.key,
+            bad,
+        };
+        let before = out.len();
+        if let Some(opener) = &chapter.opener {
+            picture(&of, opener, Fit::Opener, &mut out);
+        }
+        if out.len() == before && (at == 0 || l.chapter_start != 2) {
             let _ = writeln!(out, "#v({}mm)", l.heading_space);
         }
         if let Some(number) = &chapter.number {
@@ -227,7 +309,7 @@ fn source(book: &Book, layout: &Layout, dark: bool) -> String {
             );
         }
         let _ = write!(out, "#heading(level: 1)[#{}]\n\n", string(&chapter.title));
-        body(&chapter.text, &mut out);
+        body(&of, &chapter.text, &mut out);
     }
     out
 }
@@ -266,10 +348,48 @@ fn run(scratch: &Scratch, args: &[&str]) -> io::Result<Made> {
     Ok((output.stdout, warnings))
 }
 
+/// Sets a book with these arguments. A picture that typst refuses is left out and named.
+fn set(
+    scratch: &Scratch,
+    book: &Book,
+    layout: &Layout,
+    dark: bool,
+    args: &[&str],
+) -> io::Result<Made> {
+    let write = |bad: &BTreeSet<String>| {
+        fs::write(scratch.0.join("book.typ"), source(book, layout, dark, bad))
+    };
+    for (at, print) in book.pictures.values().enumerate() {
+        fs::write(scratch.0.join(file(at, print.kind)), &print.bytes)?;
+    }
+    write(&BTreeSet::new())?;
+    let error = match run(scratch, args) {
+        Ok(made) => return Ok(made),
+        Err(e) => e,
+    };
+    let mut bad = BTreeSet::new();
+    for (at, (key, print)) in book.pictures.iter().enumerate() {
+        let source = format!("#image({})", string(&file(at, print.kind)));
+        fs::write(scratch.0.join("picture.typ"), source)?;
+        if run(scratch, &["compile", "--format", "pdf", "picture.typ", "-"]).is_err() {
+            bad.insert(key.clone());
+        }
+    }
+    if bad.is_empty() {
+        return Err(error);
+    }
+    write(&bad)?;
+    let (made, mut warnings) = run(scratch, args)?;
+    warnings.extend(bad.iter().map(|key| {
+        let title = crate::art::title(key);
+        format!("The picture “{title}” is damaged. The book leaves it out.")
+    }));
+    Ok((made, warnings))
+}
+
 pub(crate) fn pdf(book: &Book, layout: &Layout, dark: bool) -> io::Result<Made> {
-    let scratch = Scratch::new()?;
-    fs::write(scratch.0.join("book.typ"), source(book, layout, dark))?;
-    run(&scratch, &["compile", "--format", "pdf", "book.typ", "-"])
+    let args = ["compile", "--format", "pdf", "book.typ", "-"];
+    set(&Scratch::new()?, book, layout, dark, &args)
 }
 
 pub(crate) struct Pages {
@@ -289,13 +409,15 @@ pub(crate) fn pages(
     count: usize,
 ) -> io::Result<Pages> {
     let scratch = Scratch::new()?;
-    fs::write(scratch.0.join("book.typ"), source(book, layout, dark))?;
     // About 1100 pixels high, whatever the paper.
     let sharp = (1100. / (layout.page_height / 25.4)).round().to_string();
     let draw = |first: usize, last: usize| -> io::Result<Pages> {
         let range = format!("{first}-{last}");
-        let (_, warnings) = run(
+        let (_, warnings) = set(
             &scratch,
+            book,
+            layout,
+            dark,
             &[
                 "compile",
                 "--ppi",
@@ -416,6 +538,101 @@ pub(crate) mod tests {
         let book = Book::new("Night", &sample(), "Rain", None, &layout);
         let (_, warnings) = pdf(&book, &layout, false)?;
         assert!(warnings[0].contains("no such font"), "{warnings:?}");
+        Ok(())
+    }
+
+    /// A series with a picture of every size, and ones that can't be shown.
+    pub(crate) fn illustrated(root: &std::path::Path) -> io::Result<Library> {
+        use crate::art::{Fit, markdown, tests::sample};
+        let page = "Stories/Rain/Chapters/01 The Bar.md";
+        fs::create_dir_all(root.join("Pictures"))?;
+        let jpeg = crate::art::jpeg(&sample(600, 400)).map_err(io::Error::other)?;
+        let tall = crate::art::jpeg(&sample(300, 900)).map_err(io::Error::other)?;
+        fs::write(root.join("Pictures/The Merlin.jpg"), &jpeg)?;
+        fs::write(root.join("Pictures/Tall.jpg"), &tall)?;
+        fs::write(root.join("Pictures/Broken.jpg"), "no picture")?;
+        fs::write(root.join("Pictures/Cut.jpg"), &jpeg[..300])?;
+        let show = |title: &str, caption: &str, fit| {
+            markdown(
+                page,
+                &format!("Pictures/{title}.jpg"),
+                "A \"ship\" & more",
+                caption,
+                fit,
+            )
+        };
+        let mut pages = self::sample();
+        let text = pages.get_mut(page).expect("the page");
+        *text = [
+            &show("The Merlin", "", Fit::Opener),
+            &show("The Merlin", "The *Merlin* #panic() in \"dock\"", Fit::Text),
+            text.as_str(),
+            &show("Tall", "A tall one", Fit::Page),
+            "It went on.",
+            &show("Gone", "", Fit::Text),
+            &show("Broken", "", Fit::Text),
+            &show("Cut", "", Fit::Text),
+            "![x](https://a.b/c.jpg)",
+            "- in a list ![](../../../Pictures/Tall.jpg)",
+        ]
+        .join("\n\n");
+        Ok(pages)
+    }
+
+    #[test]
+    fn pictures_are_set_in_both_colors_and_bad_ones_are_named() -> io::Result<()> {
+        if typst().is_none() {
+            return Ok(());
+        }
+        let root = Scratch::new()?;
+        let pages = illustrated(&root.0)?;
+        for layout in [
+            Layout::default(),
+            Layout {
+                chapter_start: 2,
+                title_page: false,
+                ..Layout::default()
+            },
+        ] {
+            let mut book = Book::new("Night", &pages, "Rain", None, &layout);
+            let plain = pdf(&book, &layout, false)?.0.len();
+            let notes = book.load(&root.0).join("\n");
+            for part in [
+                "“Gone”, which is missing",
+                "“Broken”, which is damaged",
+                "https://a.b/c.jpg",
+                "“Tall” in “The Bar” has no description",
+            ] {
+                assert!(notes.contains(part), "{part}: {notes}");
+            }
+            for dark in [false, true] {
+                let (made, _) = pdf(&book, &layout, dark)?;
+                let text = String::from_utf8_lossy(&made);
+                assert!(made.len() > plain + 10_000 && text.contains("DCTDecode"));
+                if let Some(folder) = std::env::var_os("FICTION_SEE") {
+                    let drawn = self::pages(&book, &layout, dark, 1, 12)?;
+                    for (page, png) in drawn.pages {
+                        let name = format!("{}-{dark}-{page}.png", layout.chapter_start);
+                        fs::write(PathBuf::from(&folder).join(name), png)?;
+                    }
+                }
+            }
+        }
+        // The decoder of the app shows half a picture, and typst may refuse it.
+        let layout = Layout::default();
+        let mut book = Book::new("Night", &pages, "Rain", None, &layout);
+        book.load(&root.0);
+        let print = book
+            .pictures
+            .get_mut("Pictures/Tall.jpg")
+            .expect("a picture");
+        print.bytes = b"\xff\xd8\xff\xd9".to_vec();
+        let (made, notes) = pdf(&book, &layout, false)?;
+        assert!(made.starts_with(b"%PDF-"));
+        assert!(
+            notes.iter().any(|note| note.contains("“Tall” is damaged")),
+            "{notes:?}"
+        );
         Ok(())
     }
 }

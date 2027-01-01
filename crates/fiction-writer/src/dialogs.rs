@@ -73,6 +73,7 @@ impl Writer {
             Dialog::New => Some(self.new_page(cx)),
             Dialog::Backup => Some(self.backup_dialog(cx)),
             Dialog::Import => Some(self.import_dialog(cx)),
+            Dialog::Picture => Some(self.picture_dialog(cx)),
             Dialog::Rename => Some(self.rename_dialog(cx)),
             Dialog::DeletePage => Some(self.delete_page_dialog(cx)),
             Dialog::Changes(batch) => Some(self.changes_dialog(cx, batch)),

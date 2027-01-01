@@ -28,6 +28,7 @@ enum Go {
     Home,
     Chat,
     Book,
+    Art,
     Page(String),
     New(usize, String),
     Proposal(String),
@@ -175,6 +176,7 @@ impl Writer {
                 Place::Book,
                 "",
             ),
+            ("nav-art", UiIcon::Palette, "Art", Place::Art, ""),
         ] {
             let item = sidebar_item_ui_icon(id, icon, text, self.place == place, badge)
                 .disabled(locked && place == Place::Home);
@@ -182,6 +184,7 @@ impl Writer {
                 go = Some(match place {
                     Place::Home => Go::Home,
                     Place::Book => Go::Book,
+                    Place::Art => Go::Art,
                     _ => Go::Chat,
                 });
             }
@@ -500,6 +503,10 @@ impl Writer {
             Go::Book => {
                 self.status.clear();
                 self.place = Place::Book;
+            }
+            Go::Art => {
+                self.status.clear();
+                self.place = Place::Art;
             }
             Go::Fold(parts) => self.fold(parts),
             Go::Proposal(file) => self.show_proposal(&file),
