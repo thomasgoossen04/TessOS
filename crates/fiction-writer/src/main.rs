@@ -3054,6 +3054,42 @@ shapes.remove('Glass')"),
         assert_eq!(fs::read(root.join(picture))?, before?, "pictures stay");
         assert_eq!(fs::read(root.join("Pictures/Lamp in ink.blend"))?, scene?);
 
+        // Two saved models and somebody in one scene, which is saved with its picture.
+        let crate_ = "Art/Models/World/The Crate.blend";
+        let series = app.series.as_mut().expect("series");
+        series.save("World/The Crate.md", "A crate.")?;
+        let master = app.master.as_mut().expect("the chat");
+        master.bring(&series.pages)?;
+        let script = "shapes.box('Box', (.8, .8, .7), location=(0, 0, .35), material='Wood')";
+        ask(&app, crate_, run(script)).map_err(io::Error::other)?;
+        until(&mut ui, &mut app, "the model", |app| {
+            app.master.as_ref().and_then(|m| m.front()) == Some(crate_)
+        });
+        click(&mut ui, &mut app, "art-save");
+        assert!(!app.failed, "{}", app.status);
+        let scene = "Art/Pictures/The hall.blend";
+        let script = "box = shapes.use('Accepted/Models/World/The Crate.blend')
+lamp = shapes.use('Accepted/Models/World/The Lamp.blend', location=(0, 0, .7))
+top, way = shapes.surface(shapes.part('The Lamp/Foot'), (.05, 0))
+shapes.figure('Mara', location=(.1, -.75, 0), turn=180, right_hand=top, looks=top, hair='bun')
+shapes.light('Lamp', (-3, -3, 3), look=(0, 0, 1), power=300)
+shapes.camera((3, -2, 1.5), look=(0, -.3, .9))";
+        ask(&app, scene, run(script)).map_err(io::Error::other)?;
+        ask(
+            &app,
+            scene,
+            render(&[("style", "ink"), ("size", "480x360")]),
+        )
+        .map_err(io::Error::other)?;
+        let hall = "Art/Pictures/The hall.jpg";
+        until(&mut ui, &mut app, "the picture", |app| {
+            app.master.as_ref().and_then(|m| m.front()) == Some(hall)
+        });
+        click(&mut ui, &mut app, "art-save");
+        assert!(!app.failed, "{}", app.status);
+        assert!(has(&app, "Pictures/The hall.jpg") && has(&app, "Pictures/The hall.blend"));
+        assert!(!desk.join(scene).exists() && !desk.join(hall).exists());
+
         // On pages, and in the books.
         let series = app.series.as_mut().expect("series");
         let figures = ["render", "ink", "pencil", "wash", "silhouette"].map(|style| {
@@ -3072,7 +3108,7 @@ shapes.remove('Glass')"),
             .replace("](", "](<")
             .replace(" \"In", "> \"In");
         let text = format!(
-            "She put the lamp down.\n\n{plain}\n\n{}\n\nIt went out.",
+            "She put the lamp down.\n\n![Mara](../../../Pictures/The%20hall.jpg)\n\n{plain}\n\n{}\n\nIt went out.",
             figures.join("\n\n")
         );
         series.save(chapter, &text)?;
