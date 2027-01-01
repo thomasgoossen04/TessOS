@@ -1006,10 +1006,11 @@ shapes.sphere('Ball', 0.4, segments=24, rings=16, location=(1.2, 0, 0.4), materi
 
         // Another one in its place, and back.
         ask("toys.blend", &still("pencil", "art/ink.jpg")).expect("a picture");
-        assert_eq!(
-            std::fs::read(root.join("art/ink.jpg")).expect("file"),
-            seen[2]
-        );
+        // A graphics card doesn't give the last bit of its light twice.
+        let read = |bytes: &[u8]| g1::doc::decode_image(bytes).expect("a picture");
+        let again = read(&std::fs::read(root.join("art/ink.jpg")).expect("file"));
+        let pencil = sketch::tests::difference(&again, &read(&seen[2]));
+        assert!(pencil < 2.0, "{pencil}");
         ask("art/ink.jpg", &ModelTask::Undo).expect("undo");
         assert_eq!(
             std::fs::read(root.join("art/ink.jpg")).expect("file"),

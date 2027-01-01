@@ -10,7 +10,7 @@ mod pen;
 use g1::Rng;
 use g1::ui::Image;
 
-use grid::{Grid, noise};
+use grid::{Grid, chance, noise};
 use hatch::{Layer, hatch};
 use lines::{Lines, find};
 use pen::{Dot, Pen, bell, between, wander};
@@ -377,7 +377,11 @@ fn construction(shape: &Shape, light: &Light, tooth: &Grid, dice: &mut Rng) -> G
 fn contours(shape: &Shape, lines: &Lines, tone: &Grid, strong: f32, dice: &mut Rng) -> Pen {
     let scale = shape.scale;
     let mut pen = Pen::default();
+    let seed = dice.u64();
     for path in &lines.paths {
+        let (first_x, first_y) = path.at[0];
+        let place = first_y as usize * shape.width + first_x as usize;
+        let dice = &mut Rng::new(chance(seed, place));
         let count = path.at.len();
         if (count as f32) < 7.0 * scale.max(0.5) {
             continue;
@@ -641,7 +645,11 @@ fn highlights(
         v.max(full * 0.85 * (1.0 - 0.4 * tooth.at[i]))
     });
     let mut pen = Pen::default();
+    let seed = dice.u64();
     for path in &lines.paths {
+        let (first_x, first_y) = path.at[0];
+        let place = first_y as usize * shape.width + first_x as usize;
+        let dice = &mut Rng::new(chance(seed, place));
         let count = path.at.len();
         if (count as f32) < 40.0 * shape.scale {
             continue;
@@ -765,4 +773,4 @@ fn silhouette(shape: &Shape, seed: u64) -> Grid<[f32; 3]> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

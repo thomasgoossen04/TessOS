@@ -71,6 +71,28 @@ fn every_style_draws_the_same_picture_again() {
     }
 }
 
+/// The average difference of a color.
+pub(crate) fn difference(a: &Image, b: &Image) -> f32 {
+    let pairs = a.pixels().iter().zip(b.pixels());
+    let sum: u64 = pairs.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+    sum as f32 / a.pixels().len() as f32
+}
+
+#[test]
+fn a_hair_of_difference_in_the_light_leaves_the_drawing_as_it_is() {
+    let shape = sample(480, 320);
+    let mut other = shape.clone();
+    for pixel in other.light.iter_mut().step_by(997) {
+        pixel[0] = pixel[0].saturating_add(2);
+    }
+    for style in [Style::Ink, Style::Pencil, Style::Wash] {
+        let (first, near) = (draw(&shape, style, 1), draw(&other, style, 1));
+        let another = draw(&shape, style, 2);
+        let (near, far) = (difference(&first, &near), difference(&first, &another));
+        assert!(near < 0.6 && near < far / 4.0, "{style:?}: {near} {far}");
+    }
+}
+
 #[test]
 fn shade_is_darker_than_light_and_letters_can_be_read() {
     let shape = sample(480, 320);

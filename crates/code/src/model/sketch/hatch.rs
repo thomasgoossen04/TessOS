@@ -2,7 +2,7 @@
 
 use g1::Rng;
 
-use super::grid::Grid;
+use super::grid::{Grid, chance};
 use super::pen::{Dot, Pen, between, wander};
 use super::{Shape, cross, dot};
 
@@ -59,20 +59,23 @@ pub(crate) fn hatch(
     let mut seeds: Vec<u32> = (0..tone.at.len() as u32)
         .filter(|i| tone.at[*i as usize] > layer.from && !stops.at[*i as usize])
         .collect();
-    dice.shuffle(&mut seeds);
-    seeds.truncate(((400_000.0 * scale * scale) as usize).max(20_000));
+    // Chance goes with the place, so that a hair of difference in the light changes the strokes there
+    // and no others.
+    let seed = dice.u64();
+    seeds.sort_unstable_by_key(|i| chance(seed, *i as usize));
 
     let mut taken: Grid<u32> = Grid::new(width, height);
     let mut pen = Pen::default();
-    for (number, seed) in seeds.iter().enumerate() {
+    for (number, start) in seeds.iter().enumerate() {
         let number = number as u32 + 1;
-        let seed = *seed as usize;
-        let (seed_x, seed_y) = ((seed % width) as i32, (seed / width) as i32);
+        let start = *start as usize;
+        let dice = &mut Rng::new(chance(seed, start));
+        let (start_x, start_y) = ((start % width) as i32, (start / width) as i32);
         let (rate, turn) = (dice.f32(), (dice.f32() - 0.5) * 0.16);
-        let clear = apart(tone.at[seed]) as i32;
+        let clear = apart(tone.at[start]) as i32;
         let is_taken = (-clear..=clear).any(|a| {
             (-clear..=clear).any(|b| {
-                let (x, y) = (seed_x + b, seed_y + a);
+                let (x, y) = (start_x + b, start_y + a);
                 a * a + b * b <= clear * clear
                     && x >= 0
                     && y >= 0
@@ -87,15 +90,16 @@ pub(crate) fn hatch(
         let steps = (layer.long * scale * (0.45 + rate) / 2.0 / step) as usize;
         let mut sides = [-1.0f32, 1.0].map(|side| {
             let mut path = Vec::new();
-            let [u, v] = flow.at[seed].map(|v| v * side);
+            let [u, v] = flow.at[start].map(|v| v * side);
             let (mut go_x, mut go_y) = (u, v);
-            let (mut x, mut y) = (seed_x as f32 + u * step, seed_y as f32 + v * step);
+            let (mut x, mut y) = (start_x as f32 + u * step, start_y as f32 + v * step);
             for _ in 0..steps {
                 if x < 0.5 || y < 0.5 || x > width as f32 - 2.0 || y > height as f32 - 2.0 {
                     break;
                 }
                 let i = (y + 0.5) as usize * width + (x + 0.5) as usize;
-                if shape.ids[i] != shape.ids[seed] || tone.at[i] < layer.from * 0.9 || stops.at[i] {
+                if shape.ids[i] != shape.ids[start] || tone.at[i] < layer.from * 0.9 || stops.at[i]
+                {
                     break;
                 }
                 let [mut u, mut v] = flow.at[i];
@@ -127,7 +131,7 @@ pub(crate) fn hatch(
         });
         let mut path = std::mem::take(&mut sides[0]);
         path.reverse();
-        path.push((seed_x as f32, seed_y as f32));
+        path.push((start_x as f32, start_y as f32));
         path.append(&mut sides[1]);
         if path.len() < 4 {
             continue;
