@@ -572,6 +572,8 @@ impl State {
             "contentType" => self.content_of(id),
             "tearingHint" => false,
             "stableId" => format!("{id:x}"),
+            // What ext_foreign_toplevel_list_v1 calls it, which is stableId in Hyprland.
+            "toplevel" => shell.map_or_else(String::new, |s| s.listed.identifier()),
         }
     }
 
