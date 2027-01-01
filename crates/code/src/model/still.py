@@ -8,14 +8,16 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 OWN = "Still "
+# The pixels around a tight picture, where no line is found.
+EDGE = 8
 SIDES = {
     "corner": (-35, 20),
     "front": (0, 0),
     "back": (180, 0),
     "left": (90, 0),
     "right": (-90, 0),
-    "top": (0, 89),
-    "bottom": (0, -89),
+    "top": (0, 90),
+    "bottom": (0, -90),
 }
 
 
@@ -87,12 +89,13 @@ def add_camera(job, at):
     data = bpy.data.cameras.new(OWN + "camera")
     data.sensor_width, data.lens = 36, job["lens"]
     data.sensor_fit = "HORIZONTAL"
-    around, up = math.radians(azimuth), math.radians(max(-89.9, min(89.9, height)))
-    back = Vector((math.sin(around) * math.cos(up), -math.cos(around) * math.cos(up), math.sin(up)))
-    turn = back.to_track_quat("Z", "Y").to_matrix() @ Matrix.Rotation(math.radians(job["roll"]), 3, "Z")
+    around, up = math.radians(azimuth), math.radians(max(-90, min(90, height)))
+    turn = Matrix.Rotation(around, 3, "Z") @ Matrix.Rotation(math.pi / 2 - up, 3, "X") @ Matrix.Rotation(math.radians(job["roll"]), 3, "Z")
     # The nearest place where every point is inside the four sides of the view.
     seen = at @ np.array(turn)
-    room = 0.9 / max(job["zoom"], 0.05)
+    if job["flat"]:
+        return add_flat_camera(job, data, turn, seen)
+    room = 0.9 * max(job["zoom"], 0.05)
     wide = 18 / data.lens * room
     tall = wide * job["height"] / job["width"]
     right, left = (seen[:, 0] + wide * seen[:, 2]).max(), (wide * seen[:, 2] - seen[:, 0]).max()
@@ -104,6 +107,28 @@ def add_camera(job, at):
     made = own("camera", data)
     made.matrix_world = Matrix.Translation(place) @ turn.to_4x4()
     scene.camera = made
+    return made
+
+
+def add_flat_camera(job, data, turn, seen):
+    """One without perspective. A tight picture gets the size that the model has in it."""
+    low, high = seen.min(0), seen.max(0)
+    size = np.maximum(high - low, 1e-6)
+    if job["tight"]:
+        finest = max(size[0] / (job["width"] - 2 * EDGE), size[1] / (job["height"] - 2 * EDGE))
+        job["width"], job["height"] = (max(16, math.ceil(size[i] / finest) + 2 * EDGE) for i in (0, 1))
+        render_ = bpy.context.scene.render
+        render_.resolution_x, render_.resolution_y = job["width"], job["height"]
+    else:
+        finest = max(size[0] / job["width"], size[1] / job["height"]) / 0.9 / max(job["zoom"], 0.05)
+    data.type = "ORTHO"
+    data.ortho_scale = finest * job["width"]
+    away = float(size.max())
+    data.clip_start, data.clip_end = away + float(size[2]) * job["cut"] - away * 1e-3, away * 50
+    made = own("camera", data)
+    place = turn @ Vector(((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, high[2] + away))
+    made.matrix_world = Matrix.Translation(place) @ turn.to_4x4()
+    bpy.context.scene.camera = made
     return made
 
 
@@ -251,19 +276,20 @@ def read(path):
     return pixels.reshape(high, wide, 4)[::-1]
 
 
-def passes(folder, camera, step):
-    """Writes the direction of each point's surface, its distance and the part it is on."""
+def passes(folder, camera, step, solid_glass):
+    """Writes the direction of each point's surface, its distance and the part it is on. Gives the number of
+    the part at each pixel, and the parts in the order of their numbers from 1."""
     scene, layer = bpy.context.scene, bpy.context.view_layer
     cycles = scene.cycles
     cycles.samples, cycles.use_denoising, cycles.use_adaptive_sampling = 1, False, False
     cycles.pixel_filter_type, cycles.filter_width = "BOX", 0.01
-    numbered = 0
+    numbered = []
     for part in scene.objects:
-        if solid(part) and (clear(part) or part.is_shadow_catcher):
+        if solid(part) and (clear(part) and not solid_glass or part.is_shadow_catcher):
             part.hide_render = True
         elif solid(part):
-            numbered += 1
-            part.pass_index = numbered * 4 + bool(part.get("lettering")) + 2 * glowing(part)
+            numbered.append(part)
+            part.pass_index = len(numbered) * 4 + bool(part.get("lettering")) + 2 * glowing(part)
     found = {}
     for kind in ("Normal", "Position", "ids"):
         step(f"reading the shape, {len(found) + 1} of 3")
@@ -284,6 +310,73 @@ def passes(folder, camera, step):
     normal.astype("<f4").tofile(os.path.join(folder, "normal"))
     depth.astype("<f4").tofile(os.path.join(folder, "depth"))
     ids.astype("<u4").tofile(os.path.join(folder, "ids"))
+    return np.where(there, part >> 2, 0), numbered
+
+
+def projected(seen, camera, job):
+    """Where points in front of the camera are in the picture, in pixels."""
+    if camera.data.type == "ORTHO":
+        flat = seen[:, :2] / finest(camera, job)
+    else:
+        flat = seen[:, :2] / np.minimum(seen[:, 2:], -1e-6) * -job["width"] * focal(camera)
+    return flat * (1, -1) + (job["width"] / 2, job["height"] / 2)
+
+
+def finest(camera, job):
+    """What a pixel of a flat picture measures."""
+    fits = camera.data.sensor_fit
+    wide = fits == "HORIZONTAL" or fits == "AUTO" and job["width"] >= job["height"]
+    return camera.data.ortho_scale / (job["width"] if wide else job["height"])
+
+
+def inner(here, flat, own, width):
+    """The pixels that aren't near the edge of what shows of a part, or all of them when it is thin."""
+    for far in (width // 50, width // 100, width // 200, width // 400):
+        around = [np.clip(here + step, 0, len(flat) - 1) for step in (far, -far, far * width, -far * width)]
+        inside = np.logical_and.reduce([own[flat[at]] for at in around])
+        if inside.any():
+            return here[inside]
+    return here
+
+
+def places(grid, numbered, aim, camera, job):
+    """For each part, and for what hangs under it: the box around it, and a place in the middle of what shows."""
+    view = np.array(camera.matrix_world.normalized().inverted())
+    boxes, shows = {}, {}
+
+    def add(name, low, high):
+        if name in boxes:
+            low, high = np.minimum(low, boxes[name][0]), np.maximum(high, boxes[name][1])
+        boxes[name] = (low, high)
+
+    flat = grid.ravel()
+    order = np.argsort(flat, kind="stable")
+    starts = np.searchsorted(flat[order], np.arange(len(numbered) + 2))
+    for number, part in enumerate(numbered, 1):
+        try:
+            at = points([part]) @ view[:3, :3].T + view[:3, 3]
+        except ValueError:
+            continue
+        at = projected(at, camera, job)
+        names = [part.name, *(p.name for p in above(part))]
+        here = order[starts[number]:starts[number + 1]]
+        for name in names:
+            add(name, at.min(0), at.max(0))
+            if len(here):
+                shows.setdefault(name, []).append(number)
+    at = aim @ view[:3, :3].T + view[:3, 3]
+    at = projected(at, camera, job)
+    add("", at.min(0), at.max(0))
+    found = {}
+    for name, (low, high) in boxes.items():
+        found[name] = {"box": [round(float(v), 2) for v in (*low, *high)]}
+        if name in shows:
+            here = np.concatenate([order[starts[n]:starts[n + 1]] for n in shows[name]])
+            here = inner(here[::len(here) // 200000 + 1], flat, np.isin(np.arange(len(numbered) + 1), shows[name]), job["width"])
+            x, y = here % job["width"], here // job["width"]
+            nearest = np.argmin((x - x.mean()) ** 2 + (y - y.mean()) ** 2)
+            found[name]["spot"] = [int(x[nearest]), int(y[nearest])]
+    return found
 
 
 def guides(at, camera, job):
@@ -318,12 +411,11 @@ def guides(at, camera, job):
             turns = np.linspace(0.3 * (copy > 0), 2 * math.pi + 0.5, 50)
             lines.append([(x, centre[1] + spread[1] * math.cos(t), centre[2] + spread[2] * math.sin(t)) for t in turns])
     view = np.array(camera.matrix_world.normalized().inverted())
-    scale = job["width"] * focal(camera)
     drawn = []
     for line in lines:
         seen = np.array(line) @ frame @ view[:3, :3].T + view[:3, 3]
         if (seen[:, 2] < -1e-3).all():
-            drawn.append([[round(job["width"] / 2 - scale * x / z, 1), round(job["height"] / 2 + scale * y / z, 1)] for x, y, z in seen.tolist()])
+            drawn.append([[round(v, 1) for v in point] for point in projected(seen, camera, job).tolist()])
     return drawn, [[round(float(v), 4) for v in row] for row in np.stack([along, other])]
 
 
@@ -363,8 +455,11 @@ def work(job, report, step):
     scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1
     at = points(aim)
     camera = add_camera(job, at)
-    if camera.data.type != "PERSP":
-        raise ValueError("the camera has to be one with perspective")
+    if camera.data.type not in {"PERSP", "ORTHO"}:
+        raise ValueError("the camera can't be a panoramic one")
+    for part in shown:
+        if job["hide"] and {part.name, *(p.name for p in above(part))} & set(job["hide"]):
+            part.hide_render = True
     bpy.context.view_layer.update()
     add_lights(job["lights"], camera, at)
     if job["ground"]:
@@ -393,19 +488,26 @@ def work(job, report, step):
     for other in list(bpy.context.view_layer.layer_collection.children):
         other.indirect_only = False
     bpy.app.handlers.render_stats.append(lambda stats, *rest: "Sample " in str(stats) and step(f"rendering: {stats}"))
-    step("rendering")
-    render(os.path.join(folder, "beauty.png"))
-    lit = bpy.data.images.load(os.path.join(folder, "beauty.png"))
-    pixels = np.empty(job["width"] * job["height"] * 4, "f4")
-    lit.pixels.foreach_get(pixels)
-    bpy.data.images.remove(lit)
-    (pixels.reshape(job["height"], job["width"], 4)[::-1] * 255 + 0.5).astype("u1").tofile(os.path.join(folder, "beauty"))
+    report["size"] = [job["width"], job["height"]]
+    if job["light"]:
+        step("rendering")
+        render(os.path.join(folder, "beauty.png"))
+        lit = bpy.data.images.load(os.path.join(folder, "beauty.png"))
+        pixels = np.empty(job["width"] * job["height"] * 4, "f4")
+        lit.pixels.foreach_get(pixels)
+        bpy.data.images.remove(lit)
+        (pixels.reshape(job["height"], job["width"], 4)[::-1] * 255 + 0.5).astype("u1").tofile(os.path.join(folder, "beauty"))
     if job["passes"]:
-        passes(folder, camera, step)
+        grid, numbered = passes(folder, camera, step, not job["light"])
+        if job["places"]:
+            report["places"] = places(grid, numbered, at, camera, job)
         report["guides"], report["axes"] = guides(points(model), camera, job)
         turn = camera.matrix_world.normalized()
         report["camera"] = [[round(v, 6) for v in turn.to_3x3().col[i]] for i in range(3)]
-        report["focal"] = focal(camera)
+        if camera.data.type == "ORTHO":
+            report["finest"] = finest(camera, job)
+        else:
+            report["focal"] = focal(camera)
 
 
 def above(part):

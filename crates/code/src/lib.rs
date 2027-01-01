@@ -108,7 +108,7 @@ enum Action {
         #[arg(positional)]
         to: String,
     },
-    /// Make a picture of a model, rendered or drawn.
+    /// Make a picture of a model, rendered or drawn, or of an SVG drawing with views of models.
     ModelRender {
         #[arg(positional)]
         file: String,
@@ -134,6 +134,8 @@ enum Action {
         seed: Option<String>,
         /// Add a shadow on the ground.
         ground: bool,
+        /// Leave out the perspective, as in a technical drawing.
+        flat: bool,
     },
     /// Show the owner's other devices this project may use.
     Devices,
@@ -281,6 +283,7 @@ fn command(action: Action) -> Result<(), String> {
             size,
             seed,
             ground,
+            flat,
         } => {
             let mut still = Still::default();
             for (name, value) in [
@@ -296,6 +299,7 @@ fn command(action: Action) -> Result<(), String> {
                 ("size", size),
                 ("seed", seed),
                 ("ground", ground.then(|| "yes".to_owned())),
+                ("flat", flat.then(|| "yes".to_owned())),
             ] {
                 still.set(name, &value.unwrap_or_default())?;
             }
@@ -411,7 +415,7 @@ pub use plugin::PreviewTabs;
 /// of their own.
 pub mod models {
     pub use crate::kind::token;
-    pub use crate::model::{Answer, Desk, Making, Step, making};
+    pub use crate::model::{Answer, Desk, Making, Step, making, named_in};
     pub use crate::team::ask;
     pub use tess_code_executor::mcp::{Offer, question, serve};
     pub use tess_code_executor::protocol::{Ask, ModelTask, Question, Still};

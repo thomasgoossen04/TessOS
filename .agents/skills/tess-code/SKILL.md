@@ -42,7 +42,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
 - `src/model/`: the plugin for 3D models (`docs/code/models.md`). `mod.rs` answers agents (`Desk`) and keeps
   `Versions`; `blender.rs` runs `run.py` in Blender with a `Job`; `shapes.py` is what scripts import and
   `guide.md` what agents read about it all; `view.rs` is the page; `png.rs` writes the pictures for agents.
-  `still.rs` makes pictures: `still.py` renders and writes the shape of each pixel, and `sketch/` draws from that
+  `sheet.rs` makes pictures of SVG drawings: it puts plain SVG in the place of `<model>`, `<label>`, `<measure>`, `<scalebar>` and
+  `<paper>`, and g1-doc paints that. `still::show` gives it a view with the `Place` of each part. `still.rs` makes pictures: `still.py` renders and writes the shape of each pixel, and `sketch/` draws from that
   (`lines.rs` finds lines, `hatch.rs` lays strokes, `pen.rs` puts them on paper, `mod.rs` has the styles). `making.rs`
   lists what Blender is busy with, for a page or another app to show and stop.
   Fiction Writer uses all of this through `tess_code::models`, and serves the tools itself with `mcp::serve` and an `Offer`

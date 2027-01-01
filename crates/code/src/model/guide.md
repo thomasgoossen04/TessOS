@@ -13,7 +13,7 @@ owner may edit it in Blender between any two of your runs.
 - `model_look(file, part, from)` makes a picture of the whole model or one part, from `front`, `back`, `left`,
   `right`, `top`, `bottom` or `corner`. The sides are the model's own.
 - `model_undo(file)` takes back your last run, or the last picture when the file is one.
-- `model_render(file, to, style, ...)` makes a picture for people, and shows it to the owner.
+- `model_render(file, to, style, ...)` makes a picture for people of a model or a [drawing](#drawings), and shows it to the owner.
 - `model_export(file, to)` writes a .glb, .gltf, .fbx, .obj or .stl file. Do it when the owner is happy or asks.
 
 ## Scripts
@@ -102,9 +102,53 @@ white chalk on toned paper, `pencil` graphite on white paper, `wash` thin ink li
 - `lights`: `studio` shows every surface, `day` and `evening` have a high and a low sun, `lamp` one lamp in the dark,
   and `moon` moonlight. They stand around the model as the camera sees it.
 - Without `from` and `lights`, the camera and lights in the model are used when it has them.
+- `flat="yes"` leaves out the perspective, as in a technical drawing.
 - `ground="yes"` puts a shadow under what stands. Leave it out for what flies.
 - The same model, settings and `seed` give the same drawing. Another `seed` is another try of the same hand.
 - Materials that let through light, with `alpha` up to 0.6, are glass: drawings show what is behind them.
+
+## Drawings
+
+`model_render` also takes an `.svg` file, which you write yourself. That is for everything flat: maps, emblems, diagrams, posters,
+a page from a notebook, and blueprints with views of models in them. It needs no model and no script. All of SVG's shapes, text,
+gradients, patterns, masks, symbols and CSS work. Filters, text along a path, animations and `foreignObject` don't. Only `to`, `quality`, `size` and
+`seed` count for it.
+
+These elements are extra:
+
+```svg
+<svg viewBox="0 0 1700 1200" color="#eaf3ff" font-family="monospace" font-size="17">
+  <paper color="#1f4e86"/>
+  <model id="top" src="Ship.blend" from="top" x="100" y="80" width="800" height="600" scale="shared" fill="#1f4e86"/>
+  <model id="front" src="Ship.blend" from="front" x="100" y="760" width="800" height="300" scale="shared" fill="#1f4e86"/>
+  <measure of="front"/>
+  <label of="top" part="Engine" x="1000" y="120">Main engine,
+rebuilt twice</label>
+  <scalebar of="top" x="1100" y="1100"/>
+</svg>
+```
+
+| Element | Draws |
+|---|---|
+| `<paper color>` | paper with fibres over the whole sheet; the first thing in it |
+| `<model src x y width height>` | a view of a .blend in the middle of that room, as large as fits |
+| `<label of part x y>text</label>` | text at `x`, `y` with a line to where the part shows. The text goes on away from the part |
+| `<measure of part side offset unit>` | how long or high the model or the part is: `side` is below, above, left or right, and `unit` m, cm, mm, km or ft. Text in it replaces the number |
+| `<scalebar of x y length>` | a ruler, `length` in meters |
+| `<image href x y width height>` | a PNG, JPEG, GIF or BMP file from your folders |
+
+- `src`, `href` and the files of models are paths from your first folder. `of` is the `id` of a `<model>`, and can be left out when there is one.
+- A `<model>` is seen `from` a side or from two numbers as above, without perspective. With `lens="40"` it has some, and then
+  no scale and nothing to measure.
+- `scale="shared"` gives all views that have it one scale, so that they match. Put a top view right above a front view with the same `x` and
+  `width` and they line up. A number is what a meter takes on the sheet.
+- `draw` is `lines` (if left out), `silhouette`, `render`, `ink`, `pencil` or `wash`. The last three come on their own paper, so frame them. Lines are in
+  `stroke` or the color of the sheet, and `fill` covers what is behind the model. CSS reaches them as `.outline`, `.edge` and `.seam`.
+- `cut="0.5"` cuts a view open halfway through, seen from its side. `hide="Canopy, Door"` leaves parts out, with what hangs under them. Only what
+  the model has inside shows, so build that first. `part` fills the room with one part.
+- A label goes to the middle of what shows of its part, or to `at="0.5,0"`, across and down in the box around it.
+- Don't put a transform around these elements. Plain SVG around them can have any.
+- You hear where each view came to be, so that you can place your own lines and text. Look at the picture for text that runs into lines, and move it.
 
 ## Working together
 

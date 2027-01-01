@@ -92,11 +92,13 @@ pub struct Still {
     pub seed: u64,
     /// Whether it throws a shadow on the ground.
     pub ground: bool,
+    /// Whether it is without perspective.
+    pub flat: bool,
 }
 
 impl Still {
     /// What can be set, as an agent reads it.
-    pub const INPUTS: [(&str, &str); 12] = [
+    pub const INPUTS: [(&str, &str); 13] = [
         (
             "to",
             "The .jpg or .png file to write; beside the model with its name if left out",
@@ -133,7 +135,24 @@ impl Still {
         ("size", "In pixels, such as 1600x1100"),
         ("seed", "Another whole number gives another hand"),
         ("ground", "yes for a shadow on the ground it stands on"),
+        (
+            "flat",
+            "yes for a view without perspective, as in a technical drawing",
+        ),
     ];
+
+    /// Whether nothing is set that only a model has.
+    pub fn is_for_a_sheet(&self) -> bool {
+        *self
+            == Still {
+                to: self.to.clone(),
+                quality: self.quality.clone(),
+                width: self.width,
+                height: self.height,
+                seed: self.seed,
+                ..Still::default()
+            }
+    }
 
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
         let value = value.trim();
@@ -144,6 +163,7 @@ impl Still {
             Ok(number) if (low..=high).contains(&number) => Ok(number),
             _ => Err(format!("`{name}` is a number from {low} to {high}.")),
         };
+        let yes = ["yes", "true"].contains(&value);
         let one_of = |all: &[&str]| {
             if all.contains(&value) {
                 return Ok(value.to_owned());
@@ -173,10 +193,8 @@ impl Still {
                 (self.width, self.height) = (width, height);
             }
             "seed" => self.seed = value.parse().map_err(|_| "`seed` is a whole number.")?,
-            "ground" => {
-                self.ground =
-                    one_of(&["yes", "no", "true", "false"]).is_ok_and(|v| v == "yes" || v == "true")
-            }
+            "ground" => self.ground = yes,
+            "flat" => self.flat = yes,
             _ => return Err(format!("There is no `{name}`.")),
         }
         Ok(())

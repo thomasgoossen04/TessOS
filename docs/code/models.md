@@ -68,6 +68,15 @@ One model can bring in copies of others, with a room around them, people, lights
 hangar”. The files of those models don't change, and a later version of one doesn't change the scene. People are simple
 posable figures without a face. They work small, from behind or as a silhouette, and not as portraits.
 
+## Drawings
+
+Agents draw flat things as SVG files, and `model_render` makes a picture of those too: diagrams, maps, emblems, posters. In such a file
+`<model>` puts in a view of a 3D model, so that you can ask for a blueprint: views from several sides at one scale, cut open where you
+want, with lines to the parts, measurements and a ruler. Those come from the model, and a picture made again after a change has the new ones.
+
+Blender tells where each part is and shows, without light. The lines become strokes of the drawing, sharp at any size. Views are kept in memory, so that
+moving a label takes no time. Files that the drawing names have to be in the project's folders. Nothing is loaded from the internet.
+
 ## Tools
 
 | Tool | Command | What it does |
@@ -77,7 +86,7 @@ posable figures without a face. They work small, from behind or as a silhouette,
 | `model_info` | `tess-code model-info FILE` | Lists parts and materials, and the part you chose |
 | `model_look` | `tess-code model-look FILE [--part NAME] [--from SIDE]` | Makes a picture for the agent |
 | `model_undo` | `tess-code model-undo FILE` | Takes back the last run, or the last version of a picture |
-| `model_render` | `tess-code model-render FILE [--to FILE] [--style STYLE] …` | Makes a [picture](#pictures-of-a-model) as a JPEG or PNG file |
+| `model_render` | `tess-code model-render FILE [--to FILE] [--style STYLE] …` | Makes a [picture](#pictures-of-a-model) of a model or a [drawing](#drawings) as a JPEG or PNG file |
 | `model_export` | `tess-code model-export FILE TO` | Writes a GLB, glTF, FBX, OBJ or STL file |
 
 - **A run changes all or nothing.** When a script fails, the model stays as it was.

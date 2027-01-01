@@ -39,7 +39,11 @@ pub(crate) fn find(shape: &Shape, lettering: &Grid<bool>) -> Lines {
         let mut level: f32 = 0.0;
         let here = shape.depth[i];
         // A step counts by how large it is beside a pixel of a large picture there.
-        let pixel = here / (shape.focal * width as f32) * shape.scale;
+        let pixel = if shape.finest > 0.0 {
+            shape.finest
+        } else {
+            here / (shape.focal * width as f32)
+        } * shape.scale;
         for step in [1, width] {
             let (before, after) = (depth(i - step), depth(i + step));
             let jump = (before + after - 2.0 * here).abs();

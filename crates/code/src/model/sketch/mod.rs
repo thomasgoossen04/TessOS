@@ -4,7 +4,7 @@
 
 mod grid;
 mod hatch;
-mod lines;
+pub(crate) mod lines;
 mod pen;
 
 use g1::Rng;
@@ -63,6 +63,8 @@ pub(crate) struct Shape {
     pub up: [f32; 3],
     /// The distance to something that fills the width, in times that width.
     pub focal: f32,
+    /// What a pixel measures in a picture without perspective, or 0.
+    pub finest: f32,
     /// Along and across the model, in the world.
     pub axes: [[f32; 3]; 2],
     /// Lines to construct the drawing on.
@@ -159,13 +161,17 @@ pub(crate) fn draw(shape: &Shape, style: Style, seed: u64) -> Image {
         Style::Wash => wash(shape, seed),
         Style::Silhouette => silhouette(shape, seed),
     };
+    image(&colors)
+}
+
+fn image(colors: &Grid<[f32; 3]>) -> Image {
     let mut pixels = vec![255; colors.at.len() * 4];
     g1::parallel_for!(i, pixel in &mut *pixels.as_chunks_mut::<4>().0 {
         for (to, from) in pixel.iter_mut().zip(colors.at[i]) {
             *to = (from.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         }
     });
-    Image::from_rgba(shape.width as u32, shape.height as u32, pixels)
+    Image::from_rgba(colors.width as u32, colors.height as u32, pixels)
 }
 
 fn mix(a: [f32; 3], b: [f32; 3], share: f32) -> [f32; 3] {
@@ -285,6 +291,22 @@ impl Light {
             of.0.at[i] / of.1.at[i].max(1e-4) >= by.0.at[i] / by.1.at[i].max(1e-4)
         })
     }
+}
+
+/// The lines alone.
+pub(crate) fn lines_of(shape: &Shape) -> Lines {
+    find(shape, &Grid::new(shape.width, shape.height))
+}
+
+/// An empty sheet of paper.
+pub(crate) fn sheet(width: usize, height: usize, color: [f32; 3], seed: u64) -> Image {
+    let shape = Shape {
+        width,
+        height,
+        scale: Shape::scale_for(width, height),
+        ..Shape::default()
+    };
+    image(&paper(&shape, color, 1.0, &tooth(&shape, seed), seed))
 }
 
 /// How the paper catches what is drawn on it, around 0.5.

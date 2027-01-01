@@ -223,8 +223,9 @@ fn model_tools() -> [JsonValue; 7] {
         ),
         tool(
             "model_render",
-            "Make a picture of a 3D model for people: rendered with light and shadow, or drawn by hand \
-             from the model in ink, pencil or wash. It is shown to the owner, who can stop it. \
+            "Make a picture for people: of a 3D model, rendered with light and shadow or drawn by hand in \
+             ink, pencil or wash, or of a 2D drawing in an .svg file, which can have views of models \
+             with labels and measurements in it, such as a blueprint. It is shown to the owner, who can stop it. \
              A draft takes seconds and a final one can take many minutes.",
             &[&[FILE], &Still::INPUTS[..]].concat(),
             Still::INPUTS.len(),

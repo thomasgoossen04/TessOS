@@ -4,6 +4,7 @@
 mod blender;
 mod making;
 mod png;
+mod sheet;
 mod sketch;
 mod still;
 mod view;
@@ -24,6 +25,7 @@ use crate::plugin::{Page, Plugin};
 use blender::{Job, Watch};
 use making::Busy;
 pub use making::{Making, Step, making};
+pub use sheet::names as named_in;
 pub(crate) use view::ModelView;
 
 /// Reads a model from a checkout or one revision of it.
@@ -71,8 +73,8 @@ pub(crate) const PLUGIN: Plugin = Plugin {
 const GUIDE: &str = include_str!("guide.md");
 /// How many earlier versions of a model are kept.
 const VERSIONS: usize = 30;
-/// Among the versions of a picture, the model that it was made from.
-const SOURCE: &str = "source.blend";
+/// Among the versions of a picture, the model or the drawing that it was made from.
+const SOURCES: [&str; 2] = ["source.blend", "source.svg"];
 /// How many parts are listed by name.
 const LISTED: usize = 150;
 
@@ -136,6 +138,23 @@ impl Desk {
             return Err(format!("{file} isn't in a folder of this project."));
         }
         Ok(path.canonicalize().unwrap_or(path))
+    }
+
+    /// A file that a drawing names, which no link takes out of the folders.
+    fn named(&self, file: &str) -> Result<PathBuf, String> {
+        let file = file.strip_prefix("./").unwrap_or(file);
+        let path = self.find(file)?;
+        let found = path.canonicalize().ok().filter(|path| path.is_file());
+        let found = found.ok_or_else(|| format!("There is no file {file}."))?;
+        let mut roots = self.roots.iter().chain([&self.kept]);
+        if roots.any(|root| {
+            root.canonicalize()
+                .is_ok_and(|root| found.starts_with(root))
+        }) {
+            Ok(found)
+        } else {
+            Err(format!("{file} isn't in a folder of this project."))
+        }
     }
 
     /// Where the versions of a model are.
@@ -223,8 +242,14 @@ impl Desk {
         still: &Still,
         is_gone: &(dyn Fn() -> bool + Sync),
     ) -> Result<Answer, String> {
-        if scene::extension(path) != "blend" {
-            return Err("Pictures are made of .blend files only.".into());
+        let is_sheet = scene::extension(path) == "svg";
+        if !is_sheet && scene::extension(path) != "blend" {
+            return Err("Pictures are made of .blend models and .svg drawings only.".into());
+        }
+        if is_sheet && !still.is_for_a_sheet() {
+            return Err("A drawing takes only `to`, `quality`, `size` and `seed`. How a model is seen is up to \
+                        its <model> in the drawing."
+                .into());
         }
         let target = if still.to.is_empty() {
             path.with_extension("jpg")
@@ -247,23 +272,40 @@ impl Desk {
         let busy = Busy::new(path, Some(&target), Step::Preparing);
         let is_stopped = || busy.is_stopped() || is_gone();
         let own = blender::Folder::new()?;
-        let source = own.0.join("source.blend");
-        let made = still::make(path, still, &source, &busy, &is_stopped)?;
-        let (width, height) = (made.image.width(), made.image.height());
-        let bytes = if scene::extension(&target) == "png" {
-            png::encode(width as usize, height as usize, made.image.pixels())
+        let source = own.0.join(SOURCES[usize::from(is_sheet)]);
+        let (image, how) = if is_sheet {
+            let size = path.metadata().map_or(u64::MAX, |info| info.len());
+            if size > sheet::LARGEST {
+                return Err("The drawing is larger than 8 MB.".into());
+            }
+            let text = std::fs::read_to_string(path).map_err(|e| format!("can't read it: {e}"))?;
+            let find = |file: &str| self.named(file);
+            let made = sheet::make(&text, still, &find, &busy, &is_stopped)?;
+            std::fs::write(&source, text).map_err(|e| format!("can't keep the drawing: {e}"))?;
+            (made.image, made.about)
         } else {
-            g1::doc::encode_jpeg(&made.image, 92).ok_or("The picture is too large.")?
+            let made = still::make(path, still, &source, &busy, &is_stopped)?;
+            (made.image, format!("It was rendered by {}.\n", made.device))
+        };
+        let (width, height) = (image.width(), image.height());
+        let bytes = if scene::extension(&target) == "png" {
+            png::encode(width as usize, height as usize, image.pixels())
+        } else {
+            g1::doc::encode_jpeg(&image, 92).ok_or("The picture is too large.")?
         };
         let failed = |e: &dyn std::fmt::Display| format!("can't write the picture: {e}");
         {
             let _one = WORKING.lock().unwrap_or_else(PoisonError::into_inner);
             versions.keep(&target, &JsonValue::Null)?;
             g1::fs::write_atomic(&target, &bytes).map_err(|e| failed(&e))?;
-            std::fs::copy(&source, versions.folder.join(SOURCE)).map_err(|e| failed(&e))?;
+            versions.forget_source();
+            let kept = versions.folder.join(SOURCES[usize::from(is_sheet)]);
+            std::fs::copy(&source, kept).map_err(|e| failed(&e))?;
             versions.note(&JsonValue::Null, &target)?;
         }
-        let style = if still.style.is_empty() {
+        let style = if is_sheet {
+            "a drawing"
+        } else if still.style.is_empty() {
             "render"
         } else {
             &still.style
@@ -274,11 +316,9 @@ impl Desk {
             "draft"
         };
         let mut text = format!(
-            "Made {} and showed it to the owner: {style}, {quality}, {width} × {height}, in {} seconds, \
-             rendered by {}.\n",
+            "Made {} and showed it to the owner: {style}, {quality}, {width} × {height}, in {} seconds.\n{how}",
             target.display(),
             since.elapsed().as_secs().max(1),
-            made.device,
         );
         text += if self.sees {
             "Look at it before you say anything about it. model_undo on the picture brings back the one \
@@ -298,11 +338,10 @@ impl Desk {
         matches!(versions, Ok(Ok(versions)) if !versions.numbers().is_empty())
     }
 
-    /// The model that a picture of this session was made from, as it was then.
+    /// The model or the drawing that a picture of this session was made from, as it was then.
     pub fn source(&self, picture: &Path) -> Option<PathBuf> {
         let versions = self.versions(&picture.canonicalize().ok()?).ok()?;
-        let source = versions.folder.join(SOURCE);
-        source.is_file().then_some(source)
+        versions.source()
     }
 
     fn run(
@@ -440,12 +479,24 @@ fn is_picture(path: &Path) -> bool {
 
 /// The versions of one model: `N.blend` is what it was before a run, with its parts in `N.json`, and
 /// `last.json` has the parts after the last run. A picture has `N.jpg` or `N.png` and what it was made
-/// from in `N.blend`.
+/// from in `N.blend` or `N.svg`.
 struct Versions {
     folder: PathBuf,
 }
 
 impl Versions {
+    /// What the picture was made from.
+    fn source(&self) -> Option<PathBuf> {
+        let places = SOURCES.map(|name| self.folder.join(name));
+        places.into_iter().find(|place| place.is_file())
+    }
+
+    fn forget_source(&self) {
+        for name in SOURCES {
+            drop(std::fs::remove_file(self.folder.join(name)));
+        }
+    }
+
     fn numbers(&self) -> Vec<u32> {
         let files = std::fs::read_dir(&self.folder)
             .into_iter()
@@ -471,9 +522,9 @@ impl Versions {
         let next = numbers.last().map_or(1, |last| last + 1);
         let kind = scene::extension(model);
         std::fs::copy(model, self.folder.join(format!("{next}.{kind}"))).map_err(failed)?;
-        let source = self.folder.join(SOURCE);
-        if source.is_file() {
-            std::fs::copy(source, self.folder.join(format!("{next}.blend"))).map_err(failed)?;
+        if let Some(source) = self.source() {
+            let to = format!("{next}.{}", scene::extension(&source));
+            std::fs::copy(source, self.folder.join(to)).map_err(failed)?;
         }
         std::fs::write(self.folder.join(format!("{next}.json")), parts.to_string())
             .map_err(failed)?;
@@ -484,7 +535,7 @@ impl Versions {
     }
 
     fn forget(&self, number: u32) {
-        for kind in ["blend", "json", "jpg", "jpeg", "png"] {
+        for kind in ["blend", "svg", "json", "jpg", "jpeg", "png"] {
             drop(std::fs::remove_file(
                 self.folder.join(format!("{number}.{kind}")),
             ));
@@ -530,8 +581,13 @@ impl Versions {
         let bytes = std::fs::read(version(&kind)).map_err(|e| format!("can't read it: {e}"))?;
         g1::fs::write_atomic(model, &bytes).map_err(|e| format!("can't write it: {e}"))?;
         if is_picture(model) {
-            std::fs::rename(version("blend"), self.folder.join(SOURCE))
-                .map_err(|e| format!("can't bring back its model: {e}"))?;
+            self.forget_source();
+            for (kind, name) in ["blend", "svg"].into_iter().zip(SOURCES) {
+                if version(kind).is_file() {
+                    std::fs::rename(version(kind), self.folder.join(name))
+                        .map_err(|e| format!("can't bring back what it was made from: {e}"))?;
+                }
+            }
         }
         self.note(&JsonValue::parse(&parts).unwrap_or_default(), model)?;
         self.forget(last);
@@ -1102,6 +1158,167 @@ print('cameras', len(bpy.data.cameras), round(bpy.context.scene.camera.location.
             let task = ModelTask::Render(still);
             let made = desk.answer(&model.to_string_lossy(), &task, "", &|| false);
             println!("{}", made.expect("a picture").text);
+        }
+    }
+
+    #[test]
+    fn a_drawing_shows_measures_and_labels_models() {
+        if !blender::is_installed() {
+            return;
+        }
+        let scratch = Scratch::new("model-sheet");
+        let desk = desk(&scratch);
+        let root = desk.roots[0].clone();
+        let ask = |file: &str, task: &ModelTask| desk.answer(file, task, "", &|| false);
+        let script = "red = shapes.material('Red', '#b03020')
+hull = shapes.box('Hull', (4, 2, 1), location=(0, 0, 0.5), material=red)
+shapes.box('Mast', (.2, .2, 3), location=(1.5, 0, 2.5), material=red, parent=hull)
+shapes.box('Core', (1, 1, .4), location=(0, 0, 0.5), material=red, parent=hull)";
+        let script = ModelTask::Run {
+            script: script.into(),
+        };
+        ask("boat.blend", &script).expect("a model");
+        let draw = |inside: &str, settings: &[(&str, &str)]| {
+            let source = format!("<svg viewBox='0 0 800 600'>{inside}</svg>");
+            std::fs::write(root.join("sheet.svg"), source).expect("write");
+            let mut still = Still::default();
+            for (name, value) in settings.iter().chain(&[("to", "sheet.jpg")]) {
+                still.set(name, value).expect("a setting");
+            }
+            ask("sheet.svg", &ModelTask::Render(still)).map(|made| made.text)
+        };
+        let front = "<model id='front' src='boat.blend' x='50' y='50' width='400' height='400' scale='shared' fill='#00f'/>";
+        let top = "<model id='top' src='boat.blend' from='top' x='500' y='50' width='200' height='400' scale='shared'/>";
+        let said = draw(
+            &format!(
+                "{front}{top}<measure of='front'/><measure of='front' side='left' part='Mast' unit='ft'/>\
+                 <label of='front' part='mast' x='20' y='30'>The mast</label><scalebar of='top' x='500' y='500'/>"
+            ),
+            &[("size", "800x600")],
+        )
+        .expect("a picture");
+        // Both get the scale of the one with the least room: 4 meters in 200.
+        assert_eq!(said.matches("a meter is 4").count(), 2, "{said}");
+        let read = |name: &str| {
+            let bytes = std::fs::read(root.join(name)).expect("the file");
+            g1::doc::decode_image(&bytes).expect("a picture")
+        };
+        let image = read("sheet.jpg");
+        assert_eq!((image.width(), image.height()), (800, 600));
+        let at = |x: usize, y: usize| &image.pixels()[(y * 800 + x) * 4..][..3];
+        // The hull is filled, and beside the mast is nothing.
+        assert!(
+            at(200, 315)[2] > 200 && at(200, 315)[0] < 60,
+            "{:?}",
+            at(200, 315)
+        );
+        assert!(at(200, 200)[0] > 240);
+        assert!(
+            desk.source(&root.join("sheet.jpg"))
+                .is_some_and(|s| s.ends_with("source.svg"))
+        );
+
+        // What is inside shows once it is cut open or the rest is left out.
+        let core = "<label part='Core' x='20' y='30'>Core</label>";
+        let view = |more: &str| {
+            format!("<model src='boat.blend' x='50' y='50' width='400' height='400' {more}/>{core}")
+        };
+        assert!(
+            draw(&view(""), &[])
+                .expect_err("hidden")
+                .contains("doesn't show")
+        );
+        draw(&view("cut='0.5'"), &[]).expect("a picture");
+        draw(&view("hide='Hull'"), &[]).expect_err("the core hangs under it");
+        draw(&view("lens='35' from='-30 20' draw='render' cut='0'"), &[]).expect_err("hidden");
+        let seen = core.replace("Core", "Mast");
+        let view = |more: &str| {
+            format!("<model src='boat.blend' x='50' y='50' width='400' height='400' {more}/>{seen}")
+        };
+        for more in [
+            "lens='35' from='-30 20' draw='render'",
+            "draw='ink'",
+            "draw='silhouette'",
+        ] {
+            draw(&view(more), &[("size", "400x300")]).expect("a picture");
+        }
+        for (more, says) in [
+            ("lens='35' scale='20'", "no `scale`"),
+            ("lens='35' cut='0.5'", "`cut`"),
+            ("from='over'", "look from"),
+            ("draw='oil'", "`draw` is"),
+        ] {
+            let error = draw(&view(more), &[]).expect_err(more);
+            assert!(error.contains(says), "{more}: {error}");
+        }
+        let gone =
+            draw(&view("").replace("part='Mast'", "part='Masts'"), &[]).expect_err("no part");
+        assert!(gone.contains("It has Mast"), "{gone}");
+        assert!(
+            draw("", &[("style", "ink")]).is_err(),
+            "a sheet has no style"
+        );
+
+        // Undo brings back the picture and the drawing it was made from.
+        let before = read("sheet.jpg");
+        draw("<rect width='9' height='9'/>", &[]).expect("a picture");
+        ask("sheet.jpg", &ModelTask::Undo).expect("undo");
+        assert_eq!(read("sheet.jpg").pixels(), before.pixels());
+        let source = desk.source(&root.join("sheet.jpg")).expect("a drawing");
+        assert!(
+            std::fs::read_to_string(source)
+                .expect("text")
+                .contains("silhouette")
+        );
+
+        // Nothing from outside of the project.
+        let secret = scratch.0.join("secret.png");
+        std::fs::write(&secret, png::encode(1, 1, &[1, 2, 3, 255])).expect("write");
+        std::os::unix::fs::symlink(&secret, root.join("link.png")).expect("a link");
+        for name in ["../secret.png", "link.png", &*secret.to_string_lossy()] {
+            assert!(
+                draw(&format!("<image href='{name}' width='5'/>"), &[]).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn zoom_comes_closer() {
+        if !blender::is_installed() {
+            return;
+        }
+        let scratch = Scratch::new("model-zoom");
+        let desk = desk(&scratch);
+        let script = ModelTask::Run {
+            script: "shapes.box('Block', (1, 1, 1), location=(0, 0, 0.5))".into(),
+        };
+        desk.answer("block.blend", &script, "", &|| false)
+            .expect("a model");
+        let dark = |zoom: &str, flat: &str| {
+            let mut still = Still::default();
+            let to = format!("{zoom}{flat}.jpg");
+            for (name, value) in [
+                ("style", "silhouette"),
+                ("from", "front"),
+                ("size", "200x200"),
+                ("zoom", zoom),
+                ("flat", flat),
+                ("to", &to),
+            ] {
+                still.set(name, value).expect("a setting");
+            }
+            desk.answer("block.blend", &ModelTask::Render(still), "", &|| false)
+                .expect("a picture");
+            let bytes = std::fs::read(desk.roots[0].join(to)).expect("the file");
+            let image = g1::doc::decode_image(&bytes).expect("a picture");
+            let pixels = image.pixels().as_chunks::<4>().0;
+            pixels.iter().filter(|p| p[0] < 110).count()
+        };
+        for flat in ["no", "yes"] {
+            let (far, usual) = (dark("0.5", flat), dark("1", flat));
+            let ratio = usual as f32 / far as f32;
+            assert!((3.5..4.5).contains(&ratio), "{far} {usual}");
         }
     }
 
