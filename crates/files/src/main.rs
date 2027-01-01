@@ -1,6 +1,7 @@
 //! `tess-files`, the TessOS file browser. The same program is the file picker other apps open, and
 //! runs the search by meaning in the background. See `docs/files/index.md`.
 
+mod archive;
 mod clipboard;
 mod drives;
 mod engine;
@@ -137,7 +138,7 @@ fn start(given: &[PathBuf], select: bool) -> (PathBuf, Vec<PathBuf>) {
     let Some(first) = given.first() else {
         return (paths::home(), Vec::new());
     };
-    if first.is_dir() && !select {
+    if (first.is_dir() || archive::browsable(first) && first.is_file()) && !select {
         return (first.clone(), Vec::new());
     }
     let folder = first.parent().unwrap_or(Path::new("/"));

@@ -181,7 +181,11 @@ impl Files {
         }
         let tab = self.here();
         let nothing = if !tab.problem.is_empty() {
-            Some((tr!("This folder can't be shown"), tab.problem.clone()))
+            let title = match tab.at {
+                Where::Archive(..) => tr!("This archive can't be shown"),
+                _ => tr!("This folder can't be shown"),
+            };
+            Some((title, tab.problem.clone()))
         } else if !tab.shown.is_empty() || tab.loading {
             None
         } else if tab.finding() {
@@ -196,6 +200,8 @@ impl Files {
                 tr!("The trash is empty"),
                 tr!("What you throw away waits here."),
             ))
+        } else if matches!(tab.at, Where::Archive(..)) && tab.entries.is_empty() {
+            Some((tr!("This folder is empty"), String::new()))
         } else if !tab.entries.is_empty() && self.picker.is_none() {
             Some((tr!("Only hidden files"), tr!("Press Ctrl+H to show them.")))
         } else if self.picker.is_some() {

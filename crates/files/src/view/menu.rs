@@ -36,6 +36,12 @@ fn line(id: &'static str, text: String, keys: &'static str, act: Act) -> Line {
 
 impl Files {
     fn lines(&self, menu: &Menu) -> Vec<Line> {
+        if let Some(lines) = self.archive_menu(menu) {
+            let lines = lines.into_iter();
+            return lines
+                .map(|l| l.map_or(GAP, |(id, text, keys, act)| line(id, text, keys, act)))
+                .collect();
+        }
         match menu {
             Menu::Folder if self.desk.is_some() => self.desk_lines(),
             Menu::Files if self.desk.is_some() => {
@@ -254,6 +260,8 @@ impl Files {
         }
         lines.push(line("compress", tr!("Compress"), "", Act::Compress));
         if tab.chosen().all(|e| e.kind == Kind::Archive) {
+            let all = tr!("Extract all…");
+            lines.push(line("extract-all", all, "", Act::ExtractAll));
             lines.push(line("extract", tr!("Extract here"), "", Act::Extract));
         }
         lines.push(GAP);

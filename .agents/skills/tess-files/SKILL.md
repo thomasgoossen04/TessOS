@@ -22,6 +22,10 @@ What it offers and why: `docs/files/index.md`.
 - `src/work.rs`: `Work::run` runs a job on a thread; the job sends back closures that change `Files`.
 - `src/entry.rs`: a file as the lists show it, sorting, and sizes and dates in words.
 - `src/ops.rs`: every change to files (`Op`), its progress, and the steps that undo it.
+- `src/archive.rs`: listing archives, taking entries out (`extract`, `unpack_temp`), passwords and
+  locked packing. `bsdtar`, `7z` and the compressors do the work.
+- `src/view/archive.rs`: looking into an archive (`Where::Archive`), the *Extract all* and password
+  dialogs, and `archive_act`, which every `Act` goes through while an archive is open.
 - `src/trash.rs`, `src/places.rs`, `src/clipboard.rs`: the freedesktop trash, the bookmarks GTK
   programs share, and files on the clipboard through `wl-clipboard`.
 - `src/lib.rs`: the library `apps`, `paths` and `picker` are in, which `tess-settings` uses too.
@@ -60,6 +64,17 @@ What it offers and why: `docs/files/index.md`.
   watches `desktop-icons` and `Monitors` for changes, and merges edits under `desktop-icons.lock`.
   It follows the theme itself, so the shell doesn't restart it. Without Vulkan it waits instead of
   ending, or the shell would start it again.
+- An entry in an archive has the path `archive/inside` and `mode == 0`: no such file exists, so
+  nothing may read it. `archive_act` drops what would change it; a new `Act` that touches files has
+  to be listed there.
+- Reading an archive goes through `Files::unlocked`, which asks for the password and then goes on
+  with a `Then`.
+- `7z` reads a password from its input. Never pass one as an argument, and keep it in `Secret`, whose
+  `Debug` shows nothing.
+- `7z` opens zip, 7z and rar. Without it `bsdtar` reads those that aren't locked.
+- Extracting goes into a hidden folder first and what arrives is moved from there, so stopping or a
+  failure leaves nothing. Files taken out to open or copy are in `~/.cache/tessos/archives`, and the
+  next window removes those of windows that are gone, except what is on the clipboard.
 - The portal starts `tess-files --picker` per request, writes a `picker::Request` to its stdin and reads
   a `picker::Answer` from its stdout. Nothing else may print there.
 - The index listens on `$XDG_RUNTIME_DIR/tessos/files-index.sock` for its own user only.
@@ -95,6 +110,7 @@ What it offers and why: `docs/files/index.md`.
 - `Super+F` is bound in `crates/installer/files/hyprland.lua` and listed in
   `crates/settings/src/keybinds.rs`; a test there keeps the two the same.
 - A new program it calls goes into `pkg/tess-files/PKGBUILD`.
+- The tests with passwords need `7z` on `PATH` and say `skipped` without it.
 
 Interface text is wrapped for translation, by the rules in the `new-app` skill. `label()` of
 `Kind` and `SortBy` is parsed, stored and sent to the search model, so it stays English; `title()`

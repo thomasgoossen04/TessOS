@@ -118,7 +118,8 @@ impl Thumbs {
 
     /// The preview of `entry`, or none while it is being made or when it has none.
     pub(crate) fn get(&mut self, entry: &Entry) -> Option<Image> {
-        if entry.dir || entry.size == 0 {
+        // Without a mode it is in an archive, and no file to read.
+        if entry.dir || entry.size == 0 || entry.mode == 0 {
             return None;
         }
         let maker = maker(&entry.name, entry.size)?;

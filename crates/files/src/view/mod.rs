@@ -1,6 +1,7 @@
 //! The window: tabs of folders, what the owner does with the files in them, and the state its
 //! parts draw. Anything that touches a disk or another program runs through [`Work`].
 
+pub(crate) mod archive;
 mod bars;
 mod desk;
 mod dialogs;
@@ -35,6 +36,8 @@ use crate::trash::{self, Trashed};
 use crate::work::Work;
 use crate::{apps, clipboard, drives, paths, search};
 
+use archive::Browsing;
+
 use desk::Desk;
 use dialogs::Dialog;
 use menu::Menu;
@@ -43,6 +46,8 @@ use menu::Menu;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Where {
     Folder(PathBuf),
+    /// An archive, and the folder in it that is shown.
+    Archive(PathBuf, String),
     Trash,
 }
 
@@ -76,7 +81,10 @@ pub(crate) enum Act {
     NewFolder,
     NewFile,
     Compress,
+    /// Beside the archive.
     Extract,
+    /// Into a folder the owner chooses.
+    ExtractAll,
     CopyPath,
     Properties(PathBuf),
     Bookmark(PathBuf),
@@ -168,7 +176,7 @@ impl Tab {
     pub(crate) fn folder(&self) -> Option<&Path> {
         match &self.at {
             Where::Folder(path) => Some(path),
-            Where::Trash => None,
+            Where::Archive(..) | Where::Trash => None,
         }
     }
 
@@ -176,6 +184,7 @@ impl Tab {
         match &self.at {
             Where::Trash => tr!("Trash"),
             Where::Folder(path) => folder_name(path),
+            Where::Archive(file, inside) => folder_name(&archive::inner(file, inside)),
         }
     }
 
@@ -258,6 +267,7 @@ pub(crate) struct Files {
     running: Vec<Running>,
     undo: Vec<Vec<Step>>,
     meaning: Meaning,
+    browsing: Browsing,
     /// The start of the text file in the preview, with the path and time it was read for.
     peek: Option<(PathBuf, i64, String)>,
     path_field: Option<TextField>,
@@ -303,7 +313,12 @@ impl Files {
         let reply = work.reply.clone();
         let mut toasts = Toasts::default();
         toasts.position = ToastPosition::BottomRight;
-        let mut tab = Tab::new(0, Where::Folder(start.to_owned()));
+        let at = if crate::archive::browsable(start) && start.is_file() {
+            Where::Archive(start.to_owned(), String::new())
+        } else {
+            Where::Folder(start.to_owned())
+        };
+        let mut tab = Tab::new(0, at);
         tab.select = select;
         Files {
             work,
@@ -323,6 +338,7 @@ impl Files {
                 on: index::enabled(),
                 ..Default::default()
             },
+            browsing: Browsing::default(),
             peek: None,
             path_field: None,
             dialog: None,
@@ -371,6 +387,11 @@ impl Files {
     /// Starts the threads that follow the drives, the theme and the open folder.
     fn start(&mut self) {
         self.started = true;
+        // A test leaves the owner's clipboard alone.
+        if !cfg!(test) {
+            self.work
+                .run(|_| crate::archive::sweep(&clipboard::get().files));
+        }
         self.load_places();
         self.list(self.tab);
         let watched = Arc::clone(&self.watched);
@@ -456,20 +477,32 @@ impl Files {
 
     /// Reads what the tab shows again.
     fn list(&mut self, n: usize) {
+        if matches!(self.tabs[n].at, Where::Archive(..)) {
+            self.list_archive(n);
+        } else {
+            self.list_files(n);
+        }
+        if n == self.tab {
+            *self.watched.lock() = self.here().folder().map(Path::to_owned);
+        }
+    }
+
+    fn list_files(&mut self, n: usize) {
         let tab = &mut self.tabs[n];
         let (id, at) = (tab.id, tab.at.clone());
         self.work.run(move |reply| {
             let trashed = match &at {
                 Where::Trash => trash::list(),
-                Where::Folder(_) => Vec::new(),
+                Where::Folder(_) | Where::Archive(..) => Vec::new(),
             };
             let list = match &at {
                 Where::Folder(dir) => entry::list(dir).map_err(|e| ops::plain(&e)),
                 Where::Trash => Ok(trashed.iter().filter_map(trash_entry).collect()),
+                Where::Archive(..) => return,
             };
             let space = match &at {
                 Where::Folder(dir) => tess_disks::space(dir),
-                Where::Trash => None,
+                Where::Archive(..) | Where::Trash => None,
             };
             reply.send(move |app, _| {
                 let Some(n) = app.tabs.iter().position(|t| t.id == id && t.at == at) else {
@@ -492,9 +525,6 @@ impl Files {
                 app.arrange(n);
             });
         });
-        if n == self.tab {
-            *self.watched.lock() = self.here().folder().map(Path::to_owned);
-        }
     }
 
     /// Filters and sorts what the tab shows, keeping the selection.
@@ -588,6 +618,7 @@ impl Files {
             // Back in the folder above, the one just left is selected.
             let select = match &left {
                 Where::Folder(path) => vec![path.clone()],
+                Where::Archive(file, inside) => vec![archive::inner(file, inside)],
                 Where::Trash => Vec::new(),
             };
             to.push((left, at));
@@ -620,10 +651,13 @@ impl Files {
     }
 
     fn add_tab(&mut self, path: PathBuf) {
+        self.add_tab_at(Where::Folder(path));
+    }
+
+    fn add_tab_at(&mut self, at: Where) {
         let id = self.next;
         self.next += 1;
-        self.tabs
-            .insert(self.tab + 1, Tab::new(id, Where::Folder(path)));
+        self.tabs.insert(self.tab + 1, Tab::new(id, at));
         self.show_tab(self.tab + 1);
     }
 
@@ -731,6 +765,15 @@ impl Files {
     }
 
     pub(crate) fn run_op(&mut self, op: Op) {
+        self.run_op_then(op, |_, _, _| {});
+    }
+
+    /// Runs `op`, and `then` with the files it made if everything worked.
+    fn run_op_then(
+        &mut self,
+        op: Op,
+        then: impl FnOnce(&mut Files, &mut Cx, &[PathBuf]) + Send + 'static,
+    ) {
         if let Op::Rename { from, name } = &op
             && self.desk.is_some()
         {
@@ -748,9 +791,13 @@ impl Files {
         self.work.run(move |reply| {
             let undoing = matches!(op, Op::Undo(_));
             let done = ops::run(op, &progress);
-            reply.send(move |app, _| {
+            reply.send(move |app, cx| {
                 app.running.retain(|r| r.id != id);
+                let made = (done.failed.is_empty() && !done.stopped).then(|| done.made.clone());
                 app.finished(done, undoing);
+                if let Some(made) = made {
+                    then(app, cx, &made);
+                }
             });
         });
     }
@@ -888,6 +935,20 @@ impl Files {
         if self.picker.is_some() {
             return self.accept(cx);
         }
+        // Archives open like folders.
+        if files.iter().all(|e| crate::archive::browsable(&e.path)) {
+            for (n, file) in files.into_iter().take(8).enumerate() {
+                let to = Where::Archive(file.path.clone(), String::new());
+                if self.desk.is_some() {
+                    self.act(Act::Window(file.path), cx);
+                } else if n == 0 {
+                    self.go(to, cx);
+                } else {
+                    self.add_tab_at(to);
+                }
+            }
+            return;
+        }
         let paths: Vec<PathBuf> = files.iter().map(|e| e.path.clone()).collect();
         self.work.run(move |reply| {
             let mut paths = paths;
@@ -923,6 +984,9 @@ impl Files {
                 None => return,
             },
             None => act,
+        };
+        let Some(act) = self.archive_act(act, cx) else {
+            return;
         };
         let chosen = self.here().chosen_paths();
         let folder = self.here().folder().map(Path::to_owned);
@@ -1029,7 +1093,8 @@ impl Files {
                     self.ask_compress(dir, chosen);
                 }
             }
-            Act::Extract if !chosen.is_empty() => self.run_op(Op::Extract(chosen)),
+            Act::Extract => self.extract_chosen(false, cx),
+            Act::ExtractAll => self.extract_chosen(true, cx),
             Act::CopyPath => {
                 let text: Vec<String> = chosen.iter().map(|p| p.display().to_string()).collect();
                 cx.set_clipboard(text.join("\n"));
@@ -1695,6 +1760,10 @@ impl View for Files {
             }
             frame = std::mem::take(&mut frame).child(self.main_part(cx));
         });
+        // Nothing can be moved about inside an archive.
+        if self.in_archive().is_some() {
+            self.drag = None;
+        }
         self.drop_files(cx);
         let overlay = ornate(|| self.overlay(cx));
 

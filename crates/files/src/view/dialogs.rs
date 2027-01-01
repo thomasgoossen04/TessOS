@@ -6,15 +6,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use g1::Mutex;
-use g1::ui::{Cx, Element, ElementId, Key, TextField, column, div, label, row, scroll_y};
+use g1::ui::{Align, Cx, Element, ElementId, Key, TextField, column, div, label, row, scroll_y};
 use g1::uic::{
     Size, Tone, Variant, btn, checkbox, current_theme, dialog_card, modal_backdrop, muted,
     progress_bar, radio_group, search_input, segmented, text_field, tr,
 };
 
+use super::archive::{Plan, Then};
 use super::bars::{fact, info};
 use super::{Files, Setup, Where, folder_name, follow_index, selection, transfer_op};
 use crate::apps::{self, App};
+use crate::archive::Secret;
 use crate::drives::{self, Drive};
 use crate::entry::{self, Entry};
 use crate::ops::{self, Clash, Format, Op, items};
@@ -38,6 +40,21 @@ pub(crate) enum Dialog {
         files: Vec<PathBuf>,
         name: TextField,
         format: usize,
+        password: TextField,
+    },
+    ExtractAll {
+        archives: Vec<PathBuf>,
+        dest: TextField,
+        show: bool,
+    },
+    /// Of a locked archive.
+    Password {
+        archive: PathBuf,
+        field: TextField,
+        /// Taken when the password is right.
+        then: Option<Box<Then>>,
+        busy: bool,
+        problem: String,
     },
     Clash {
         files: Vec<PathBuf>,
@@ -45,6 +62,8 @@ pub(crate) enum Dialog {
         moving: bool,
         taken: String,
         choice: usize,
+        /// What is extracted rather than copied.
+        extract: Option<Box<Plan>>,
     },
     Delete {
         files: Vec<PathBuf>,
@@ -109,12 +128,12 @@ impl Drop for Facts {
 }
 
 /// What the buttons under a dialog were told.
-struct Told {
-    yes: bool,
-    no: bool,
+pub(super) struct Told {
+    pub(super) yes: bool,
+    pub(super) no: bool,
 }
 
-fn buttons(word: &str, variant: Variant, ready: bool) -> (Element, Told) {
+pub(super) fn buttons(word: &str, variant: Variant, ready: bool) -> (Element, Told) {
     let no = btn(&tr!("Cancel"), Variant::Outline, Size::Md).id("files-dialog-no");
     let yes = btn(word, variant, Size::Md)
         .id("files-dialog-yes")
@@ -126,20 +145,40 @@ fn buttons(word: &str, variant: Variant, ready: bool) -> (Element, Told) {
     (row().gap(8.0).child(no).child(yes), told)
 }
 
-fn problem(text: &str) -> Option<Element> {
+pub(super) fn problem(text: &str) -> Option<Element> {
     let danger = current_theme().palette.danger;
     (!text.is_empty()).then(|| label(text).text_size(12.5).text_color(danger))
 }
 
-fn named(title: &str, field: &mut TextField) -> (Element, bool) {
+pub(super) fn named(title: &str, field: &mut TextField) -> (Element, bool) {
     let input = text_field(field);
     let entered = input.submitted();
     let title = muted(title).text_size(12.0);
     (column().gap(4.0).child(title).child(input), entered)
 }
 
+/// A password field with a button that shows what was typed.
+pub(super) fn secret(title: &str, field: &mut TextField) -> (Element, bool) {
+    let word = if field.secret {
+        tr!("Show")
+    } else {
+        tr!("Hide")
+    };
+    let show = btn(&word, Variant::Outline, Size::Md).id("files-show-password");
+    if show.clicked() {
+        field.secret = !field.secret;
+    }
+    let (input, entered) = named(title, field);
+    let line = row()
+        .gap(8.0)
+        .align(Align::End)
+        .child(input.grow(1.0).min_width(0.0))
+        .child(show);
+    (line, entered)
+}
+
 impl Files {
-    fn show_dialog(&mut self, dialog: Dialog, focus: Option<ElementId>) {
+    pub(super) fn show_dialog(&mut self, dialog: Dialog, focus: Option<ElementId>) {
         self.dialog = Some(dialog);
         self.menu = None;
         self.drag = None;
@@ -188,6 +227,7 @@ impl Files {
             files,
             name,
             format: 0,
+            password: TextField::default().with_secret(),
         };
         self.show_dialog(dialog, focus);
     }
@@ -222,8 +262,16 @@ impl Files {
             moving,
             taken,
             choice: 0,
+            extract: None,
         };
         self.show_dialog(dialog, None);
+    }
+
+    pub(super) fn ask_extract_clash(&mut self, plan: Plan, to: &Path, taken: &[PathBuf]) {
+        self.ask_clash(Vec::new(), to.to_owned(), false, taken);
+        if let Some(Dialog::Clash { extract, .. }) = &mut self.dialog {
+            *extract = Some(Box::new(plan));
+        }
     }
 
     pub(super) fn ask_delete(&mut self, files: Vec<PathBuf>, no_trash: bool) {
@@ -415,21 +463,29 @@ impl Files {
                 files,
                 name,
                 format,
+                password,
             } => {
                 let (field, entered) = named(&tr!("Name"), name);
                 let kinds = segmented("files-format", &Format::ALL.map(Format::ext), *format);
                 *format = kinds.selected().unwrap_or(*format);
-                let full = format!("{}{}", name.text.trim(), Format::ALL[*format].ext());
+                let chosen = Format::ALL[*format];
+                let lock = chosen
+                    .locks()
+                    .then(|| secret(&tr!("Password (optional)"), password));
+                let full = format!("{}{}", name.text.trim(), chosen.ext());
                 let path = dir.join(&full);
                 let empty = name.text.trim().is_empty();
                 let bad = paths::bad_name(if empty { "" } else { &full })
                     .or_else(|| paths::exists(&path).then_some(tr!("This name is taken.")));
                 let (footer, told) = buttons(&tr!("Compress"), Variant::Primary, bad.is_none());
-                if told.yes || entered && bad.is_none() {
+                let also = lock.as_ref().is_some_and(|l| l.1);
+                if told.yes || (entered || also) && bad.is_none() {
                     *open = false;
+                    let locked = chosen.locks() && !password.text.is_empty();
                     self.run_op(Op::Compress {
                         from: files.clone(),
                         to: path,
+                        password: locked.then(|| Secret(password.text.clone())),
                     });
                 }
                 *open &= !told.no;
@@ -437,6 +493,7 @@ impl Files {
                     .gap(10.0)
                     .child(field)
                     .child(kinds)
+                    .children(lock.map(|l| l.0))
                     .children(bad.as_deref().and_then(problem));
                 let text = tr!("Packs {items} into one file.", items = items(files.len()));
                 dialog_card(&tr!("Compress"), &text, body, footer)
@@ -447,6 +504,7 @@ impl Files {
                 moving,
                 taken,
                 choice,
+                extract,
             } => {
                 let options = [
                     tr!("Keep both, with a number in the new name"),
@@ -458,12 +516,21 @@ impl Files {
                     &options.each_ref().map(String::as_str),
                     choice,
                 );
-                let word = if *moving { tr!("Move") } else { tr!("Copy") };
+                let word = match (&extract, *moving) {
+                    (Some(_), _) => tr!("Extract"),
+                    (None, true) => tr!("Move"),
+                    (None, false) => tr!("Copy"),
+                };
                 let (footer, told) = buttons(&word, Variant::Primary, true);
                 if told.yes {
                     *open = false;
                     let clash = [Clash::KeepBoth, Clash::Replace, Clash::Skip][(*choice).min(2)];
-                    self.run_op(transfer_op(files.clone(), to.clone(), *moving, clash));
+                    match extract.take() {
+                        Some(plan) => self.run_extract(*plan, clash),
+                        None => {
+                            self.run_op(transfer_op(files.clone(), to.clone(), *moving, clash));
+                        }
+                    }
                 }
                 *open &= !told.no;
                 dialog_card(&tr!("Some names are taken"), taken, body, footer)
@@ -542,6 +609,8 @@ impl Files {
                 dialog_card(&title, &text, command, footer)
             }
             Dialog::Program { .. } => self.program_card(dialog, open),
+            Dialog::ExtractAll { .. } => self.extract_card(dialog, open, cx),
+            Dialog::Password { .. } => self.password_card(dialog, open),
             Dialog::Properties(facts) => {
                 let close = btn(&tr!("Close"), Variant::Primary, Size::Md).id("files-dialog-yes");
                 let enter = cx.key_presses().iter().any(|k| k.key == Key::Enter);
