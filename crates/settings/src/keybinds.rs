@@ -134,7 +134,7 @@ const ACTIONS: [Action; 18] = [
         id: "logout",
         title: "Log out",
         keys: "SUPER + SHIFT + E",
-        lua: "hl.dsp.exit()",
+        lua: r#"hl.dsp.exec_cmd("tess-bar power logout")"#,
     },
 ];
 

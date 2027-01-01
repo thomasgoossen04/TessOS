@@ -34,13 +34,14 @@ on its standard error. `hyprctl monitors` lists the monitors' names.
 A later version of TessOS can need a setting that an earlier one wrote to change, since a config
 file that is there is never written over. At login `tess-shell` makes each such change once, before
 it reads the config, and keeps the file as it was beside it, as
-`shell.conf.before-<change>`. The list of those made is in `~/.local/state/tessos/migrations`, so a
+`<file>.before-<change>`. The list of those made is in `~/.local/state/tessos/migrations`, so a
 setting the owner sets back stays, and what was changed is logged in `migrations.log` beside it. Only a
 value that an old version wrote is changed; comments and the rest of the file stay.
 
 | Change | What it does |
 |--------|--------------|
 | `desktop-icons-on-every-monitor` | `monitor = any` of the desktop's icons becomes `all` |
+| `log-out-asks-first` | A Log out shortcut that `desktop.lua` has on other keys [asks first](../bar/index.md#asking-first) |
 
 *Keep them up to date* on the Updates page of [Settings](../settings/index.md) turns this off, for an
 owner who edits the files; it is `automatic = false` in `~/.config/tessos/migrations.conf`. Turning it

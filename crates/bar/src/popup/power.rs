@@ -1,7 +1,7 @@
 //! The popup of the battery and the power button: the battery with the time it lasts, the power
 //! profile, and locking, restarting or turning off the computer.
 
-use super::{Outcome, caption, glyph, launch, menu_row, note, power_action_label, title};
+use super::{Outcome, caption, glyph, launch_power, menu_row, note, power_action_label, title};
 use crate::power;
 use g1::ui::{Align, Element, Waker, column, div, label, row, spacer};
 use g1::uic::{ThemeColors, Tone, UiIcon, progress_bar, segmented, tr};
@@ -135,7 +135,7 @@ impl PowerPanel {
                 colors,
             );
             if item.clicked() {
-                launch(action.command, self.simulate);
+                launch_power(&action.launcher(), self.simulate);
                 outcome.close_now = true;
             }
             rows = rows.child(item);

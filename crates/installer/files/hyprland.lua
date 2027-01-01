@@ -7,7 +7,7 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd(
     "grep -qx 0x1af4 /sys/class/drm/card*/device/vendor && export LIBGL_ALWAYS_SOFTWARE=1; exec ghostty"
 ))
 hl.bind("SUPER + Q", hl.dsp.window.close())
-hl.bind("SUPER + SHIFT + E", hl.dsp.exit())
+hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("tess-bar power logout"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd("tess-shell lock"))
 hl.bind("SUPER + P", hl.dsp.exec_cmd("tess-bar power-menu"))
 hl.bind("ALT + Space", hl.dsp.exec_cmd("tess-shell toggle search"))

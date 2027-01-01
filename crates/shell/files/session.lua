@@ -80,6 +80,20 @@ end
 -- The screen saver of an OLED monitor also covers the lock screen there. Input goes to the lock screen.
 hl.layer_rule({ match = { namespace = "^tess-saver$" }, above_lock = true })
 
+-- Logging out asks first. An older hyprland.lua logs out at once: it is bound anew, if the config in use
+-- still has that line, so that a shortcut of the owner's own on these keys stays.
+local config = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/hypr/hyprland.lua"
+if not exists(config) then config = "/etc/xdg/hypr/hyprland.lua" end
+local used = io.open(config, "r")
+if used then
+    local text = "\n" .. used:read("a")
+    used:close()
+    if text:find('\n[ \t]*hl%.bind%("SUPER %+ SHIFT %+ E", hl%.dsp%.exit%(%)%)') then
+        hl.unbind("SUPER + SHIFT + E")
+        hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("tess-bar power logout"))
+    end
+end
+
 hl.bind("Print", hl.dsp.exec_cmd("tess-snip"))
 hl.bind("ALT + F4", hl.dsp.window.close())
 for _, direction in ipairs({ "left", "right", "up", "down" }) do

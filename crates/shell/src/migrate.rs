@@ -14,11 +14,18 @@ struct Migration {
     apply: fn(&str) -> Option<String>,
 }
 
-const MIGRATIONS: [Migration; 1] = [Migration {
-    id: "desktop-icons-on-every-monitor",
-    file: "shell.conf",
-    apply: desktop_on_every_monitor,
-}];
+const MIGRATIONS: [Migration; 2] = [
+    Migration {
+        id: "desktop-icons-on-every-monitor",
+        file: "shell.conf",
+        apply: desktop_on_every_monitor,
+    },
+    Migration {
+        id: "log-out-asks-first",
+        file: "desktop.lua",
+        apply: log_out_asks_first,
+    },
+];
 
 fn config(home: &Path) -> PathBuf {
     home.join(".config/tessos")
@@ -162,6 +169,13 @@ fn desktop_on_every_monitor(text: &str) -> Option<String> {
     (!found.is_empty()).then(|| lines.join("\n"))
 }
 
+/// A shortcut for logging out that Settings gave other keys logged out at once.
+fn log_out_asks_first(text: &str) -> Option<String> {
+    let old = "hl.dsp.exit()) -- logout";
+    let new = "hl.dsp.exec_cmd(\"tess-bar power logout\")) -- logout";
+    text.contains(old).then(|| text.replace(old, new))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +225,19 @@ mod tests {
             desktop_on_every_monitor("[desktop]\nmonitor = DP-1\n"),
             None
         );
+    }
+
+    #[test]
+    fn a_moved_log_out_shortcut_asks_first_too() {
+        let old = "hl.bind(\"SUPER + X\", hl.dsp.exit()) -- logout\n\
+                   hl.bind(\"SUPER + Y\", hl.dsp.exit()) -- own\n";
+        let new = old.replacen(
+            "hl.dsp.exit()) -- logout",
+            "hl.dsp.exec_cmd(\"tess-bar power logout\")) -- logout",
+            1,
+        );
+        assert_eq!(log_out_asks_first(old).as_deref(), Some(&*new));
+        assert_eq!(log_out_asks_first(&new), None);
     }
 
     #[test]

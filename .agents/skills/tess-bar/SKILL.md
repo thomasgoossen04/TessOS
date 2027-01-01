@@ -71,7 +71,11 @@ quick settings and the layout button do; `tess-agent` and scripts use them.
 - `src/power.rs`: centered, themed power menu overlay (`tess-bar power-menu` / `--simulate power`)
   with `1`–`7` keyboard shortcuts for Lock, Log out, Suspend, Restart, Shut down, Screen saver and Boot
   Windows, which `actions` leaves out unless systemd-boot's `LoaderEntries` has `auto-windows`; its
-  `actions` are shared with the start menu and the power popup. Actions run on a thread; the menu closes on success
+  `actions` are shared with the start menu and the power popup, which run each one's `launcher`.
+  An action with `asks` set [asks first](../../../docs/bar/index.md#asking-first), in the menu or alone
+  (`tess-bar power <action>`): never run its `command` from anywhere else. Keys that reach it are in
+  `crates/installer/files/hyprland.lua`, `crates/shell/files/session.lua` and the keybinds of
+  `tess-settings`. Actions run on a thread; the menu closes on success
   and shows the command's error otherwise. `systemctl` power actions need polkit, which is why
   the package depends on it. Lock and Suspend go through `tess-shell` so Suspend waits for
   [lock confirmation](../../../docs/shell/index.md#locking-and-idle).

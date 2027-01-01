@@ -22,7 +22,7 @@ use std::process::ExitCode;
 use tess_bar::{BarConfig, BarMode, Config, DisplayMode, Edge, Exclusive, Radius, SetupPanels};
 use view::{BarView, STRIP, Strip, Surface};
 
-const USAGE: &str = "usage: tess-bar [power-menu | start-menu | theme [<name>] [light|dark] | \
+const USAGE: &str = "usage: tess-bar [power-menu | power <action> | start-menu | theme [<name>] [light|dark] | \
      colors [<palette>|own] [<accent>] | layout <floating|tiling|scrolling> | popup <kind> | refresh [module] | \
      module add <name> before <other> | module remove <name> | \
      --simulate [bar|taskbar|power|popup <kind>]]";
@@ -357,6 +357,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => run_widget(),
         ["power-menu"] => power::run(false),
+        ["power", action] => power::ask(action),
         ["popup", kind @ ..] => popup::run(kind, false),
         ["start-menu"] => popup::start_menu(),
         ["theme", words @ ..] => desktop::set_theme(words),

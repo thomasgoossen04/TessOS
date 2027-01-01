@@ -3,12 +3,12 @@
 
 use g1::gpu::{Anchor, KeyboardInteractivity, Layer, LayerOptions, LinuxOptions, WindowOptions};
 use g1::ui::{
-    Align, AppOptions, Cx, Edges, Element, ElementId, Justify, Key, Shadows, View, Visual, column,
-    label, row, spacer,
+    Align, AppOptions, Cx, Edges, Element, ElementId, Justify, Key, KeyPress, Shadows, View,
+    Visual, column, label, row, spacer,
 };
 use g1::uic::{
-    Tone, UiIcon, card, current_theme, kbd, ornate, tone_border, tone_surface, tone_text, tr,
-    ui_icon_styled,
+    Size as ButtonSize, Tone, UiIcon, Variant, btn, card, current_theme, kbd, ornate, tone_border,
+    tone_surface, tone_text, tr, ui_icon_styled,
 };
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -25,6 +25,10 @@ const ENTRIES: &str =
 const WINDOWS: &str = "auto-windows";
 
 pub(crate) struct PowerAction {
+    /// What `tess-bar power <id>` calls it.
+    id: &'static str,
+    /// It ends the apps that are open, so the owner is asked first.
+    asks: bool,
     key: Key,
     shortcut: &'static str,
     pub(crate) label: &'static str,
@@ -46,11 +50,32 @@ impl PowerAction {
             other => other.to_owned(),
         }
     }
+
+    /// What a popup or a shortcut runs for it: the question first, where there is one.
+    pub(crate) fn launcher(&self) -> String {
+        if self.asks {
+            format!("tess-bar power {}", self.id)
+        } else {
+            self.command.to_owned()
+        }
+    }
+
+    fn question(&self) -> String {
+        match self.id {
+            "logout" => tr!("Log out?"),
+            "restart" => tr!("Restart?"),
+            "shutdown" => tr!("Shut down?"),
+            "windows" => tr!("Restart into Windows?"),
+            _ => self.translated_label(),
+        }
+    }
 }
 
 /// The last one is only for a computer with Windows; see [`actions`].
 const ACTIONS: [PowerAction; 7] = [
     PowerAction {
+        id: "lock",
+        asks: false,
         key: Key::Num1,
         shortcut: "1",
         label: "Lock",
@@ -59,6 +84,8 @@ const ACTIONS: [PowerAction; 7] = [
         danger: false,
     },
     PowerAction {
+        id: "logout",
+        asks: true,
         key: Key::Num2,
         shortcut: "2",
         label: "Log out",
@@ -67,6 +94,8 @@ const ACTIONS: [PowerAction; 7] = [
         danger: false,
     },
     PowerAction {
+        id: "suspend",
+        asks: false,
         key: Key::Num3,
         shortcut: "3",
         label: "Suspend",
@@ -75,6 +104,8 @@ const ACTIONS: [PowerAction; 7] = [
         danger: false,
     },
     PowerAction {
+        id: "restart",
+        asks: true,
         key: Key::Num4,
         shortcut: "4",
         label: "Restart",
@@ -83,6 +114,8 @@ const ACTIONS: [PowerAction; 7] = [
         danger: false,
     },
     PowerAction {
+        id: "shutdown",
+        asks: true,
         key: Key::Num5,
         shortcut: "5",
         label: "Shut down",
@@ -91,6 +124,8 @@ const ACTIONS: [PowerAction; 7] = [
         danger: true,
     },
     PowerAction {
+        id: "saver",
+        asks: false,
         key: Key::Num6,
         shortcut: "6",
         label: "Screen saver",
@@ -100,6 +135,8 @@ const ACTIONS: [PowerAction; 7] = [
         danger: false,
     },
     PowerAction {
+        id: "windows",
+        asks: true,
         key: Key::Num7,
         shortcut: "7",
         label: "Boot Windows",
@@ -132,6 +169,12 @@ struct PowerMenuView {
     look: Appearance,
     actions: &'static [PowerAction],
     selected: usize,
+    /// The action the question is about, while it is asked.
+    asking: Option<usize>,
+    /// Whether the keyboard is on the button that goes on, not on Cancel.
+    on_confirm: bool,
+    /// Opened for this question alone, so that Cancel closes it.
+    only_asks: bool,
     simulate: bool,
     status: Option<String>,
     /// The outcome of the action that is running.
@@ -155,11 +198,7 @@ fn run_action(command: &str) -> Result<(), String> {
         .unwrap_or("")
         .trim();
     Err(if err.is_empty() {
-        tr!(
-            "`{command}` failed ({status})",
-            command = command,
-            status = out.status
-        )
+        format!("`{command}` failed ({})", out.status)
     } else {
         err.to_owned()
     })
@@ -172,16 +211,27 @@ impl PowerMenuView {
             actions: if simulate { &ACTIONS } else { actions() },
             // Lock: Enter pressed without looking loses nothing.
             selected: 0,
+            asking: None,
+            on_confirm: false,
+            only_asks: false,
             simulate,
             status: None,
             running: None,
         }
     }
 
+    /// Does the action, after the question if it ends the open apps.
     fn trigger(&mut self, index: usize, cx: &mut Cx) {
         let Some(action) = self.actions.get(index) else {
             return;
         };
+        if action.asks && self.asking != Some(index) {
+            self.asking = Some(index);
+            self.on_confirm = false;
+            self.status = None;
+            cx.request_redraw();
+            return;
+        }
         if self.simulate {
             self.status = Some(tr!(
                 "Simulated: {label} ({command})",
@@ -202,6 +252,82 @@ impl PowerMenuView {
             waker.wake();
         });
         self.running = Some(rx);
+    }
+
+    /// Leaves the question without doing anything.
+    fn cancel(&mut self, cx: &mut Cx) {
+        if self.only_asks {
+            cx.close();
+        } else {
+            self.asking = None;
+            self.status = None;
+            cx.request_redraw();
+        }
+    }
+
+    /// The keys while the question is asked.
+    fn answer(&mut self, press: KeyPress, cx: &mut Cx) {
+        match press.key {
+            Key::Escape => self.cancel(cx),
+            Key::Left | Key::Right | Key::H | Key::L | Key::Tab => {
+                self.on_confirm = !self.on_confirm;
+            }
+            // A key held down from the menu answers nothing.
+            Key::Enter if !press.repeat => {
+                if !self.on_confirm {
+                    self.cancel(cx);
+                } else if let Some(index) = self.asking {
+                    self.trigger(index, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn question(&mut self, index: usize, cx: &mut Cx) -> Element {
+        let action = &self.actions[index];
+        let (title, verb) = (action.question(), action.translated_label());
+        let (cancel_style, confirm_style) = if self.on_confirm {
+            (Variant::Outline, Variant::Danger)
+        } else {
+            (Variant::Primary, Variant::Outline)
+        };
+        let mut cancelled = false;
+        let mut confirmed = false;
+        let ui = ornate(|| {
+            let t = current_theme();
+            let no = btn(&tr!("Cancel"), cancel_style, ButtonSize::Md).id("power-cancel");
+            let yes = btn(&verb, confirm_style, ButtonSize::Md).id("power-confirm");
+            cancelled = no.clicked();
+            confirmed = yes.clicked();
+            let mut content = column()
+                .grow(1.0)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .gap(12.0)
+                .child(label(title).text_size(18.0).medium())
+                .child(
+                    label(tr!("Open apps close, and what they haven't saved is lost."))
+                        .text_size(12.5)
+                        .text_color(t.palette.muted),
+                )
+                .child(row().gap(12.0).child(no).child(yes));
+            if let Some(status) = &self.status {
+                let text = label(status.clone()).text_size(11.5);
+                content = content.child(text.text_color(tone_text(&t, Tone::Accent)));
+            }
+            card()
+                .full_size()
+                .background(self.look.panel_fill())
+                .shadows(Shadows::default())
+                .child(content)
+        });
+        if cancelled {
+            self.cancel(cx);
+        } else if confirmed {
+            self.trigger(index, cx);
+        }
+        ui
     }
 
     /// Closes the menu once its action went through, or shows why it didn't.
@@ -226,6 +352,10 @@ impl View for PowerMenuView {
 
         let mut triggered: Option<usize> = None;
         for press in cx.key_presses() {
+            if self.asking.is_some() {
+                self.answer(press, cx);
+                continue;
+            }
             match press.key {
                 Key::Escape => {
                     cx.close();
@@ -247,6 +377,14 @@ impl View for PowerMenuView {
                     }
                 }
             }
+        }
+
+        if let Some(index) = triggered {
+            self.selected = index;
+            self.trigger(index, cx);
+        }
+        if let Some(index) = self.asking {
+            return self.question(index, cx);
         }
 
         let mut clicked: Option<usize> = None;
@@ -350,7 +488,7 @@ impl View for PowerMenuView {
                 .child(footer)
         });
 
-        if let Some(idx) = clicked.or(triggered) {
+        if let Some(idx) = clicked {
             self.selected = idx;
             self.trigger(idx, cx);
         }
@@ -359,10 +497,28 @@ impl View for PowerMenuView {
     }
 }
 
+/// `tess-bar power <action>`: the question before an action that ends the open apps.
+pub(crate) fn ask(id: &str) -> Result<(), String> {
+    tess_ui::i18n::init();
+    let index = actions()
+        .iter()
+        .position(|action| action.id == id && action.asks)
+        .ok_or_else(|| format!("no power action `{id}` that asks"))?;
+    let mut view = PowerMenuView::new(false);
+    view.asking = Some(index);
+    view.selected = index;
+    view.only_asks = true;
+    show(view)
+}
+
 /// Opens the centered power menu layer-shell overlay (or a regular window in `simulate` mode).
 pub(crate) fn run(simulate: bool) -> Result<(), String> {
     tess_ui::i18n::init();
-    let mut view = PowerMenuView::new(simulate);
+    show(PowerMenuView::new(simulate))
+}
+
+fn show(mut view: PowerMenuView) -> Result<(), String> {
+    let simulate = view.simulate;
     let size = (TILE * view.actions.len() as u32, HEIGHT);
     let window = if simulate {
         WindowOptions {
@@ -429,8 +585,13 @@ mod tests {
 
         ui.push_event(key_down(Key::Num7));
         ui.frame(&mut view, size, 1.0, 0.016);
-        assert_eq!(view.selected, 6);
+        assert_eq!((view.selected, view.asking), (6, Some(6)));
 
+        // Out of the question, then out of the menu.
+        ui.push_event(key_down(Key::Escape));
+        ui.frame(&mut view, size, 1.0, 0.016);
+        assert!(view.asking.is_none() && !ui.close_requested());
+        ui.push_event(InputEvent::KeyUp(Key::Escape));
         ui.push_event(key_down(Key::Escape));
         ui.frame(&mut view, size, 1.0, 0.016);
         assert!(ui.close_requested());
@@ -447,6 +608,59 @@ mod tests {
         assert_eq!(
             view.status.as_deref(),
             Some("Simulated: Lock (tess-shell lock)")
+        );
+    }
+
+    fn press(view: &mut PowerMenuView, ui: &mut Ui, key: Key) {
+        ui.push_event(key_down(key));
+        ui.frame(view, Size::new(700.0, 176.0), 1.0, 0.016);
+        ui.push_event(InputEvent::KeyUp(key));
+        ui.frame(view, Size::new(700.0, 176.0), 1.0, 0.016);
+    }
+
+    #[test]
+    fn what_ends_the_open_apps_asks_and_starts_on_cancel() {
+        for (key, index) in [(Key::Num2, 1), (Key::Num4, 3), (Key::Num5, 4)] {
+            let mut view = PowerMenuView::new(true);
+            let mut ui = Ui::new(Theme::default());
+            press(&mut view, &mut ui, key);
+            assert_eq!((view.asking, view.status.as_ref()), (Some(index), None));
+            // Enter alone is Cancel.
+            press(&mut view, &mut ui, Key::Enter);
+            assert_eq!((view.asking, view.status.as_ref()), (None, None));
+            assert!(!ui.close_requested());
+            press(&mut view, &mut ui, key);
+            press(&mut view, &mut ui, Key::Right);
+            press(&mut view, &mut ui, Key::Enter);
+            let done = view.status.expect("done");
+            assert!(done.starts_with("Simulated: "), "{done}");
+        }
+    }
+
+    #[test]
+    fn a_question_on_its_own_closes_on_cancel() {
+        let mut view = PowerMenuView::new(true);
+        view.asking = Some(4);
+        view.only_asks = true;
+        let mut ui = Ui::new(Theme::default());
+        press(&mut view, &mut ui, Key::Escape);
+        assert!(ui.close_requested() && view.status.is_none());
+    }
+
+    #[test]
+    fn only_what_ends_the_open_apps_goes_through_the_question() {
+        let launchers: Vec<String> = ACTIONS.iter().map(PowerAction::launcher).collect();
+        assert_eq!(
+            launchers,
+            [
+                "tess-shell lock",
+                "tess-bar power logout",
+                "tess-shell suspend",
+                "tess-bar power restart",
+                "tess-bar power shutdown",
+                ACTIONS[5].command,
+                "tess-bar power windows",
+            ]
         );
     }
 

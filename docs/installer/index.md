@@ -141,7 +141,7 @@ At login Hyprland starts [desktop setup](../setup/index.md) with `tess-setup --s
 It loads the owner’s layout and window colors from `~/.config/tessos/desktop.lua` when present.
 
 `/etc/xdg/hypr/hyprland.lua` sets the chosen keyboard layout, which `desktop.lua` can change. `SUPER+Return` opens a terminal (Ghostty, the default; in a virtual machine
-with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` leaves.
+with a virtio GPU it renders in software), `SUPER+Q` closes a window and `SUPER+Shift+E` logs out, after asking.
 `SUPER+1`…`9` shows a workspace, `SUPER+Shift+1`…`9` moves the focused window there and
 `SUPER+Shift+F` floats or tiles it. `SUPER+F` opens the [file browser](../files/index.md) and `SUPER+S` the
 [snipping tool](../snip/index.md). `SUPER+V` opens the [clipboard history](../clipboard/index.md) and

@@ -1029,6 +1029,14 @@ fn launch(command: &str, simulate: bool) {
     }
 }
 
+/// Starts a power action before this returns: the popup closes right after, which would end a
+/// thread that had yet to start it.
+fn launch_power(command: &str, simulate: bool) {
+    if !simulate {
+        system::spawn_shell(command);
+    }
+}
+
 /// Runs `job` on a thread and hands its result to the view, waking it.
 fn background<T: Send + 'static>(
     waker: Waker,
@@ -1301,10 +1309,14 @@ impl StartMenu {
             )
             .child(spacer());
         let buttons = [
-            ("lock", UiIcon::Lock, power_menu::actions()[0].command),
-            ("logout", UiIcon::LogOut, power_menu::actions()[1].command),
-            ("settings", UiIcon::Settings, "tess-settings"),
-            ("power", UiIcon::Power, "tess-bar power-menu"),
+            ("lock", UiIcon::Lock, power_menu::actions()[0].launcher()),
+            (
+                "logout",
+                UiIcon::LogOut,
+                power_menu::actions()[1].launcher(),
+            ),
+            ("settings", UiIcon::Settings, "tess-settings".to_owned()),
+            ("power", UiIcon::Power, "tess-bar power-menu".to_owned()),
         ];
         for (id, icon, command) in buttons {
             let button = div()
@@ -1315,10 +1327,11 @@ impl StartMenu {
                 .hover_background(colors.text.with_alpha(0.08))
                 .child(glyph(icon, 17.0, colors.text));
             if button.clicked() {
-                launch(command, simulate);
                 if id == "settings" {
+                    launch(&command, simulate);
                     outcome.close = true;
                 } else {
+                    launch_power(&command, simulate);
                     outcome.close_now = true;
                 }
             }
@@ -1382,7 +1395,7 @@ impl StartMenu {
                     colors,
                 );
                 if item.clicked() {
-                    launch(action.command, simulate);
+                    launch_power(&action.launcher(), simulate);
                     outcome.close_now = true;
                 }
                 body = body.child(item);

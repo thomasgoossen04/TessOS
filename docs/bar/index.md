@@ -211,6 +211,16 @@ Suspend use [the shell's session lock](../shell/index.md#locking-and-idle), and 
 confirmation that the session is locked. Suspend, Restart and Shut down ask logind, which lets the
 active session do them through polkit (a dependency of the package).
 
+### Asking first
+
+Log out, Restart, Shut down and Boot Windows end the apps that are open, so each asks before it
+does, wherever it is chosen: the power menu, the popups and `SUPER+Shift+E`. The question starts on
+Cancel; the arrows or Tab move to the other button, and Escape leaves. Lock and Suspend don't ask.
+The popups and the shortcut run `tess-bar power <action>` (`logout`, `restart`, `shutdown`,
+`windows`), which shows the question alone. An older `hyprland.lua` that logs out at once on
+`SUPER+Shift+E` is bound anew by [the session's settings](../shell/index.md); other shortcuts of the
+owner's stay as they are.
+
 ## Starting the AI
 
 While the AI isn't running, its button opens a popup that says what the model is doing: stopped,
