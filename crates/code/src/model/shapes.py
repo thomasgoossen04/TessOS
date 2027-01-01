@@ -643,3 +643,310 @@ def symmetric(part, axis="x"):
     bm.free()
     part.data.update()
     return part
+
+
+# Scenes
+
+
+# Where a file is looked for that isn't given by its whole path.
+ROOT = ""
+
+
+def use(file, name=None, location=(0, 0, 0), rotation=(0, 0, 0), scale=1.0, parent=None):
+    """Puts a copy of another model in this one, under an empty `name`, which is what to move, turn and scale. Its
+    file isn't changed, and doesn't change this model later. Parts and materials get the name in front of theirs:
+    `Merlin/Hull`. Cameras, lights and what is marked as a set stay out.
+    """
+    import os
+
+    path = os.path.join(ROOT, file)
+    if not path.endswith(".blend"):
+        raise ValueError("use a .blend file; import others with bpy.ops.import_scene and the like")
+    if not os.path.isfile(path):
+        raise ValueError(f"there is no model {file}")
+    name = name or os.path.splitext(os.path.basename(path))[0]
+    if name in bpy.data.objects:
+        raise ValueError(f"there is a part {name} already; take it out first with shapes.remove_all")
+    before, libraries = set(bpy.data.materials), set(bpy.data.libraries)
+    with bpy.data.libraries.load(path, link=False) as (there, here):
+        here.scenes = there.scenes[:1]
+        known = {*there.objects, *there.materials}
+    for library in set(bpy.data.libraries) - libraries:
+        bpy.data.libraries.remove(library)
+
+    def named(thing):
+        # Blender numbers a name that is taken here.
+        plain = thing.name.rpartition(".")[0]
+        thing.name = f"{name}/{plain if thing.name not in known and plain in known else thing.name}"
+
+    scene = here.scenes[0]
+    parts = [p for p in scene.objects if p.type not in {"CAMERA", "LIGHT"} and not p.get("set")]
+    spare = [p for p in scene.objects if p not in parts]
+    scene.view_layers[0].update()
+    places = {p: p.matrix_world.copy() for p in parts}
+    holder = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(holder)
+    for p in parts:
+        bpy.context.scene.collection.objects.link(p)
+        named(p)
+        if p.parent not in places:
+            p.parent = holder
+            p.matrix_parent_inverse = Matrix()
+            p.matrix_world = places[p]
+    for p in spare:
+        bpy.data.objects.remove(p)
+    bpy.data.scenes.remove(scene)
+    for made in set(bpy.data.materials) - before:
+        named(made)
+    holder.empty_display_size = 0.1
+    holder.matrix_world = Matrix.LocRotScale(location, _euler(rotation), Vector((scale, scale, scale)))
+    bpy.context.view_layer.update()
+    return attach(holder, parent) if parent is not None else holder
+
+
+def remove_all(name):
+    """Deletes a part and everything that hangs under it, such as a model that `use` put in."""
+    for gone in [part(name), *part(name).children_recursive]:
+        bpy.data.objects.remove(gone)
+
+
+def _aimed(made, place, look, roll=0.0):
+    way = Vector(look) - Vector(place)
+    if way.length < 1e-6:
+        raise ValueError("it can't look at the point where it is")
+    turn = way.to_track_quat("-Z", "Y").to_matrix() @ Matrix.Rotation(math.radians(roll), 3, "Z")
+    made.matrix_world = Matrix.Translation(place) @ turn.to_4x4()
+    return made
+
+
+def camera(place, look, lens=50.0, roll=0.0):
+    """Sets the camera of the scene at `place`, looking at a point. Pictures use it when nobody says where from."""
+    scene = bpy.context.scene
+    made = bpy.data.objects.get("Camera")
+    if made is None or made.type != "CAMERA":
+        made = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+        scene.collection.objects.link(made)
+    made.data.lens = lens
+    made.data.clip_start, made.data.clip_end = 0.01, 10000
+    scene.camera = made
+    return _aimed(made, place, look, roll)
+
+
+def light(name, place, look=(0, 0, 0), kind="area", power=100.0, size=1.0, color="#ffffff"):
+    """Adds a light, or changes the one of this name. `area` is a window or lamp of `size` meters, `spot` a beam of
+    `size` degrees, `point` a bulb, all with a power in watts; `sun` comes from `place` to `look` everywhere and has
+    a power of 1 to 5. Pictures use a scene's own lights when nobody says which."""
+    kinds = {"area": "AREA", "spot": "SPOT", "point": "POINT", "sun": "SUN"}
+    if kind not in kinds:
+        raise ValueError(f"a light is {', '.join(kinds)}")
+    old = bpy.data.objects.get(name)
+    if old is not None:
+        if old.type != "LIGHT":
+            raise ValueError(f"{name} is a part already")
+        bpy.data.objects.remove(old)
+    data = bpy.data.lights.new(name, kinds[kind])
+    data.energy, data.color = power, globals()["color"](color) if isinstance(color, str) else color
+    if kind == "area":
+        data.size = size
+    elif kind == "spot":
+        data.spot_size, data.spot_blend = math.radians(size), 0.4
+    elif kind == "point":
+        data.shadow_soft_size = size / 2
+    else:
+        data.angle = math.radians(1)
+    made = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(made)
+    return _aimed(made, place, look)
+
+
+# Figures
+
+
+# Of someone 1 tall who faces -Y: how high the hips are, how far the back leans, and where ankles and wrists are, the
+# left ones first. Left is +X.
+POSES = {
+    "stand": (0.515, 0, ((0.055, 0.01, 0.05), (-0.06, -0.03, 0.05)), ((0.15, -0.03, 0.5), (-0.15, -0.04, 0.5))),
+    "walk": (0.5, 4, ((0.045, -0.15, 0.05), (-0.045, 0.19, 0.085)), ((0.14, 0.1, 0.53), (-0.14, -0.15, 0.55))),
+    "run": (0.49, 16, ((0.045, -0.2, 0.16), (-0.045, 0.3, 0.2)), ((0.12, 0.08, 0.66), (-0.1, -0.24, 0.76))),
+    "sit": (0.285, -2, ((0.06, -0.24, 0.05), (-0.06, -0.25, 0.05)), ((0.07, -0.2, 0.345), (-0.07, -0.2, 0.345))),
+    "crouch": (0.21, 24, ((0.08, -0.07, 0.05), (-0.07, 0.07, 0.075)), ((0.08, -0.24, 0.3), (-0.08, -0.24, 0.26))),
+    "kneel": (0.3, 6, ((0.06, -0.2, 0.05), (-0.055, 0.2, 0.05)), ((0.07, -0.2, 0.36), (-0.13, -0.08, 0.34))),
+    "hips": (0.515, 0, ((0.075, 0, 0.05), (-0.075, -0.02, 0.05)), ((0.125, -0.02, 0.57), (-0.125, -0.02, 0.57))),
+    "crossed": (0.515, 0, ((0.055, 0.01, 0.05), (-0.065, -0.03, 0.05)), ((-0.035, -0.095, 0.71), (0.035, -0.115, 0.68))),
+    "point": (0.515, 0, ((0.055, 0.02, 0.05), (-0.055, -0.03, 0.05)), ((0.15, -0.03, 0.5), (-0.13, -0.31, 0.84))),
+}
+HAIR = ("short", "long", "bun", "tail", "none")
+
+
+def figure(name, height=1.75, pose="stand", location=(0, 0, 0), turn=0.0, lean=None, left_hand=None, right_hand=None, left_foot=None, right_foot=None, looks=None, build=1.0, hair="short", clothes=None, skin=None, hair_color=None, boots=None, parent=None):
+    """A simple person for scenes, who stands on `location`, faces -Y and is turned by `turn` degrees: for figures
+    that are small in a picture, seen from behind, or dark against the light. It has no face.
+
+    `left_hand` and `right_hand` are points that the fingertips touch, `left_foot` and `right_foot` ones that a heel stands on
+    and `looks` what the head turns to, all in the world. `lean` bends the back forward in degrees, and `build` makes
+    someone slighter or broader. The colors are materials. Prints how far a hand or foot is from a point out of its reach.
+    """
+    if pose not in POSES:
+        raise ValueError(f"a pose is {', '.join(POSES)}")
+    if hair not in HAIR:
+        raise ValueError(f"hair is {', '.join(HAIR)}")
+    clothes = clothes or material("FigureClothes", "#4b5563", roughness=0.9)
+    boots = boots or material("FigureBoots", "#2b2622", roughness=0.7)
+    skin = skin or material("FigureSkin", "#b98a6c", roughness=0.6)
+    hair_color = hair_color or material("FigureHair", "#3a2a1e", roughness=0.8)
+    hips, usual, feet, hands = POSES[pose]
+    lean = usual if lean is None else lean
+    frame = Matrix.LocRotScale(location, _euler((0, 0, turn)), Vector((height, height, height)))
+    inner = frame.inverted()
+    here = lambda point: inner @ Vector(point)
+
+    pelvis = Vector((0, 0, hips))
+    bend = Matrix.Rotation(math.radians(lean), 3, "X")
+    spine = lambda x, y, z: pelvis + bend @ Vector((x, y, z))
+    fat = lambda r: r * build
+    body, shoes, palms = [], [], []
+
+    wanted = {"left foot": left_foot, "right foot": right_foot, "left hand": left_hand, "right hand": right_hand}
+    for side, sign in (("left", 1), ("right", -1)):
+        at = 0 if sign > 0 else 1
+        goal = Vector(feet[at])
+        if wanted[f"{side} foot"] is not None:
+            goal = here(wanted[f"{side} foot"]) + Vector((0, 0, 0.05))
+        hip = pelvis + Vector((0.046 * sign, 0, -0.01))
+        knee, ankle = _bent(hip, goal, 0.235, 0.235, Vector((0.15 * sign, -1, 0)))
+        _far(name, f"{side} foot", wanted, (ankle - goal).length * height)
+        body += [(hip, fat(0.053), knee, fat(0.037)), (knee, fat(0.036), knee.lerp(ankle, 0.35), fat(0.036)), (knee.lerp(ankle, 0.35), fat(0.036), ankle, 0.025)]
+        # The toes rest on the ground when the heel is up.
+        way = Vector((0.14 * sign, -1, 0)).normalized()
+        drop = min(max(ankle.z - 0.05, 0), 0.05)
+        if knee.z < 0.09 and knee.y < ankle.y:
+            way, drop = Vector((0, 0.25, -1)).normalized(), 0
+        heel, toe = ankle + Vector((0, 0, -0.027)) - way * 0.012, ankle + way * 0.095 + Vector((0, 0, -0.032 - drop))
+        shoes += [(ankle + (knee - ankle).normalized() * 0.07, 0.031, ankle, 0.029), (ankle, 0.029, heel, 0.023), (heel, 0.022, ankle.lerp(toe, 0.62) + Vector((0, 0, -0.006)), 0.024), (ankle, 0.027, ankle.lerp(toe, 0.62), 0.022), (ankle.lerp(toe, 0.62), 0.022, toe, 0.017)]
+
+        shoulder = spine(0.098 * sign * (0.6 + 0.4 * build), 0, 0.3)
+        target = wanted[f"{side} hand"]
+        goal = Vector(hands[at])
+        if target is not None:
+            tip = here(target)
+            goal = tip - (tip - shoulder).normalized() * 0.098
+        elif lean != usual:
+            goal = spine(*(Matrix.Rotation(math.radians(-usual), 3, "X") @ (goal - pelvis)))
+        hint = Vector((0.5 * sign, 0.5, -0.9)) if pose not in {"hips"} or target is not None else Vector((1.0 * sign, 0.5, 0))
+        elbow, wrist = _bent(shoulder, goal, 0.172, 0.15, hint)
+        _far(name, f"{side} hand", wanted, (wrist - goal).length * height)
+        body += [(shoulder, fat(0.034), elbow, fat(0.026)), (elbow, fat(0.026), wrist, 0.019)]
+        along = (here(target) - wrist if target is not None else wrist - elbow).normalized()
+        palms += _hand(wrist, along, sign, flat=target is not None or pose == "point")
+
+    for z, wide, thick in ((0.02, 0.036, 0.064), (0.1, 0.03, 0.056), (0.19, 0.04, 0.063), (0.25, 0.046, 0.06)):
+        body.append((spine(-wide * build, 0, z), fat(thick), spine(wide * build, 0, z), fat(thick)))
+    for sign in (1, -1):
+        body += [(spine(0.03 * sign, 0, 0.02), fat(0.06), spine(0.038 * sign, 0, 0.22), fat(0.06))]
+    body += [(spine(-0.08 * build, 0, 0.3), fat(0.036), spine(0.08 * build, 0, 0.3), fat(0.036)), (spine(0, 0.005, 0.3), 0.045, spine(0, -0.002, 0.335), 0.034)]
+
+    base = spine(0, -0.004, 0.335)
+    top = base + Matrix.Rotation(math.radians(lean * 0.4), 3, "X") @ Vector((0, -0.012, 0.085))
+    face = Vector((0, -1, 0))
+    if looks is not None:
+        face = (here(looks) - top).normalized()
+        # A neck turns so far and no further.
+        flat = max(-1.3, min(1.3, math.atan2(face.x, -face.y)))
+        rise = max(-0.7, min(0.7, math.asin(max(-1, min(1, face.z)))))
+        face = Vector((math.sin(flat) * math.cos(rise), -math.cos(flat) * math.cos(rise), math.sin(rise)))
+    across = (-face).cross(Vector((0, 0, 1))).normalized()
+    skull = Matrix((across, -face, across.cross(-face))).transposed()
+    on_head = lambda x, y, z: top + skull @ Vector((x, y, z))
+    ball = lambda x, y, z, r: (on_head(x, y, z), r, on_head(x, y, z), r)
+    head = [(base + Vector((0, 0.004, -0.03)), 0.03, top + Vector((0, 0.006, -0.02)), 0.028)]
+    head += [(on_head(0, 0.012, 0.022), 0.056, on_head(0, -0.012, 0.018), 0.052), (on_head(0, -0.016, 0.0), 0.046, on_head(0, -0.034, -0.042), 0.022)]
+    head += [(on_head(0, -0.066, 0.006), 0.006, on_head(0, -0.074, -0.012), 0.008), ball(0.054, 0.006, -0.004, 0.011), ball(-0.054, 0.006, -0.004, 0.011)]
+    strands = []
+    if hair != "none":
+        strands += [(on_head(0, 0.022, 0.03), 0.06, on_head(0, -0.004, 0.044), 0.05), (on_head(0, 0.03, 0.02), 0.055, on_head(0, 0.03, -0.012), 0.046)]
+    if hair == "long":
+        for x in (-0.03, 0, 0.03):
+            strands.append((on_head(x, 0.03, 0.0), 0.036, spine(x * 1.3, 0.05, 0.25), 0.026))
+    elif hair == "bun":
+        strands.append(ball(0, 0.085, 0.05, 0.028))
+    elif hair == "tail":
+        strands += [(on_head(0, 0.07, 0.045), 0.02, on_head(0, 0.11, 0.02), 0.022), (on_head(0, 0.11, 0.02), 0.022, on_head(0, 0.105, -0.08), 0.008)]
+
+    grown = lambda pieces: [(frame @ a, ra * height, frame @ b, rb * height) for a, ra, b, rb in pieces]
+    made = _grown(name, grown(body), height * 0.008, clothes)
+    for what, pieces, grain, look in (("Boots", shoes, 0.0055, boots), ("Hands", palms, 0.0026, skin), ("Head", head, 0.0042, skin), ("Hair", strands, 0.0055, hair_color)):
+        if pieces:
+            attach(_grown(name + what, grown(pieces), height * grain, look), made)
+    if left_foot is None and right_foot is None:
+        # Smoothing makes the soles a little thinner.
+        bpy.context.view_layer.update()
+        low = min((p.matrix_world @ Vector(c)).z for p in [made, *made.children] for c in p.bound_box)
+        made.location.z += frame.translation.z - low
+    return attach(made, parent) if parent is not None else made
+
+
+def _far(name, what, wanted, distance):
+    if wanted[what] is not None and distance > 0.02:
+        print(f"the {what} of {name} is {distance:.2f} m short of its point; move {name} closer, or lean")
+
+
+def _bent(start, goal, first, second, hint):
+    """The joint and the end of a limb of two lengths that goes from `start` to `goal` and bends toward `hint`."""
+    way = goal - start
+    far = max(min(way.length, (first + second) * 0.999), abs(first - second) + 1e-4)
+    way = way.normalized() if way.length > 1e-6 else Vector((0, 0, -1))
+    along = (first**2 - second**2 + far**2) / (2 * far)
+    out = hint - way * hint.dot(way)
+    if out.length < 1e-4:
+        out = way.orthogonal()
+    joint = start + way * along + out.normalized() * math.sqrt(max(first**2 - along**2, 0))
+    return joint, start + way * far
+
+
+def _hand(wrist, along, sign, flat):
+    """A hand of someone 1 tall, with its fingers straight or relaxed."""
+    down = Vector((0, 0, -1))
+    # The thumb is on top of a hand that reaches, and in front of one that hangs.
+    up = -down - along * (-down).dot(along)
+    up = up.normalized() if up.length > 0.3 else Vector((0, -1, 0))
+    inward = along.cross(up) * sign
+    at = lambda a, u, i: wrist + along * a + up * u + inward * i
+    bones = [(at(0, 0, 0), 0.016, at(0.022, 0.008, 0), 0.013), (at(0.01, 0, 0), 0.014, at(0.045, 0.014, 0), 0.0105), (at(0.01, 0, 0), 0.014, at(0.043, -0.012, 0), 0.0095)]
+    for finger, (u, reach) in enumerate(((0.0165, 0.092), (0.006, 0.098), (-0.0045, 0.093), (-0.0145, 0.082))):
+        curl = 0.0 if flat else 0.014 + finger * 0.003
+        middle = at(0.045 + (reach - 0.045) * 0.5, u * 1.08, curl * 0.35)
+        bones += [(at(0.042, u, 0), 0.0066, middle, 0.006), (middle, 0.006, at(reach - curl * 0.5, u * 1.1, curl), 0.0048)]
+    bones += [(at(0.012, 0.012, 0.004), 0.0085, at(0.034, 0.033, 0.01), 0.007), (at(0.034, 0.033, 0.01), 0.007, at(0.055, 0.037, 0.012), 0.0055)]
+    return bones
+
+
+def _grown(name, pieces, grain, material):
+    """One smooth skin around `pieces`, each from a point with a radius to another."""
+    bm = bmesh.new()
+    for a, ra, b, rb in pieces:
+        for at, r in ((a, ra), (b, rb)):
+            bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=r, matrix=Matrix.Translation(at))
+        way = b - a
+        if way.length > 1e-6:
+            # Where a cone touches both balls.
+            slope = max(-0.95, min(0.95, (ra - rb) / way.length))
+            shrink = math.sqrt(1 - slope * slope)
+            unit = way.normalized()
+            low, high = a + unit * ra * slope, b + unit * rb * slope
+            turn = unit.to_track_quat("Z", "Y").to_matrix().to_4x4()
+            place = Matrix.Translation((low + high) / 2) @ turn
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=ra * shrink, radius2=rb * shrink, depth=(high - low).length, matrix=place)
+    made = _object(name, bm, material, (0, 0, 0), (0, 0, 0), None, True)
+    skin = made.modifiers.new("skin", "REMESH")
+    skin.mode, skin.voxel_size, skin.use_smooth_shade = "VOXEL", grain, True
+    soft = made.modifiers.new("soft", "SMOOTH")
+    soft.factor, soft.iterations = 0.5, 6
+    mesh = _baked(made)
+    old, made.data = made.data, mesh
+    made.modifiers.clear()
+    bpy.data.meshes.remove(old)
+    mesh.name = name
+    _own_material(made, material)
+    mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+    _centre(made)
+    return made

@@ -82,7 +82,7 @@ fn uuid() -> String {
 }
 
 /// A secret that names an agent to the app.
-pub(crate) fn token() -> String {
+pub fn token() -> String {
     uuid()
 }
 

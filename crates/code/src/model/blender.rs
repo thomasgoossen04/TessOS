@@ -47,6 +47,10 @@ pub(crate) struct Job<'a> {
     /// The file to open; an empty scene when it isn't there.
     pub model: Option<&'a Path>,
     pub script: Option<&'a str>,
+    /// Where the script finds other models.
+    pub root: Option<&'a Path>,
+    /// Keep the files that it uses in it.
+    pub packs: bool,
     /// Say what it is made of.
     pub describe: bool,
     pub save: Option<&'a Path>,
@@ -113,6 +117,8 @@ pub(crate) fn run_watched(job: &Job, watch: &Watch) -> Result<Report, String> {
             job.script.map_or(JsonValue::Null, JsonValue::from),
         ),
         ("shapes", SHAPES.into()),
+        ("root", path(job.root)),
+        ("packs", job.packs.into()),
         ("describe", job.describe.into()),
         ("save", path(job.save)),
         ("export", path(job.show.or(job.export))),

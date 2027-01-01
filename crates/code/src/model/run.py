@@ -217,9 +217,22 @@ def empty():
 def run_script(code):
     shapes = types.ModuleType("shapes")
     exec(compile(job["shapes"], "shapes.py", "exec"), shapes.__dict__)
+    shapes.ROOT = job.get("root") or ""
     sys.modules["shapes"] = shapes
     names = {"__name__": "__main__", "bpy": bpy, "shapes": shapes, "Vector": Vector}
     exec(compile(code, "script", "exec"), names)
+
+
+def pack():
+    """Puts the files that the model uses into it, as it may be saved elsewhere."""
+    for library in bpy.data.libraries:
+        report["problems"].append(f"it links to {library.filepath}, which isn't saved with it; use shapes.use for a copy")
+    for image in bpy.data.images:
+        if image.source == "FILE" and not image.packed_file:
+            try:
+                image.pack()
+            except RuntimeError:
+                report["problems"].append(f"the picture {image.filepath} of a material is missing")
 
 
 def step(what):
@@ -245,6 +258,8 @@ def work():
             bpy.ops.object.mode_set(mode="OBJECT")
     if job.get("describe"):
         report["model"], report["problems"] = describe()
+    if job.get("packs"):
+        pack()
     if job.get("save"):
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=job["save"], compress=True, copy=True)

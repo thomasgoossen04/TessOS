@@ -87,6 +87,8 @@ pub struct Desk {
     pub kept: PathBuf,
     /// Whether it gets pictures of its work.
     pub sees: bool,
+    /// Whether models get the files that they use, as they may be saved elsewhere.
+    pub packs: bool,
 }
 
 /// What an agent hears, and the file to show to the owner.
@@ -290,6 +292,12 @@ impl Desk {
         })
     }
 
+    /// Whether there is an earlier version of a model or a picture to go back to.
+    pub fn undoes(&self, file: &Path) -> bool {
+        let versions = file.canonicalize().map(|file| self.versions(&file));
+        matches!(versions, Ok(Ok(versions)) if !versions.numbers().is_empty())
+    }
+
     /// The model that a picture of this session was made from, as it was then.
     pub fn source(&self, picture: &Path) -> Option<PathBuf> {
         let versions = self.versions(&picture.canonicalize().ok()?).ok()?;
@@ -321,6 +329,8 @@ impl Desk {
         let job = Job {
             model: Some(path),
             script: Some(script),
+            root: self.roots.first().map(PathBuf::as_path),
+            packs: self.packs,
             describe: true,
             save: Some(&made),
             show: Some(&shown),
@@ -832,6 +842,7 @@ newmtl Glass\nKd 0.6 0.8 0.9\nd 0.3
             roots: vec![project],
             kept,
             sees: true,
+            packs: false,
         }
     }
 
@@ -981,6 +992,85 @@ print('lamp', round((lamp.matrix_world.translation - shapes.surface(hull, (.5, -
         }
     }
 
+    /// Does nothing where Blender isn't installed.
+    #[test]
+    fn a_scene_has_copies_of_models_and_people() {
+        if !blender::is_installed() {
+            return;
+        }
+        let scratch = Scratch::new("model-scene");
+        let desk = Desk {
+            packs: true,
+            ..desk(&scratch)
+        };
+        let run = |file: &str, script: &str| {
+            let task = ModelTask::Run {
+                script: script.into(),
+            };
+            let done = desk.answer(file, &task, "", &|| false);
+            done.map(|done| done.text)
+        };
+        run(
+            "ship.blend",
+            "steel = shapes.material('Steel', '#8a8f96')
+hull = shapes.box('Hull', (2, 4, 1), location=(0, 0, 1), material=steel)
+shapes.prism('Leg', .1, .5, location=(0, 0, .25), material=steel, parent=hull)
+shapes.mark(shapes.box('Room', (9, 9, .1), location=(0, 0, -.05), material=steel), set=True)
+shapes.light('Own', (0, 0, 5))",
+        )
+        .expect("a ship");
+        let ship = desk.roots[0].join("ship.blend");
+        let before = std::fs::read(&ship).expect("the ship");
+        let scene = run(
+            "scene.blend",
+            "shapes.material('Steel', '#ff0000')
+ship = shapes.use('ship.blend', 'Merlin', location=(5, 0, 0), rotation=(0, 0, 90))
+shapes.use('ship.blend', 'Wreck', location=(-5, 0, 0), scale=.5)
+hull = shapes.part('Merlin/Hull')
+print('hull', [round(v, 2) for v in hull.matrix_world.translation], [round(v, 2) for v in hull.dimensions])
+print('small', round(shapes.part('Wreck/Hull').matrix_world.translation.z, 2))
+print('steel', hull.data.materials[0].name, hull.data.materials[0].diffuse_color[0] < .5)
+print('out', [n for n in ('Merlin/Room', 'Merlin/Own') if n in bpy.data.objects], len(bpy.data.scenes))
+point, way = shapes.surface(hull, (0, 1), side='right')
+one = shapes.figure('Tessa', hair='tail', location=(point.x - .5, 0, 0), turn=90, right_hand=point, looks=point)
+hand = shapes.part('TessaHands')
+print('touch', round(min((hand.matrix_world @ v.co - point).length for v in hand.data.vertices), 2) < .06)
+shapes.figure('Far', height=1.9, pose='sit', location=(0, 3, 0), left_hand=(9, 9, 9), build=1.2, hair='none')
+shapes.remove_all('Wreck')
+print('left', sum(o.name.startswith('Wreck') for o in bpy.data.objects))
+shapes.light('Lamp', (0, -5, 5), look=(0, 0, 1), power=500, size=2)
+shapes.camera((0, -9, 2), look=(0, 0, 1), lens=35)
+shapes.camera((0, -12, 2), look=(0, 0, 1), lens=35)
+print('cameras', len(bpy.data.cameras), round(bpy.context.scene.camera.location.y))",
+        )
+        .expect("a scene");
+        for line in [
+            "hull [5.0, 0.0, 1.0] [2.0, 4.0, 1.0]",
+            "small 0.5",
+            "steel Merlin/Steel True",
+            "out [] 1",
+            "touch True",
+            "the left hand of Far is",
+            "left 0",
+            "cameras 1 -12",
+        ] {
+            assert!(scene.contains(line), "{line}: {scene}");
+        }
+        assert!(!scene.contains("the right hand of Tessa"), "{scene}");
+        assert!(!scene.contains("Problems"), "{scene}");
+        assert_eq!(std::fs::read(&ship).expect("the ship"), before);
+        for (script, error) in [
+            ("shapes.use('gone.blend')", "no model gone.blend"),
+            ("shapes.use('ship.blend', 'Merlin')", "Merlin already"),
+            ("shapes.figure('A', pose='fly')", "a pose is stand"),
+            ("shapes.light('Tessa', (0, 0, 1))", "is a part already"),
+            ("shapes.camera((0, 0, 1), (0, 0, 1))", "can't look at"),
+        ] {
+            let said = run("scene.blend", script).expect_err("it is wrong");
+            assert!(said.contains(error), "{error}: {said}");
+        }
+    }
+
     /// Draws `TESS_CODE_MODEL` into the folder `TESS_CODE_SEE` in the styles `TESS_CODE_STYLES`, with
     /// the settings in `TESS_CODE_STILL`, such as `quality=final,from=-40 20`.
     #[test]
@@ -997,6 +1087,7 @@ print('lamp', round((lamp.matrix_world.translation - shapes.surface(hull, (.5, -
             roots: vec![see.clone(), model.parent().expect("a folder").into()],
             kept: kept.0.clone(),
             sees: true,
+            packs: false,
         };
         for style in get("TESS_CODE_STYLES").split(',') {
             let mut still = Still::default();

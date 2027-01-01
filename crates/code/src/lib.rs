@@ -220,6 +220,7 @@ fn command(action: Action) -> Result<(), String> {
             return mcp::serve(
                 &|question, opened| team::ask(&socket, &agent, question, opened),
                 mcp::Offer {
+                    team: true,
                     devices,
                     pages,
                     models,
@@ -406,10 +407,14 @@ pub use kind::{find as find_program, write_antigravity_rules};
 pub use pane::options as terminal_options;
 pub use plugin::PreviewTabs;
 
-/// What makes 3D models and pictures of them, for apps with a chat of their own.
+/// What makes 3D models and pictures of them, and hands agents the tools for it, for apps with a chat
+/// of their own.
 pub mod models {
+    pub use crate::kind::token;
     pub use crate::model::{Answer, Desk, Making, Step, making};
-    pub use tess_code_executor::protocol::{ModelTask, Still};
+    pub use crate::team::ask;
+    pub use tess_code_executor::mcp::{Offer, question, serve};
+    pub use tess_code_executor::protocol::{Ask, ModelTask, Question, Still};
 }
 
 /// Whether the program that makes and draws 3D models is on this computer.
@@ -418,5 +423,5 @@ pub fn has_blender() -> bool {
 }
 
 pub fn can_preview(path: &Path) -> bool {
-    (preview::PLUGIN.takes)(path)
+    plugin::PLUGINS.iter().any(|plugin| (plugin.takes)(path))
 }

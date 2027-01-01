@@ -62,6 +62,12 @@ drawing each time.
 A draft takes seconds on a graphics card. Blender is stopped after 5 minutes for a draft and after an hour for a final picture.
 The first picture takes up to a minute longer, while Blender prepares itself for the card.
 
+## Scenes
+
+One model can bring in copies of others, with a room around them, people, lights and a camera: “Tessa touches the ship in the
+hangar”. The files of those models don't change, and a later version of one doesn't change the scene. People are simple
+posable figures without a face. They work small, from behind or as a silhouette, and not as portraits.
+
 ## Tools
 
 | Tool | Command | What it does |

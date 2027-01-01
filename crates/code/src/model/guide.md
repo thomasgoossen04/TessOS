@@ -59,6 +59,20 @@ Larger shapes, and parts that fit each other:
 | `sharpen(part, degrees=30)` | shades a part smoothly except over its sharp edges |
 | `mark(part, floats=True)` | nothing has to hold it up: a ship in flight, a cloud. It goes for what hangs under it too |
 
+Scenes, which are models too:
+
+| Call | Does |
+|---|---|
+| `use(file, name=None, location, rotation, scale=1)` | puts a copy of another .blend in this one, under an empty `name` to move and turn. Its parts become `name/Part`. The file isn't changed |
+| `remove_all(name)` | takes it out again, with everything under it |
+| `figure(name, height=1.75, pose="stand", location, turn=0, left_hand=None, right_hand=None, left_foot=None, right_foot=None, looks=None, lean=None, build=1, hair="short", clothes=None, skin=None, hair_color=None, boots=None)` | a simple person without a face who stands on `location`. Hands and feet reach for points in the world, `looks` turns the head. Poses: stand, walk, run, sit, crouch, kneel, hips, crossed, point. Hair: short, long, bun, tail, none |
+| `light(name, place, look, kind="area", power=100, size=1, color="#ffffff")` | a light of the scene: `area`, `spot`, `point` or `sun` |
+| `camera(place, look, lens=50, roll=0)` | the camera of the scene |
+| `mark(part, set=True)` | a wall, the ground or the sky, which a camera doesn't have to show whole |
+
+`file` is a path from your first folder. `model_render` uses the scene's camera and lights when you name none. Figures are
+for people who are small in the picture, seen from behind or dark: a portrait is beyond them, so say so.
+
 Outlines and `at` are points as a `side` shows them, in the world: (x, y) for `top` and `bottom`, (x, z) for `front` and
 `back`, (y, z) for `left` and `right`. Cut a hull before you put plates and writing on it, since those take its
 shape as it is then.

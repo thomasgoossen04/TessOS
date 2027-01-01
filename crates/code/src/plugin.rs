@@ -268,23 +268,27 @@ impl Beside {
     }
 }
 
-/// The pages of the Preview plugin for apps embedding a conversation beside a folder, which draw the
-/// tabs themselves.
+/// Files and 3D models for apps embedding a conversation beside a folder, which draw the tabs
+/// themselves.
 #[derive(Default)]
 pub struct PreviewTabs {
     pages: Pages,
     beside: Beside,
+    mention: Option<(PathBuf, String)>,
 }
 
 impl PreviewTabs {
     pub fn show(&mut self, root: &Path, file: &Path) -> Result<(), String> {
         let root = root.canonicalize().map_err(|e| e.to_string())?;
         let path = file.canonicalize().map_err(|e| e.to_string())?;
-        if !path.starts_with(&root) || !path.is_file() || !(preview::PLUGIN.takes)(&path) {
-            return Err("Choose a Markdown, HTML or image file in the conversation folder.".into());
-        }
+        let plugin = PLUGINS.iter().find(|plugin| (plugin.takes)(&path));
+        let Some(plugin) = plugin.filter(|_| path.starts_with(&root) && path.is_file()) else {
+            return Err(
+                "Choose a Markdown, HTML, image or 3D file in the conversation folder.".into(),
+            );
+        };
         let page = Page {
-            plugin: &PLUGINS[0],
+            plugin,
             root,
             path,
             noted: Arc::default(),
@@ -310,6 +314,19 @@ impl PreviewTabs {
             .close(|page| file.is_none_or(|file| page.path == file));
     }
 
+    /// The part that the owner has chosen in each open model.
+    pub fn chosen(&self) -> Vec<(PathBuf, String)> {
+        let open = self.pages.open.iter();
+        open.map(|page| (page.path.clone(), page.noted()))
+            .filter(|(_, part)| !part.is_empty())
+            .collect()
+    }
+
+    /// The model and its part that the owner wants to write about, once.
+    pub fn take_mention(&mut self) -> Option<(PathBuf, String)> {
+        self.mention.take()
+    }
+
     /// Follows a file that got another name.
     pub fn renamed(&mut self, from: &Path, to: &Path) {
         self.pages.renamed(from, to);
@@ -330,7 +347,9 @@ impl PreviewTabs {
                     let root = self.pages.open[self.pages.front].root.clone();
                     self.show(&root, &path)?;
                 }
-                Act::Follow(Link::Mention(_)) => {}
+                Act::Follow(Link::Mention(part)) => {
+                    self.mention = self.front().map(|path| (path.to_owned(), part));
+                }
             }
         }
         Ok(Some(view))

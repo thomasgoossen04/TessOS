@@ -17,9 +17,11 @@ const VERSION: &str = "2025-06-18";
 type Ask<'a> = &'a (dyn Fn(Question, Opened) -> Result<String, String> + Sync);
 pub type Opened<'a> = &'a mut dyn FnMut(&Conn);
 
-/// Which tools there are besides those of the team.
+/// Which tools there are.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Offer {
+    /// The ones for the other agents.
+    pub team: bool,
     /// The ones for running commands elsewhere.
     pub devices: bool,
     /// The ones for showing pages beside the agent.
@@ -72,39 +74,10 @@ fn tool(name: &str, description: &str, inputs: &[(&str, &str)], optional: usize)
 }
 
 fn tools(offer: Offer) -> JsonValue {
-    let mut tools = vec![
-        tool(
-            "list_agents",
-            "The agents working on this project, who the boss is and which one you are.",
-            &[],
-            0,
-        ),
-        tool(
-            "send_message",
-            "Send a message to another agent of this project: a task, a question, an answer or that \
-             your work is committed and ready to merge.",
-            &[
-                ("to", "The agent's name, as list_agents gives it"),
-                (
-                    "text",
-                    "The message, with everything the reader needs to know",
-                ),
-            ],
-            0,
-        ),
-        tool(
-            "read_messages",
-            "Read the messages other agents sent you. Each is returned once.",
-            &[],
-            0,
-        ),
-        tool(
-            "merge_agent",
-            "For the boss: merge the committed work of an agent into the project's own folders.",
-            &[("agent", "The agent's name")],
-            0,
-        ),
-    ];
+    let mut tools = Vec::new();
+    if offer.team {
+        tools.extend(team_tools());
+    }
     if offer.devices {
         tools.push(tool(
             "list_devices",
@@ -155,6 +128,42 @@ fn tools(offer: Offer) -> JsonValue {
         tools.extend(model_tools());
     }
     JsonValue::Array(tools)
+}
+
+fn team_tools() -> [JsonValue; 4] {
+    [
+        tool(
+            "list_agents",
+            "The agents working on this project, who the boss is and which one you are.",
+            &[],
+            0,
+        ),
+        tool(
+            "send_message",
+            "Send a message to another agent of this project: a task, a question, an answer or that \
+             your work is committed and ready to merge.",
+            &[
+                ("to", "The agent's name, as list_agents gives it"),
+                (
+                    "text",
+                    "The message, with everything the reader needs to know",
+                ),
+            ],
+            0,
+        ),
+        tool(
+            "read_messages",
+            "Read the messages other agents sent you. Each is returned once.",
+            &[],
+            0,
+        ),
+        tool(
+            "merge_agent",
+            "For the boss: merge the committed work of an agent into the project's own folders.",
+            &[("agent", "The agent's name")],
+            0,
+        ),
+    ]
 }
 
 fn model_tools() -> [JsonValue; 7] {
@@ -232,7 +241,8 @@ fn model_tools() -> [JsonValue; 7] {
     ]
 }
 
-fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> {
+/// What a call of a tool asks, from its `name` and its `arguments`.
+pub fn question(params: &JsonValue) -> Result<Question, String> {
     let input = |name: &str| {
         params
             .get("arguments")
@@ -241,7 +251,7 @@ fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> 
             .map(str::to_owned)
             .ok_or_else(|| format!("`{name}` is missing."))
     };
-    let question = match params.get("name").and_then(JsonValue::as_str) {
+    Ok(match params.get("name").and_then(JsonValue::as_str) {
         Some("list_devices") => Question::Devices,
         Some(RUN) => {
             let minutes = params.get("arguments").and_then(|a| a.get("minutes"));
@@ -305,8 +315,7 @@ fn call(params: &JsonValue, ask: Ask, opened: Opened) -> Result<String, String> 
             },
         },
         _ => return Err("There is no such tool.".into()),
-    };
-    ask(question, opened)
+    })
 }
 
 /// The answer to one message; notifications have none.
@@ -350,7 +359,7 @@ fn answer(line: &str, ask: Ask, opened: Opened, offer: Offer) -> Option<JsonValu
         "ping" => JsonValue::object([]),
         "tools/list" => JsonValue::object([("tools", tools(offer))]),
         "tools/call" => {
-            let (text, failed) = match call(params, ask, opened) {
+            let (text, failed) = match question(params).and_then(|question| ask(question, opened)) {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
@@ -443,6 +452,7 @@ mod tests {
             _ => Err("no".into()),
         };
         let offer = Offer {
+            team: true,
             devices: true,
             pages: true,
             models: true,

@@ -551,6 +551,7 @@ impl Office {
                     roots: me.places.iter().map(|place| place.path.clone()).collect(),
                     kept,
                     sees: !team.unseen.contains(&me.project),
+                    packs: false,
                 };
                 // The page of the file knows what the owner chose in it.
                 let page = team.find_page(&me, &file).ok();
@@ -666,13 +667,13 @@ impl Office {
 }
 
 /// Asks the app at `socket`, for the agent `token` stands for.
-pub(crate) fn ask(
+pub fn ask(
     socket: &Path,
     token: &str,
     question: Question,
     opened: Opened,
 ) -> Result<String, String> {
-    let gone = |e: g1::ipc::Error| format!("Can't reach the Code app: {e}");
+    let gone = |e: g1::ipc::Error| format!("Can't reach the app: {e}");
     let ask = Ask {
         token: token.into(),
         question,

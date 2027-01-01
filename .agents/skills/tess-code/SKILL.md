@@ -45,7 +45,8 @@ What it does and why: `docs/code/index.md`. It is installed by the
   `still.rs` makes pictures: `still.py` renders and writes the shape of each pixel, and `sketch/` draws from that
   (`lines.rs` finds lines, `hatch.rs` lays strokes, `pen.rs` puts them on paper, `mod.rs` has the styles). `making.rs`
   lists what Blender is busy with, for a page or another app to show and stop.
-  Fiction Writer uses all of this through `tess_code::models`.
+  Fiction Writer uses all of this through `tess_code::models`, and serves the tools itself with `mcp::serve` and an `Offer`
+  without the team. It sets `Desk::packs`, so that models hold the files they use.
   Reading and drawing a `Scene`, and the `Stage` to turn it on, are in [`tess_preview::model`](../tess-preview/SKILL.md).
 - `src/tidy.rs`: `survey` measures build folders and worktrees of closed agents, `clean` and `empty` delete
   them. `Code::poll_survey` has when.
