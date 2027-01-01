@@ -3,6 +3,7 @@
 use crate::{
     Dialog, Place, Writer,
     export::BookPage,
+    folds::Folds,
     master::Master,
     primary,
     series::{self, Library, Series, page_parts},
@@ -193,10 +194,14 @@ impl Writer {
                                 "Layout.txt has mistakes, so the book has the usual layout: {e}"
                             ));
                         }
+                        if let Err(e) = master.tell_groups(&series.grouping) {
+                            self.fail(format!("Cannot show the chat the groups: {e}"));
+                        }
                         self.master = Some(master);
                     }
                     Err(e) => self.fail(format!("Cannot open the story chat: {e}")),
                 }
+                self.folds = Folds::open(&self.store, name);
                 self.series = Some(series);
                 self.place = Place::Home;
                 self.look_for_pages = true;
@@ -272,7 +277,9 @@ impl Writer {
         let gone = text.is_none() && old.contains_key(&self.key);
         let other = text.map_or("", String::as_str) != self.draft.text;
         let shared = match &mut self.master {
-            Some(master) => master.bring(&series.pages),
+            Some(master) => master
+                .bring(&series.pages)
+                .and_then(|()| master.tell_groups(&series.grouping)),
             None => Ok(()),
         };
         if gone {
@@ -313,7 +320,8 @@ impl Writer {
         self.name.set_text("");
         self.remote.set_text("");
         self.find.set_text("");
-        self.folded.clear();
+        self.folds = Folds::default();
+        self.revealed.clear();
         self.master = None;
         self.book = BookPage::default();
         self.series = None;

@@ -16,7 +16,14 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   HTML that `compared` shows. g1's `diff_view` is for code: it marks whole lines and doesn't wrap them.
   The comparison is made again only when a text or the theme changes.
 - `src/sidebar.rs` lists every page by what it is. It collects one `Go` per frame and follows it after
-  the elements are built. A click on a page opens the editor from everywhere.
+  the elements are built. A click on a page opens the editor from everywhere. `Shelves` draws the parts that
+  fold, and `reveal` unfolds and scrolls to a page once when it opens.
+- `src/groups.rs` reads and checks `Groups.txt`, sorts the pages of a folder into a tree of `Shelf` and makes blocks
+  for a long story without groups. `HELP` is the format as the agent sees it, above its copy in the Desk. The series
+  repository has the file without `HELP`. Only `Series` writes it: `set_groups` for the agent, and `change`
+  for renamed and deleted pages. Call `Master::tell_groups` after either changes it.
+- `src/folds.rs` keeps what is folded in `Folds.txt` beside the Desk. A part that the owner never touched has
+  the state its caller gives, so a new group needs no entry.
 - `src/changes.rs` renames and deletes pages. The sidebar's right-click menu, the dialogs and the chat's
   `Changes/` files all make a list of `Change`, and only `apply` carries one out: `Series::change` first,
   then `Master::changed` for the chat's folder, then the open page. Always ask the owner before `apply`.
@@ -51,7 +58,7 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   `src/pdf.rs` turns that into typst source, with all text as escaped strings, and runs `typst` in a
   private folder. `src/epub.rs` writes the EPUB and its ZIP file. Keep it valid for `epubcheck`.
 - `src/export.rs` holds the book page, its threads and the agent's requests. `Master` reports
-  `Layout.txt` and `Export.txt` as `Ask`, and answers go to `Result.txt`.
+  `Layout.txt`, `Groups.txt` and `Export.txt` as `Ask`, and answers go to `Result.txt`.
 - `src/agents.rs` handles page actions and the writer. A master brief skips the editor call. Keep Tess on
   `tess_agent::Strata::load_saved` with only the series lookup tool. One-shot CLI programs get a disposable copy
   of accepted pages, with the working text and instructions on stdin.

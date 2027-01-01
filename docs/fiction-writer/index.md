@@ -22,8 +22,8 @@ The sidebar stays the same wherever you are:
 | **Overview** and **Story chat** | The start page, and the conversation with an AI |
 | **Book and export** | How the finished book looks, and its PDF and EPUB files |
 | **From the story chat** | What the AI wants to change, marked *Add?*, *Change?* or *Delete?*, and its proposals. Nothing here is in the series until you allow or save it |
-| **Stories** | Each story with its chapters and plans. Click its name to fold it |
-| **World**, **Characters**, **Series plans** | Pages that every story shares |
+| **Stories** | Each story with its chapters and plans, in [groups](#group-chapters-into-arcs-and-phases) that fold |
+| **World**, **Characters**, **Series plans** | Pages that every story shares. Click a heading to fold it |
 | Bottom row | Whether the series is backed up, and the backup settings |
 
 The **+** beside a heading makes a page of that kind, and the one beside a story adds its next
@@ -31,6 +31,44 @@ chapter. Clicking a page opens it. A saved page shows formatted, and **Read** an
 switch between that and its Markdown text. **Changes** joins them once a saved page has [unsaved
 changes](#see-what-changed). *Unsaved* marks a page with changes that
 are not in the series. A search field appears once a series has eight pages.
+
+### Fold long lists
+
+Click a story, a group or a heading to fold it or open it. The number beside it says how many pages it
+holds, and reads *Unsaved* when it is folded and hides a page with unsaved text. The chapters of a story with more
+than 20 pages are in blocks, such as *Chapters 1–20*, and its plans in **Plans**. These start folded, and so
+do **World**, **Characters** and **Series plans** with more than ten pages.
+
+Opening a page from somewhere else unfolds its place and scrolls to it. A search looks in everything.
+The app remembers what is folded for each series, on this device.
+
+### Group chapters into arcs and phases
+
+Ask the [story chat](#talk-about-your-story), such as “Group the chapters by phase, with the arcs inside
+them”. It reads the chapters and plans, asks where an arc starts when that is unclear, and the sidebar shows the groups
+at once. Groups can hold plans, characters and world pages too, and a group can hold groups, three deep. What is
+in no group shows below them. The pages themselves don't change, so there is nothing to allow.
+
+The groups are `Groups.txt` in the series folder, with one commit for each change, so they are in the
+backup and on your other devices. They follow renamed and deleted pages:
+
+```
+# Stories/Rain
+## Phase One
+### The Bar
+- 1-12
+- The Bar
+## Phase Two
+- 13-
+# Characters
+## The crew
+- Mara
+```
+
+`- 1-12` takes the chapters with those numbers, and `- 13-` every one from 13 on, so a new chapter joins
+by itself. Other lines are titles of pages. `Plans/The Bar` is the plan when a chapter has the same title.
+A page in a group and in one inside it shows in the inner one. The chat edits a copy in its folder. A copy with a mistake
+is not used, and `Result.txt` tells the chat which line to correct.
 
 Right-click a page to rename or delete it or to add it to the [prelude](#set-a-prelude-for-every-brief), a story to number its chapters or delete plans, and a proposal
 to dismiss it. See [Rename, number and delete pages](#rename-number-and-delete-pages).
@@ -179,7 +217,7 @@ and drafts of deleted pages. A file in `Changes/` has a line for each page:
 
 The AI can open a local preview by writing its relative path to `Open.txt` and close one
 through `Close.txt`. A star closes all tabs. `Active.txt` points to the last shared page or writer output.
-`Answers.txt` tells the AI what you allowed. The folder separates its changes from Git history. It provides no process sandbox.
+`Answers.txt` tells the AI what you allowed, and `Groups.txt` has the [groups of the sidebar](#group-chapters-into-arcs-and-phases). The folder separates its changes from Git history. It provides no process sandbox.
 
 ## Make a book
 

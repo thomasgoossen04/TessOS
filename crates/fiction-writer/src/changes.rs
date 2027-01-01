@@ -378,7 +378,9 @@ impl Writer {
             .change(&deletes, &renames)
             .map_err(|e| e.to_string())?;
         let chat = match &mut self.master {
-            Some(master) => master.changed(&deletes, &renames, &series.pages),
+            Some(master) => master
+                .changed(&deletes, &renames, &series.pages)
+                .and_then(|()| master.tell_groups(&series.grouping)),
             None => Ok(()),
         };
         if deletes.contains(&self.key) {

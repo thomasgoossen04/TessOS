@@ -320,12 +320,16 @@ impl Writer {
         while !self.book.busy()
             && let Some(ask) = self.book.asked.pop_front()
         {
+            if matches!(ask, Ask::Groups) {
+                self.take_groups(cx);
+                continue;
+            }
             // The layout is read before an export too, since the agent can write both at once.
             let layout = self.take_layout();
             let answer = match (ask, layout) {
                 (_, Err(e)) => Some(format!("Layout.txt is not in use. Correct it:\n{e}")),
-                (Ask::Layout, Ok(true)) => Some("The layout is in use.".into()),
-                (Ask::Layout, Ok(false)) => None,
+                (Ask::Layout | Ask::Groups, Ok(true)) => Some("The layout is in use.".into()),
+                (Ask::Layout | Ask::Groups, Ok(false)) => None,
                 (Ask::Export(text), Ok(_)) => self.agent_export(cx, &text).err(),
             };
             if let Some(answer) = answer {
@@ -339,6 +343,29 @@ impl Writer {
             && let Err(e) = master.write("Result.txt", format!("{text}\n").as_bytes())
         {
             self.fail(format!("Cannot answer the story chat: {e}"));
+        }
+    }
+
+    /// Takes over the agent's groups of the sidebar.
+    fn take_groups(&mut self, cx: &Cx) {
+        let (Some(master), Some(series)) = (&self.master, &mut self.series) else {
+            return;
+        };
+        let Ok(text) = master.read("Groups.txt") else {
+            return;
+        };
+        if text.trim().is_empty() {
+            return;
+        }
+        match series.set_groups(&text) {
+            Ok(None) => {}
+            Ok(Some(said)) => {
+                self.revealed.clear();
+                self.answer(&said);
+                self.say("The story chat changed the groups in the sidebar.");
+                self.back_up(cx);
+            }
+            Err(e) => self.answer(&format!("Groups.txt is not in use. Correct it:\n{e}")),
         }
     }
 

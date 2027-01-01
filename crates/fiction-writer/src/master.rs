@@ -1,6 +1,7 @@
 //! An interactive master per series, with a working folder separate from the Git checkout.
 
 use crate::{
+    groups,
     links::{self, COPIES},
     series::{Library, directory, merge, valid_key},
 };
@@ -31,7 +32,8 @@ To rename pages, or to delete several at once, write a Markdown file under Chang
 Write a chapter yourself in Accepted/ when the human asks you to. When they want the writer to do it, write a brief with the director's beats, constraints and relevant references as Briefs/Stories/<book>/Chapters/<title>.md. Tell the human to click Write chapter beside this chat. The result appears in Writer/ at the same path. Read Active.txt to find the latest output. Never change Writer/ directly. Review for continuity, voice, English and compliance with their direction.
 Drafts, briefs and changes open automatically beside us. For other previews write Markdown, HTML, SVG or pictures in Pages/. Use relative local resources. To reopen any page write its relative path alone to Open.txt. To close it write its path to Close.txt, or * to close all. Revise the same file for live updates. Keep proposals separate from accepted facts. When the human saves a proposal, its file leaves Drafts/, Writer/ or Briefs/ and the page is in Accepted/. To change it, edit it there.
 The look of the exported book is in Layout.txt: page size, margins, fonts, spacing, headings, page numbers and colors. The comments in it say what each setting may be, and Fonts.txt lists the fonts. When the human wants the book to look different, edit Layout.txt. It is used at once, for the PDF in light and dark colors and for the EPUB.
-To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. For a book of some chapters of a story add chapters = 33-41, with their numbers. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt."#;
+To see pages or make files, write Export.txt with one `name = value` on each line: book = <title of a story>, formats = any of preview-light, preview-dark, pdf-light, pdf-dark, epub with commas between them, and for a preview pages = 5-8, at most four. For a book of some chapters of a story add chapters = 33-41, with their numbers. The app removes Export.txt, does it within seconds and writes what it made, or what to correct, to Result.txt. Previews are pictures in Pages/ that open beside us; look at them to judge your change. Only saved pages are in the book. Make files only when the human asks for them, and never write Result.txt or Fonts.txt.
+The sidebar shows the pages in groups that fold, such as phases with the arcs inside them. They are in Groups.txt, and the comments in it say how to write them. When the human asks you to group pages, read the chapters and plans to find where each phase or arc starts and ends, ask where that is unclear, and edit Groups.txt. It is used at once and changes no page. Result.txt then says what to correct, or which pages are in no group. Give the arc that is being written an open end, such as `- 120-`, so that new chapters join it, and close it when the next one starts."#;
 
 /// How many answers of the owner the agent can read back.
 const ANSWERS: usize = 50;
@@ -90,6 +92,8 @@ fn pages_in(folder: &Path) -> io::Result<Vec<String>> {
 pub(crate) enum Ask {
     /// `Layout.txt` changed.
     Layout,
+    /// `Groups.txt` changed.
+    Groups,
     /// The contents of `Export.txt`.
     Export(String),
 }
@@ -525,6 +529,15 @@ impl Master {
         put(&self.root, file, bytes)
     }
 
+    /// Shows the agent the groups of the sidebar.
+    pub(crate) fn tell_groups(&self, grouping: &str) -> io::Result<()> {
+        let text = format!("{}\n{grouping}", groups::HELP);
+        if self.read("Groups.txt").is_ok_and(|now| now == text) {
+            return Ok(());
+        }
+        put(&self.root, "Groups.txt", text)
+    }
+
     /// Shows pages of the book in place of the ones before, and returns their files.
     pub(crate) fn pictures(&mut self, pages: &[Vec<u8>]) -> io::Result<Vec<String>> {
         let mut names = Vec::new();
@@ -591,6 +604,10 @@ impl Master {
             self.stale |= path.starts_with(self.root.join("Accepted"));
             if path == self.root.join("Layout.txt") {
                 self.asked.push(Ask::Layout);
+                continue;
+            }
+            if path == self.root.join("Groups.txt") {
+                self.asked.push(Ask::Groups);
                 continue;
             }
             if path == self.root.join("Export.txt") {

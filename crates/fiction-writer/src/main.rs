@@ -7,6 +7,8 @@ mod dialogs;
 mod diff;
 mod epub;
 mod export;
+mod folds;
+mod groups;
 mod home;
 mod layout;
 mod links;
@@ -34,7 +36,7 @@ use g1::uic::{
 use progress::Progress;
 use series::{Series, page_parts};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fmt::Display,
     io,
     path::PathBuf,
@@ -163,8 +165,11 @@ struct Writer {
     name: TextField,
     find: TextField,
     book: export::BookPage,
-    /// The parts of the sidebar that are closed, by story.
-    folded: BTreeSet<String>,
+    folds: folds::Folds,
+    /// The page that the sidebar last made visible.
+    revealed: String,
+    /// Whether the sidebar still has to scroll to it.
+    scroll_to_page: bool,
 
     dialog: Option<Dialog>,
     focus_dialog: bool,
@@ -315,6 +320,7 @@ impl Writer {
     fn select(&mut self, key: String) {
         if self.remember() {
             self.load(key);
+            self.revealed.clear();
             self.place = Place::Page;
         }
     }
@@ -1519,6 +1525,146 @@ mod tests {
         Ok(())
     }
 
+    /// A series with a long story, without the commits of saving each page.
+    fn long_series(name: &str) -> io::Result<(Temp, Writer)> {
+        let dir = Temp(std::env::temp_dir().join(format!("writer-{name}-{}", std::process::id())));
+        fs::create_dir(&dir.0)?;
+        let mut app = Writer {
+            home: dir.0.join("Fiction"),
+            store: dir.0.join("store"),
+            ..Default::default()
+        };
+        app.open("Night");
+        app.leave();
+        let root = app.home.join("Night");
+        for folder in ["Stories/Rain/Chapters", "Stories/Rain/Plans", "World"] {
+            fs::create_dir_all(root.join(folder))?;
+        }
+        for n in 1..=145 {
+            let file = format!("Stories/Rain/Chapters/{n:02} - Chapter.md");
+            fs::write(root.join(file), "It rained.")?;
+        }
+        for n in 1..=25 {
+            fs::write(root.join(format!("World/Planet {n}.md")), "Dark.")?;
+        }
+        fs::write(root.join("Stories/Rain/Plans/The Bar.md"), "A fight.")?;
+        app.open("Night");
+        assert!(!app.failed, "{}", app.status);
+        Ok((dir, app))
+    }
+
+    fn until_answer(ui: &mut Ui, app: &mut Writer, has: &str) {
+        let file = app.store.join("Night/Desk/Result.txt");
+        for _ in 0..400 {
+            frames(ui, app);
+            if fs::read_to_string(&file).is_ok_and(|text| text.contains(has)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("no `{has}` in {:?}", fs::read_to_string(file));
+    }
+
+    #[test]
+    fn a_long_story_folds_and_shows_the_open_page() -> io::Result<()> {
+        let (_dir, mut app) = long_series("folds")?;
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut app);
+        let chapter = |n: u32| format!("page-Stories/Rain/Chapters/{n:02} - Chapter.md");
+        let shown = |ui: &Ui, id: &str| ui.rect_of(id).is_some();
+        // 171 pages are about one screen.
+        let last = rect(&ui, "first-Plan", "the last row");
+        assert!(last.y < 700., "{last:?}");
+        assert!(!shown(&ui, &chapter(1)) && !shown(&ui, "page-World/Planet 1.md"));
+
+        click(&mut ui, &mut app, "fold-Rain");
+        click(&mut ui, &mut app, "fold-/World");
+        assert!(shown(&ui, "page-World/Planet 25.md"));
+        click(&mut ui, &mut app, "fold-Rain");
+        click(&mut ui, &mut app, "fold-Rain//0");
+        assert!(shown(&ui, &chapter(20)) && !shown(&ui, &chapter(21)));
+
+        // A page opened from elsewhere is unfolded and scrolled to.
+        app.select("Stories/Rain/Chapters/137 - Chapter.md".into());
+        frames(&mut ui, &mut app);
+        let item = rect(&ui, &*chapter(137), "the open page");
+        let list = rect(&ui, "library", "the list");
+        assert!(item.y >= list.y && item.y + item.height <= list.y + list.height);
+        app.folds.set(&[("Rain//6".into(), false)])?;
+        frames(&mut ui, &mut app);
+        assert!(!shown(&ui, &chapter(137)), "the owner can fold it again");
+
+        app.find.set_text("59 - ");
+        frames(&mut ui, &mut app);
+        assert!(shown(&ui, &chapter(59)) && !shown(&ui, &chapter(1)));
+        click(&mut ui, &mut app, &chapter(59));
+        app.find.set_text("");
+        frames(&mut ui, &mut app);
+        assert!(shown(&ui, &chapter(59)), "it stays after the search");
+
+        app.leave();
+        app.open("Night");
+        frames(&mut ui, &mut app);
+        assert!(shown(&ui, &chapter(1)) && !shown(&ui, &chapter(137)));
+        assert!(shown(&ui, "page-World/Planet 1.md"), "it is remembered");
+        Ok(())
+    }
+
+    #[test]
+    fn the_chat_groups_pages_in_the_sidebar() -> io::Result<()> {
+        let (_dir, mut app) = long_series("groups")?;
+        let mut ui = Ui::new(Theme::dark());
+        frames(&mut ui, &mut app);
+        let file = app.store.join("Night/Desk/Groups.txt");
+        let help = fs::read_to_string(&file)?;
+        assert!(help.starts_with("<!--"));
+        fs::write(&file, format!("{help}# Stories/Rain\n- 1-12\n"))?;
+        until_answer(&mut ui, &mut app, "Groups.txt is not in use");
+        assert!(app.series.as_ref().expect("series").grouping.is_empty());
+
+        let arcs =
+            "# Stories/Rain\n## Phase One\n### The Bar\n- 1-12\n- The Bar\n## Phase Two\n- 13-\n";
+        fs::write(&file, format!("{help}{arcs}"))?;
+        until_answer(&mut ui, &mut app, "The groups are in use.");
+        assert!(log(&app)?.starts_with("Change the groups\n"));
+        click(&mut ui, &mut app, "fold-Rain/Phase One");
+        click(&mut ui, &mut app, "fold-Rain/Phase One/The Bar");
+        rect(&ui, "page-Stories/Rain/Plans/The Bar.md", "the plan");
+        assert!(ui.rect_of("fold-Rain//0").is_none());
+
+        let change = changes::Change {
+            key: "Stories/Rain/Plans/The Bar.md".into(),
+            to: Some("Stories/Rain/Plans/The Pub.md".into()),
+            on: true,
+        };
+        ui.frame(&mut Apply(&mut app, change), SMALLEST, 1., 1. / 60.);
+        assert!(!app.failed, "{}", app.status);
+        let now = arcs.replace("- The Bar", "- Plans/The Pub");
+        assert!(fs::read_to_string(&file)?.ends_with(&now));
+        app.leave();
+        app.open("Night");
+        frames(&mut ui, &mut app);
+        rect(
+            &ui,
+            "page-Stories/Rain/Plans/The Pub.md",
+            "the renamed plan",
+        );
+        assert_eq!(fs::read_to_string(app.home.join("Night/Groups.txt"))?, now);
+        Ok(())
+    }
+
+    /// Applies one change in a frame.
+    struct Apply<'a>(&'a mut Writer, changes::Change);
+
+    impl View for Apply<'_> {
+        fn render(&mut self, cx: &mut Cx) -> Element {
+            self.0
+                .apply(cx, std::slice::from_ref(&self.1))
+                .expect("applied");
+            self.0.render(cx)
+        }
+    }
+
     #[test]
     fn everything_fits_the_smallest_window_in_every_theme() -> io::Result<()> {
         let dir = Temp(std::env::temp_dir().join(format!("writer-fits-{}", std::process::id())));
@@ -1609,6 +1755,8 @@ mod tests {
             let story = "A story whose name is also much longer than it should be";
             inside(&ui, &format!("more-{story}"), 0., 272.);
             inside(&ui, &format!("add-to-{story}"), 0., 272.);
+            inside(&ui, "fold-/World", 0., 272.);
+            inside(&ui, "add-World", 0., 272.);
             for id in [
                 "page-view",
                 "discuss",

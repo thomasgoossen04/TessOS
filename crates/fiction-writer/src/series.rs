@@ -1,6 +1,10 @@
 //! A series owns one repository. Only the director's accepted page enters history.
 
-use crate::{agents::Scratch, links, numbers};
+use crate::{
+    agents::Scratch,
+    groups::{self, Groups},
+    links, numbers,
+};
 use g1::fs::{FileLock, write_atomic};
 use g1::llm::{DeJson, SerJson};
 use std::{
@@ -15,6 +19,8 @@ pub(crate) type Library = BTreeMap<String, String>;
 pub(crate) const MODES: [&str; 4] = ["Chapter", "World", "Character", "Plan"];
 /// The file that lists the pages of the prelude, one on each line.
 const PRELUDE: &str = "Prelude.txt";
+/// The file with the groups of the sidebar.
+const GROUPS: &str = "Groups.txt";
 
 fn name(value: &str) -> io::Result<&str> {
     if value.is_empty()
@@ -147,6 +153,9 @@ pub(crate) struct Series {
     pub pages: Library,
     /// The pages that the writer gets before every brief, in the order they are read in.
     pub prelude: Vec<String>,
+    pub groups: Groups,
+    /// The text that `groups` comes from.
+    pub grouping: String,
     _lock: FileLock,
 }
 
@@ -183,11 +192,14 @@ impl Series {
             }
         }
         let prelude = read_prelude(&root)?;
+        let grouping = read_groups(&root)?;
         Ok(Self {
             drafts,
             root,
             pages,
             prelude,
+            groups: Groups::read(&grouping).0,
+            grouping,
             _lock: lock,
         })
     }
@@ -299,6 +311,37 @@ impl Series {
         Ok(())
     }
 
+    /// The saved pages, and the ones that have only unsaved text.
+    fn names(&self) -> Vec<&str> {
+        self.keys().into_iter().map(String::as_str).collect()
+    }
+
+    /// Takes over the groups of the sidebar that the agent wrote. Returns what to tell it, or nothing
+    /// when they are the same. Groups with mistakes are not used.
+    pub(crate) fn set_groups(&mut self, text: &str) -> io::Result<Option<String>> {
+        let text = groups::plain(text);
+        if text == self.grouping {
+            return Ok(None);
+        }
+        let (groups, mut problems) = Groups::read(&text);
+        problems.extend(groups.problems(&self.names()));
+        if !problems.is_empty() {
+            return Err(io::Error::other(problems.join("\n")));
+        }
+        if read_groups(&self.root)? != self.grouping {
+            return Err(io::Error::other(
+                "The groups changed outside the app. Reopen the series first.",
+            ));
+        }
+        write_atomic(self.root.join(GROUPS), text.as_bytes()).map_err(io::Error::other)?;
+        self.git_on(&["add"], &[GROUPS])?;
+        self.commit("Change the groups", &[GROUPS])?;
+        let said = groups.summary(&self.names());
+        self.groups = groups;
+        self.grouping = text;
+        Ok(Some(said))
+    }
+
     fn git_on(&self, args: &[&str], keys: &[&str]) -> io::Result<String> {
         git(&self.root, &[args, &["--"], keys].concat())
     }
@@ -365,6 +408,8 @@ impl Series {
             let same = path.symlink_metadata().is_ok_and(|m| m.is_file())
                 && if *key == PRELUDE {
                     read_prelude(&self.root)? == self.prelude
+                } else if *key == GROUPS {
+                    read_groups(&self.root)? == self.grouping
                 } else {
                     fs::read_to_string(&path).ok().as_ref() == self.pages.get(*key)
                 };
@@ -442,9 +487,16 @@ impl Series {
         if prelude != self.prelude {
             edits.push((PRELUDE, &listed));
         }
+        let names: Vec<&str> = pages.keys().chain(drafts.keys()).map(|k| &**k).collect();
+        let grouping = groups::follow(&self.grouping, deletes, renames, &names);
+        if grouping != self.grouping {
+            edits.push((GROUPS, &grouping));
+        }
         self.change_files(&gone, &moves, &edits)?;
         self.pages = pages;
         self.prelude = prelude;
+        self.groups = Groups::read(&grouping).0;
+        self.grouping = grouping;
         self.keep_drafts(drafts)
     }
 
@@ -578,6 +630,8 @@ impl Series {
         }
         self.pages = pages;
         self.prelude = read_prelude(&self.root)?;
+        self.grouping = read_groups(&self.root)?;
+        self.groups = Groups::read(&self.grouping).0;
         self.keep_drafts(drafts)?;
         Ok(both)
     }
@@ -798,6 +852,16 @@ fn read_prelude(root: &Path) -> io::Result<Vec<String>> {
             .collect()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Ok(_) => Err(io::Error::other("Prelude.txt is not a file.")),
+        Err(e) => Err(e),
+    }
+}
+
+fn read_groups(root: &Path) -> io::Result<String> {
+    let path = root.join(GROUPS);
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => Ok(groups::plain(&fs::read_to_string(path)?)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Ok(_) => Err(io::Error::other("Groups.txt is not a file.")),
         Err(e) => Err(e),
     }
 }
