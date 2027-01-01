@@ -223,11 +223,9 @@ impl Desk {
         &self,
         monitor: &str,
         names: &[&str],
-        width: f32,
-        height: f32,
+        size: Size,
         area: Rect,
     ) -> Vec<usize> {
-        let size = Size::new(width, height);
         touched(&self.places_on(Some(monitor), names, cells(size)), area)
     }
 
@@ -693,8 +691,8 @@ impl Files {
         if let Some(band) = self.band(under, view, 0.0, cx) {
             icons = icons.child(band);
         }
-        self.box_across(boxed.get());
-        if let Some(band) = self.their_box() {
+        self.box_across(boxed.get(), cx.zoom());
+        if let Some(band) = self.their_box(cx.zoom()) {
             icons = icons.child(band);
         }
         if !touched {

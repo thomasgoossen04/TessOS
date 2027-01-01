@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use g1::ipc::{Call, Conn, Listener, Message};
 use g1::llm::JsonValue;
-use g1::ui::{Element, Rect, div};
+use g1::ui::{Element, Rect, Size, div};
 use g1::uic::current_theme;
 
 use super::Files;
@@ -201,7 +201,8 @@ impl Files {
     }
 
     /// The box `area` of this monitor, which goes on to the others: selects the icons under it there.
-    pub(super) fn box_across(&mut self, area: Option<Rect>) {
+    /// The monitors are in the compositor's pixels, which the interface magnifies by `zoom`.
+    pub(super) fn box_across(&mut self, area: Option<Rect>, zoom: f32) {
         self.across.band = None;
         let Some(desk) = &self.desk else { return };
         let Some((area, me)) = area.zip(desk.monitor.as_deref()) else {
@@ -210,7 +211,12 @@ impl Files {
         let Some(own) = self.across.areas.get(me) else {
             return;
         };
-        let band = Rect::new(area.x + own.x, area.y + own.y, area.width, area.height);
+        let band = Rect::new(
+            own.x + area.x * zoom,
+            own.y + area.y * zoom,
+            area.width * zoom,
+            area.height * zoom,
+        );
         self.across.band = Some(band);
         let settings = self.settings;
         let tab = &mut self.tabs[self.tab];
@@ -227,16 +233,23 @@ impl Files {
                 .collect();
             entry::sort(&mut shown, settings.sort, settings.descending);
             let names: Vec<&str> = shown.iter().map(|e| e.name.as_str()).collect();
-            let on_it = Rect::new(band.x - there.x, band.y - there.y, band.width, band.height);
-            for at in desk.under_on(monitor, &names, there.width, there.height, on_it) {
+            let on_it = Rect::new(
+                (band.x - there.x) / zoom,
+                (band.y - there.y) / zoom,
+                band.width / zoom,
+                band.height / zoom,
+            );
+            let size = Size::new(there.width / zoom, there.height / zoom);
+            for at in desk.under_on(monitor, &names, size, on_it) {
                 tab.selected.insert(shown[at].path.clone());
             }
         }
     }
 
     /// The box that another monitor's desktop is drawing, as far as it is on this one.
-    pub(super) fn their_box(&self) -> Option<Element> {
-        self.across.theirs.map(band_element)
+    pub(super) fn their_box(&self, zoom: f32) -> Option<Element> {
+        let on_it = |r: Rect| Rect::new(r.x / zoom, r.y / zoom, r.width / zoom, r.height / zoom);
+        self.across.theirs.map(|area| band_element(on_it(area)))
     }
 
     /// Tells the other desktops what changed here since `before`.
