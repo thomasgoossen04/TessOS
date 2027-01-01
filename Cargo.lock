@@ -1333,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "tess-shell"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "g1",
  "tess-gpu",
