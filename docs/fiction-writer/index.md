@@ -106,6 +106,9 @@ as in the story chat, the bar shows the newest words. Codex gives its text only 
    The editor prepares the scene and the writer turns it into prose.
 5. **Get feedback** comments on continuity, English and your direction, and leaves the text alone.
 
+When the AI has something to tell you, such as a page it could not read, it shows as a note in the bar at the
+bottom or below your notes. It is never part of the page.
+
 The AI can make mistakes or add details, so read a draft before saving it. Leaving a page or closing
 the window keeps unsaved text and notes in `.git/drafts.json`.
 

@@ -438,37 +438,59 @@ impl Writer {
         }
         match result {
             Err(e) => self.fail(e),
-            Ok(answer) => match self.action {
-                Action::Chapter => {
-                    let Some(master) = &mut self.master else {
-                        return;
-                    };
-                    match master.chapter(&self.key, &answer) {
-                        Ok(()) => self.say(
-                            "The chapter is written and has a tab. Read it there, then save it or open it in the editor.",
-                        ),
-                        Err(e) => {
-                            self.previous = Some(self.draft.text.clone());
-                            self.draft.set_text(&answer);
-                            self.reading = None;
-                            self.place = Place::Page;
-                            self.fail(format!("The chapter is here because its preview failed: {e}"));
-                        }
+            Ok(answer) => self.take_answer(answer),
+        }
+    }
+
+    /// Puts what the AI wrote where it belongs, and shows its notes beside the page, not in it.
+    fn take_answer(&mut self, answer: String) {
+        let (answer, note) = match self.action {
+            Action::Review => (answer, String::new()),
+            _ => agents::notes(&answer),
+        };
+        if answer.trim().is_empty() {
+            self.fail(format!("The AI wrote no text. It says: {note}"));
+            return;
+        }
+        match self.action {
+            Action::Chapter => {
+                let Some(master) = &mut self.master else {
+                    return;
+                };
+                match master.chapter(&self.key, &answer) {
+                    Ok(()) if !note.is_empty() => {
+                        self.fail(format!("The chapter is written, with a note from the AI: {note}"));
+                    }
+                    Ok(()) => self.say(
+                        "The chapter is written and has a tab. Read it there, then save it or open it in the editor.",
+                    ),
+                    Err(e) => {
+                        self.previous = Some(self.draft.text.clone());
+                        self.draft.set_text(&answer);
+                        self.reading = None;
+                        self.place = Place::Page;
+                        self.fail(format!("The chapter is here because its preview failed: {e}"));
                     }
                 }
-                Action::Draft => {
-                    self.previous = Some(self.draft.text.clone());
-                    self.draft.set_text(&answer);
-                    self.feedback.clear();
+            }
+            Action::Draft => {
+                self.previous = Some(self.draft.text.clone());
+                self.draft.set_text(&answer);
+                if note.is_empty() {
                     self.say(
                         "The draft is ready. Change what you like, ask for a revision, or save it.",
                     );
+                } else {
+                    self.fail(
+                        "The draft is ready. The AI has a note about it, below yours on the right.",
+                    );
                 }
-                Action::Review => {
-                    self.feedback = answer;
-                    self.say("The feedback is ready, below your notes on the right.");
-                }
-            },
+                self.feedback = note;
+            }
+            Action::Review => {
+                self.feedback = answer;
+                self.say("The feedback is ready, below your notes on the right.");
+            }
         }
     }
 
@@ -1829,6 +1851,30 @@ mod tests {
                 .expect("applied");
             self.0.render(cx)
         }
+    }
+
+    #[test]
+    fn a_note_of_the_ai_is_shown_and_not_saved() -> io::Result<()> {
+        let (_dir, mut app) = long_series("note")?;
+        app.select("Stories/Rain/Chapters/01 - Chapter.md".into());
+        let answer = "<note>I could not read 87.</note>\n# One\n\nIt poured.";
+        app.action = Action::Draft;
+        app.take_answer(answer.into());
+        assert_eq!(app.draft.text, "# One\n\nIt poured.");
+        assert_eq!(app.feedback, "I could not read 87.");
+        app.action = Action::Chapter;
+        app.take_answer(answer.into());
+        let written = app.store.join("Night/Desk/Writer").join(&app.key);
+        assert_eq!(fs::read_to_string(written)?, "# One\n\nIt poured.");
+        assert!(
+            app.status.contains("I could not read 87."),
+            "{}",
+            app.status
+        );
+        app.action = Action::Draft;
+        app.take_answer("<note>No text.</note>".into());
+        assert!(app.failed && app.draft.text.contains("It poured."));
+        Ok(())
     }
 
     #[test]

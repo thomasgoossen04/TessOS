@@ -66,7 +66,9 @@ Read [Fiction Writer](../../../docs/fiction-writer/index.md) for the page layout
   `Layout.txt`, `Groups.txt` and `Export.txt` as `Ask`, and answers go to `Result.txt`.
 - `src/agents.rs` handles page actions and the writer. A master brief skips the editor call. Keep Tess on
   `tess_agent::Strata::load_saved` with only the series lookup tool. One-shot CLI programs get a disposable copy
-  of accepted pages, with the working text and instructions on stdin.
+  of accepted pages, with the working text and instructions on stdin. That folder has a short name and nothing but the
+  pages, since an AI that mistypes its path is refused the file. A remark of the AI comes between `<note>` tags,
+  and `notes` takes it out of the page for `take_answer` to show.
 - `src/models.rs` holds the model and effort of each role and provider (`Pick`), their menus, and lists
   the models on a thread with `tess_code::program_models`. `Pick::apply` adds the flags of a one-shot CLI.
   The story chat's program takes its own settings. Tests call `Models::sample`, so no program runs.
