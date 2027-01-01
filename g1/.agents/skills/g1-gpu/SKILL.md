@@ -181,9 +181,18 @@ Invariants:
   its `send` event would need this same thread. `x11.rs` owns `CLIPBOARD`, answers
   `SelectionRequest` and waits for `SelectionNotify` when reading (no `INCR`).
 - `Window::start_drag` (Wayland only) makes a second data source with `text/uri-list` and calls
-  `wl_data_device.start_drag` with the press serial; `Inner.clipboard.drag` is non-null until
-  `cancelled` or `dnd_finished`. It only works while the button is held, which the compositor keeps
-  sending motion for even outside the surface. `g1-ui` exposes it as `Cx::start_drag_out`.
+  `wl_data_device.start_drag` with the serial of the latest button press (`press`, not `serial`, which
+  a key changes too); `Inner.clipboard.drag` is non-null until `cancelled` or `dnd_finished`. The
+  picture is a `wl_shm` buffer on a surface of its own, placed by the offset of `attach`, which is why
+  `wl_compositor` is bound below version 5. `DragEnded` is sent once, at `dnd_drop_performed` or
+  `cancelled`; the compositor sends no release of the button. `g1-ui` has it as `Cx::start_drag_out`.
+- Files over the window are `Inner.clipboard.held` from `enter` to `leave`, and `dropped` while their
+  list is read on a thread. `leave` also follows a drop. A drop of the window's own files takes the
+  list from `drag_content`, as the `send` event would need this same thread. `take_dropped` runs
+  after the waker is cleared, or a list that arrives in between would wake nobody.
+- To try drags for real, run two windows in a headless compositor that has
+  `zwlr_virtual_pointer_manager_v1` and send it a press, motions and a release. `WAYLAND_DEBUG=client`
+  shows both sides.
 - `Waker` is an `eventfd` that `wait_readable` polls next to the display; lock surfaces have none.
 - `dmabuf.rs`: `compositor_device`, the `main_device` of `zwp_linux_dmabuf_v1`'s default feedback,
   on a short connection of its own. It is skipped when `WAYLAND_SOCKET` is set, which connecting

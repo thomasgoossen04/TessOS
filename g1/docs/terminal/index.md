@@ -60,6 +60,7 @@ is not shown keeps running and keeps its screen, so tabs are a `Vec<Terminal>` a
 
 While its element is focused the terminal gets every key except your shortcuts. It also has:
 
+- files dropped on it, whose paths are typed, quoted for a shell
 - copy with Ctrl+Shift+C or Super+C; paste with Ctrl+Shift+V, Super+V, Shift+Insert or the middle
   button
 - selecting by dragging, words by double click and lines by triple click

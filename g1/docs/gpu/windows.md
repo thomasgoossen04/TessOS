@@ -75,6 +75,21 @@ only from the window with the keyboard, in response to a key or button press. `w
 `Waker` that any thread can use to end a `wait_events` early, so a program that sleeps until input
 also wakes when work in the background has something to show.
 
+## Dragging files in and out
+
+Files held over the window, from this or another program, are `Event::FilesOver` at each move, and
+`Event::FilesLeft` once they go. `accept_files` says what letting go of them there would do, which the
+program they come from and the pointer are told; a window that never calls it refuses them. Dropped
+files come as `Event::FilesDropped` with a `text/uri-list` and the action both sides agreed on. The
+list is read on a thread of its own, so a slow program holds up nothing.
+
+`start_drag` hands files of this window to the compositor while the button that began the drag is
+held. The picture in `FileDrag::icon` then follows the pointer over every window, and the window hears
+of its own files like of any others. `Event::DragEnded` comes when the button is up, since the
+compositor keeps that release for itself. With `DropAction::Move`, whoever gets the files moves them.
+
+Only Wayland has this. Elsewhere `start_drag` returns false and no such event comes.
+
 ## The mouse pointer
 
 `set_cursor` picks what the pointer looks like over the window, by meaning (`Cursor::Text`,

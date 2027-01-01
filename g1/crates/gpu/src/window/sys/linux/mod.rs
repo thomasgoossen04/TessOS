@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::error::{Error, Result};
-use crate::window::{Cursor, Event, NativeWindow, WindowOptions};
+use crate::window::{Cursor, DropAction, Event, FileDrag, NativeWindow, WindowOptions};
 
 mod compose;
 mod dmabuf;
@@ -70,10 +70,12 @@ pub(crate) struct Window {
 
 impl Window {
     pub(crate) fn open(options: &WindowOptions) -> Result<Window> {
-        Ok(Window {
-            backend: Backend::open(options)?,
-            waker: Waker::new()?,
-        })
+        let mut backend = Backend::open(options)?;
+        let waker = Waker::new()?;
+        if let Backend::Wayland(w) = &mut backend {
+            w.set_waker(waker.clone());
+        }
+        Ok(Window { backend, waker })
     }
 
     /// A window lent out by a `SessionLock`.
@@ -96,6 +98,10 @@ impl Window {
             Backend::Lock(_) => unreachable!("lock surfaces are only lent out shared"),
         }
         self.waker.clear();
+        // After clearing, so a list that arrives now wakes the next wait.
+        if let Backend::Wayland(w) = &mut self.backend {
+            out.extend(w.take_dropped());
+        }
         Ok(())
     }
 
@@ -111,9 +117,16 @@ impl Window {
         }
     }
 
-    pub(crate) fn start_drag(&mut self, uri_list: &str) {
+    pub(crate) fn start_drag(&mut self, drag: &FileDrag) -> bool {
+        match &mut self.backend {
+            Backend::Wayland(w) => w.start_drag(drag),
+            Backend::X11(_) | Backend::Lock(_) => false,
+        }
+    }
+
+    pub(crate) fn accept_files(&mut self, action: Option<DropAction>) {
         if let Backend::Wayland(w) = &mut self.backend {
-            w.start_drag(uri_list);
+            w.accept_files(action);
         }
     }
 

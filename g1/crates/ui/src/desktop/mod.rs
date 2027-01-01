@@ -5,7 +5,7 @@
 use g1_gpu::{Event, WindowOptions};
 
 use crate::Error;
-use crate::event::{InputEvent, Key, MouseButton};
+use crate::event::{DropAction, FilesDropped, FilesOver, InputEvent, Key, MouseButton};
 use crate::geom::Point;
 use crate::theme::Theme;
 use crate::ui::View;
@@ -88,6 +88,20 @@ pub(crate) fn translate(event: Event, scale: f32) -> Option<InputEvent> {
         Event::KeyUp { key, .. } => InputEvent::KeyUp(key_of(key)?),
         Event::Text(text) => InputEvent::Text(text),
         Event::Focused(focused) => InputEvent::Focused(focused),
+        Event::FilesOver { x, y, actions } => InputEvent::FilesOver(FilesOver {
+            at: Point::new(x as f32 / scale, y as f32 / scale),
+            can_copy: actions.copy,
+            can_move: actions.moves,
+        }),
+        Event::FilesLeft => InputEvent::FilesLeft,
+        Event::FilesDropped { uri_list, action } => InputEvent::FilesDropped(FilesDropped {
+            uri_list,
+            action: match action {
+                g1_gpu::DropAction::Copy => DropAction::Copy,
+                g1_gpu::DropAction::Move => DropAction::Move,
+            },
+        }),
+        Event::DragEnded => InputEvent::DragOutEnded,
         Event::CloseRequested | Event::Resized { .. } => return None,
     })
 }

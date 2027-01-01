@@ -73,12 +73,6 @@ The size, margin, exclusive zone and input region of a layer surface are fixed w
 panel that hides closes its surface and opens a strip at the edge, which starts the GPU again each
 time. Changing them on the open surface would let it slide out and in.
 
-### Files dragged between programs
-
-`g1-ui` has no drag and drop between windows, so files are dragged inside `tess-files` only. It
-needs to offer and take `text/uri-list` as a Wayland drag source and target, with the action
-(copy or move) and an image under the pointer.
-
 ### Keys held when a window opens
 
 A window that gets the keyboard while Alt is held isn't told: `Cx::modifiers` is empty until the next
